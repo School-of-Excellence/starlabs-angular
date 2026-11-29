@@ -272,6 +272,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   // Voice leveller (2026-11-28): automatic gain after DFN toward a steady speech level, like
   // Zoom / Meet AGC. When on, the fixed makeup gain is 1.0.
   dfnLevelOn = true;
+  // Leveller extras (2026-11-28, after the A/B call): re-lock when the speaker steps back from the
+  // mic (the leveller used to stay stuck quiet), and a soft fade of the room's ringing after each
+  // word (20 dB without the gate let a bare room's echo through). Both need the leveller on.
+  dfnFollowOn = true;
+  dfnTailOn = true;
   dfnPanelOpen = false; // tuning popover visibility
   get dfnEffNorm(): number { return this.dfnNormOn ? this.dfnNorm : 1.0; }
   // Cache active blur processor — avoids recreating the canvas pipeline on every camera re-enable
@@ -1730,6 +1735,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
             gateEnabled: this.dfnGateOn,
             gateThresholdDb: this.dfnGateDb,
             levelerEnabled: this.dfnLevelOn,
+            levelerFollow: this.dfnFollowOn,
+            tailFadeEnabled: this.dfnTailOn,
             assetConfig: { cdnUrl: '/assets/df3' },
           });
           this.dfnProc = proc;
@@ -1859,6 +1866,18 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     try { this.dfnProc?.setLevelerEnabled(on); } catch (_) {}
     try { this.dfnProc?.setMakeupGain(on ? 1.0 : this.dfnEffNorm); } catch (_) {}
     this.broadcastDfn();
+  }
+
+  /** Leveller re-lock on a speaker who stepped back (diag NR-Tune panel). */
+  onDfnFollowOnChange(on: boolean): void {
+    this.dfnFollowOn = on;
+    try { this.dfnProc?.setLevelerFollow(on); } catch (_) {}
+  }
+
+  /** Room-echo fade after each word (diag NR-Tune panel). */
+  onDfnTailOnChange(on: boolean): void {
+    this.dfnTailOn = on;
+    try { this.dfnProc?.setTailFadeEnabled(on); } catch (_) {}
   }
 
   onDfnGateOnChange(on: boolean): void {

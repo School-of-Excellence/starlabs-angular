@@ -569,6 +569,16 @@
                    (change)="onDfnLevelOnChange($any($event.target).checked)"> Voice leveller</label>
             <b>{{ dfnLevelOn ? 'auto' : 'off' }}</b>
           </div>
+          <div class="dfn-row" [class.dfn-dim]="!dfnEnabled || !dfnLevelOn">
+            <label><input data-testid="lkj-dfn-follow-toggle" type="checkbox" [checked]="dfnFollowOn" [disabled]="!dfnEnabled || !dfnLevelOn"
+                   (change)="onDfnFollowOnChange($any($event.target).checked)"> Step-back re-lock</label>
+            <b>{{ dfnFollowOn ? 'on' : 'off' }}</b>
+          </div>
+          <div class="dfn-row" [class.dfn-dim]="!dfnEnabled || !dfnLevelOn">
+            <label><input data-testid="lkj-dfn-echo-fade-toggle" type="checkbox" [checked]="dfnTailOn" [disabled]="!dfnEnabled || !dfnLevelOn"
+                   (change)="onDfnTailOnChange($any($event.target).checked)"> Room-echo fade</label>
+            <b>{{ dfnTailOn ? 'on' : 'off' }}</b>
+          </div>
         </div>
       </div>
 

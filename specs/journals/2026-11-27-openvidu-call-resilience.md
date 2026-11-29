@@ -107,3 +107,42 @@ Revert: `dfnLevelOn` stays false = no change; remove the `lev*` code from the wo
 `dfnLevelOn` false → true (fixed boost held at 1.0 while the leveller is on). Applies whenever a person
 switches Deep Filter on; the in-built noise cancellation stays the overall default. Sliders in the
 `?diag=1` panel still override. Revert: set the three fields back.
+
+## 2026-11-28 — Deep Filter: room echo + stuck leveller after the A/B call (operator test)
+**Reported:** with Deep Filter on, A's voice had an "echo"; B (In-built, quiet room) sounded fine.
+When A stepped back ~10 m, A was hard to hear. 20 dB / gate off / leveller on still judged better
+than the old 80 dB + gate.
+- **Not a call echo.** The room recording (server mix of both tracks) has no delayed copy of either
+  voice: a planted −10 dB echo scores 0.30 on the detector, the real 11 min stays < 0.07. A and B
+  were in separate rooms, so no laptop-to-laptop pickup either.
+- **It is room reverb.** Offline, simulated bare room (RT60 0.8 s): ringing 200–500 ms after a word
+  is −62 dB with the old 80 dB + gate (the gate closed on it) but −38 dB with 20 dB / no gate.
+  Raising the limit again is not the fix: 30 dB already cuts 8.3 % of speech in a loud room.
+- **Stuck leveller.** Speech counted only within 10 dB of the speaker's level, and the level only
+  updated on speech — a voice that drops > 10 dB (stepping back) is never counted, so the gain
+  froze. Offline: 12 dB quieter stayed at −39…−40 dBFS for 24 s (target −20); max boost +12 dB.
+
+**Fixes** (vendor worklet; diag toggles in the `?diag=1` NR Tune panel, both on by default; both
+need the leveller on):
+| Fix | How | App field / hook |
+|---|---|---|
+| Step-back re-lock | Main voice gone 1.5 s but a steady quieter voice remains → speaker level follows it down 8 dB/s, then may fall fast (0.3 s) for 3 s of speech. "Voice" now counts down to −65 dBFS (was −50). Boost cap +12 → up to +24 dB, but never lifting the room's own noise above −50 dBFS. Big gaps move faster (6 dB/s up, 24 dB/s down) | `dfnFollowOn`, `levelerFollow` / `setLevelerFollow`, `lkj-dfn-follow-toggle` |
+| Room-echo fade | Soft 1:3 downward expander keyed on the speaker's own level: below −14 dB of it, fade by up to 24 dB; opens ~2 ms, closes ~50 ms. Unlike the old gate it is relative to the voice (not a fixed −45 dBFS line), so soft word endings survive | `dfnTailOn`, `tailFadeEnabled` / `setTailFadeEnabled`, `lkj-dfn-echo-fade-toggle` |
+
+**Offline results** (steady state, first 4 s skipped):
+- Room ringing 200–500 ms after words: bare room −38 → **−48 dB**, medium room −46 → **−61.5 dB**.
+  Early ringing (60–200 ms) unchanged (−18 dB) — that part sounds like a normal room.
+- Speech cut-outs: loud mixed room 1.0 → 1.8 %, fan 0.6 → 1.0 %, people 0.9 → 1.3 % (old 80 dB +
+  gate: 10.8 / 3.0 / 4.0 %). Noise in pauses 2–3 dB lower. Soft speaker in a quiet room now lifted
+  to −21 dBFS (was −26, the old +12 dB cap).
+- Step back 12 / 20 / 26 dB: back to about −22 dBFS 8–14 s after the step (was stuck at
+  −40 / −40 / −47). 6 dB: −27.5 → −21.7.
+- **Trade-off:** if the speaker stays quiet > ~5 s while people chat loudly nearby (15 dB below the
+  voice), the re-lock follows the chatter and lifts it ~13 dB; when the speaker talks again the
+  first second is ~6 dB too loud (limiter stops clipping). Chatter 25 dB below: unaffected (and the
+  echo fade removes it in pauses). Switch: "Step-back re-lock".
+- Tried and rejected: fade starting 18 dB below the voice (almost no effect — a bare room's ringing
+  starts close to the voice level); 10 dB below / 1:4 (cut-outs 5.9 % in a loud room).
+
+Revert: untick the two diag toggles (per call) or set `dfnFollowOn` / `dfnTailOn` false (default);
+to remove, drop the `levFollow` / `levRelockMs` / `tail*` code from the worklet string.
