@@ -1363,6 +1363,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       { key: 'pp_totalpaid', header: 'Amount Paid', width: '5%', type: 'currency', prefix: '₹' },
       { key: 'balance', header: 'Balance', width: '5%', type: 'currency', prefix: '₹' },
       { key: 'journeyplan', header: 'Journey Plan', width: '15%', type: 'text' },
+      { key: 'coachscheduledfor', header: 'Scheduled For', width: '10%', type: 'text' },
       { key: 'markcoach', header: 'Mark JC Complete', width: '10%', type: 'text' },
       { key: 'profiletags', header: 'Tag', width: '25%', type: 'text', substringStart: 0, substringEnd: 50 },
       { key: 'generalnotes', header: 'Notes', width: '25%', type: 'text', substringStart: 0, substringEnd: 50 },
