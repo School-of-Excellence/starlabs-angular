@@ -39,7 +39,7 @@
         <span class="dot">·</span>
         <span>forms <strong>0–{{ s.source.windowdays }} d</strong> before ({{ GROUP_DATE_LABEL[s.source.groupdate] || s.source.groupdate }})</span>
         <span class="dot">·</span>
-        <span><strong>{{ s.count }}</strong> episodes</span>
+        <span><strong>{{ s.count }}</strong> episode{{ s.count === 1 ? '' : 's' }}</span>
         <span class="src" [matTooltip]="'export built ' + s.source.builtat">
           built {{ s.source.builtat.slice(0, 10) }}<ng-container *ngIf="s.mixedBuilds"> · mixed builds — re-import</ng-container>
         </span>
@@ -240,7 +240,7 @@
 
   <div class="empty-hint" *ngIf="loaded && !loading && !importing && !rows.length" data-testid="sem-empty">
     <mat-icon>upload_file</mat-icon>
-    <p>No episodes yet. <strong>Import episodes</strong> from <code>episodes_export.json</code>
-       (run <code>scripts/export_episodes.js</code> in the reference project first).</p>
+    <p>No episodes yet. <strong>Import episodes</strong> — once with <code>episodes_export_latest_before_rx.json</code> (Core)
+       and once with <code>episodes_export_lfl_latest_before_rx.json</code> (LFL), from the reference project's <code>data/</code>.</p>
   </div>
 </div>
