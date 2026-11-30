@@ -187,3 +187,18 @@ The operator could not empty a wrong transcript: Edit + Save enforces the 200-ch
 (`TRANSCRIPT_FIELDS`: text, chars, transcriptsource, savedby/at, video_url/_shared/_filename) with `deleteField()`.
 Episode metadata is kept, and `removedby/removedat` + `updatedby/updatedat` record who did it. The row returns to
 "missing"; a new paste counts as a first save again. Unit 41/41; emulator `shots7.js` 10/10 (doc fields checked with the admin SDK).
+
+### e2e coverage in the hub (operator-approved 2026-11-30)
+Hub `starlabs-e2e-tests` branch `test/scope-enhancement-atc-map`, commit `e76c2c0` (plan there:
+`specs/plans/2026-11-30-scope-enhancement-atc-map.md`). The `atc` suite claims `src/app/ATC-Ops/scope-enhancement-map/**`
+only. Seed: route grant, `profile_data` for the LFL id-as-name author, 4 `formsByClient` answers; `atc_se_transcript` is cleared on
+teardown. Spec `atc/scope-enhancement-map.spec.ts` SEM-01..11; the episodes are built in the spec (export files → real
+Import dialog, or the Admin SDK for set-up).
+- Local run: emulator (firestore/auth/storage, no functions; the screen calls none) + an app worktree overlaid with
+  `ci/setup-emulator-config.sh` (the overlay edits angular.json/package.json, so it never touches the main checkout) on
+  :4201 (the operator's own `ng serve` held :4200). 11/11 three times; `emulator-wiring` + `pick-for-mentoring` still green.
+- Gate: first ⛔ SUITES_MISSING → after the spec ⛔ 3 hooks missing (tile ids passed through a helper — the scanner
+  counts only literal `getByTestId('…')`) → fixed → **✅ TEST SUITES MATCHED**.
+- SEM-01 initially failed on the test's own timing (the cancelled dialog was still animating out → two file inputs).
+- Note: CLAUDE.md's ATC line ("every other src/app/ATC/** screen … stays excluded") is out of date — the hub has
+  re-allowed many ATC screens since 2026-10-17, and now this one. Worth updating the line.

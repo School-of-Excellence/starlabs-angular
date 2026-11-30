@@ -17,6 +17,7 @@
 - Emulator walkthroughs (synthetic, `/tmp/sem-emu/shots3..7.js`) all green.
 
 ## Pending
-1. Hub `atc` e2e for this screen: needs operator approval (4th ATC screen) + the e2e repo on this machine. It blocks the push.
-2. Push + PR into `development`, deploy. Then on prod: paste one transcript (proves the app's Firestore rules allow the write).
+1. e2e DONE (operator-approved): hub `starlabs-e2e-tests` branch `test/scope-enhancement-atc-map` (`e76c2c0`), SEM-01..11
+   green locally; readiness gate = ✅ TEST SUITES MATCHED. Push the hub branch + open its PR alongside the app branch.
+2. Push the app branch (`git push -u origin HEAD`) + preview/PR into `development`, deploy. Then on prod: paste one transcript (proves the app's Firestore rules allow the write).
 3. `graphify` python module is missing on this machine, so the graph was not rebuilt.
