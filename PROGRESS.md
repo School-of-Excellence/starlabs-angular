@@ -3,7 +3,7 @@
 ## Current state
 - **starlabs-angular `feature/scope-enhancement-atc-map`** (from `origin/development`): screen `/scope-enhancement-atc-map`
   (`src/app/ATC-Ops/scope-enhancement-map/`) is code-complete. 7 local commits, latest `815bdd0b`. **Not pushed, not deployed,
-  not yet opened on real data.**
+  collection loaded in prod (399); screen not yet opened on it.**
 - Data: two final exports in `map-scope-enhancement-to-required-atc/data/`: `episodes_export_latest_before_rx.json`
   (Core, 378) and `episodes_export_lfl_latest_before_rx.json` (LFL, 21). Both import into `firestore-atc/atc_se_transcript`.
 - Build: `NODE_OPTIONS=--max-old-space-size=8192 ng build --configuration development` exit 0.
@@ -17,10 +17,9 @@
 - Tests: unit spec 24/24 (caught a title-cased-id fallback bug); emulator walkthrough 21/21 (`/tmp/sem-emu/shots3.js`).
 
 ## Pending
-1. Route config is done (operator). Load the collection with `map-scope-enhancement-to-required-atc/scripts/import_episodes.js`
-   (dry run by default; `--commit=<project_id>` writes). It was proven on the emulator: 399 docs = core 113/173/92 + lfl 21,
-   and a re-import keeps the transcript. It needs a service account that can **write** to `firestore-atc`; the `atc-finetunning`
-   one is read-only. Then paste one transcript and spot-check View forms.
+1. **Collection loaded in production 2026-11-30** (`fir-sample-aae4a`, `firestore-atc/atc_se_transcript`) via
+   `scripts/import_episodes.js`: 399 docs = core 113/173/92 + lfl 21, 0 transcripts. Route config done. Next: open the
+   screen, check the tiles, paste one transcript (proves the app's write rules), spot-check View forms.
 2. Hub `atc` e2e for this screen: needs approval as the 4th ATC screen, and the e2e repo isn't on this machine.
    It blocks the push (CLAUDE.md e2e rule).
 3. Push + PR into `development`.

@@ -131,3 +131,10 @@ counts. On the emulator with the two real exports: 399 docs (core 113/173/92, lf
 a transcript survived the re-import; and the doc keys are identical to what the in-app import writes.
 Not run against production: `pass` needs the operator's passphrase, and the `atc-finetunning` service account is
 read-only (Datastore Viewer). The write needs a credential with write access to `firestore-atc`.
+
+### Production load — 2026-11-30 (operator-approved)
+The operator approved the run. `pass` was already unlocked in the session. Dry run against `fir-sample-aae4a`: collection empty, 399 new.
+`--commit=fir-sample-aae4a` wrote 399 docs in 2 batches; read-back gave core 378 (113/173/92), lfl 21 (21 second cycle),
+0 transcripts. **Correction:** the `atc-finetunning` service account CAN write to `firestore-atc` (the earlier "read-only,
+Datastore Viewer" note was wrong, or applied to another database). Its scripts are read-only by convention, not by IAM.
+Still unproven: whether the *app's* Firestore rules allow the operator's transcript paste (the script's admin SDK bypasses rules).
