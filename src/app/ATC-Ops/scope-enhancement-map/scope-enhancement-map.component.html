@@ -139,6 +139,15 @@
         </mat-select>
       </mat-form-field>
 
+      <mat-form-field appearance="outline" class="filter-field video-field">
+        <mat-label>Video link</mat-label>
+        <mat-select data-testid="sem-filter-video" [(ngModel)]="filter.video" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option value="yes">✔ Saved</mat-option>
+          <mat-option value="no">✘ Missing</mat-option>
+        </mat-select>
+      </mat-form-field>
+
       <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="resetAll()">
         <mat-icon>filter_alt_off</mat-icon> Clear
       </button>
@@ -211,6 +220,13 @@
             <span *ngIf="!r.hasTranscript" class="no-badge" data-testid="sem-row-tx-no">
               <mat-icon>cancel</mat-icon> missing
             </span>
+            <a *ngIf="r.hasVideo" class="video-badge" data-testid="sem-row-video-yes" [href]="r.videoUrl" target="_blank"
+               rel="noopener" [matTooltip]="r.videoFileName || 'video'">
+              <mat-icon>movie</mat-icon> video
+            </a>
+            <span *ngIf="!r.hasVideo" class="novideo-badge" data-testid="sem-row-video-no">
+              <mat-icon>videocam_off</mat-icon> no video
+            </span>
           </td>
         </ng-container>
 
@@ -221,7 +237,7 @@
               <mat-icon>content_paste</mat-icon> Paste
             </button>
             <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.hasTranscript" (click)="openTranscript(r)">
-              <mat-icon>visibility</mat-icon> View / replace
+              <mat-icon>visibility</mat-icon> View / edit
             </button>
           </td>
         </ng-container>

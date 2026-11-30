@@ -138,3 +138,17 @@ The operator approved the run. `pass` was already unlocked in the session. Dry r
 0 transcripts. **Correction:** the `atc-finetunning` service account CAN write to `firestore-atc` (the earlier "read-only,
 Datastore Viewer" note was wrong, or applied to another database). Its scripts are read-only by convention, not by IAM.
 Still unproven: whether the *app's* Firestore rules allow the operator's transcript paste (the script's admin SDK bypasses rules).
+
+### Video link input (operator request, 2026-11-30)
+The transcript dialog gained an optional **Dropbox video link** field with a live format check. It saves to
+`video_url` (direct download), `video_url_shared` (as pasted) and `video_filename` on the same doc.
+- **Why this rule:** it reuses `/evolution-prep-participants-v2`'s Dropbox rule (`normalizeDropboxUrl`,
+  `isDropboxFolderLink`). Share links serve an HTML page, and folder links 404 at a downloader (one already wasted a
+  RunPod job on 2026-07-23). Added checks: `/scl/fi/` links need their `rlkey`; the file name must end in a video
+  extension; https only; exact host match (`dropbox.com.evil.com` is rejected).
+- **Optional** so pasting a transcript isn't blocked. A filled-in link must pass the check or Save stays disabled.
+  The fields are always written (null when empty), so clearing the input removes an old link.
+- **Replace → Edit**, pre-filled with the saved text and link, so a link can be added later without re-pasting the transcript.
+- Table: a "video" link / "no video" mark per row, plus a Video link filter.
+- It checks the format only. It does not prove the file exists or is still shared (a browser HEAD to Dropbox is blocked by CORS).
+- Verified: unit 33/33; emulator walkthrough `/tmp/sem-emu/shots4.js` 12/12.

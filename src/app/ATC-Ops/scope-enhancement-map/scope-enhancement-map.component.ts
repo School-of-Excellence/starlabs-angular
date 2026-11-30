@@ -23,7 +23,7 @@ import { AtcFirebaseService } from '../atc-firebase.service';
 import {
   Actor, BATCH_LIMIT, CLASS_LABEL, CLASSES, COLLECTION, docToRow, EMPTY_FILTER, EpisodeClass, EpisodeRow,
   episodeMetadata, EpisodeSet, filterRows, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
-  SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount,
+  SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount, VideoLinkCheck,
 } from './scope-enhancement-map';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
@@ -231,16 +231,17 @@ export class ScopeEnhancementMapComponent implements OnInit {
           text: String(d.transcript_text), chars: Number(d.chars ?? 0),
           savedAt: toMs(d.savedat), updatedAt: toMs(d.updatedat),
           updatedBy: d.updatedby?.name ?? d.updatedby?.pid ?? null,
+          videoShared: d.video_url_shared ?? null, videoUrl: d.video_url ?? null, videoFileName: d.video_filename ?? null,
         };
       },
-      save: (text) => this.saveTranscript(r, text),
+      save: (text, video) => this.saveTranscript(r, text, video),
     };
     this.dialog.open(SeTranscriptDialog, { data, width: '760px', maxHeight: '90vh', autoFocus: false });
   }
 
   /** Merge the transcript into the episode's own doc, then update the row in place. */
-  private async saveTranscript(r: EpisodeRow, text: string): Promise<void> {
-    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), !r.hasTranscript);
+  private async saveTranscript(r: EpisodeRow, text: string, video: VideoLinkCheck | null): Promise<void> {
+    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), !r.hasTranscript, video);
     await setDoc(doc(this.atcSvc.atcDb, COLLECTION, r.key), fields, { merge: true });
     const d = this.docs.find((x) => x.id === r.key);
     if (d) d.data = { ...d.data, ...fields, updatedat: Date.now() };

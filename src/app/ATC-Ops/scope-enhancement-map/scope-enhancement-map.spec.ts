@@ -5,7 +5,7 @@
 import {
   docToRow, episodeMetadata, EpisodeRow, ExportEpisode, ExportMeta, filterRows, EMPTY_FILTER, isoDay, lastRxDay,
   parseExport, readSource, renderFormQA, sourceFromMeta, sourceSummaries, specialistOptions, tileCounts,
-  transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS,
+  transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS, checkVideoLink,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -107,7 +107,8 @@ describe('scope-enhancement-map (pure)', () => {
   describe('episodeMetadata / docToRow', () => {
     it('metadata never contains transcript fields (re-import cannot clobber a transcript)', () => {
       const m = episodeMetadata(ep('A'), sourceFromMeta(meta()), 'NOW');
-      ['transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat', 'updatedby', 'updatedat']
+      ['transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat', 'updatedby', 'updatedat',
+       'video_url', 'video_url_shared', 'video_filename']
         .forEach((k) => expect(k in m).withContext(k).toBeFalse());
       expect((m['source'] as any).set).toBe('core');
     });
@@ -212,6 +213,82 @@ describe('scope-enhancement-map (pure)', () => {
       expect('source' in first).toBeFalse();
       expect(first['savedby']).toEqual(actor);
       expect('savedby' in transcriptFields('x', actor, 'T', false)).toBeFalse();
+    });
+  });
+
+  describe('checkVideoLink (Dropbox file link → direct download)', () => {
+    const SCL = 'https://www.dropbox.com/scl/fi/abc123xyz/SE%20session%201.mp4?rlkey=k9k9k9&st=s1&dl=0';
+
+    it('accepts a /scl/fi/ share link and rewrites it to a direct download, keeping rlkey/st', () => {
+      const c = checkVideoLink('  ' + SCL + '  ');
+      expect(c.ok).toBeTrue();
+      expect(c.fileName).toBe('SE session 1.mp4');
+      expect(c.sharedUrl).toBe(SCL);
+      const d = new URL(c.directUrl!);
+      expect(d.hostname).toBe('dl.dropboxusercontent.com');
+      expect(d.searchParams.get('dl')).toBe('1');
+      expect(d.searchParams.get('rlkey')).toBe('k9k9k9');
+      expect(d.searchParams.get('st')).toBe('s1');
+    });
+
+    it('accepts legacy /s/ links, dl=1 links, raw=1 links and already-direct links', () => {
+      expect(checkVideoLink('https://www.dropbox.com/s/abc/rec.MOV?dl=0').ok).toBeTrue();
+      expect(checkVideoLink('https://dropbox.com/s/abc/rec.m4v').ok).toBeTrue();
+      const raw = checkVideoLink('https://www.dropbox.com/scl/fi/a/b.webm?rlkey=k&raw=1');
+      expect(raw.ok).toBeTrue();
+      expect(new URL(raw.directUrl!).searchParams.has('raw')).toBeFalse();
+      expect(checkVideoLink('https://dl.dropboxusercontent.com/scl/fi/a/b.mp4?rlkey=k&dl=1').ok).toBeTrue();
+    });
+
+    it('rejects folder links', () => {
+      expect(checkVideoLink('https://www.dropbox.com/scl/fo/abc/xyz?rlkey=k&dl=0').error).toContain('FOLDER');
+      expect(checkVideoLink('https://www.dropbox.com/sh/abc/xyz?dl=0').error).toContain('FOLDER');
+    });
+
+    it('rejects a /scl/fi/ link without rlkey', () => {
+      expect(checkVideoLink('https://www.dropbox.com/scl/fi/abc/rec.mp4?dl=0').error).toContain('rlkey');
+    });
+
+    it('rejects non-video files', () => {
+      expect(checkVideoLink('https://www.dropbox.com/scl/fi/abc/notes.pdf?rlkey=k&dl=0').error).toContain('not a video');
+      expect(checkVideoLink('https://www.dropbox.com/scl/fi/abc/noext?rlkey=k&dl=0').ok).toBeFalse();
+    });
+
+    it('rejects other hosts, http, spaces, garbage and empty', () => {
+      expect(checkVideoLink('https://drive.google.com/file/d/abc/view').error).toContain('Not a Dropbox');
+      expect(checkVideoLink('https://evil.com/s/abc/rec.mp4').ok).toBeFalse();
+      expect(checkVideoLink('https://dropbox.com.evil.com/s/abc/rec.mp4').ok).toBeFalse();
+      expect(checkVideoLink('http://www.dropbox.com/s/abc/rec.mp4').error).toContain('https');
+      expect(checkVideoLink(SCL + ' ' + SCL).error).toContain('spaces');
+      expect(checkVideoLink('C:\\videos\\rec.mp4').ok).toBeFalse();
+      expect(checkVideoLink('www.dropbox.com/s/abc/rec.mp4').ok).toBeFalse();
+      expect(checkVideoLink('').ok).toBeFalse();
+    });
+
+    it('rejects a Dropbox page that is not a share link', () => {
+      expect(checkVideoLink('https://www.dropbox.com/home/Scope%20Enhancement/rec.mp4').ok).toBeFalse();
+    });
+
+    it('saved fields: link stored when valid, nulls when absent (clears an old link)', () => {
+      const actor = { uid: 'u', pid: 'p', name: 'n' };
+      const withV = transcriptFields('x', actor, 'T', true, checkVideoLink(SCL));
+      expect(withV['video_url_shared']).toBe(SCL);
+      expect(String(withV['video_url'])).toContain('dl.dropboxusercontent.com');
+      expect(withV['video_filename']).toBe('SE session 1.mp4');
+      const none = transcriptFields('x', actor, 'T', false, null);
+      expect(none['video_url']).toBeNull();
+      expect(none['video_url_shared']).toBeNull();
+      const bad = transcriptFields('x', actor, 'T', false, checkVideoLink('https://x.com/a.mp4'));
+      expect(bad['video_url']).toBeNull();
+    });
+
+    it('row + filter: hasVideo from video_url', () => {
+      const withV = rowOf(ep('V'), meta(), { video_url: 'https://dl.dropboxusercontent.com/s/a/b.mp4?dl=1', video_filename: 'b.mp4' });
+      const without = rowOf(ep('W'));
+      expect(withV.hasVideo).toBeTrue();
+      expect(without.hasVideo).toBeFalse();
+      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'yes' }).map((r) => r.key)).toEqual(['V']);
+      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'no' }).map((r) => r.key)).toEqual(['W']);
     });
   });
 

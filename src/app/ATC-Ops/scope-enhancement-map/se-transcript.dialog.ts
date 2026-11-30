@@ -6,7 +6,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-import { CLASS_LABEL, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript } from './scope-enhancement-map';
+import {
+  checkVideoLink, CLASS_LABEL, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript, VideoLinkCheck,
+} from './scope-enhancement-map';
 
 export interface SeTranscriptDoc {
   text: string;
@@ -14,17 +16,21 @@ export interface SeTranscriptDoc {
   savedAt: number | null;
   updatedAt: number | null;
   updatedBy: string | null;
+  /** Saved video link: the share link as pasted, the direct-download URL, the file name. */
+  videoShared: string | null;
+  videoUrl: string | null;
+  videoFileName: string | null;
 }
 
 export interface SeTranscriptData {
   row: EpisodeRow;
   /** The saved transcript on the episode doc, or null. Injected — no Firestore handle here. */
   load: () => Promise<SeTranscriptDoc | null>;
-  /** Merges the transcript into the episode's own doc. */
-  save: (text: string) => Promise<void>;
+  /** Merges the transcript (+ checked video link, or null) into the episode's own doc. */
+  save: (text: string, video: VideoLinkCheck | null) => Promise<void>;
 }
 
-/** Paste / view / replace the Scope Enhancement transcript of one episode. */
+/** Paste / view / edit the Scope Enhancement transcript + its Dropbox video link for one episode. */
 @Component({
   selector: 'app-sem-se-transcript',
   standalone: true,
@@ -53,10 +59,29 @@ export interface SeTranscriptData {
             <ng-container *ngIf="existing.updatedBy"> by {{ existing.updatedBy }}</ng-container>
             · {{ existing.chars | number }} chars
           </div>
+          <div class="video-saved" data-testid="sem-tx-video-saved" *ngIf="existing.videoUrl">
+            <mat-icon>movie</mat-icon>
+            <a [href]="existing.videoUrl" target="_blank" rel="noopener">{{ existing.videoFileName || 'video' }}</a>
+            <span class="sub">(direct download)</span>
+          </div>
+          <div class="sub" data-testid="sem-tx-video-none" *ngIf="!existing.videoUrl">No video link saved.</div>
           <div class="text">{{ existing.text }}</div>
         </div>
 
         <ng-container *ngIf="editing">
+          <label class="lbl" for="sem-video">Video link (Dropbox, optional)</label>
+          <input id="sem-video" data-testid="sem-tx-video-input" class="video-input" [(ngModel)]="video" autocomplete="off"
+                 placeholder="https://www.dropbox.com/scl/fi/…/recording.mp4?rlkey=…&dl=0">
+          <div class="video-check bad" data-testid="sem-tx-video-error" *ngIf="video.trim() && !videoCheck.ok">
+            <mat-icon>error_outline</mat-icon> {{ videoCheck.error }}
+          </div>
+          <div class="video-check ok" data-testid="sem-tx-video-ok" *ngIf="videoCheck.ok">
+            <mat-icon>check_circle</mat-icon>
+            <span>Video file <strong>{{ videoCheck.fileName }}</strong> — direct download:
+              <span class="mono">{{ videoCheck.directUrl }}</span></span>
+          </div>
+
+          <label class="lbl">Transcript</label>
           <textarea data-testid="sem-tx-input" class="input" [(ngModel)]="text"
                     placeholder="Paste the Scope Enhancement transcript here…"></textarea>
           <div class="count" [class.bad]="!!text && !check.ok">
@@ -71,11 +96,11 @@ export interface SeTranscriptData {
       <button data-testid="sem-tx-cancel" mat-button mat-dialog-close [disabled]="saving">
         {{ editing ? 'Cancel' : 'Close' }}
       </button>
-      <button data-testid="sem-tx-replace" mat-stroked-button *ngIf="existing && !editing" (click)="startReplace()">
-        <mat-icon>autorenew</mat-icon> Replace
+      <button data-testid="sem-tx-replace" mat-stroked-button *ngIf="existing && !editing" (click)="startEdit()">
+        <mat-icon>edit</mat-icon> Edit
       </button>
       <button data-testid="sem-tx-save" mat-flat-button color="primary" *ngIf="editing"
-              [disabled]="!check.ok || saving" (click)="save()">
+              [disabled]="!canSave || saving" (click)="save()">
         <mat-spinner *ngIf="saving" diameter="16" strokeWidth="2"></mat-spinner>
         <span *ngIf="!saving">Save</span>
       </button>
@@ -99,6 +124,17 @@ export interface SeTranscriptData {
       padding: 10px 12px; max-height: 50vh; overflow: auto; margin-top: 6px;
     }
     .err { color: #c62828; margin-top: 8px; }
+    .lbl { display: block; font-size: 12px; font-weight: 600; color: #48505f; margin: 10px 0 4px; }
+    .video-input {
+      width: 100%; box-sizing: border-box; font-size: 13px; padding: 8px 10px;
+      border: 1px solid #cfd3dc; border-radius: 6px; font-family: inherit;
+    }
+    .video-check { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; margin-top: 4px; word-break: break-all; }
+    .video-check mat-icon { font-size: 16px; width: 16px; height: 16px; flex: none; }
+    .video-check.bad { color: #c62828; }
+    .video-check.ok { color: #1b6e3a; }
+    .video-saved { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    .video-saved mat-icon { font-size: 18px; width: 18px; height: 18px; color: #3f51b5; }
   `],
 })
 export class SeTranscriptDialog implements OnInit {
@@ -110,6 +146,7 @@ export class SeTranscriptDialog implements OnInit {
   existing: SeTranscriptDoc | null = null;
   editing = false;
   text = '';
+  video = '';
   saving = false;
   saveError: string | null = null;
 
@@ -128,19 +165,23 @@ export class SeTranscriptDialog implements OnInit {
   }
 
   get check() { return validateTranscript(this.text); }
+  get videoCheck(): VideoLinkCheck { return checkVideoLink(this.video); }
+  /** Transcript must be valid; the video link is optional but, if filled in, must pass the check. */
+  get canSave(): boolean { return this.check.ok && (!this.video.trim() || this.videoCheck.ok); }
 
-  startReplace(): void {
-    if (!confirm('Replace the existing transcript for this episode? The current text will be overwritten.')) return;
-    this.text = '';
+  /** Edit both fields, pre-filled — so the link can be added/changed without re-pasting the transcript. */
+  startEdit(): void {
+    this.text = this.existing?.text ?? '';
+    this.video = this.existing?.videoShared ?? '';
     this.editing = true;
   }
 
   async save(): Promise<void> {
-    if (!this.check.ok || this.saving) return;
+    if (!this.canSave || this.saving) return;
     this.saving = true;
     this.saveError = null;
     try {
-      await this.d.save(this.text);
+      await this.d.save(this.text, this.video.trim() ? this.videoCheck : null);
       this.ref.close(true);
     } catch (e: any) {
       console.error('transcript save failed', e);

@@ -14,7 +14,9 @@
   Added a per-set rules strip, a Set filter and set chips. Older exports without products/groupDate are rejected.
 - Dropped `classify/requiredatcauthors` (LFL's 12 authors aren't in it). The specialist filter now comes from the rows,
   and load = 1 query. Transcript field `source` → `transcriptsource`. Dates are shown as IST days (14 rows were a day early).
-- Tests: unit spec 24/24 (caught a title-cased-id fallback bug); emulator walkthrough 21/21 (`/tmp/sem-emu/shots3.js`).
+- Transcript dialog: optional Dropbox **video link** with a format check (file link, not folder; rlkey; video
+  extension) → `video_url` (direct download) / `video_url_shared` / `video_filename`. Table badge + Video filter.
+- Tests: unit spec 33/33 (24 earlier + 9 video; caught a title-cased-id fallback bug); emulator walkthroughs 21/21 (`shots3.js`) + 12/12 video (`shots4.js`).
 
 ## Pending
 1. **Collection loaded in production 2026-11-30** (`fir-sample-aae4a`, `firestore-atc/atc_se_transcript`) via

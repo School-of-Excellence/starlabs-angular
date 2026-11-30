@@ -251,6 +251,9 @@ export interface EpisodeRow {
   formSummary: string;
   hasTranscript: boolean;
   chars: number;
+  hasVideo: boolean;
+  videoUrl: string | null;
+  videoFileName: string | null;
   updatedAt: number | null;
 }
 
@@ -294,6 +297,9 @@ export function docToRow(id: string, d: any): EpisodeRow | null {
     formSummary: formSummary(formIds, formNames),
     hasTranscript: text.trim().length > 0,
     chars: text.trim().length ? Number(d.chars ?? text.trim().length) : 0,
+    hasVideo: typeof d.video_url === 'string' && d.video_url.length > 0,
+    videoUrl: typeof d.video_url === 'string' && d.video_url ? d.video_url : null,
+    videoFileName: typeof d.video_filename === 'string' && d.video_filename ? d.video_filename : null,
     updatedAt: toMs(d.updatedat),
   };
 }
@@ -334,8 +340,9 @@ export interface RowFilter {
   cls: string;                 // EpisodeClass or ''
   queue: string;               // queueId or ''
   transcript: '' | 'yes' | 'no';
+  video: '' | 'yes' | 'no';
 }
-export const EMPTY_FILTER: RowFilter = { set: '', search: '', specialist: '', cls: '', queue: '', transcript: '' };
+export const EMPTY_FILTER: RowFilter = { set: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
   const term = f.search.trim().toLowerCase();
@@ -346,6 +353,8 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.queue && r.queueId !== f.queue) return false;
     if (f.transcript === 'yes' && !r.hasTranscript) return false;
     if (f.transcript === 'no' && r.hasTranscript) return false;
+    if (f.video === 'yes' && !r.hasVideo) return false;
+    if (f.video === 'no' && r.hasVideo) return false;
     if (term && !r.participantName.toLowerCase().includes(term) && !r.profileid.toLowerCase().includes(term)
         && !r.atcIds.some((id) => id.toLowerCase().includes(term))) return false;
     return true;
@@ -401,6 +410,64 @@ export function untaggedCount(rows: EpisodeRow[]): number {
   return rows.filter((r) => !r.source).length;
 }
 
+// ── video link (Dropbox) ──────────────────────────────────────────────────────────────────
+
+/** File types accepted as the Scope Enhancement recording. */
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'mpg', 'mpeg', '3gp'];
+
+export interface VideoLinkCheck {
+  ok: boolean;
+  /** Direct-download URL (dl.dropboxusercontent.com …dl=1) — what a downloader/worker fetches. */
+  directUrl: string | null;
+  /** The share link as pasted (trimmed). */
+  sharedUrl: string | null;
+  fileName: string | null;
+  error: string | null;
+}
+
+/**
+ * Is this pasted link a downloadable Dropbox VIDEO FILE? Same rule as
+ * /evolution-prep-participants-v2 normalizeDropboxUrl / isDropboxFolderLink:
+ *  - https, host dropbox.com / www.dropbox.com / dl.dropboxusercontent.com
+ *  - a FILE link (/scl/fi/<id>/<name> or legacy /s/<id>/<name>) — folder links (/scl/fo/, /sh/) are
+ *    not downloadable as one file (a worker 404s on them)
+ *  - /scl/fi/ links need their rlkey (Dropbox refuses the link without it)
+ *  - the file name ends in a video extension
+ * The direct URL swaps the host to dl.dropboxusercontent.com and forces dl=1, keeping rlkey/st.
+ * Format check only — it does not prove the file still exists or is shared.
+ */
+export function checkVideoLink(raw: string): VideoLinkCheck {
+  const fail = (error: string): VideoLinkCheck => ({ ok: false, directUrl: null, sharedUrl: null, fileName: null, error });
+  const t = (raw ?? '').trim();
+  if (!t) return fail('Paste the video link');
+  if (/\s/.test(t)) return fail('The link contains spaces — paste a single link');
+  let u: URL;
+  try { u = new URL(t); } catch { return fail('Not a valid link (expected https://www.dropbox.com/…)'); }
+  if (u.protocol !== 'https:') return fail('Link must start with https://');
+  const host = u.hostname.toLowerCase();
+  if (!['dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com'].includes(host)) {
+    return fail(`Not a Dropbox link (${host}) — copy the link from Dropbox`);
+  }
+  const path = u.pathname;
+  if (/^\/(scl\/fo|sh)\//i.test(path)) return fail('This is a FOLDER link — open the video file in Dropbox and copy its own link');
+  const m = path.match(/^\/(scl\/fi|s)\/[^/]+\/([^/]+)$/i);
+  if (!m) return fail('Not a Dropbox file share link (expected …/scl/fi/<id>/<file name>)');
+  if (m[1].toLowerCase() === 'scl/fi' && !u.searchParams.get('rlkey')) {
+    return fail('Link is missing its rlkey — use "Copy link" in Dropbox and paste the whole link');
+  }
+  let fileName = m[2];
+  try { fileName = decodeURIComponent(fileName); } catch { /* keep as is */ }
+  const ext = (fileName.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
+  if (!VIDEO_EXTENSIONS.includes(ext)) {
+    return fail(`"${fileName}" is not a video file (allowed: ${VIDEO_EXTENSIONS.join(', ')})`);
+  }
+  const d = new URL(u.toString());
+  d.hostname = 'dl.dropboxusercontent.com';
+  d.searchParams.delete('raw');
+  d.searchParams.set('dl', '1');
+  return { ok: true, directUrl: d.toString(), sharedUrl: t, fileName, error: null };
+}
+
 // ── transcript ────────────────────────────────────────────────────────────────────────────
 
 export function validateTranscript(text: string): { ok: boolean; chars: number; error: string | null } {
@@ -413,13 +480,17 @@ export function validateTranscript(text: string): { ok: boolean; chars: number; 
 export interface Actor { uid: string | null; pid: string | null; name: string | null; }
 
 /**
- * Transcript fields merged into the episode doc. `savedat`/`savedby` only on the FIRST save,
+ * Transcript (+ optional video link) fields merged into the episode doc. `savedat`/`savedby` only on the FIRST save,
  * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
  */
-export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean): Record<string, unknown> {
+export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean,
+                                 video: VideoLinkCheck | null = null): Record<string, unknown> {
   const t = text.trim();
+  const v = video?.ok ? video : null;
   const p: Record<string, unknown> = {
     transcript_text: t, chars: t.length, transcriptsource: 'paste', updatedby: actor, updatedat: now,
+    // always written (null = no link) so clearing the input removes a previously saved link
+    video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
   };
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
