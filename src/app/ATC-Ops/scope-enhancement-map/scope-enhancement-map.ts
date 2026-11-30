@@ -261,7 +261,7 @@ export function formSummary(formIds: string[], formNames: string[]): string {
 
 /** Specialist names as stored at import (title-cased); the id when a name is missing. */
 export function specialistNames(ids: string[], stored: string[]): string[] {
-  return ids.map((id, i) => titleCase(String(stored[i] ?? '').trim() || id));
+  return ids.map((id, i) => { const n = String(stored[i] ?? '').trim(); return n ? titleCase(n) : id; });
 }
 
 export function docToRow(id: string, d: any): EpisodeRow | null {
