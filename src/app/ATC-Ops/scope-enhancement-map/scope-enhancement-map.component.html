@@ -1,0 +1,273 @@
+<div class="mainscreen">
+
+  <!-- Header -->
+  <div class="page-header">
+    <div class="header-left">
+      <mat-icon class="header-icon">link</mat-icon>
+      <div>
+        <h2 class="page-title">Scope Enhancement ↔ ATC map</h2>
+        <p class="page-subtitle">
+          Episodes of ATCs written by a required author, the forms that put each participant in scope,
+          and whether a Scope Enhancement transcript is mapped to the episode.
+        </p>
+      </div>
+    </div>
+    <button data-testid="sem-load" mat-flat-button color="primary" class="refresh-btn"
+            [disabled]="loading || !authors || !endDate" (click)="load()">
+      <mat-icon>refresh</mat-icon> {{ loaded ? 'Reload' : 'Load' }}
+    </button>
+  </div>
+
+  <!-- Settings + rules -->
+  <div class="selector-bar mat-elevation-z1">
+    <mat-form-field appearance="outline" class="date-field">
+      <mat-label>End date (prescription on or before)</mat-label>
+      <input data-testid="sem-end-date" matInput [matDatepicker]="endPicker" [(ngModel)]="endDate"
+             (dateChange)="onSettingsChange()" [disabled]="loading">
+      <mat-datepicker-toggle matIconSuffix [for]="endPicker"></mat-datepicker-toggle>
+      <mat-datepicker #endPicker></mat-datepicker>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" class="gap-field">
+      <mat-label>Episode gap</mat-label>
+      <mat-select data-testid="sem-gap" [(ngModel)]="gapDays" (ngModelChange)="onSettingsChange()" [disabled]="loading">
+        <mat-option *ngFor="let g of gapOptions" [value]="g">{{ g }} days</mat-option>
+      </mat-select>
+    </mat-form-field>
+
+    <div class="rules" data-testid="sem-rules">
+      <mat-icon>rule</mat-icon>
+      <span>ATCs ≤ <strong>{{ gapDays }} d</strong> apart = one episode</span>
+      <span class="dot">·</span>
+      <span>forms <strong>0–{{ matchWindowDays }} d</strong> before the episode</span>
+      <span class="dot">·</span>
+      <span>prescribed on or before <strong>{{ endDateLabel }}</strong></span>
+      <span class="dot">·</span>
+      <span>status validated/empty · product uP! / LYL / B!G</span>
+    </div>
+  </div>
+
+  <!-- Required authors -->
+  <div class="authors-bar mat-elevation-z1">
+    <mat-spinner *ngIf="authorsLoading" diameter="18" strokeWidth="2"></mat-spinner>
+
+    <ng-container *ngIf="!authorsLoading && authors">
+      <span class="authors-title">Required authors ({{ authors.authors.length }})</span>
+      <span class="authors-src" matTooltip="classify/requiredatcauthors">from classify</span>
+      <div class="author-chips" data-testid="sem-authors">
+        <span class="author-chip" *ngFor="let a of authors.authors">
+          {{ a.name }}<span class="author-id" *ngIf="showAuthorIds">{{ a.id }}</span>
+        </span>
+      </div>
+      <button data-testid="sem-author-ids" mat-button class="ids-btn" (click)="showAuthorIds = !showAuthorIds">
+        <mat-icon>{{ showAuthorIds ? 'visibility_off' : 'fingerprint' }}</mat-icon>
+        {{ showAuthorIds ? 'hide ids' : 'show ids' }}
+      </button>
+    </ng-container>
+
+    <div class="warn-inline" *ngIf="!authorsLoading && authorsMissing" data-testid="sem-authors-missing">
+      <mat-icon>info_outline</mat-icon>
+      <span>The required author list is not configured yet (<code>classify/requiredatcauthors</code>).</span>
+      <button data-testid="sem-author-setup" mat-stroked-button color="primary" (click)="openAuthorSetup()">
+        Set up author list
+      </button>
+    </div>
+
+    <div class="err-inline" *ngIf="!authorsLoading && authorsError">
+      <mat-icon>error_outline</mat-icon>
+      <span>{{ authorsError }}</span>
+      <button data-testid="sem-author-retry" mat-button (click)="loadAuthors()">Retry</button>
+    </div>
+  </div>
+
+  <div class="err-box" *ngIf="loadError" data-testid="sem-load-error">
+    <mat-icon>error_outline</mat-icon><span>Load failed: {{ loadError }}</span>
+  </div>
+
+  <div class="progress-banner" *ngIf="loading" data-testid="sem-progress">
+    <mat-spinner diameter="16" strokeWidth="2"></mat-spinner>
+    <span>{{ phase }}<ng-container *ngIf="phase === 'Reading ATCs'"> — {{ progress }} / {{ progressTotal }} profiles ({{ progressPct }}%)</ng-container>…</span>
+  </div>
+
+  <ng-container *ngIf="rows.length || skipped.length">
+
+    <!-- Tiles -->
+    <div class="tiles">
+      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()"
+           matTooltip="Classified episodes — every filter cleared">
+        <span class="tnum">{{ tiles.episodes }}</span><span class="tlabel">episodes</span>
+      </div>
+      <div data-testid="sem-tile-first" class="tile clickable c-first" (click)="focusClass('first_cycle')"
+           matTooltip="Pre-ATC + uP! Life Aspiration Report">
+        <span class="tnum">{{ tiles.first_cycle }}</span><span class="tlabel">first cycle</span>
+      </div>
+      <div data-testid="sem-tile-second" class="tile clickable c-second" (click)="focusClass('second_cycle')"
+           matTooltip="Pre-ATC + B!G/Legacy or uP! Life Report">
+        <span class="tnum">{{ tiles.second_cycle }}</span><span class="tlabel">second cycle</span>
+      </div>
+      <div data-testid="sem-tile-standalone" class="tile clickable c-standalone" (click)="focusClass('standalone_preatc')"
+           matTooltip="Guided Pre-ATC alone (not a Self-ATC)">
+        <span class="tnum">{{ tiles.standalone_preatc }}</span><span class="tlabel">standalone Pre-ATC</span>
+      </div>
+      <div data-testid="sem-tile-has-tx" class="tile clickable ok" (click)="focusTranscript('yes')"
+           matTooltip="A Scope Enhancement transcript is mapped to the episode">
+        <span class="tnum">{{ tiles.withTranscript }}</span><span class="tlabel">transcript ✔</span>
+      </div>
+      <div data-testid="sem-tile-no-tx" class="tile clickable need" (click)="focusTranscript('no')"
+           matTooltip="No transcript yet — paste one">
+        <span class="tnum">{{ tiles.withoutTranscript }}</span><span class="tlabel">transcript ✘</span>
+      </div>
+      <div data-testid="sem-tile-skipped" class="tile clickable muted" (click)="viewSkipped()"
+           matTooltip="Episodes with no form-group 0–60 days before, or a form mix that does not classify — click to see who and why">
+        <span class="tnum">{{ tiles.skipped }}</span><span class="tlabel">skipped (view)</span>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="filter-bar mat-elevation-z1">
+      <mat-form-field appearance="outline" class="search-field">
+        <mat-label>Search name / profile id / ATC id</mat-label>
+        <input data-testid="sem-search" matInput [(ngModel)]="filter.search" (ngModelChange)="applyView()" autocomplete="off">
+        <mat-icon matSuffix>search</mat-icon>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Specialist</mat-label>
+        <mat-select data-testid="sem-filter-specialist" [(ngModel)]="filter.specialist" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let a of authors?.authors ?? []" [value]="a.id">{{ a.name }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Class</mat-label>
+        <mat-select data-testid="sem-filter-class" [(ngModel)]="filter.cls" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let c of classOptions" [value]="c">{{ CLASS_LABEL[c] }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Queue</mat-label>
+        <mat-select data-testid="sem-filter-queue" [(ngModel)]="filter.queue" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let q of queueOptions" [value]="q.id">{{ q.name }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>SE transcript</mat-label>
+        <mat-select data-testid="sem-filter-transcript" [(ngModel)]="filter.transcript" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option value="yes">✔ Mapped</mat-option>
+          <mat-option value="no">✘ Missing</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="clearFilters()">
+        <mat-icon>filter_alt_off</mat-icon> Clear
+      </button>
+      <span class="result-count" data-testid="sem-count">
+        Showing <strong>{{ dataSource.data.length }}</strong> / <strong>{{ rows.length }}</strong>
+      </span>
+    </div>
+
+    <!-- Table -->
+    <div class="body mat-elevation-z2">
+      <table mat-table [dataSource]="dataSource" matSort matSortActive="prescription" matSortDirection="asc">
+
+        <ng-container matColumnDef="participant">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Participant</th>
+          <td mat-cell *matCellDef="let r">
+            <div class="name-cell">
+              <div class="avatar">{{ (r.participantName || '?').charAt(0).toUpperCase() }}</div>
+              <div class="name-info">
+                <span class="name-text" data-testid="sem-row-name">{{ r.participantName || '—' }}</span>
+                <span class="mono-sub">{{ r.profileid }}</span>
+              </div>
+            </div>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="specialist">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Specialist</th>
+          <td mat-cell *matCellDef="let r">
+            <span class="spec" *ngFor="let n of r.specialistNames">{{ n }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="prescription">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Prescription</th>
+          <td mat-cell *matCellDef="let r">
+            <div class="rx">{{ prescriptionLabel(r) }}</div>
+            <div class="sub" [matTooltip]="'ATC ids: ' + r.atcIds.join(', ')">
+              {{ r.atcIds.length }} ATC{{ r.atcIds.length === 1 ? '' : 's' }}
+            </div>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="queue">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Queue</th>
+          <td mat-cell *matCellDef="let r">
+            <span [matTooltip]="'queue ' + r.queueId">{{ r.queueName || '—' }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="forms">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Forms (why picked)</th>
+          <td mat-cell *matCellDef="let r">
+            <span class="cls-badge" [ngClass]="'cls-' + r.cls">{{ CLASS_LABEL[r.cls] }}</span>
+            <div class="sub">{{ r.formSummary }}</div>
+            <div class="sub" *ngIf="r.group">
+              {{ isoDay(r.group.t) }} · {{ r.formGapDays }} d before
+            </div>
+            <button data-testid="sem-row-view-forms" mat-button class="link-btn" (click)="viewForms(r)">
+              <mat-icon>description</mat-icon> view forms
+            </button>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="transcript">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>SE transcript</th>
+          <td mat-cell *matCellDef="let r">
+            <span *ngIf="r.transcript" class="yes-badge" data-testid="sem-row-tx-yes"
+                  [matTooltip]="'atc_se_transcript/' + r.transcript.docId">
+              <mat-icon>check_circle</mat-icon> {{ kChars(r.transcript.chars) }} chars
+            </span>
+            <span *ngIf="!r.transcript" class="no-badge" data-testid="sem-row-tx-no">
+              <mat-icon>cancel</mat-icon> missing
+            </span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="action">
+          <th mat-header-cell *matHeaderCellDef></th>
+          <td mat-cell *matCellDef="let r">
+            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.transcript"
+                    (click)="openTranscript(r)">
+              <mat-icon>content_paste</mat-icon> Paste
+            </button>
+            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.transcript" (click)="openTranscript(r)">
+              <mat-icon>visibility</mat-icon> View / replace
+            </button>
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
+        <tr mat-row *matRowDef="let r; columns: displayedColumns;" class="data-row" data-testid="sem-row"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="no-data-cell" [attr.colspan]="displayedColumns.length">
+            <mat-icon>search_off</mat-icon><p>No episodes match the current filters.</p>
+          </td>
+        </tr>
+      </table>
+      <mat-paginator [pageSizeOptions]="[25, 50, 100]" pageSize="25" showFirstLastButtons></mat-paginator>
+    </div>
+  </ng-container>
+
+  <div class="empty-hint" *ngIf="!loading && !rows.length && !skipped.length && !loadError" data-testid="sem-empty">
+    <mat-icon>touch_app</mat-icon>
+    <p *ngIf="!loaded">Pick an end date, then <strong>Load</strong>.</p>
+    <p *ngIf="loaded">No episodes for this end date.</p>
+  </div>
+</div>
