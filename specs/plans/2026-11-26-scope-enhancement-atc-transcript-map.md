@@ -356,3 +356,30 @@ also be moved earlier if you prefer.
 | `author` field has different shapes across ATC versions | `isRequiredAtc` accepts the array-of-`{id}` and map shapes (step 0 confirms) |
 | firestore-atc rules block the new collection | checked in step 4 before the UI write ships |
 | ATC data rule (CLAUDE.md) | the screen reads prod as an app (normal); automated tests touch **emulator only** |
+
+---
+
+## 11. Revision 2026-11-30 (operator-approved): precomputed, one collection
+
+**Why:** this is past data (end date fixed at 2026-01-31), so recomputing it in the browser on every load re-reads the
+same thousands of forms + ~2,000 per-profile ATC queries each time. The reference project already runs this query.
+
+```
+ OFFLINE, ONCE (reference project, read-only, pass-env)            IN THE APP
+ scripts/export_episodes.js  ─►  data/episodes_export.json  ──[Import, once]──►  firestore-atc/atc_se_transcript/{anchorAtcId}
+   (build_matches.js steps 0–5 + queue,      meta + episodes + skipped           one doc per episode: metadata + transcript
+    form ids/doc ids, author ids; no Dropbox) (local, never committed)
+```
+
+- **One collection only:** `firestore-atc/atc_se_transcript/{anchorAtcId}` holds the episode metadata
+  (`atcids, profileid, participantname, class, product, rxstart, rxend, authorids, authornames,
+  formgroup{queueid, queuename, date, gapdays, formids, formnames, formdocids}, importedat`) and, once pasted,
+  `transcript_text, chars, savedby/savedat, updatedby/updatedat` in the SAME doc.
+- **Local only:** build meta (builtAt, rxBefore, gap, window, counts) and skipped episodes stay in the JSON file.
+- **classify/requiredatcauthors** unchanged (authors strip + specialist filter).
+- **Screen load:** 1 classify read + 1 query (325 docs). View forms reads only `formdocids` on click.
+- **Re-import** merges metadata only; transcript fields are never touched by an import.
+- Removed from the screen: gap / end-date controls, the skipped list, the in-browser matching pipeline
+  (the rules now live only in `export_episodes.js`).
+- Known trade-off: transcripts download with the list; if that grows heavy, move `transcript_text` to a
+  subcollection of the same doc.

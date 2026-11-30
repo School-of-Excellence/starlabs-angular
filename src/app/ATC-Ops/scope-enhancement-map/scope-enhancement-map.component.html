@@ -8,43 +8,32 @@
         <h2 class="page-title">Scope Enhancement ↔ ATC map</h2>
         <p class="page-subtitle">
           Episodes of ATCs written by a required author, the forms that put each participant in scope,
-          and whether a Scope Enhancement transcript is mapped to the episode.
+          and the Scope Enhancement transcript mapped to each episode.
         </p>
       </div>
     </div>
-    <button data-testid="sem-load" mat-flat-button color="primary" class="refresh-btn"
-            [disabled]="loading || !authors || !endDate" (click)="load()">
-      <mat-icon>refresh</mat-icon> {{ loaded ? 'Reload' : 'Load' }}
-    </button>
+    <div class="header-actions">
+      <button data-testid="sem-import" mat-stroked-button [disabled]="importing || loading" (click)="openImport()"
+              matTooltip="Import episodes_export.json from the reference project — metadata only; saved transcripts are never overwritten">
+        <mat-icon>upload_file</mat-icon> {{ rows.length ? 'Re-import' : 'Import episodes' }}
+      </button>
+      <button data-testid="sem-load" mat-flat-button color="primary" [disabled]="loading || importing" (click)="load()">
+        <mat-icon>refresh</mat-icon> Reload
+      </button>
+    </div>
   </div>
 
-  <!-- Settings + rules -->
-  <div class="selector-bar mat-elevation-z1">
-    <mat-form-field appearance="outline" class="date-field">
-      <mat-label>End date (prescription on or before)</mat-label>
-      <input data-testid="sem-end-date" matInput [matDatepicker]="endPicker" [(ngModel)]="endDate"
-             (dateChange)="onSettingsChange()" [disabled]="loading">
-      <mat-datepicker-toggle matIconSuffix [for]="endPicker"></mat-datepicker-toggle>
-      <mat-datepicker #endPicker></mat-datepicker>
-    </mat-form-field>
-
-    <mat-form-field appearance="outline" class="gap-field">
-      <mat-label>Episode gap</mat-label>
-      <mat-select data-testid="sem-gap" [(ngModel)]="gapDays" (ngModelChange)="onSettingsChange()" [disabled]="loading">
-        <mat-option *ngFor="let g of gapOptions" [value]="g">{{ g }} days</mat-option>
-      </mat-select>
-    </mat-form-field>
-
-    <div class="rules" data-testid="sem-rules">
-      <mat-icon>rule</mat-icon>
-      <span>ATCs ≤ <strong>{{ gapDays }} d</strong> apart = one episode</span>
-      <span class="dot">·</span>
-      <span>forms <strong>0–{{ matchWindowDays }} d</strong> before the episode</span>
-      <span class="dot">·</span>
-      <span>prescribed on or before <strong>{{ endDateLabel }}</strong></span>
-      <span class="dot">·</span>
-      <span>status validated/empty · product uP! / LYL / B!G</span>
-    </div>
+  <!-- Rules the export was built with -->
+  <div class="rules-bar mat-elevation-z1" data-testid="sem-rules">
+    <mat-icon>rule</mat-icon>
+    <span>prescribed on or before <strong>{{ rules.endDate }}</strong></span>
+    <span class="dot">·</span>
+    <span>ATCs ≤ <strong>{{ rules.episodeGapDays }} d</strong> apart = one episode</span>
+    <span class="dot">·</span>
+    <span>forms <strong>0–{{ rules.matchWindowDays }} d</strong> before the episode</span>
+    <span class="dot">·</span>
+    <span>status validated/empty · product uP! / LYL / B!G</span>
+    <span class="src">precomputed by export_episodes.js</span>
   </div>
 
   <!-- Required authors -->
@@ -56,7 +45,7 @@
       <span class="authors-src" matTooltip="classify/requiredatcauthors">from classify</span>
       <div class="author-chips" data-testid="sem-authors">
         <span class="author-chip" *ngFor="let a of authors.authors">
-          {{ a.name }}<span class="author-id" *ngIf="showAuthorIds">{{ a.id }}</span>
+          {{ titleCase(a.name) }}<span class="author-id" *ngIf="showAuthorIds">{{ a.id }}</span>
         </span>
       </div>
       <button data-testid="sem-author-ids" mat-button class="ids-btn" (click)="showAuthorIds = !showAuthorIds">
@@ -84,17 +73,17 @@
     <mat-icon>error_outline</mat-icon><span>Load failed: {{ loadError }}</span>
   </div>
 
-  <div class="progress-banner" *ngIf="loading" data-testid="sem-progress">
+  <div class="progress-banner" *ngIf="loading || importing" data-testid="sem-progress">
     <mat-spinner diameter="16" strokeWidth="2"></mat-spinner>
-    <span>{{ phase }}<ng-container *ngIf="phase === 'Reading ATCs'"> — {{ progress }} / {{ progressTotal }} profiles ({{ progressPct }}%)</ng-container>…</span>
+    <span *ngIf="importing">Importing episodes — {{ importProgress }} / {{ importTotal }}…</span>
+    <span *ngIf="!importing">Loading episodes…</span>
   </div>
 
-  <ng-container *ngIf="rows.length || skipped.length">
+  <ng-container *ngIf="rows.length">
 
     <!-- Tiles -->
     <div class="tiles">
-      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()"
-           matTooltip="Classified episodes — every filter cleared">
+      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes — every filter cleared">
         <span class="tnum">{{ tiles.episodes }}</span><span class="tlabel">episodes</span>
       </div>
       <div data-testid="sem-tile-first" class="tile clickable c-first" (click)="focusClass('first_cycle')"
@@ -110,16 +99,12 @@
         <span class="tnum">{{ tiles.standalone_preatc }}</span><span class="tlabel">standalone Pre-ATC</span>
       </div>
       <div data-testid="sem-tile-has-tx" class="tile clickable ok" (click)="focusTranscript('yes')"
-           matTooltip="A Scope Enhancement transcript is mapped to the episode">
+           matTooltip="A Scope Enhancement transcript is saved on the episode">
         <span class="tnum">{{ tiles.withTranscript }}</span><span class="tlabel">transcript ✔</span>
       </div>
       <div data-testid="sem-tile-no-tx" class="tile clickable need" (click)="focusTranscript('no')"
            matTooltip="No transcript yet — paste one">
         <span class="tnum">{{ tiles.withoutTranscript }}</span><span class="tlabel">transcript ✘</span>
-      </div>
-      <div data-testid="sem-tile-skipped" class="tile clickable muted" (click)="viewSkipped()"
-           matTooltip="Episodes with no form-group 0–60 days before, or a form mix that does not classify — click to see who and why">
-        <span class="tnum">{{ tiles.skipped }}</span><span class="tlabel">skipped (view)</span>
       </div>
     </div>
 
@@ -135,7 +120,7 @@
         <mat-label>Specialist</mat-label>
         <mat-select data-testid="sem-filter-specialist" [(ngModel)]="filter.specialist" (ngModelChange)="applyView()">
           <mat-option value="">All</mat-option>
-          <mat-option *ngFor="let a of authors?.authors ?? []" [value]="a.id">{{ a.name }}</mat-option>
+          <mat-option *ngFor="let a of authors?.authors ?? []" [value]="a.id">{{ titleCase(a.name) }}</mat-option>
         </mat-select>
       </mat-form-field>
 
@@ -159,7 +144,7 @@
         <mat-label>SE transcript</mat-label>
         <mat-select data-testid="sem-filter-transcript" [(ngModel)]="filter.transcript" (ngModelChange)="applyView()">
           <mat-option value="">All</mat-option>
-          <mat-option value="yes">✔ Mapped</mat-option>
+          <mat-option value="yes">✔ Saved</mat-option>
           <mat-option value="no">✘ Missing</mat-option>
         </mat-select>
       </mat-form-field>
@@ -201,7 +186,7 @@
           <td mat-cell *matCellDef="let r">
             <div class="rx">{{ prescriptionLabel(r) }}</div>
             <div class="sub" [matTooltip]="'ATC ids: ' + r.atcIds.join(', ')">
-              {{ r.atcIds.length }} ATC{{ r.atcIds.length === 1 ? '' : 's' }}
+              {{ r.atcIds.length }} ATC{{ r.atcIds.length === 1 ? '' : 's' }} · {{ r.product }}
             </div>
           </td>
         </ng-container>
@@ -218,9 +203,7 @@
           <td mat-cell *matCellDef="let r">
             <span class="cls-badge" [ngClass]="'cls-' + r.cls">{{ CLASS_LABEL[r.cls] }}</span>
             <div class="sub">{{ r.formSummary }}</div>
-            <div class="sub" *ngIf="r.group">
-              {{ isoDay(r.group.t) }} · {{ r.formGapDays }} d before
-            </div>
+            <div class="sub" *ngIf="r.formDate !== null">{{ isoDay(r.formDate) }} · {{ r.formGapDays }} d before</div>
             <button data-testid="sem-row-view-forms" mat-button class="link-btn" (click)="viewForms(r)">
               <mat-icon>description</mat-icon> view forms
             </button>
@@ -230,11 +213,10 @@
         <ng-container matColumnDef="transcript">
           <th mat-header-cell *matHeaderCellDef mat-sort-header>SE transcript</th>
           <td mat-cell *matCellDef="let r">
-            <span *ngIf="r.transcript" class="yes-badge" data-testid="sem-row-tx-yes"
-                  [matTooltip]="'atc_se_transcript/' + r.transcript.docId">
-              <mat-icon>check_circle</mat-icon> {{ kChars(r.transcript.chars) }} chars
+            <span *ngIf="r.hasTranscript" class="yes-badge" data-testid="sem-row-tx-yes">
+              <mat-icon>check_circle</mat-icon> {{ kChars(r.chars) }} chars
             </span>
-            <span *ngIf="!r.transcript" class="no-badge" data-testid="sem-row-tx-no">
+            <span *ngIf="!r.hasTranscript" class="no-badge" data-testid="sem-row-tx-no">
               <mat-icon>cancel</mat-icon> missing
             </span>
           </td>
@@ -243,11 +225,10 @@
         <ng-container matColumnDef="action">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let r">
-            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.transcript"
-                    (click)="openTranscript(r)">
+            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.hasTranscript" (click)="openTranscript(r)">
               <mat-icon>content_paste</mat-icon> Paste
             </button>
-            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.transcript" (click)="openTranscript(r)">
+            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.hasTranscript" (click)="openTranscript(r)">
               <mat-icon>visibility</mat-icon> View / replace
             </button>
           </td>
@@ -265,9 +246,9 @@
     </div>
   </ng-container>
 
-  <div class="empty-hint" *ngIf="!loading && !rows.length && !skipped.length && !loadError" data-testid="sem-empty">
-    <mat-icon>touch_app</mat-icon>
-    <p *ngIf="!loaded">Pick an end date, then <strong>Load</strong>.</p>
-    <p *ngIf="loaded">No episodes for this end date.</p>
+  <div class="empty-hint" *ngIf="loaded && !loading && !importing && !rows.length" data-testid="sem-empty">
+    <mat-icon>upload_file</mat-icon>
+    <p>No episodes yet. <strong>Import episodes</strong> from <code>episodes_export.json</code>
+       (run <code>scripts/export_episodes.js</code> in the reference project first).</p>
   </div>
 </div>

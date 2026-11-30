@@ -14,15 +14,14 @@ export interface SeTranscriptDoc {
   savedAt: number | null;
   updatedAt: number | null;
   updatedBy: string | null;
-  atcids: string[];
 }
 
 export interface SeTranscriptData {
   row: EpisodeRow;
-  /** Existing transcript, or null. Injected so the dialog holds no Firestore handle. */
+  /** The saved transcript on the episode doc, or null. Injected — no Firestore handle here. */
   load: () => Promise<SeTranscriptDoc | null>;
-  /** Writes the doc; `existingAtcIds` are unioned so an earlier grouping still finds it. */
-  save: (text: string, existingAtcIds: string[]) => Promise<void>;
+  /** Merges the transcript into the episode's own doc. */
+  save: (text: string) => Promise<void>;
 }
 
 /** Paste / view / replace the Scope Enhancement transcript of one episode. */
@@ -37,10 +36,10 @@ export interface SeTranscriptData {
     <mat-dialog-content class="tx-body">
       <div class="meta">
         <strong>{{ d.row.participantName || d.row.profileid }}</strong>
-        · {{ d.row.cls ? CLASS_LABEL[d.row.cls] : '' }}
+        · {{ CLASS_LABEL[d.row.cls] }}
         · episode {{ isoDay(d.row.rxStart) }} · {{ d.row.atcIds.length }} ATC{{ d.row.atcIds.length === 1 ? '' : 's' }}
         <div class="sub">ATC ids: <span class="mono">{{ d.row.atcIds.join(', ') }}</span></div>
-        <div class="sub">Specialist: <span class="cap">{{ d.row.specialistNames.join(', ') }}</span></div>
+        <div class="sub">Specialist: {{ d.row.specialistNames.join(', ') }}</div>
       </div>
 
       <mat-spinner *ngIf="loadingDoc" diameter="24" strokeWidth="2"></mat-spinner>
@@ -54,15 +53,14 @@ export interface SeTranscriptData {
             <ng-container *ngIf="existing.updatedBy"> by {{ existing.updatedBy }}</ng-container>
             · {{ existing.chars | number }} chars
           </div>
-          <pre class="text">{{ existing.text }}</pre>
+          <div class="text">{{ existing.text }}</div>
         </div>
 
         <ng-container *ngIf="editing">
           <textarea data-testid="sem-tx-input" class="input" [(ngModel)]="text"
                     placeholder="Paste the Scope Enhancement transcript here…"></textarea>
-          <div class="count" [class.bad]="!!check.error && !!text">
-            {{ check.chars | number }} characters (minimum {{ minChars }})
-            <span *ngIf="check.error && text"> — {{ check.error }}</span>
+          <div class="count" [class.bad]="!!text && !check.ok">
+            {{ check.chars | number }} characters (minimum {{ minChars }})<span *ngIf="text && !check.ok"> — too short</span>
           </div>
         </ng-container>
         <div class="err" *ngIf="saveError" data-testid="sem-tx-error">{{ saveError }}</div>
@@ -89,16 +87,16 @@ export interface SeTranscriptData {
     .meta { margin-bottom: 12px; line-height: 1.5; }
     .sub { font-size: 12px; color: #6b7280; }
     .mono { font-family: monospace; font-size: 11.5px; }
-    .cap { text-transform: capitalize; }
     .input {
       width: 100%; min-height: 320px; box-sizing: border-box; resize: vertical;
-      font: 13px/1.5 inherit; padding: 10px; border: 1px solid #cfd3dc; border-radius: 6px;
+      font-family: inherit; font-size: 13px; line-height: 1.5; padding: 10px;
+      border: 1px solid #cfd3dc; border-radius: 6px;
     }
     .count { font-size: 12px; color: #6b7280; margin-top: 4px; }
     .count.bad { color: #c62828; }
     .text {
-      white-space: pre-wrap; font: 12.5px/1.55 inherit; background: #f7f8fa; border-radius: 6px;
-      padding: 10px 12px; max-height: 50vh; overflow: auto; margin: 6px 0 0;
+      white-space: pre-wrap; font-size: 13px; line-height: 1.55; background: #f7f8fa; border-radius: 6px;
+      padding: 10px 12px; max-height: 50vh; overflow: auto; margin-top: 6px;
     }
     .err { color: #c62828; margin-top: 8px; }
   `],
@@ -142,7 +140,7 @@ export class SeTranscriptDialog implements OnInit {
     this.saving = true;
     this.saveError = null;
     try {
-      await this.d.save(this.text, this.existing?.atcids ?? []);
+      await this.d.save(this.text);
       this.ref.close(true);
     } catch (e: any) {
       console.error('transcript save failed', e);

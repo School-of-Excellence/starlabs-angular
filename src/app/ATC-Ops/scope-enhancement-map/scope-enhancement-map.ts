@@ -1,128 +1,50 @@
 /**
- * Scope Enhancement ↔ required-author ATC map — PURE logic.
+ * Scope Enhancement ↔ required-author ATC map — PURE logic (no Angular, no Firestore).
  *
- * No Angular, no Firestore: every rule-shaped decision this screen makes lives here, so
- * the testing phase can cover it without a TestBed or a database.
+ * The episodes are PRECOMPUTED offline (past data, end date fixed): the reference project's
+ * map-scope-enhancement-to-required-atc/scripts/export_episodes.js runs the matching rules
+ * (forms → required-author ATCs → 60-day episodes → form-group 0–60 d before → class) and writes
+ * data/episodes_export.json. The screen imports that file ONCE into a single collection,
+ * firestore-atc/atc_se_transcript/{anchorAtcId}, and from then on only reads it. The pasted
+ * transcript is written into the SAME doc.
  *
- * Port of ~/a_and_h_office_projects/map-scope-enhancement-to-required-atc/scripts/
- * build_matches.js steps 0–4. Differences from the reference are deliberate and listed:
- *   - the episode gap is a setting (default = the reference's 60 days);
- *   - the end date is a setting (default = the reference's RX_BEFORE, 2026-01-31 inclusive);
- *   - the Dropbox / Scope Enhancement −90/+30 window is gone — it only existed to search
- *     Dropbox; here the operator pastes the transcript;
- *   - episodes that the reference silently drops (no form-group / unclassified mix) are
- *     kept as SKIPPED with a reason, so the operator can see who was filtered out.
- *
- * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md
+ * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11 revision 2026-11-30)
  */
 
-// ── constants (reference: atc-finetunning/scripts/lib/constants.js + build_matches.js) ─────────
+// ── constants ─────────────────────────────────────────────────────────────────────────────
 
-export const DAY_MS = 86_400_000;
-
-export const FORM_IDS = {
-  GUIDED_PRE_ATC: 'pSvB62jcyrgSSUI1WqtC', // also reused by Guided Self-ATC — only the name differs
-  ASPIRATION: 'PXG71F09gzNoDCraQFBG',     // uP! Life Aspiration Report
-  UPLIFE: 'jaGY5kDrrhECQsny95Ns',         // uP! Life Report (old form)
-  BIG: 'QundpMXgXlXiCJYZ7WU4',            // B!G / Legacy / uP! Life Report
-} as const;
-export const REQUIRED_FORM_LIST: string[] = Object.values(FORM_IDS);
-
-export const FORM_SHORT_NAME: Record<string, string> = {
-  [FORM_IDS.GUIDED_PRE_ATC]: 'Pre-ATC',
-  [FORM_IDS.ASPIRATION]: 'Aspiration',
-  [FORM_IDS.UPLIFE]: 'uP! Life',
-  [FORM_IDS.BIG]: 'B!G',
-};
-
-export const ALLOWED_PRODUCT = ['uP!', 'LYL', 'B!G'];
-/** `validated`, null or missing — the reference's ALLOWED_STATUS. */
-export const isAllowedStatus = (s: unknown): boolean => s === 'validated' || s === null || s === undefined;
-
-/** Form-group must be dated 0..60 days BEFORE the episode's first ATC. */
-export const MATCH_WINDOW_DAYS = 60;
-/** Consecutive ATCs ≤ this many days apart are one episode. Reference EPISODE_GAP_DAYS. */
-export const DEFAULT_GAP_DAYS = 60;
-export const GAP_DAY_OPTIONS = [30, 60, 90];
-/** Reference RX_BEFORE = 2026-02-01 (exclusive) → end date 2026-01-31 inclusive. */
-export const DEFAULT_END_DATE = '2026-01-31';
+export const COLLECTION = 'atc_se_transcript';
+export const CLASSIFY_DOC = { collection: 'classify', id: 'requiredatcauthors' } as const;
 /** Same floor as extract_transcripts.js — shorter is not a real session transcript. */
 export const MIN_TRANSCRIPT_CHARS = 200;
-/** Firestore `in` / `array-contains-any` cap. */
-export const IN_LIMIT = 30;
-
-export const CLASSIFY_DOC = { collection: 'classify', id: 'requiredatcauthors' } as const;
-export const TRANSCRIPT_COLLECTION = 'atc_se_transcript';
+/** Firestore batch cap. */
+export const BATCH_LIMIT = 500;
+/** The rules the export was built with (shown in the rules strip). */
+export const BUILD_RULES = { endDate: '2026-01-31', episodeGapDays: 60, matchWindowDays: 60 } as const;
 
 export type EpisodeClass = 'first_cycle' | 'second_cycle' | 'standalone_preatc';
+export const CLASSES: EpisodeClass[] = ['first_cycle', 'second_cycle', 'standalone_preatc'];
 export const CLASS_LABEL: Record<EpisodeClass, string> = {
   first_cycle: 'First cycle',
   second_cycle: 'Second cycle',
   standalone_preatc: 'Standalone Pre-ATC',
 };
 
-export type SkipReason = 'no_forms' | 'self_atc' | 'unclassified';
-export const SKIP_LABEL: Record<SkipReason, string> = {
-  no_forms: 'no form-group 0–60 days before the episode',
-  self_atc: 'Pre-ATC form is a Self-ATC',
-  unclassified: 'form mix does not classify',
+export const FORM_SHORT_NAME: Record<string, string> = {
+  pSvB62jcyrgSSUI1WqtC: 'Pre-ATC',
+  PXG71F09gzNoDCraQFBG: 'Aspiration',
+  jaGY5kDrrhECQsny95Ns: 'uP! Life',
+  QundpMXgXlXiCJYZ7WU4: 'B!G',
 };
 
-// ── shapes ────────────────────────────────────────────────────────────────────────────────
+// ── author list (classify/requiredatcauthors) ─────────────────────────────────────────────
 
 export interface RequiredAuthor { id: string; name: string; }
 export interface AuthorList { authors: RequiredAuthor[]; ids: Set<string>; nameOf: Map<string, string>; }
 
-/** One formsByClient doc, reduced to what matching needs (+ formarray for the dialog). */
-export interface FormRec {
-  docId: string;
-  formid: string;
-  formname: string;
-  t: number;              // ms
-  profileid: string;
-  queueId: string;
-  formarray?: any[];
-}
-
-/** All of one profile's forms under one queue. Its date is its EARLIEST form. */
-export interface FormGroup {
-  key: string;            // `${profileid}|${queueId}`
-  profileid: string;
-  queueId: string;
-  t: number;
-  forms: FormRec[];
-}
-
-export interface AtcRec {
-  id: string;
-  profileid: string;
-  t: number;              // prescription_date, ms
-  product: string;
-  requiredAuthorIds: string[];
-}
-
-export interface Episode {
-  profileid: string;
-  atcs: AtcRec[];         // sorted ascending
-  rxStart: number;
-  rxEnd: number;
-}
-
-export interface MatchedEpisode {
-  episode: Episode;
-  group: FormGroup | null;
-  gapDays: number | null; // rxStart − group date, days
-  cls: EpisodeClass | null;
-  skip: SkipReason | null;
-}
-
-// ── author list ───────────────────────────────────────────────────────────────────────────
-
 /**
- * classify/requiredatcauthors → author list. Accepts
- *   { authors: [{ id, name }] }   (this screen's shape)
- *   { "<name>": "<id>", … }        (the reference requiredauthorlist.json shape)
- * Blank ids are dropped; duplicates keep the first name.
+ * Accepts { authors: [{ id, name }] } (stored shape) or { "<name>": "<id>" } (the reference
+ * requiredauthorlist.json). Blank ids dropped; duplicates keep the first name; sorted by name.
  */
 export function parseAuthorList(raw: any): AuthorList {
   const out: RequiredAuthor[] = [];
@@ -147,6 +69,11 @@ export function parseAuthorList(raw: any): AuthorList {
   return { authors, ids: new Set(nameOf.keys()), nameOf };
 }
 
+/** "harini ramachandran" → "Harini Ramachandran" (the author list keys are lowercase). */
+export function titleCase(s: string): string {
+  return (s ?? '').replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
+}
+
 // ── dates ─────────────────────────────────────────────────────────────────────────────────
 
 /** Firestore Timestamp | Date | ISO string | ms → ms, or null. */
@@ -160,65 +87,173 @@ export function toMs(v: any): number | null {
   return null;
 }
 
-/** 'YYYY-MM-DD' (UTC, like the reference's iso()). */
+/** 'YYYY-MM-DD' (UTC, like the reference). */
 export function isoDay(t: number | null | undefined): string {
   return t === null || t === undefined ? '' : new Date(t).toISOString().slice(0, 10);
 }
 
-/**
- * End date (inclusive) → exclusive bound at the next UTC midnight. The reference bound is
- * Date.UTC(2026, 1, 1) for an end date of 2026-01-31 — UTC, so the result does not shift
- * with the operator's time zone.
- */
-export function endExclusive(endDate: string | Date): number {
-  const d = typeof endDate === 'string' ? endDate : isoDay(Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()));
-  const [y, m, dd] = d.split('-').map(Number);
-  return Date.UTC(y, m - 1, dd + 1);
+// ── import: episodes_export.json → Firestore docs ─────────────────────────────────────────
+
+export interface ExportFormGroup {
+  queueId: string; queueName: string; date: string; gapDays: number;
+  formIds: string[]; formNames: string[]; formDocIds: string[];
+}
+export interface ExportEpisode {
+  anchorAtcId: string; atcIds: string[]; profileid: string; participantName: string;
+  class: EpisodeClass | null; skipReason?: string | null; product: string;
+  rxStart: string; rxEnd: string; authorIds: string[]; authorNames: string[];
+  formGroup: ExportFormGroup | null;
+}
+export interface ExportFile {
+  meta: { kind: string; version: number; builtAt: string; rxBefore: string; episodeGapDays: number; matchWindowDays: number; counts: Record<string, unknown> };
+  episodes: ExportEpisode[];
+  skipped?: ExportEpisode[];
 }
 
-// ── forms ─────────────────────────────────────────────────────────────────────────────────
+export interface ParsedImport {
+  ok: boolean;
+  error: string | null;
+  meta: ExportFile['meta'] | null;
+  episodes: ExportEpisode[];
+  counts: Record<EpisodeClass, number>;
+  invalid: number;
+}
+
+const isStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+
+/** Validate one exported episode — only classified, well-formed ones are imported. */
+export function isValidEpisode(e: any): e is ExportEpisode {
+  return !!e && isStr(e.anchorAtcId) && Array.isArray(e.atcIds) && e.atcIds.every(isStr)
+    && e.atcIds.includes(e.anchorAtcId) && isStr(e.profileid)
+    && CLASSES.includes(e.class) && toMs(e.rxStart) !== null && toMs(e.rxEnd) !== null
+    && Array.isArray(e.authorIds) && Array.isArray(e.authorNames);
+}
 
 /**
- * Raw formsByClient doc → FormRec, or null when the reference would drop it (needs a
- * queueref document reference, a date and a profileid).
+ * Parse the export file text. Only `episodes` is imported; `skipped` and `meta` stay local.
+ * Duplicate anchors keep the first.
  */
-export function toFormRec(docId: string, el: any): FormRec | null {
-  const q = el?.queueref;
-  const isRef = q && typeof q === 'object' && typeof q.id === 'string' && typeof q.path === 'string';
-  const t = toMs(el?.date);
-  if (!isRef || t === null || !el?.profileid) return null;
+export function parseExport(text: string): ParsedImport {
+  const empty: ParsedImport = { ok: false, error: null, meta: null, episodes: [], counts: { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 }, invalid: 0 };
+  let raw: any;
+  try { raw = JSON.parse(text); } catch { return { ...empty, error: 'Not valid JSON' }; }
+  if (raw?.meta?.kind !== 'scope-enhancement-episodes' || !Array.isArray(raw?.episodes)) {
+    return { ...empty, error: 'Not an episodes_export.json file (expected meta.kind = "scope-enhancement-episodes")' };
+  }
+  const seen = new Set<string>();
+  const episodes: ExportEpisode[] = [];
+  let invalid = 0;
+  for (const e of raw.episodes) {
+    if (!isValidEpisode(e)) { invalid++; continue; }
+    if (seen.has(e.anchorAtcId)) continue;
+    seen.add(e.anchorAtcId);
+    episodes.push(e);
+  }
+  const counts = { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 } as Record<EpisodeClass, number>;
+  episodes.forEach((e) => counts[e.class as EpisodeClass]++);
+  if (!episodes.length) return { ...empty, meta: raw.meta, invalid, error: 'No valid episodes in the file' };
+  return { ok: true, error: null, meta: raw.meta, episodes, counts, invalid };
+}
+
+/**
+ * Exported episode → the METADATA fields of its Firestore doc. Never contains transcript
+ * fields, so a re-import (setDoc merge) can never overwrite a saved transcript. Dates are
+ * passed through `toDate` so the caller supplies real Date objects (stored as Timestamps).
+ */
+export function episodeMetadata(e: ExportEpisode, now: unknown): Record<string, unknown> {
+  const fg = e.formGroup;
   return {
-    docId, formid: String(el.formid ?? ''), formname: String(el.formname ?? ''), t,
-    profileid: String(el.profileid), queueId: q.id,
-    formarray: Array.isArray(el.formarray) ? el.formarray : [],
+    anchoratcid: e.anchorAtcId,
+    atcids: e.atcIds,
+    profileid: e.profileid,
+    participantname: e.participantName ?? '',
+    class: e.class,
+    product: e.product ?? null,
+    rxstart: new Date(e.rxStart),
+    rxend: new Date(e.rxEnd),
+    authorids: e.authorIds,
+    authornames: e.authorNames,
+    formgroup: fg ? {
+      queueid: fg.queueId, queuename: fg.queueName ?? fg.queueId, date: new Date(fg.date), gapdays: fg.gapDays,
+      formids: fg.formIds ?? [], formnames: fg.formNames ?? [], formdocids: fg.formDocIds ?? [],
+    } : null,
+    importedat: now,
   };
 }
 
-/**
- * profileid → its form-groups (one per queue). Forms are sorted by date first, matching
- * the reference's orderBy('date','asc'), so group ORDER (which breaks ties in the greedy
- * match) is the same as the reference's insertion order.
- */
-export function groupForms(forms: FormRec[]): Map<string, FormGroup[]> {
-  const sorted = [...forms].sort((a, b) => a.t - b.t);
-  const byPid = new Map<string, Map<string, FormGroup>>();
-  for (const f of sorted) {
-    let byQ = byPid.get(f.profileid);
-    if (!byQ) { byQ = new Map(); byPid.set(f.profileid, byQ); }
-    let g = byQ.get(f.queueId);
-    if (!g) { g = { key: `${f.profileid}|${f.queueId}`, profileid: f.profileid, queueId: f.queueId, t: f.t, forms: [] }; byQ.set(f.queueId, g); }
-    g.forms.push(f);
-    g.t = Math.min(g.t, f.t);
-  }
-  const out = new Map<string, FormGroup[]>();
-  byPid.forEach((byQ, pid) => out.set(pid, [...byQ.values()]));
-  return out;
+// ── Firestore doc → table row ─────────────────────────────────────────────────────────────
+
+export interface EpisodeRow {
+  key: string;                 // doc id = anchor ATC id
+  atcIds: string[];
+  profileid: string;
+  participantName: string;
+  cls: EpisodeClass;
+  product: string;
+  rxStart: number;
+  rxEnd: number;
+  specialistIds: string[];
+  specialistNames: string[];
+  queueId: string;
+  queueName: string;
+  formDate: number | null;
+  formGapDays: number | null;
+  formIds: string[];
+  formNames: string[];
+  formDocIds: string[];
+  formSummary: string;
+  hasTranscript: boolean;
+  chars: number;
+  updatedAt: number | null;
 }
 
+export function formSummary(formIds: string[], formNames: string[]): string {
+  const short = formIds.map((id) => FORM_SHORT_NAME[id]).filter(Boolean);
+  return [...new Set(short.length ? short : formNames)].join(' + ');
+}
+
+/** Specialist names: prefer the live classify names, fall back to the names stored at import. */
+export function specialistNames(ids: string[], stored: string[], authors: AuthorList | null): string[] {
+  return ids.map((id, i) => titleCase(authors?.nameOf.get(id) ?? stored[i] ?? id));
+}
+
+export function docToRow(id: string, d: any, authors: AuthorList | null): EpisodeRow | null {
+  if (!d || !CLASSES.includes(d.class)) return null;
+  const fg = d.formgroup ?? null;
+  const text = typeof d.transcript_text === 'string' ? d.transcript_text : '';
+  const ids: string[] = Array.isArray(d.authorids) ? d.authorids : [];
+  const formIds: string[] = fg?.formids ?? [];
+  const formNames: string[] = fg?.formnames ?? [];
+  return {
+    key: id,
+    atcIds: Array.isArray(d.atcids) ? d.atcids : [id],
+    profileid: String(d.profileid ?? ''),
+    participantName: String(d.participantname ?? ''),
+    cls: d.class,
+    product: String(d.product ?? ''),
+    rxStart: toMs(d.rxstart) ?? 0,
+    rxEnd: toMs(d.rxend) ?? toMs(d.rxstart) ?? 0,
+    specialistIds: ids,
+    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : [], authors),
+    queueId: String(fg?.queueid ?? ''),
+    queueName: String(fg?.queuename ?? fg?.queueid ?? ''),
+    formDate: toMs(fg?.date),
+    formGapDays: typeof fg?.gapdays === 'number' ? fg.gapdays : null,
+    formIds, formNames,
+    formDocIds: Array.isArray(fg?.formdocids) ? fg.formdocids : [],
+    formSummary: formSummary(formIds, formNames),
+    hasTranscript: text.trim().length > 0,
+    chars: text.trim().length ? Number(d.chars ?? text.trim().length) : 0,
+    updatedAt: toMs(d.updatedat),
+  };
+}
+
+// ── forms Q&A (view forms dialog) ─────────────────────────────────────────────────────────
+
 /**
- * formarray → displayable Q&A, same rule as the reference fetchForms + renderForms:
- * label / video / audio fields and empty values dropped; date answers → YYYY-MM-DD;
- * arrays / objects flattened to "-key: value" lines.
+ * formarray → displayable Q&A, the reference fetchForms + renderForms rule: label / video /
+ * audio fields and empty values dropped; date answers → YYYY-MM-DD; arrays / objects
+ * flattened to "-key: value" lines.
  */
 export function renderFormQA(formarray: any[] | undefined): Array<{ q: string; a: string }> {
   const out: Array<{ q: string; a: string }> = [];
@@ -240,163 +275,6 @@ export function renderFormQA(formarray: any[] | undefined): Array<{ q: string; a
   return out;
 }
 
-// ── ATCs ──────────────────────────────────────────────────────────────────────────────────
-
-/**
- * Author entry → profile id. atc_alpha stores DocumentReferences (`.id`); older/other
- * shapes are a path string or `{ id }`.
- */
-export function authorIdOf(e: any): string | null {
-  if (!e) return null;
-  if (typeof e === 'string') { const s = e.split('/').filter(Boolean); return s.length ? s[s.length - 1] : null; }
-  if (typeof e.id === 'string') return e.id;
-  return null;
-}
-
-/** `author` as an array, or a map { activity: [refs] } (draft shape) → flat id list. */
-export function authorIds(author: any): string[] {
-  if (!author) return [];
-  const list: any[] = Array.isArray(author)
-    ? author
-    : typeof author === 'object' ? Object.values(author).flatMap((v) => (Array.isArray(v) ? v : [v])) : [];
-  return [...new Set(list.map(authorIdOf).filter((x): x is string => !!x))];
-}
-
-/**
- * atc_alpha doc → AtcRec when it qualifies, else null. Reference filters, in order:
- * not deleted · status validated/null/missing · product uP!/LYL/B!G · ≥1 required author ·
- * has a prescription_date · prescribed before the end bound.
- */
-export function toAtcRec(id: string, a: any, required: Set<string>, endExcl: number): AtcRec | null {
-  if (!a || a.isdelete === true) return null;
-  if (!isAllowedStatus(a.status)) return null;
-  if (!ALLOWED_PRODUCT.includes(a.product)) return null;
-  const req = authorIds(a.author).filter((x) => required.has(x));
-  if (!req.length) return null;
-  const t = toMs(a.prescription_date);
-  if (t === null || t >= endExcl) return null;
-  return { id, profileid: String(a.profileid ?? ''), t, product: a.product, requiredAuthorIds: req };
-}
-
-/**
- * Nearest-gap chaining: sort by date; an ATC joins the current episode when its gap to the
- * PREVIOUS ATC is ≤ gapDays, otherwise it starts a new one. Each profile's grouping follows
- * its own dates — there is no fixed anchor.
- */
-export function clusterEpisodes(atcs: AtcRec[], gapDays: number): Episode[] {
-  if (!atcs.length) return [];
-  const s = [...atcs].sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1));
-  const eps: AtcRec[][] = [];
-  let cur = [s[0]];
-  for (let i = 1; i < s.length; i++) {
-    if (s[i].t - s[i - 1].t <= gapDays * DAY_MS) cur.push(s[i]);
-    else { eps.push(cur); cur = [s[i]]; }
-  }
-  eps.push(cur);
-  return eps.map((e) => ({ profileid: e[0].profileid, atcs: e, rxStart: e[0].t, rxEnd: e[e.length - 1].t }));
-}
-
-/** Which class a form-group belongs to — reference classify(). */
-export function classifyGroup(forms: FormRec[]): { cls: EpisodeClass | null; skip: SkipReason | null } {
-  const ids = new Set(forms.map((f) => f.formid));
-  const has = (id: string) => ids.has(id);
-  if (ids.size === 1 && has(FORM_IDS.GUIDED_PRE_ATC)) {
-    return forms.some((f) => /self/i.test(f.formname || ''))
-      ? { cls: null, skip: 'self_atc' }
-      : { cls: 'standalone_preatc', skip: null };
-  }
-  if (ids.size === 2 && has(FORM_IDS.GUIDED_PRE_ATC) && has(FORM_IDS.ASPIRATION)) return { cls: 'first_cycle', skip: null };
-  if (ids.size === 2 && has(FORM_IDS.GUIDED_PRE_ATC) && (has(FORM_IDS.BIG) || has(FORM_IDS.UPLIFE))) return { cls: 'second_cycle', skip: null };
-  return { cls: null, skip: 'unclassified' };
-}
-
-/**
- * One profile's episodes → their form-groups. Oldest episode first; each takes the closest
- * UNUSED group dated 0..windowDays before its first ATC (ties → earlier group, strict `<`
- * as in the reference). Every episode is returned — unmatched / unclassified ones carry a
- * skip reason instead of being dropped.
- */
-export function matchFormGroups(episodes: Episode[], groups: FormGroup[], windowDays = MATCH_WINDOW_DAYS): MatchedEpisode[] {
-  const used = new Set<number>();
-  return episodes.map((ep) => {
-    let best = -1, bestGap = Infinity;
-    groups.forEach((g, i) => {
-      if (used.has(i)) return;
-      const gap = ep.rxStart - g.t;
-      if (gap >= 0 && gap <= windowDays * DAY_MS && gap < bestGap) { best = i; bestGap = gap; }
-    });
-    if (best < 0) return { episode: ep, group: null, gapDays: null, cls: null, skip: 'no_forms' as SkipReason };
-    used.add(best);
-    const g = groups[best];
-    const { cls, skip } = classifyGroup(g.forms);
-    return { episode: ep, group: g, gapDays: Math.round(bestGap / DAY_MS), cls, skip };
-  });
-}
-
-// ── rows / view ───────────────────────────────────────────────────────────────────────────
-
-export interface TranscriptInfo { docId: string; chars: number; updatedAt: number | null; }
-
-export interface EpisodeRow {
-  key: string;                 // anchor ATC id
-  profileid: string;
-  participantName: string;
-  cls: EpisodeClass | null;
-  skip: SkipReason | null;
-  atcIds: string[];
-  atcs: AtcRec[];
-  rxStart: number;
-  rxEnd: number;
-  specialistIds: string[];
-  specialistNames: string[];
-  group: FormGroup | null;
-  formGapDays: number | null;
-  formSummary: string;         // "Pre-ATC + Aspiration"
-  queueId: string;
-  queueName: string;
-  transcript: TranscriptInfo | null;
-}
-
-export function formSummary(forms: FormRec[]): string {
-  return [...new Set(forms.map((f) => FORM_SHORT_NAME[f.formid] ?? f.formname ?? f.formid))].join(' + ');
-}
-
-export function toEpisodeRow(
-  m: MatchedEpisode, authors: AuthorList,
-  nameOfProfile: (pid: string) => string, nameOfQueue: (qid: string) => string,
-): EpisodeRow {
-  const ep = m.episode;
-  const ids = [...new Set(ep.atcs.flatMap((a) => a.requiredAuthorIds))];
-  const names = ids.map((id) => authors.nameOf.get(id) ?? id);
-  return {
-    key: ep.atcs[0].id,
-    profileid: ep.profileid,
-    participantName: nameOfProfile(ep.profileid),
-    cls: m.cls, skip: m.skip,
-    atcIds: ep.atcs.map((a) => a.id),
-    atcs: ep.atcs,
-    rxStart: ep.rxStart, rxEnd: ep.rxEnd,
-    specialistIds: ids, specialistNames: names,
-    group: m.group, formGapDays: m.gapDays,
-    formSummary: m.group ? formSummary(m.group.forms) : '',
-    queueId: m.group?.queueId ?? '',
-    queueName: m.group ? nameOfQueue(m.group.queueId) : '',
-    transcript: null,
-  };
-}
-
-/** Full pipeline for one profile: its qualifying ATCs + form-groups → matched episodes. */
-export function buildProfileEpisodes(atcs: AtcRec[], groups: FormGroup[], gapDays: number): MatchedEpisode[] {
-  return matchFormGroups(clusterEpisodes(atcs, gapDays), groups);
-}
-
-/** Split into chunks of ≤ size (Firestore in / array-contains-any cap). */
-export function chunk<T>(xs: T[], size = IN_LIMIT): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += size) out.push(xs.slice(i, i + size));
-  return out;
-}
-
 // ── filters + tiles ───────────────────────────────────────────────────────────────────────
 
 export interface RowFilter {
@@ -414,8 +292,8 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.specialist && !r.specialistIds.includes(f.specialist)) return false;
     if (f.cls && r.cls !== f.cls) return false;
     if (f.queue && r.queueId !== f.queue) return false;
-    if (f.transcript === 'yes' && !r.transcript) return false;
-    if (f.transcript === 'no' && r.transcript) return false;
+    if (f.transcript === 'yes' && !r.hasTranscript) return false;
+    if (f.transcript === 'no' && r.hasTranscript) return false;
     if (term && !r.participantName.toLowerCase().includes(term) && !r.profileid.toLowerCase().includes(term)
         && !r.atcIds.some((id) => id.toLowerCase().includes(term))) return false;
     return true;
@@ -429,17 +307,15 @@ export interface Tiles {
   standalone_preatc: number;
   withTranscript: number;
   withoutTranscript: number;
-  skipped: number;
 }
 
-/** `rows` = classified episodes; `skipped` = the rest. */
-export function tileCounts(rows: EpisodeRow[], skipped: number): Tiles {
+export function tileCounts(rows: EpisodeRow[]): Tiles {
   const c = (k: EpisodeClass) => rows.filter((r) => r.cls === k).length;
-  const withT = rows.filter((r) => !!r.transcript).length;
+  const withT = rows.filter((r) => r.hasTranscript).length;
   return {
     episodes: rows.length,
     first_cycle: c('first_cycle'), second_cycle: c('second_cycle'), standalone_preatc: c('standalone_preatc'),
-    withTranscript: withT, withoutTranscript: rows.length - withT, skipped,
+    withTranscript: withT, withoutTranscript: rows.length - withT,
   };
 }
 
@@ -448,39 +324,21 @@ export function tileCounts(rows: EpisodeRow[], skipped: number): Tiles {
 export function validateTranscript(text: string): { ok: boolean; chars: number; error: string | null } {
   const t = (text ?? '').trim();
   if (!t) return { ok: false, chars: 0, error: 'Paste the transcript first' };
-  if (t.length < MIN_TRANSCRIPT_CHARS) {
-    return { ok: false, chars: t.length, error: `Too short — ${t.length} characters (minimum ${MIN_TRANSCRIPT_CHARS})` };
-  }
+  if (t.length < MIN_TRANSCRIPT_CHARS) return { ok: false, chars: t.length, error: 'Too short' };
   return { ok: true, chars: t.length, error: null };
 }
 
-export interface Actor { uid: string | null; pid: string | null; }
+export interface Actor { uid: string | null; pid: string | null; name: string | null; }
 
 /**
- * The atc_se_transcript document for one episode. Timestamps are passed in (serverTimestamp
- * sentinels at the call site) so this stays pure. `savedat`/`savedby` are written only on
- * the FIRST save, so a replace keeps who created it.
+ * Transcript fields merged into the episode doc. `savedat`/`savedby` only on the FIRST save,
+ * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
  */
-export function transcriptPayload(row: EpisodeRow, text: string, gapDays: number, actor: Actor, now: unknown, isNew: boolean): Record<string, unknown> {
+export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean): Record<string, unknown> {
   const t = text.trim();
   const p: Record<string, unknown> = {
-    anchoratcid: row.key,
-    atcids: row.atcIds,
-    profileid: row.profileid,
-    participantname: row.participantName,
-    class: row.cls,
-    rxstart: new Date(row.rxStart),
-    rxend: new Date(row.rxEnd),
-    formids: row.group ? [...new Set(row.group.forms.map((f) => f.formid))] : [],
-    formgroupqueueid: row.queueId || null,
-    authorids: row.specialistIds,
-    episodegapdays: gapDays,
-    transcript_text: t,
-    chars: t.length,
-    source: 'paste',
-    updatedby: actor,
-    updatedat: now,
+    transcript_text: t, chars: t.length, source: 'paste', updatedby: actor, updatedat: now,
   };
-  if (isNew) { p['savedby'] = actor; p['savedat'] = now; }
+  if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
 }
