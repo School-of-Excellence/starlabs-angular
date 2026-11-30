@@ -1,0 +1,70 @@
+# 2026-11-26 → 11-30 — Scope Enhancement ↔ required-author ATC map (`/scope-enhancement-atc-map`)
+
+Plan: `specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md` (approved v4 + §11 revision 2026-11-30).
+Branch `feature/scope-enhancement-atc-map` (from `origin/development`). Commits `46c3ac0e`, `a0780e9f`, `6ffa6b57`.
+Not pushed. Reference project: `~/a_and_h_office_projects/map-scope-enhancement-to-required-atc` (not a git repo).
+
+## What it is
+A new ATC-Ops screen that lists every **episode** of ATCs written by a required author (prescribed on/before
+2026-01-31) with participant, specialist, prescription range, queue, the forms that put the person in scope
+("why picked") and whether a Scope Enhancement transcript is saved. The operator pastes a missing transcript.
+It started as a study of `/evolution-prep-participants-v2`; the operator then dropped "keep v1 working" — this is a
+new screen that only borrows UI patterns. v2 is untouched.
+
+## Why each constraint landed
+- **Episodes, not single ATCs.** One engagement's ATC is split over several `atc_alpha` docs. Operator asked how a
+  profile's multiple ATCs combine. First proposal (−90/+30 window around an anchor) was flawed: processing oldest
+  first, nothing is ever "90 d before" the anchor. Operator chose **nearest-gap chaining** ("each profile has its own
+  timeframe — group by the nearest"); default **60 d** = the reference `EPISODE_GAP_DAYS`, so totals are comparable.
+  A pairwise gap has one value, so before/after asymmetry does not apply to ATC-to-ATC grouping.
+- **No Scope Enhancement window.** The reference's −90/+30 d SE window existed only to search Dropbox; here the
+  operator pastes the transcript (operator decision).
+- **Forms shown ("why picked").** Operator asked to see the forms used to filter the person: class, form names,
+  group date, days before the episode, and a dialog with each form's Q&A (label/video/audio/empty dropped, dates
+  YYYY-MM-DD — the reference `fetchForms` rule).
+- **Precomputed, one collection (§11).** The first build ran the whole pipeline in the browser (all qualifying
+  `formsByClient` + ~2,000 per-profile `atc_alpha` queries, full docs — the web SDK cannot project fields). Operator:
+  "it's past data, every time it fetches the same documents". Now `export_episodes.js` (reference project, read-only,
+  pass-env) runs the rules once; the screen imports the JSON into **one** collection,
+  `firestore-atc/atc_se_transcript/{anchorAtcId}`, which holds the episode metadata **and** the pasted transcript in the
+  same doc (operator: "only one collection; everything else local"). Load = 1 classify read + 1 query.
+- **Re-import never clobbers a transcript:** the import writes metadata fields only (`setDoc` merge).
+- **Author list in `classify/requiredatcauthors`** (operator requirement), shown on screen. Seeded through an in-app
+  "Set up author list" dialog under the operator's login, not a script: the reference service account is read-only
+  (Datastore Viewer), and `requiredauthorlist.json` identifies real people so it must never be committed.
+- **Literal `sem-` test ids** everywhere so the deferred testing phase needs no markup change.
+
+## Verified
+- `ng build --configuration development` exit 0 (needs `NODE_OPTIONS=--max-old-space-size=8192`; the default heap
+  is OOM-killed, exit 137). No warnings from the new files.
+- Emulator walkthroughs (fake `demo-sem` project, synthetic data, Playwright + system Chrome; harness in `/tmp/sem-emu`,
+  not in the repo). v1 pipeline: 11 screenshots, every planned feature correct incl. negative controls. v2
+  (one collection): import preview (malformed entry skipped) → table → view forms → paste (<200 rejected) → save →
+  **re-import + reload keeps the transcript** → filters. Stored doc matched the approved shape.
+- Real login needs a phone OTP — emulator runs inject an auth-emulator session into IndexedDB instead.
+
+## Surprises
+- `authGuard` also requires a `dashboard` route-config entry per route; a new route without one shows
+  "No roles configured — contact admin". **The operator must add `/scope-enhancement-atc-map` in route config.**
+- The base real export (2026-11-30 09:30) gave **96 / 126 / 92 = 314**, not the reference's 96 / 134 / 95 = 325
+  (`build_matches.js`, 2026-11-26). Same rules, so the gap is unexplained — data changed since, or a difference
+  between the two scripts. Not investigated yet.
+- `self_atc` skips are 0 in every run, and `unclassified` is ~644 — the skipped list is large.
+- `pkill -f`/`pgrep -f` patterns matched the agent's own shell twice (exit 144); kill by port/pid instead.
+
+## Operator changes after the build (export script, reference project)
+`export_episodes.js` gained env options: `PRODUCTS` (e.g. `LFL`), `ANY_AUTHOR=1` (drop the required-author filter),
+`GROUP_DATE` (`earliest` | `latest_before_rx`), `OUT`. Exports on disk (meta only checked):
+`episodes_export.json` 314 · `_latest` 366 · `_latest_before_rx` 378 · `_lfl` 21 · `_lfl_latest_before_rx` 21.
+The screen's rules strip still says "product uP!/LYL/B!G · required authors" — it does not know which variant was
+imported.
+
+## Pending
+1. Explain 314 vs 325 before importing; choose which export file is the one to import.
+2. Operator: add the route-config entry; run the screen, set up the author list, import, paste one transcript
+   (also proves the prod `firestore-atc` rules allow writes to `atc_se_transcript`).
+3. Open question: drop `skipped[]` from the export (screen never reads it; kept only for count checks).
+4. Rules strip should reflect the imported variant (products / any-author / group date) — e.g. store the export
+   `meta` on import or show it from the file.
+5. Testing suite (operator: last): unit spec for the pure module + export rules, emulator e2e (needs approval as a
+   4th ATC screen in the hub `atc` suite; e2e repo not on this machine).
