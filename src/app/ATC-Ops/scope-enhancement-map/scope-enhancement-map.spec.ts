@@ -6,7 +6,7 @@ import {
   docToRow, episodeMetadata, EpisodeRow, ExportEpisode, ExportMeta, filterRows, EMPTY_FILTER, isoDay, lastRxDay,
   parseExport, readSource, renderFormQA, sourceFromMeta, sourceSummaries, specialistOptions, tileCounts,
   transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS, checkVideoLink,
-  safeErrorMessage, UNKNOWN_SPECIALIST,
+  safeErrorMessage, UNKNOWN_SPECIALIST, unresolvedAuthorIds, productOptions, SET_LABEL,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -144,6 +144,32 @@ describe('scope-enhancement-map (pure)', () => {
       expect(rowOf(ep('A', { authorIds: ['a9'], authorNames: [] })).specialistNames).toEqual([UNKNOWN_SPECIALIST]);
     });
 
+    it('a stored name equal to the id (LFL export fallback) is treated as missing', () => {
+      const e = ep('A', { authorIds: ['Zx9Zx9Zx9Zx9Zx9Zx9Zx'], authorNames: ['Zx9Zx9Zx9Zx9Zx9Zx9Zx'] });
+      expect(rowOf(e).specialistNames).toEqual([UNKNOWN_SPECIALIST]);
+    });
+
+    it('unresolvedAuthorIds lists ONLY authors without a real stored name, de-duplicated', () => {
+      const docs = [
+        { authorids: ['a1', 'z1'], authornames: ['alice', 'z1'] },
+        { authorids: ['z1', 'z2'], authornames: ['z1', ''] },
+        { authorids: ['a2'], authornames: ['bob'] },
+      ];
+      expect(unresolvedAuthorIds(docs)).toEqual(['z1', 'z2']);
+      expect(unresolvedAuthorIds([{}])).toEqual([]);
+    });
+
+    it('profile_data names fill only the missing ones; stored names win', () => {
+      const resolved = new Map([['z1', 'zed from profile'], ['a1', 'should not be used']]);
+      const d: any = episodeMetadata(ep('A', { authorIds: ['a1', 'z1', 'z9'], authorNames: ['alice author', 'z1', 'z9'] }),
+        sourceFromMeta(meta()), null);
+      expect(docToRow('A', d, resolved)!.specialistNames).toEqual(['Alice Author', 'Zed From Profile', UNKNOWN_SPECIALIST]);
+    });
+
+    it('UI labels never say "core"', () => {
+      expect(Object.values(SET_LABEL).some((l) => /core/i.test(l))).toBeFalse();
+    });
+
     it('a missing queue name never falls back to the queue id', () => {
       const e = ep('A'); e.formGroup = { ...e.formGroup!, queueName: undefined as any };
       expect(rowOf(e).queueName).toBe('');
@@ -167,8 +193,9 @@ describe('scope-enhancement-map (pure)', () => {
     ];
 
     it('set filter scopes rows; negative control: core rows excluded from lfl', () => {
-      expect(filterRows(rows, { ...EMPTY_FILTER, set: 'lfl' }).map((r) => r.key)).toEqual(['C']);
-      expect(filterRows(rows, { ...EMPTY_FILTER, set: 'core' }).map((r) => r.key)).toEqual(['A', 'B']);
+      expect(filterRows(rows, { ...EMPTY_FILTER, product: 'LFL' }).map((r) => r.key)).toEqual(['C']);
+      expect(filterRows(rows, { ...EMPTY_FILTER, product: 'uP!' }).map((r) => r.key)).toEqual(['A', 'B']);
+      expect(productOptions(rows)).toEqual(['LFL', 'uP!']);
     });
 
     it('specialist, class, transcript and search filters', () => {

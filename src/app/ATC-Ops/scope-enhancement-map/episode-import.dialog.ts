@@ -8,7 +8,7 @@ import { CLASS_LABEL, CLASSES, EpisodeSet, GROUP_DATE_LABEL, lastRxDay, ParsedIm
 
 /**
  * Pick one of the reference project's data/episodes_export_*.json files, preview what will be
- * imported and into which set (Core / LFL, from meta.products), return the parsed file. The
+ * imported and for which products (from meta.products), return the parsed file. The
  * component does the batched write. `episodes` are imported with `meta` copied onto each doc as
  * `source`; `skipped` stays in the local file. The file identifies real people: it is read
  * in the browser and written to Firestore, never committed.
@@ -21,7 +21,7 @@ import { CLASS_LABEL, CLASSES, EpisodeSet, GROUP_DATE_LABEL, lastRxDay, ParsedIm
     <h2 mat-dialog-title>Import episodes</h2>
     <mat-dialog-content>
       <p class="hint">
-        Choose <code>data/episodes_export_latest_before_rx.json</code> (Core) or
+        Choose <code>data/episodes_export_latest_before_rx.json</code> (uP! / LYL) or
         <code>data/episodes_export_lfl_latest_before_rx.json</code> (LFL) from the reference project
         (<code>pass-env projects/atc-finetunning -- node scripts/export_episodes.js</code>).
         Each episode is written to <code>firestore-atc/atc_se_transcript/&#123;first ATC id&#125;</code>.
@@ -31,12 +31,12 @@ import { CLASS_LABEL, CLASSES, EpisodeSet, GROUP_DATE_LABEL, lastRxDay, ParsedIm
       <div class="err" *ngIf="parsed?.error" data-testid="sem-import-error">{{ parsed?.error }}</div>
 
       <div class="preview" *ngIf="parsed?.ok" data-testid="sem-import-preview">
-        <div><strong>{{ parsed!.episodes.length }}</strong> episodes → set
-          <strong data-testid="sem-import-set">{{ SET_LABEL[parsed!.source!.set] }}</strong>
+        <div><strong>{{ parsed!.episodes.length }}</strong> episodes ·
+          <strong data-testid="sem-import-set">{{ parsed!.source!.products.join(' / ') }}</strong>
           <span class="sub">· built {{ parsed!.source!.builtat.slice(0, 10) }}</span>
         </div>
         <div class="sub">
-          {{ parsed!.source!.products.join(' / ') }} · {{ parsed!.source!.anyauthor ? 'any author' : 'required authors only' }}
+          {{ parsed!.source!.anyauthor ? 'any author' : 'required authors only' }}
           · on or before {{ lastRxDay(parsed!.source!.rxbefore) }}
           · {{ GROUP_DATE_LABEL[parsed!.source!.groupdate] || parsed!.source!.groupdate }}
         </div>
@@ -45,7 +45,7 @@ import { CLASS_LABEL, CLASSES, EpisodeSet, GROUP_DATE_LABEL, lastRxDay, ParsedIm
         </div>
         <div class="sub" *ngIf="parsed!.invalid">{{ parsed!.invalid }} malformed entries will be skipped.</div>
         <div class="warn" *ngIf="d.existing(parsed!.source!.set)">
-          {{ d.existing(parsed!.source!.set) }} {{ SET_LABEL[parsed!.source!.set] }} episodes already exist —
+          {{ d.existing(parsed!.source!.set) }} {{ parsed!.source!.products.join(' / ') }} episodes already exist —
           matching ones are updated (metadata only; transcripts kept).
         </div>
       </div>

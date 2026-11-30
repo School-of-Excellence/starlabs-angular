@@ -92,7 +92,8 @@ export interface ExportFile {
 
 export type EpisodeSet = 'core' | 'lfl';
 export const SETS: EpisodeSet[] = ['core', 'lfl'];
-export const SET_LABEL: Record<EpisodeSet, string> = { core: 'Core', lfl: 'LFL' };
+/** Internal grouping only — the UI always names the products, never "core". */
+export const SET_LABEL: Record<EpisodeSet, string> = { core: 'uP! / LYL', lfl: 'LFL' };
 
 /** The export's rules, stored on every episode doc as `source` (lowercase Firestore keys). */
 export interface EpisodeSource {
@@ -266,12 +267,39 @@ export function formSummary(formIds: string[], formNames: string[]): string {
 export const UNKNOWN_SPECIALIST = 'Unknown specialist';
 export const UNNAMED_PARTICIPANT = 'Unnamed participant';
 
-/** Specialist names as stored at import (title-cased); never the id when a name is missing. */
-export function specialistNames(ids: string[], stored: string[]): string[] {
-  return ids.map((_id, i) => { const n = String(stored[i] ?? '').trim(); return n ? titleCase(n) : UNKNOWN_SPECIALIST; });
+/** A stored author name that is not a real name: empty, or the export's id fallback (name === id). */
+export function isMissingName(id: string, name: unknown): boolean {
+  const n = typeof name === 'string' ? name.trim() : '';
+  return !n || n === id;
 }
 
-export function docToRow(id: string, d: any): EpisodeRow | null {
+/**
+ * Author ids whose stored name is missing (the LFL export stored the id as the name for authors
+ * outside the required list). Only these are looked up in profile_data — nothing else is queried.
+ */
+export function unresolvedAuthorIds(docs: any[]): string[] {
+  const out = new Set<string>();
+  for (const d of docs) {
+    const ids: string[] = Array.isArray(d?.authorids) ? d.authorids : [];
+    const names: unknown[] = Array.isArray(d?.authornames) ? d.authornames : [];
+    ids.forEach((id, i) => { if (typeof id === 'string' && id && isMissingName(id, names[i])) out.add(id); });
+  }
+  return [...out];
+}
+
+/**
+ * Specialist names: the stored name, else the name looked up in profile_data (`resolved`),
+ * else "Unknown specialist" — never the id.
+ */
+export function specialistNames(ids: string[], stored: unknown[], resolved?: Map<string, string>): string[] {
+  return ids.map((id, i) => {
+    if (!isMissingName(id, stored[i])) return titleCase(String(stored[i]).trim());
+    const r = resolved?.get(id)?.trim();
+    return r ? titleCase(r) : UNKNOWN_SPECIALIST;
+  });
+}
+
+export function docToRow(id: string, d: any, resolved?: Map<string, string>): EpisodeRow | null {
   if (!d || !CLASSES.includes(d.class)) return null;
   const fg = d.formgroup ?? null;
   const text = typeof d.transcript_text === 'string' ? d.transcript_text : '';
@@ -291,7 +319,7 @@ export function docToRow(id: string, d: any): EpisodeRow | null {
     rxStart: toMs(d.rxstart) ?? 0,
     rxEnd: toMs(d.rxend) ?? toMs(d.rxstart) ?? 0,
     specialistIds: ids,
-    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : []),
+    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : [], resolved),
     queueId: String(fg?.queueid ?? ''),
     queueName: String(fg?.queuename ?? ''),
     formDate: toMs(fg?.date),
@@ -338,7 +366,7 @@ export function renderFormQA(formarray: any[] | undefined): Array<{ q: string; a
 // ── filters + tiles ───────────────────────────────────────────────────────────────────────
 
 export interface RowFilter {
-  set: '' | EpisodeSet;
+  product: string;             // '' = all
   search: string;
   specialist: string;          // author id or ''
   cls: string;                 // EpisodeClass or ''
@@ -346,12 +374,12 @@ export interface RowFilter {
   transcript: '' | 'yes' | 'no';
   video: '' | 'yes' | 'no';
 }
-export const EMPTY_FILTER: RowFilter = { set: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
+export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
   const term = f.search.trim().toLowerCase();
   return rows.filter((r) => {
-    if (f.set && r.set !== f.set) return false;
+    if (f.product && r.product !== f.product) return false;
     if (f.specialist && !r.specialistIds.includes(f.specialist)) return false;
     if (f.cls && r.cls !== f.cls) return false;
     if (f.queue && r.queueId !== f.queue) return false;
@@ -381,6 +409,11 @@ export function tileCounts(rows: EpisodeRow[]): Tiles {
     first_cycle: c('first_cycle'), second_cycle: c('second_cycle'), standalone_preatc: c('standalone_preatc'),
     withTranscript: withT, withoutTranscript: rows.length - withT,
   };
+}
+
+/** Products present in the rows, sorted (the Product filter). */
+export function productOptions(rows: EpisodeRow[]): string[] {
+  return [...new Set(rows.map((r) => r.product).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
 
 /** Specialists present in the rows (both sets), id → stored name, sorted by name. */

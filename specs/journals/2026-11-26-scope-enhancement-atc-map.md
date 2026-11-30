@@ -167,3 +167,16 @@ The transcript dialog gained an optional **Dropbox video link** field with a liv
   and the rules strip keep Core/LFL.
 - Verified: unit 35/35; emulator `shots5.js` 7/7: DOM text, title/aria/tooltip attributes, all three dialogs, the
   snackbar and every console message scanned for the synthetic ids → none.
+
+### Specialist names from profile_data; "Core" removed (operator request, 2026-11-30)
+- **Cause of ids in the Specialist column:** for authors outside `requiredauthorlist.json`, the export uses
+  `AUTHOR_NAME[id] || e.name || e.id`. All 12 LFL authors got the **id** as their name (the core file's 8 authors have
+  real names). The screen title-cased those ids.
+- **Fix:** `isMissingName` (empty, or name === id) → `unresolvedAuthorIds()` → the screen queries `profile_data` with
+  `documentId() in [...]` (30 per query) for **only those ids**. In prod that's 12 ids, 1 query. Names are held in memory only,
+  never written back. Stored real names win. If the lookup fails, the screen shows "Unknown specialist", never the id.
+  Read-only prod check first: 12/12 ids exist in `profile_data` with a `name`.
+- **"Core" removed from the UI:** the Set filter became a **Product** filter (uP!/LYL/B!G/LFL from the rows), and tiles follow it.
+  The rules strip, subtitle, import dialog and snackbar name the products (`uP! / LYL`). `set` stays an internal key only.
+- Verified: unit 39/39; emulator `shots6.js` 9/9 (the LFL author stored with an id as name shows as the profile_data name;
+  no "Core" or id on the page, in the specialist options or in the console).

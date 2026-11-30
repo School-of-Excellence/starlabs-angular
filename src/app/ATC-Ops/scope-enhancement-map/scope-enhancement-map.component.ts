@@ -3,7 +3,7 @@ import { Component, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
 import {
-  collection, doc, Firestore, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch,
+  collection, doc, documentId, Firestore, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch,
 } from '@angular/fire/firestore';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -22,7 +22,7 @@ import { AuthguardService } from '../../authguard.service';
 import { AtcFirebaseService } from '../atc-firebase.service';
 import {
   Actor, BATCH_LIMIT, CLASS_LABEL, CLASSES, COLLECTION, docToRow, EMPTY_FILTER, EpisodeClass, EpisodeRow,
-  episodeMetadata, EpisodeSet, filterRows, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
+  episodeMetadata, EpisodeSet, filterRows, productOptions, unresolvedAuthorIds, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
   safeErrorMessage, UNNAMED_PARTICIPANT,
   SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount, VideoLinkCheck,
 } from './scope-enhancement-map';
@@ -37,8 +37,8 @@ import { EpisodeImportDialog } from './episode-import.dialog';
  * (written once by the Import button from the reference project's episodes_export.json) — and
  * lets the operator paste the episode's Scope Enhancement transcript into the SAME doc.
  *
- * Two exports share the collection (§12): set `core` (uP!/LYL, required authors) and set `lfl`
- * (any author). Each doc's `source` map carries its export's rules for the rules strip.
+ * Two exports share the collection (§12): uP!/LYL (required authors) and LFL (any author).
+ * Specialist names missing from the export are looked up in profile_data — only those ids. Each doc's `source` map carries its export's rules for the rules strip.
  *
  * Load = 1 query. Writes happen only on explicit operator actions: import, transcript save.
  *
@@ -64,7 +64,6 @@ export class ScopeEnhancementMapComponent implements OnInit {
   readonly classOptions = CLASSES;
   readonly SET_LABEL = SET_LABEL;
   readonly UNNAMED_PARTICIPANT = UNNAMED_PARTICIPANT;
-  readonly setOptions = SETS;
   readonly GROUP_DATE_LABEL = GROUP_DATE_LABEL;
   readonly isoDay = isoDay;
   readonly lastRxDay = lastRxDay;
@@ -84,6 +83,9 @@ export class ScopeEnhancementMapComponent implements OnInit {
   displayedColumns = ['participant', 'specialist', 'prescription', 'queue', 'forms', 'transcript', 'action'];
   queueOptions: Array<{ id: string; name: string }> = [];
   specialistOpts: Array<{ id: string; name: string }> = [];
+  productOpts: string[] = [];
+  /** author id → name from profile_data, only for authors whose stored name is missing (memory only). */
+  private resolvedNames = new Map<string, string>();
   sources: SourceSummary[] = [];
   untagged = 0;
 
@@ -125,6 +127,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
     try {
       const snap = await getDocs(collection(this.atcSvc.atcDb, COLLECTION));
       this.docs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      await this.resolveMissingNames();
       this.rebuildRows();
       this.loaded = true;
     } catch (e: any) {
@@ -135,16 +138,33 @@ export class ScopeEnhancementMapComponent implements OnInit {
     }
   }
 
+  /**
+   * profile_data names for ONLY the authors whose stored name is missing (the LFL export stored
+   * the id). Batched `documentId() in [...]` queries, 30 ids each; failures leave "Unknown specialist".
+   */
+  private async resolveMissingNames(): Promise<void> {
+    const ids = unresolvedAuthorIds(this.docs.map((d) => d.data)).filter((id) => !this.resolvedNames.has(id));
+    for (let i = 0; i < ids.length; i += 30) {
+      try {
+        const s = await getDocs(query(collection(this.firestore, 'profile_data'), where(documentId(), 'in', ids.slice(i, i + 30))));
+        s.docs.forEach((p) => { const n = (p.data() as any)?.name; if (typeof n === 'string' && n.trim()) this.resolvedNames.set(p.id, n.trim()); });
+      } catch (e) {
+        console.error('specialist name lookup failed:', safeErrorMessage(e));
+      }
+    }
+  }
+
   /** Docs → rows, then the options and rules strip derived from them. */
   private rebuildRows(): void {
     this.rows = this.docs
-      .map((d) => docToRow(d.id, d.data))
+      .map((d) => docToRow(d.id, d.data, this.resolvedNames))
       .filter((r): r is EpisodeRow => !!r)
       .sort((a, b) => a.rxStart - b.rxStart);
     const qs = new Map<string, string>();
     this.rows.forEach((r) => r.queueId && qs.set(r.queueId, r.queueName || 'Unnamed queue'));
     this.queueOptions = [...qs].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
     this.specialistOpts = specialistOptions(this.rows);
+    this.productOpts = productOptions(this.rows);
     this.sources = sourceSummaries(this.rows);
     this.untagged = untaggedCount(this.rows);
     this.applyView();
@@ -175,7 +195,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
         await batch.commit();
         this.importProgress = Math.min(i + BATCH_LIMIT, parsed.episodes.length);
       }
-      this.snackbar.open(`Imported ${parsed.episodes.length} ${SET_LABEL[parsed.source!.set]} episodes`, 'Close', { duration: 4000 });
+      this.snackbar.open(`Imported ${parsed.episodes.length} ${parsed.source!.products.join(' / ')} episodes`, 'Close', { duration: 4000 });
       await this.load();
     } catch (e: any) {
       const msg = safeErrorMessage(e);
@@ -188,18 +208,18 @@ export class ScopeEnhancementMapComponent implements OnInit {
 
   // ── view ───────────────────────────────────────────────────────────────────────────────────
 
-  /** Tiles follow the Set filter only (so they read as that set's totals); the table follows every filter. */
+  /** Tiles follow the Product filter only (so they read as that product's totals); the table follows every filter. */
   applyView(): void {
-    this.tiles = tileCounts(this.filter.set ? this.rows.filter((r) => r.set === this.filter.set) : this.rows);
+    this.tiles = tileCounts(this.filter.product ? this.rows.filter((r) => r.product === this.filter.product) : this.rows);
     this.dataSource.data = filterRows(this.rows, this.filter);
     this.dataSource.paginator?.firstPage();
   }
 
-  /** Tile clicks keep the chosen set; "episodes" clears everything but the set. */
-  clearFilters(): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set }; this.applyView(); }
+  /** Tile clicks keep the chosen product; "episodes" clears everything but the product. */
+  clearFilters(): void { this.filter = { ...EMPTY_FILTER, product: this.filter.product }; this.applyView(); }
   resetAll(): void { this.filter = { ...EMPTY_FILTER }; this.applyView(); }
-  focusClass(cls: EpisodeClass): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set, cls }; this.applyView(); }
-  focusTranscript(t: 'yes' | 'no'): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set, transcript: t }; this.applyView(); }
+  focusClass(cls: EpisodeClass): void { this.filter = { ...EMPTY_FILTER, product: this.filter.product, cls }; this.applyView(); }
+  focusTranscript(t: 'yes' | 'no'): void { this.filter = { ...EMPTY_FILTER, product: this.filter.product, transcript: t }; this.applyView(); }
 
   prescriptionLabel(r: EpisodeRow): string {
     return isoDay(r.rxStart) === isoDay(r.rxEnd) ? isoDay(r.rxStart) : `${isoDay(r.rxStart)} → ${isoDay(r.rxEnd)}`;

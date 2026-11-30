@@ -7,7 +7,7 @@
       <div>
         <h2 class="page-title">Scope Enhancement ↔ ATC map</h2>
         <p class="page-subtitle">
-          Episodes of ATCs (Core: required authors · LFL: any author), the forms that put each participant
+          Episodes of ATCs (uP! / LYL: required authors · LFL: any author), the forms that put each participant
           in scope, and the Scope Enhancement transcript mapped to each episode.
         </p>
       </div>
@@ -28,7 +28,6 @@
     <ng-container *ngFor="let s of sources">
       <div class="rules-line">
         <mat-icon>rule</mat-icon>
-        <span class="set-chip" [ngClass]="'set-' + s.set">{{ SET_LABEL[s.set] }}</span>
         <span><strong>{{ s.source.products.join(' / ') }}</strong></span>
         <span class="dot">·</span>
         <span>{{ s.source.anyauthor ? 'any author' : 'required authors only' }}</span>
@@ -65,7 +64,7 @@
 
     <!-- Tiles -->
     <div class="tiles">
-      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes of the selected set — other filters cleared">
+      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes of the selected product — other filters cleared">
         <span class="tnum">{{ tiles.episodes }}</span><span class="tlabel">episodes</span>
       </div>
       <div data-testid="sem-tile-first" class="tile clickable c-first" (click)="focusClass('first_cycle')"
@@ -93,10 +92,10 @@
     <!-- Filters -->
     <div class="filter-bar mat-elevation-z1">
       <mat-form-field appearance="outline" class="filter-field set-field">
-        <mat-label>Set</mat-label>
-        <mat-select data-testid="sem-filter-set" [(ngModel)]="filter.set" (ngModelChange)="applyView()">
+        <mat-label>Product</mat-label>
+        <mat-select data-testid="sem-filter-product" [(ngModel)]="filter.product" (ngModelChange)="applyView()">
           <mat-option value="">All</mat-option>
-          <mat-option *ngFor="let s of setOptions" [value]="s">{{ SET_LABEL[s] }}</mat-option>
+          <mat-option *ngFor="let p of productOpts" [value]="p">{{ p }}</mat-option>
         </mat-select>
       </mat-form-field>
 
@@ -253,7 +252,7 @@
 
   <div class="empty-hint" *ngIf="loaded && !loading && !importing && !rows.length" data-testid="sem-empty">
     <mat-icon>upload_file</mat-icon>
-    <p>No episodes yet. <strong>Import episodes</strong> — once with <code>episodes_export_latest_before_rx.json</code> (Core)
+    <p>No episodes yet. <strong>Import episodes</strong> — once with <code>episodes_export_latest_before_rx.json</code> (uP! / LYL)
        and once with <code>episodes_export_lfl_latest_before_rx.json</code> (LFL), from the reference project's <code>data/</code>.</p>
   </div>
 </div>
