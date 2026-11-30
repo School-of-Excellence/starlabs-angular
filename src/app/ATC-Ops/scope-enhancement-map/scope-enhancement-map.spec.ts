@@ -7,6 +7,7 @@ import {
   parseExport, readSource, renderFormQA, sourceFromMeta, sourceSummaries, specialistOptions, tileCounts,
   transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS, checkVideoLink,
   safeErrorMessage, UNKNOWN_SPECIALIST, unresolvedAuthorIds, productOptions, SET_LABEL,
+  transcriptRemovalFields, TRANSCRIPT_FIELDS,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -324,6 +325,30 @@ describe('scope-enhancement-map (pure)', () => {
       expect(without.hasVideo).toBeFalse();
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'yes' }).map((r) => r.key)).toEqual(['V']);
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'no' }).map((r) => r.key)).toEqual(['W']);
+    });
+  });
+
+  describe('transcriptRemovalFields', () => {
+    it('deletes every field a save writes (incl. video) and records who removed it', () => {
+      const actor = { uid: 'u', pid: 'p', name: 'n' };
+      const DEL = { del: true };
+      const saved = transcriptFields('x'.repeat(250), actor, 'T', true, checkVideoLink('https://www.dropbox.com/s/a/b.mp4'));
+      const removed = transcriptRemovalFields(actor, 'T2', DEL);
+      Object.keys(saved).filter((k) => k !== 'updatedby' && k !== 'updatedat')
+        .forEach((k) => expect(removed[k]).withContext(k).toBe(DEL));
+      expect(removed['removedby']).toEqual(actor);
+      expect(removed['removedat']).toBe('T2');
+      // episode metadata is never touched
+      ['class', 'atcids', 'source', 'formgroup', 'participantname'].forEach((k) => expect(k in removed).toBeFalse());
+      expect(TRANSCRIPT_FIELDS.length).toBe(8);
+    });
+
+    it('after removal the row reads as "no transcript, no video"', () => {
+      const d: any = { ...episodeMetadata(ep('A'), sourceFromMeta(meta()), null), transcript_text: 'x'.repeat(250), video_url: 'u' };
+      TRANSCRIPT_FIELDS.forEach((k) => delete d[k]);
+      const r = docToRow('A', d)!;
+      expect(r.hasTranscript).toBeFalse();
+      expect(r.hasVideo).toBeFalse();
     });
   });
 

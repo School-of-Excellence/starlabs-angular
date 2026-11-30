@@ -28,6 +28,8 @@ export interface SeTranscriptData {
   load: () => Promise<SeTranscriptDoc | null>;
   /** Merges the transcript (+ checked video link, or null) into the episode's own doc. */
   save: (text: string, video: VideoLinkCheck | null) => Promise<void>;
+  /** Clears the saved transcript + video link from the episode doc (episode itself stays). */
+  remove: () => Promise<void>;
 }
 
 /** Paste / view / edit the Scope Enhancement transcript + its Dropbox video link for one episode. */
@@ -95,6 +97,10 @@ export interface SeTranscriptData {
       <button data-testid="sem-tx-cancel" mat-button mat-dialog-close [disabled]="saving">
         {{ editing ? 'Cancel' : 'Close' }}
       </button>
+      <button data-testid="sem-tx-remove" mat-stroked-button color="warn" *ngIf="existing" class="remove-btn"
+              [disabled]="saving" (click)="remove()">
+        <mat-icon>delete_outline</mat-icon> Remove
+      </button>
       <button data-testid="sem-tx-replace" mat-stroked-button *ngIf="existing && !editing" (click)="startEdit()">
         <mat-icon>edit</mat-icon> Edit
       </button>
@@ -123,6 +129,7 @@ export interface SeTranscriptData {
       padding: 10px 12px; max-height: 50vh; overflow: auto; margin-top: 6px;
     }
     .err { color: #c62828; margin-top: 8px; }
+    .remove-btn { margin-right: auto; }
     .lbl { display: block; font-size: 12px; font-weight: 600; color: #48505f; margin: 10px 0 4px; }
     .video-input {
       width: 100%; box-sizing: border-box; font-size: 13px; padding: 8px 10px;
@@ -174,6 +181,24 @@ export class SeTranscriptDialog implements OnInit {
     this.text = this.existing?.text ?? '';
     this.video = this.existing?.videoShared ?? '';
     this.editing = true;
+  }
+
+  /** Clear a wrongly saved transcript (and its video link) after confirmation. */
+  async remove(): Promise<void> {
+    if (!this.existing || this.saving) return;
+    if (!confirm('Remove the saved transcript and video link for this episode? The episode stays; you can paste again later.')) return;
+    this.saving = true;
+    this.saveError = null;
+    try {
+      await this.d.remove();
+      this.ref.close(true);
+    } catch (e: any) {
+      const msg = safeErrorMessage(e);
+      console.error('transcript remove failed:', msg);
+      this.saveError = `Remove failed: ${msg}`;
+    } finally {
+      this.saving = false;
+    }
   }
 
   async save(): Promise<void> {

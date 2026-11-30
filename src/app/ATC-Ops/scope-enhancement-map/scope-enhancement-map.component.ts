@@ -3,7 +3,7 @@ import { Component, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Auth } from '@angular/fire/auth';
 import {
-  collection, doc, documentId, Firestore, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch,
+  collection, deleteField, doc, documentId, Firestore, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch,
 } from '@angular/fire/firestore';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -24,7 +24,7 @@ import {
   Actor, BATCH_LIMIT, CLASS_LABEL, CLASSES, COLLECTION, docToRow, EMPTY_FILTER, EpisodeClass, EpisodeRow,
   episodeMetadata, EpisodeSet, filterRows, productOptions, unresolvedAuthorIds, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
   safeErrorMessage, UNNAMED_PARTICIPANT,
-  SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount, VideoLinkCheck,
+  SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, TRANSCRIPT_FIELDS, transcriptRemovalFields, untaggedCount, VideoLinkCheck,
 } from './scope-enhancement-map';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
@@ -258,6 +258,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
         };
       },
       save: (text, video) => this.saveTranscript(r, text, video),
+      remove: () => this.removeTranscript(r),
     };
     this.dialog.open(SeTranscriptDialog, { data, width: '760px', maxHeight: '90vh', autoFocus: false });
   }
@@ -270,6 +271,20 @@ export class ScopeEnhancementMapComponent implements OnInit {
     if (d) d.data = { ...d.data, ...fields, updatedat: Date.now() };
     this.rebuildRows();
     this.snackbar.open(`Transcript saved for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
+  }
+
+  /** Clear the transcript + video link from the episode doc, then update the row in place. */
+  private async removeTranscript(r: EpisodeRow): Promise<void> {
+    const fields = transcriptRemovalFields(await this.getActor(), serverTimestamp(), deleteField());
+    await setDoc(doc(this.atcSvc.atcDb, COLLECTION, r.key), fields, { merge: true });
+    const d = this.docs.find((x) => x.id === r.key);
+    if (d) {
+      const next = { ...d.data };
+      TRANSCRIPT_FIELDS.forEach((k) => delete next[k]);
+      d.data = { ...next, updatedat: Date.now() };
+    }
+    this.rebuildRows();
+    this.snackbar.open(`Transcript removed for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
   }
 
   private async getActor(): Promise<Actor> {

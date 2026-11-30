@@ -504,6 +504,27 @@ export function checkVideoLink(raw: string): VideoLinkCheck {
   return { ok: true, directUrl: d.toString(), sharedUrl: t, fileName, error: null };
 }
 
+/** Every field a transcript save writes — removed together by "Remove". */
+export const TRANSCRIPT_FIELDS = [
+  'transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat',
+  'video_url', 'video_url_shared', 'video_filename',
+] as const;
+
+/**
+ * Fields that clear a wrongly saved transcript (and its video link) from the episode doc. `del` is
+ * Firestore's deleteField() sentinel (passed in to keep this module SDK-free). Episode metadata is
+ * untouched; who removed it and when is kept.
+ */
+export function transcriptRemovalFields(actor: Actor, now: unknown, del: unknown): Record<string, unknown> {
+  const p: Record<string, unknown> = {};
+  TRANSCRIPT_FIELDS.forEach((k) => { p[k] = del; });
+  p['removedby'] = actor;
+  p['removedat'] = now;
+  p['updatedby'] = actor;
+  p['updatedat'] = now;
+  return p;
+}
+
 // ── errors: never surface a document id / path ───────────────────────────────────────────
 
 /**

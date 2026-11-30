@@ -180,3 +180,10 @@ The transcript dialog gained an optional **Dropbox video link** field with a liv
   The rules strip, subtitle, import dialog and snackbar name the products (`uP! / LYL`). `set` stays an internal key only.
 - Verified: unit 39/39; emulator `shots6.js` 9/9 (the LFL author stored with an id as name shows as the profile_data name;
   no "Core" or id on the page, in the specialist options or in the console).
+
+### Remove a wrongly saved transcript (operator request, 2026-11-30)
+The operator could not empty a wrong transcript: Edit + Save enforces the 200-char minimum. Added a **Remove** button
+(view and edit mode, only when something is saved, with a confirm). It deletes every field a save writes
+(`TRANSCRIPT_FIELDS`: text, chars, transcriptsource, savedby/at, video_url/_shared/_filename) with `deleteField()`.
+Episode metadata is kept, and `removedby/removedat` + `updatedby/updatedat` record who did it. The row returns to
+"missing"; a new paste counts as a first save again. Unit 41/41; emulator `shots7.js` 10/10 (doc fields checked with the admin SDK).
