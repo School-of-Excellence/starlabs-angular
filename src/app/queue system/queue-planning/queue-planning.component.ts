@@ -1582,9 +1582,10 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   }
 
   isSlotBooked(e: any): boolean {
-    return !!(e?.appointmentref || e?.bookedby)
-      || (e?.usedslot || 0) > 0
-      || (e?.participants?.length || 0) > 0;
+    if (e?.slottype === 'appointment') {
+      return !!(e?.appointmentref || e?.bookedby);
+    }
+    return (e?.usedslot || 0) > 0 || (e?.participants?.length || 0) > 0;
   }
 
   getRowSummary(row: PlanningRow) {
