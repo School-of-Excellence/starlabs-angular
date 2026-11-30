@@ -17,8 +17,10 @@
 - Tests: unit spec 24/24 (caught a title-cased-id fallback bug); emulator walkthrough 21/21 (`/tmp/sem-emu/shots3.js`).
 
 ## Pending
-1. Operator: add the route-config (`dashboard`) entry → import Core, then LFL → expect 113/173/92 + 21 → paste one
-   transcript (checks the prod rules) → spot-check View forms.
+1. Route config is done (operator). Load the collection with `map-scope-enhancement-to-required-atc/scripts/import_episodes.js`
+   (dry run by default; `--commit=<project_id>` writes). It was proven on the emulator: 399 docs = core 113/173/92 + lfl 21,
+   and a re-import keeps the transcript. It needs a service account that can **write** to `firestore-atc`; the `atc-finetunning`
+   one is read-only. Then paste one transcript and spot-check View forms.
 2. Hub `atc` e2e for this screen: needs approval as the 4th ATC screen, and the e2e repo isn't on this machine.
    It blocks the push (CLAUDE.md e2e rule).
 3. Push + PR into `development`.

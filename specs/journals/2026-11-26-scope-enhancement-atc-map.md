@@ -120,3 +120,14 @@ and 37 profiles have more than one episode.
 2. Emulator e2e in the hub `atc` suite: needs operator approval (4th ATC screen) and the e2e repo, which is not on this
    machine. CLAUDE.md requires e2e coverage before pushing.
 3. Push + PR into `development` once 2 is settled.
+
+### Import by script (operator request)
+The operator asked for a script to load the collection instead of the Import button:
+`map-scope-enhancement-to-required-atc/scripts/import_episodes.js` (reference project, not git). It mirrors the
+screen's `isValidMeta` / `isValidEpisode` / `sourceFromMeta` / `episodeMetadata`, so the two must stay in sync.
+Safety: it is a dry run by default, and a write needs `--commit=<project_id>` equal to the credential's `project_id`. Every file is
+validated before any write, and it uses merge with metadata fields only. Before and after the write it reads and compares the transcript
+counts. On the emulator with the two real exports: 399 docs (core 113/173/92, lfl 21); the guards worked (wrong project, old export);
+a transcript survived the re-import; and the doc keys are identical to what the in-app import writes.
+Not run against production: `pass` needs the operator's passphrase, and the `atc-finetunning` service account is
+read-only (Datastore Viewer). The write needs a credential with write access to `firestore-atc`.
