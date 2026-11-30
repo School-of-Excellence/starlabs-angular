@@ -68,3 +68,55 @@ imported.
    `meta` on import or show it from the file.
 5. Testing suite (operator: last): unit spec for the pure module + export rules, emulator e2e (needs approval as a
    4th ATC screen in the hub `atc` suite; e2e repo not on this machine).
+
+---
+
+## 2026-11-30 (later) — §12: two exports, one collection, no classify
+
+Commits `8b2d5d5e` (feature), `3c952752` (unit spec), `815bdd0b` (polish). Plan §12.
+
+**Input settled by the operator:** the export already ran. Two files are final:
+`episodes_export_latest_before_rx.json` (uP!/LYL, required authors, 378 = 113/173/92) and
+`episodes_export_lfl_latest_before_rx.json` (LFL, any author, 21 = all second cycle). The 314-vs-325 question is
+dropped: grouping and matching live in the export, and the screen only displays them.
+
+**Field audit (export → doc → screen):** every display field is present and non-empty in both files. There are no shared
+anchor or ATC ids, so both files fit in one collection. Benign: in 8 episodes `formDocIds` is longer than `formIds`
+(ids are de-duplicated, docs are not, i.e. the same form was submitted twice). 17 episodes have more than one author,
+and 37 profiles have more than one episode.
+
+### Why each change landed
+- **`source` map on every doc.** `meta` used to be dropped on import, so after two imports nothing could tell Core
+  rows from LFL rows, and the fixed rules strip said "required authors" for LFL, which is wrong (`anyAuthor: true`).
+  Copying `meta` per doc (8 small fields) keeps the "one collection" rule. A separate meta doc would need a second
+  read or a special case in the query.
+- **`set` derived from products** (`LFL` → `lfl`, else `core`) rather than chosen in the dialog, so the operator can't
+  import a file under the wrong set.
+- **Older exports rejected** when `meta.products` / `meta.groupDate` are missing; otherwise their set and rules would
+  be guessed.
+- **classify dropped.** None of the LFL set's 12 authors are in the required list, so a classify-based specialist filter
+  could not select them. Options now come from the stored `authorids`/`authornames`. Load = 1 query, and the one-time
+  author setup step (an operator chore) is gone.
+- **`transcriptsource`** replaces the transcript's `source:'paste'`, which would otherwise collide with the new map.
+  No real docs existed yet, so no migration is needed.
+- **IST days** (fixed +5:30, the same result in any browser TZ): 14 core rows prescribed in the UTC evening showed the
+  previous day.
+- **Tiles follow the Set filter only; tile clicks keep the set; Clear resets everything.** That way the tiles read as
+  the selected set's totals.
+
+### Verified
+- Unit spec `scope-enhancement-map.spec.ts`: **24/24** (headless Chrome, `--include` the folder). It caught a real
+  bug: a missing name fell back to a title-cased id ("A9").
+- Emulator walkthrough (`/tmp/sem-emu/shots3.js`, synthetic people, demo-sem, temp gitignored
+  `environment.emulator.ts`, since removed): **21/21 checks**. Covered: old export rejected; Core → LFL import previews;
+  rules strip has one line per set; IST day; Set filter with a negative control; LFL author in the specialist filter;
+  forms dialog shows the set + group-date rule; transcript survives an LFL re-import; zero classify reads. Stored doc
+  shape checked with the admin SDK.
+- `ng build --configuration development` exit 0.
+
+### Pending
+1. Operator: route-config (`dashboard`) entry for `/scope-enhancement-atc-map` → import Core, then LFL → expect tiles
+   113/173/92 + 21 = 399 → paste one transcript (proves prod `firestore-atc` rules) → spot-check View forms.
+2. Emulator e2e in the hub `atc` suite: needs operator approval (4th ATC screen) and the e2e repo, which is not on this
+   machine. CLAUDE.md requires e2e coverage before pushing.
+3. Push + PR into `development` once 2 is settled.
