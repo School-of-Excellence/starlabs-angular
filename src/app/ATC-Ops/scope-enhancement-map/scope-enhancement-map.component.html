@@ -7,8 +7,8 @@
       <div>
         <h2 class="page-title">Scope Enhancement ↔ ATC map</h2>
         <p class="page-subtitle">
-          Episodes of ATCs written by a required author, the forms that put each participant in scope,
-          and the Scope Enhancement transcript mapped to each episode.
+          Episodes of ATCs (Core: required authors · LFL: any author), the forms that put each participant
+          in scope, and the Scope Enhancement transcript mapped to each episode.
         </p>
       </div>
     </div>
@@ -23,49 +23,31 @@
     </div>
   </div>
 
-  <!-- Rules the export was built with -->
-  <div class="rules-bar mat-elevation-z1" data-testid="sem-rules">
-    <mat-icon>rule</mat-icon>
-    <span>prescribed on or before <strong>{{ rules.endDate }}</strong></span>
-    <span class="dot">·</span>
-    <span>ATCs ≤ <strong>{{ rules.episodeGapDays }} d</strong> apart = one episode</span>
-    <span class="dot">·</span>
-    <span>forms <strong>0–{{ rules.matchWindowDays }} d</strong> before the episode</span>
-    <span class="dot">·</span>
-    <span>status validated/empty · product uP! / LYL / B!G</span>
-    <span class="src">precomputed by export_episodes.js</span>
-  </div>
-
-  <!-- Required authors -->
-  <div class="authors-bar mat-elevation-z1">
-    <mat-spinner *ngIf="authorsLoading" diameter="18" strokeWidth="2"></mat-spinner>
-
-    <ng-container *ngIf="!authorsLoading && authors">
-      <span class="authors-title">Required authors ({{ authors.authors.length }})</span>
-      <span class="authors-src" matTooltip="classify/requiredatcauthors">from classify</span>
-      <div class="author-chips" data-testid="sem-authors">
-        <span class="author-chip" *ngFor="let a of authors.authors">
-          {{ titleCase(a.name) }}<span class="author-id" *ngIf="showAuthorIds">{{ a.id }}</span>
+  <!-- Rules each imported export was built with (from the docs' `source` map) -->
+  <div class="rules-bar mat-elevation-z1" data-testid="sem-rules" *ngIf="sources.length || untagged">
+    <ng-container *ngFor="let s of sources">
+      <div class="rules-line">
+        <mat-icon>rule</mat-icon>
+        <span class="set-chip" [ngClass]="'set-' + s.set">{{ SET_LABEL[s.set] }}</span>
+        <span><strong>{{ s.source.products.join(' / ') }}</strong></span>
+        <span class="dot">·</span>
+        <span>{{ s.source.anyauthor ? 'any author' : 'required authors only' }}</span>
+        <span class="dot">·</span>
+        <span>prescribed on or before <strong>{{ lastRxDay(s.source.rxbefore) }}</strong></span>
+        <span class="dot">·</span>
+        <span>ATCs ≤ <strong>{{ s.source.gapdays }} d</strong> apart = one episode</span>
+        <span class="dot">·</span>
+        <span>forms <strong>0–{{ s.source.windowdays }} d</strong> before ({{ GROUP_DATE_LABEL[s.source.groupdate] || s.source.groupdate }})</span>
+        <span class="dot">·</span>
+        <span><strong>{{ s.count }}</strong> episodes</span>
+        <span class="src" [matTooltip]="'export built ' + s.source.builtat">
+          built {{ s.source.builtat.slice(0, 10) }}<ng-container *ngIf="s.mixedBuilds"> · mixed builds — re-import</ng-container>
         </span>
       </div>
-      <button data-testid="sem-author-ids" mat-button class="ids-btn" (click)="showAuthorIds = !showAuthorIds">
-        <mat-icon>{{ showAuthorIds ? 'visibility_off' : 'fingerprint' }}</mat-icon>
-        {{ showAuthorIds ? 'hide ids' : 'show ids' }}
-      </button>
     </ng-container>
-
-    <div class="warn-inline" *ngIf="!authorsLoading && authorsMissing" data-testid="sem-authors-missing">
+    <div class="rules-line warn-text" *ngIf="untagged" data-testid="sem-untagged">
       <mat-icon>info_outline</mat-icon>
-      <span>The required author list is not configured yet (<code>classify/requiredatcauthors</code>).</span>
-      <button data-testid="sem-author-setup" mat-stroked-button color="primary" (click)="openAuthorSetup()">
-        Set up author list
-      </button>
-    </div>
-
-    <div class="err-inline" *ngIf="!authorsLoading && authorsError">
-      <mat-icon>error_outline</mat-icon>
-      <span>{{ authorsError }}</span>
-      <button data-testid="sem-author-retry" mat-button (click)="loadAuthors()">Retry</button>
+      <span>{{ untagged }} episodes have no export info — re-import their file.</span>
     </div>
   </div>
 
@@ -83,7 +65,7 @@
 
     <!-- Tiles -->
     <div class="tiles">
-      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes — every filter cleared">
+      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes of the selected set — other filters cleared">
         <span class="tnum">{{ tiles.episodes }}</span><span class="tlabel">episodes</span>
       </div>
       <div data-testid="sem-tile-first" class="tile clickable c-first" (click)="focusClass('first_cycle')"
@@ -110,6 +92,14 @@
 
     <!-- Filters -->
     <div class="filter-bar mat-elevation-z1">
+      <mat-form-field appearance="outline" class="filter-field set-field">
+        <mat-label>Set</mat-label>
+        <mat-select data-testid="sem-filter-set" [(ngModel)]="filter.set" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let s of setOptions" [value]="s">{{ SET_LABEL[s] }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
       <mat-form-field appearance="outline" class="search-field">
         <mat-label>Search name / profile id / ATC id</mat-label>
         <input data-testid="sem-search" matInput [(ngModel)]="filter.search" (ngModelChange)="applyView()" autocomplete="off">
@@ -120,7 +110,7 @@
         <mat-label>Specialist</mat-label>
         <mat-select data-testid="sem-filter-specialist" [(ngModel)]="filter.specialist" (ngModelChange)="applyView()">
           <mat-option value="">All</mat-option>
-          <mat-option *ngFor="let a of authors?.authors ?? []" [value]="a.id">{{ titleCase(a.name) }}</mat-option>
+          <mat-option *ngFor="let a of specialistOpts" [value]="a.id">{{ a.name }}</mat-option>
         </mat-select>
       </mat-form-field>
 
@@ -149,7 +139,7 @@
         </mat-select>
       </mat-form-field>
 
-      <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="clearFilters()">
+      <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="resetAll()">
         <mat-icon>filter_alt_off</mat-icon> Clear
       </button>
       <span class="result-count" data-testid="sem-count">
@@ -167,7 +157,9 @@
             <div class="name-cell">
               <div class="avatar">{{ (r.participantName || '?').charAt(0).toUpperCase() }}</div>
               <div class="name-info">
-                <span class="name-text" data-testid="sem-row-name">{{ r.participantName || '—' }}</span>
+                <span class="name-text" data-testid="sem-row-name">{{ r.participantName || '—' }}
+                  <span class="set-chip" data-testid="sem-row-set" [ngClass]="'set-' + r.set">{{ SET_LABEL[r.set] }}</span>
+                </span>
                 <span class="mono-sub">{{ r.profileid }}</span>
               </div>
             </div>

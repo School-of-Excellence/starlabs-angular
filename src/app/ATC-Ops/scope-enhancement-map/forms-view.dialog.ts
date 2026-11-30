@@ -5,7 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-import { BUILD_RULES, CLASS_LABEL, EpisodeRow, isoDay, renderFormQA } from './scope-enhancement-map';
+import { CLASS_LABEL, EpisodeRow, GROUP_DATE_LABEL, isoDay, renderFormQA, SET_LABEL } from './scope-enhancement-map';
 
 export interface FormDocView { formname: string; date: number | null; formarray: any[]; }
 
@@ -27,7 +27,7 @@ export interface FormsViewData {
     <h2 mat-dialog-title class="fv-title">
       <mat-icon>description</mat-icon>
       <span>{{ r.participantName || r.profileid }}</span>
-      <span class="cls">{{ CLASS_LABEL[r.cls] }}</span>
+      <span class="cls">{{ CLASS_LABEL[r.cls] }} · {{ SET_LABEL[r.set] }}</span>
     </h2>
 
     <mat-dialog-content class="fv-body">
@@ -35,7 +35,7 @@ export interface FormsViewData {
         <strong>Why:</strong> form-group in queue <strong>{{ r.queueName || r.queueId || '—' }}</strong>
         dated <strong>{{ isoDay(r.formDate) }}</strong>,
         <strong>{{ r.formGapDays }} days</strong> before the episode's first ATC ({{ isoDay(r.rxStart) }}) —
-        inside the 0–{{ windowDays }} day window. Forms: <strong>{{ r.formNames.join(' + ') || r.formSummary }}</strong>.
+        inside the 0–{{ windowDays }} day window<ng-container *ngIf="groupDateLabel"> ({{ groupDateLabel }})</ng-container>. Forms: <strong>{{ r.formNames.join(' + ') || r.formSummary }}</strong>.
       </section>
 
       <section>
@@ -94,7 +94,9 @@ export interface FormsViewData {
 })
 export class FormsViewDialog implements OnInit {
   readonly CLASS_LABEL = CLASS_LABEL;
-  readonly windowDays = BUILD_RULES.matchWindowDays;
+  readonly SET_LABEL = SET_LABEL;
+  get windowDays(): number { return this.r.source?.windowdays ?? 60; }
+  get groupDateLabel(): string { const g = this.r.source?.groupdate; return g ? (GROUP_DATE_LABEL[g] ?? g) : ''; }
   readonly isoDay = isoDay;
 
   loading = true;

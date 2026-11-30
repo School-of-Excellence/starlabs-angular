@@ -8,19 +8,19 @@
  * firestore-atc/atc_se_transcript/{anchorAtcId}, and from then on only reads it. The pasted
  * transcript is written into the SAME doc.
  *
- * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11 revision 2026-11-30)
+ * Two exports are imported into the same collection (§12): the core set (uP!/LYL, required
+ * authors) and the LFL set (any author). Each doc carries the export's rules in `source`.
+ *
+ * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12 revisions 2026-11-30)
  */
 
 // ── constants ─────────────────────────────────────────────────────────────────────────────
 
 export const COLLECTION = 'atc_se_transcript';
-export const CLASSIFY_DOC = { collection: 'classify', id: 'requiredatcauthors' } as const;
 /** Same floor as extract_transcripts.js — shorter is not a real session transcript. */
 export const MIN_TRANSCRIPT_CHARS = 200;
 /** Firestore batch cap. */
 export const BATCH_LIMIT = 500;
-/** The rules the export was built with (shown in the rules strip). */
-export const BUILD_RULES = { endDate: '2026-01-31', episodeGapDays: 60, matchWindowDays: 60 } as const;
 
 export type EpisodeClass = 'first_cycle' | 'second_cycle' | 'standalone_preatc';
 export const CLASSES: EpisodeClass[] = ['first_cycle', 'second_cycle', 'standalone_preatc'];
@@ -37,39 +37,9 @@ export const FORM_SHORT_NAME: Record<string, string> = {
   QundpMXgXlXiCJYZ7WU4: 'B!G',
 };
 
-// ── author list (classify/requiredatcauthors) ─────────────────────────────────────────────
+// ── names ─────────────────────────────────────────────────────────────────────────────────
 
-export interface RequiredAuthor { id: string; name: string; }
-export interface AuthorList { authors: RequiredAuthor[]; ids: Set<string>; nameOf: Map<string, string>; }
-
-/**
- * Accepts { authors: [{ id, name }] } (stored shape) or { "<name>": "<id>" } (the reference
- * requiredauthorlist.json). Blank ids dropped; duplicates keep the first name; sorted by name.
- */
-export function parseAuthorList(raw: any): AuthorList {
-  const out: RequiredAuthor[] = [];
-  if (raw && Array.isArray(raw.authors)) {
-    for (const a of raw.authors) {
-      const id = typeof a?.id === 'string' ? a.id.trim() : '';
-      if (id) out.push({ id, name: String(a?.name ?? id).trim() || id });
-    }
-  } else if (raw && typeof raw === 'object') {
-    for (const [name, id] of Object.entries(raw)) {
-      if (typeof id === 'string' && id.trim()) out.push({ id: id.trim(), name: name.trim() || id.trim() });
-    }
-  }
-  const nameOf = new Map<string, string>();
-  const authors: RequiredAuthor[] = [];
-  for (const a of out) {
-    if (nameOf.has(a.id)) continue;
-    nameOf.set(a.id, a.name);
-    authors.push(a);
-  }
-  authors.sort((a, b) => a.name.localeCompare(b.name));
-  return { authors, ids: new Set(nameOf.keys()), nameOf };
-}
-
-/** "harini ramachandran" → "Harini Ramachandran" (the author list keys are lowercase). */
+/** "harini ramachandran" → "Harini Ramachandran" (author names are stored lowercase). */
 export function titleCase(s: string): string {
   return (s ?? '').replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
 }
@@ -87,9 +57,12 @@ export function toMs(v: any): number | null {
   return null;
 }
 
-/** 'YYYY-MM-DD' (UTC, like the reference). */
+/** India Standard Time offset (UTC+5:30, no DST) — every participant/specialist works in IST. */
+export const IST_OFFSET_MS = 330 * 60_000;
+
+/** 'YYYY-MM-DD' as the IST calendar day (fixed offset, so the result is the same in any browser TZ). */
 export function isoDay(t: number | null | undefined): string {
-  return t === null || t === undefined ? '' : new Date(t).toISOString().slice(0, 10);
+  return t === null || t === undefined ? '' : new Date(t + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 // ── import: episodes_export.json → Firestore docs ─────────────────────────────────────────
@@ -104,16 +77,76 @@ export interface ExportEpisode {
   rxStart: string; rxEnd: string; authorIds: string[]; authorNames: string[];
   formGroup: ExportFormGroup | null;
 }
+export interface ExportMeta {
+  kind: string; version: number; builtAt: string; rxBefore: string;
+  products: string[]; anyAuthor: boolean; groupDate: string;
+  episodeGapDays: number; matchWindowDays: number; counts: Record<string, unknown>;
+}
 export interface ExportFile {
-  meta: { kind: string; version: number; builtAt: string; rxBefore: string; episodeGapDays: number; matchWindowDays: number; counts: Record<string, unknown> };
+  meta: ExportMeta;
   episodes: ExportEpisode[];
   skipped?: ExportEpisode[];
+}
+
+// ── source: which export a doc came from ─────────────────────────────────────────────────
+
+export type EpisodeSet = 'core' | 'lfl';
+export const SETS: EpisodeSet[] = ['core', 'lfl'];
+export const SET_LABEL: Record<EpisodeSet, string> = { core: 'Core', lfl: 'LFL' };
+
+/** The export's rules, stored on every episode doc as `source` (lowercase Firestore keys). */
+export interface EpisodeSource {
+  set: EpisodeSet;
+  products: string[];
+  anyauthor: boolean;
+  groupdate: string;
+  rxbefore: string;
+  gapdays: number;
+  windowdays: number;
+  builtat: string;
+}
+
+export const GROUP_DATE_LABEL: Record<string, string> = {
+  earliest: 'form-group dated by its earliest form',
+  latest: 'form-group dated by its latest form',
+  latest_before_rx: 'form-group dated by its latest form on/before the first prescription',
+};
+
+/** LFL is its own set (any author); everything else is the core required-author set. */
+export function sourceFromMeta(m: ExportMeta): EpisodeSource {
+  return {
+    set: m.products.includes('LFL') ? 'lfl' : 'core',
+    products: [...m.products],
+    anyauthor: m.anyAuthor === true,
+    groupdate: m.groupDate,
+    rxbefore: m.rxBefore,
+    gapdays: m.episodeGapDays,
+    windowdays: m.matchWindowDays,
+    builtat: m.builtAt,
+  };
+}
+
+/** Stored map → EpisodeSource, or null if the doc predates §12 / is malformed. */
+export function readSource(raw: any): EpisodeSource | null {
+  if (!raw || !SETS.includes(raw.set) || !Array.isArray(raw.products)) return null;
+  return {
+    set: raw.set, products: raw.products.map(String), anyauthor: raw.anyauthor === true,
+    groupdate: String(raw.groupdate ?? ''), rxbefore: String(raw.rxbefore ?? ''),
+    gapdays: Number(raw.gapdays ?? 0), windowdays: Number(raw.windowdays ?? 0), builtat: String(raw.builtat ?? ''),
+  };
+}
+
+/** The last day included: rxBefore is exclusive ('2026-02-01' → '2026-01-31'). */
+export function lastRxDay(rxBefore: string): string {
+  const t = Date.parse(rxBefore);
+  return isNaN(t) ? rxBefore : new Date(t - 86_400_000).toISOString().slice(0, 10);
 }
 
 export interface ParsedImport {
   ok: boolean;
   error: string | null;
-  meta: ExportFile['meta'] | null;
+  meta: ExportMeta | null;
+  source: EpisodeSource | null;
   episodes: ExportEpisode[];
   counts: Record<EpisodeClass, number>;
   invalid: number;
@@ -129,17 +162,28 @@ export function isValidEpisode(e: any): e is ExportEpisode {
     && Array.isArray(e.authorIds) && Array.isArray(e.authorNames);
 }
 
+/** meta must name its products and group-date rule — older exports did not, so their set is unknown. */
+export function isValidMeta(m: any): m is ExportMeta {
+  return !!m && m.kind === 'scope-enhancement-episodes' && Array.isArray(m.products) && m.products.length > 0
+    && m.products.every(isStr) && isStr(m.groupDate) && isStr(m.rxBefore) && isStr(m.builtAt)
+    && typeof m.episodeGapDays === 'number' && typeof m.matchWindowDays === 'number';
+}
+
 /**
- * Parse the export file text. Only `episodes` is imported; `skipped` and `meta` stay local.
- * Duplicate anchors keep the first.
+ * Parse the export file text. `episodes` is imported with `meta` copied onto each doc as
+ * `source`; `skipped` stays local. Duplicate anchors keep the first.
  */
 export function parseExport(text: string): ParsedImport {
-  const empty: ParsedImport = { ok: false, error: null, meta: null, episodes: [], counts: { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 }, invalid: 0 };
+  const empty: ParsedImport = { ok: false, error: null, meta: null, source: null, episodes: [], counts: { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 }, invalid: 0 };
   let raw: any;
   try { raw = JSON.parse(text); } catch { return { ...empty, error: 'Not valid JSON' }; }
   if (raw?.meta?.kind !== 'scope-enhancement-episodes' || !Array.isArray(raw?.episodes)) {
     return { ...empty, error: 'Not an episodes_export.json file (expected meta.kind = "scope-enhancement-episodes")' };
   }
+  if (!isValidMeta(raw.meta)) {
+    return { ...empty, error: 'Export meta has no products / groupDate — re-run scripts/export_episodes.js' };
+  }
+  const source = sourceFromMeta(raw.meta);
   const seen = new Set<string>();
   const episodes: ExportEpisode[] = [];
   let invalid = 0;
@@ -151,8 +195,8 @@ export function parseExport(text: string): ParsedImport {
   }
   const counts = { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 } as Record<EpisodeClass, number>;
   episodes.forEach((e) => counts[e.class as EpisodeClass]++);
-  if (!episodes.length) return { ...empty, meta: raw.meta, invalid, error: 'No valid episodes in the file' };
-  return { ok: true, error: null, meta: raw.meta, episodes, counts, invalid };
+  if (!episodes.length) return { ...empty, meta: raw.meta, source, invalid, error: 'No valid episodes in the file' };
+  return { ok: true, error: null, meta: raw.meta, source, episodes, counts, invalid };
 }
 
 /**
@@ -160,7 +204,7 @@ export function parseExport(text: string): ParsedImport {
  * fields, so a re-import (setDoc merge) can never overwrite a saved transcript. Dates are
  * passed through `toDate` so the caller supplies real Date objects (stored as Timestamps).
  */
-export function episodeMetadata(e: ExportEpisode, now: unknown): Record<string, unknown> {
+export function episodeMetadata(e: ExportEpisode, source: EpisodeSource, now: unknown): Record<string, unknown> {
   const fg = e.formGroup;
   return {
     anchoratcid: e.anchorAtcId,
@@ -177,6 +221,7 @@ export function episodeMetadata(e: ExportEpisode, now: unknown): Record<string, 
       queueid: fg.queueId, queuename: fg.queueName ?? fg.queueId, date: new Date(fg.date), gapdays: fg.gapDays,
       formids: fg.formIds ?? [], formnames: fg.formNames ?? [], formdocids: fg.formDocIds ?? [],
     } : null,
+    source: { ...source },
     importedat: now,
   };
 }
@@ -185,6 +230,8 @@ export function episodeMetadata(e: ExportEpisode, now: unknown): Record<string, 
 
 export interface EpisodeRow {
   key: string;                 // doc id = anchor ATC id
+  set: EpisodeSet;
+  source: EpisodeSource | null;
   atcIds: string[];
   profileid: string;
   participantName: string;
@@ -212,20 +259,23 @@ export function formSummary(formIds: string[], formNames: string[]): string {
   return [...new Set(short.length ? short : formNames)].join(' + ');
 }
 
-/** Specialist names: prefer the live classify names, fall back to the names stored at import. */
-export function specialistNames(ids: string[], stored: string[], authors: AuthorList | null): string[] {
-  return ids.map((id, i) => titleCase(authors?.nameOf.get(id) ?? stored[i] ?? id));
+/** Specialist names as stored at import (title-cased); the id when a name is missing. */
+export function specialistNames(ids: string[], stored: string[]): string[] {
+  return ids.map((id, i) => titleCase(String(stored[i] ?? '').trim() || id));
 }
 
-export function docToRow(id: string, d: any, authors: AuthorList | null): EpisodeRow | null {
+export function docToRow(id: string, d: any): EpisodeRow | null {
   if (!d || !CLASSES.includes(d.class)) return null;
   const fg = d.formgroup ?? null;
   const text = typeof d.transcript_text === 'string' ? d.transcript_text : '';
   const ids: string[] = Array.isArray(d.authorids) ? d.authorids : [];
   const formIds: string[] = fg?.formids ?? [];
   const formNames: string[] = fg?.formnames ?? [];
+  const source = readSource(d.source);
   return {
     key: id,
+    set: source?.set ?? 'core',
+    source,
     atcIds: Array.isArray(d.atcids) ? d.atcids : [id],
     profileid: String(d.profileid ?? ''),
     participantName: String(d.participantname ?? ''),
@@ -234,7 +284,7 @@ export function docToRow(id: string, d: any, authors: AuthorList | null): Episod
     rxStart: toMs(d.rxstart) ?? 0,
     rxEnd: toMs(d.rxend) ?? toMs(d.rxstart) ?? 0,
     specialistIds: ids,
-    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : [], authors),
+    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : []),
     queueId: String(fg?.queueid ?? ''),
     queueName: String(fg?.queuename ?? fg?.queueid ?? ''),
     formDate: toMs(fg?.date),
@@ -278,17 +328,19 @@ export function renderFormQA(formarray: any[] | undefined): Array<{ q: string; a
 // ── filters + tiles ───────────────────────────────────────────────────────────────────────
 
 export interface RowFilter {
+  set: '' | EpisodeSet;
   search: string;
   specialist: string;          // author id or ''
   cls: string;                 // EpisodeClass or ''
   queue: string;               // queueId or ''
   transcript: '' | 'yes' | 'no';
 }
-export const EMPTY_FILTER: RowFilter = { search: '', specialist: '', cls: '', queue: '', transcript: '' };
+export const EMPTY_FILTER: RowFilter = { set: '', search: '', specialist: '', cls: '', queue: '', transcript: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
   const term = f.search.trim().toLowerCase();
   return rows.filter((r) => {
+    if (f.set && r.set !== f.set) return false;
     if (f.specialist && !r.specialistIds.includes(f.specialist)) return false;
     if (f.cls && r.cls !== f.cls) return false;
     if (f.queue && r.queueId !== f.queue) return false;
@@ -319,6 +371,36 @@ export function tileCounts(rows: EpisodeRow[]): Tiles {
   };
 }
 
+/** Specialists present in the rows (both sets), id → stored name, sorted by name. */
+export function specialistOptions(rows: EpisodeRow[]): Array<{ id: string; name: string }> {
+  const m = new Map<string, string>();
+  rows.forEach((r) => r.specialistIds.forEach((id, i) => { if (!m.has(id)) m.set(id, r.specialistNames[i] ?? id); }));
+  return [...m].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One rules-strip line per imported set: the newest build's rules + how many rows it holds. */
+export interface SourceSummary { set: EpisodeSet; source: EpisodeSource; count: number; mixedBuilds: boolean; }
+
+export function sourceSummaries(rows: EpisodeRow[]): SourceSummary[] {
+  const out = new Map<EpisodeSet, SourceSummary>();
+  for (const r of rows) {
+    if (!r.source) continue;
+    const cur = out.get(r.set);
+    if (!cur) { out.set(r.set, { set: r.set, source: r.source, count: 1, mixedBuilds: false }); continue; }
+    cur.count++;
+    if (r.source.builtat !== cur.source.builtat) {
+      cur.mixedBuilds = true;
+      if (r.source.builtat > cur.source.builtat) cur.source = r.source;
+    }
+  }
+  return SETS.filter((s) => out.has(s)).map((s) => out.get(s)!);
+}
+
+/** Rows with no `source` (imported before §12) — they need a re-import. */
+export function untaggedCount(rows: EpisodeRow[]): number {
+  return rows.filter((r) => !r.source).length;
+}
+
 // ── transcript ────────────────────────────────────────────────────────────────────────────
 
 export function validateTranscript(text: string): { ok: boolean; chars: number; error: string | null } {
@@ -337,7 +419,7 @@ export interface Actor { uid: string | null; pid: string | null; name: string | 
 export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean): Record<string, unknown> {
   const t = text.trim();
   const p: Record<string, unknown> = {
-    transcript_text: t, chars: t.length, source: 'paste', updatedby: actor, updatedat: now,
+    transcript_text: t, chars: t.length, transcriptsource: 'paste', updatedby: actor, updatedat: now,
   };
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;

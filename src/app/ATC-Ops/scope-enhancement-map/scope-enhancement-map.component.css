@@ -11,34 +11,27 @@
 .header-actions { display: flex; gap: 10px; }
 .header-actions button { white-space: nowrap; }
 
-/* rules */
+/* rules — one line per imported set */
 .rules-bar {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  background: #fff; border-radius: 8px; padding: 10px 16px; margin-bottom: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: #fff; border-radius: 8px; padding: 10px 16px; margin-bottom: 14px;
   font-size: 12px; color: #48505f;
 }
+.rules-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rules-bar mat-icon { font-size: 18px; width: 18px; height: 18px; color: #3f51b5; }
 .rules-bar strong { color: #1f2430; }
 .rules-bar .dot { color: #cfd3dc; }
 .rules-bar .src { margin-left: auto; font-size: 11px; color: #9aa0ac; }
+.rules-line.warn-text, .rules-line.warn-text mat-icon { color: #8a6100; }
 
-/* authors */
-.authors-bar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  background: #fff; border-radius: 8px; padding: 10px 16px; margin-bottom: 14px; min-height: 40px;
+/* set chip (Core / LFL) */
+.set-chip {
+  display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 10.5px; font-weight: 600;
+  vertical-align: middle; margin-left: 4px; letter-spacing: .2px;
 }
-.authors-title { font-size: 12.5px; font-weight: 600; color: #1f2430; }
-.authors-src { font-size: 11px; color: #9aa0ac; }
-.author-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
-.author-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: #e8eaf6; color: #283593; border-radius: 12px; padding: 3px 10px; font-size: 12px;
-}
-.author-id { font-family: monospace; font-size: 10.5px; color: #5c6bc0; text-transform: none; }
-.ids-btn { font-size: 12px; }
-.warn-inline, .err-inline { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.warn-inline { color: #8a6100; }
-.err-inline { color: #b3261e; }
+.set-core { background: #e8eaf6; color: #283593; }
+.set-lfl { background: #fff3e0; color: #a14a00; }
+.set-field { width: 110px; }
 
 /* banners */
 .err-box {

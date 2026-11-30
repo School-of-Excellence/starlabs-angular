@@ -21,13 +21,12 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { AuthguardService } from '../../authguard.service';
 import { AtcFirebaseService } from '../atc-firebase.service';
 import {
-  Actor, AuthorList, BATCH_LIMIT, BUILD_RULES, CLASS_LABEL, CLASSES, CLASSIFY_DOC, COLLECTION, docToRow,
-  EMPTY_FILTER, EpisodeClass, EpisodeRow, episodeMetadata, filterRows, isoDay, ParsedImport, parseAuthorList,
-  RowFilter, tileCounts, Tiles, titleCase, toMs, transcriptFields,
+  Actor, BATCH_LIMIT, CLASS_LABEL, CLASSES, COLLECTION, docToRow, EMPTY_FILTER, EpisodeClass, EpisodeRow,
+  episodeMetadata, EpisodeSet, filterRows, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
+  SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount,
 } from './scope-enhancement-map';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
-import { AuthorSetupDialog } from './author-setup.dialog';
 import { EpisodeImportDialog } from './episode-import.dialog';
 
 /**
@@ -37,10 +36,12 @@ import { EpisodeImportDialog } from './episode-import.dialog';
  * (written once by the Import button from the reference project's episodes_export.json) — and
  * lets the operator paste the episode's Scope Enhancement transcript into the SAME doc.
  *
- * Load = 1 classify read + 1 query. Writes happen only on explicit operator actions: import,
- * transcript save, one-time author-list setup.
+ * Two exports share the collection (§12): set `core` (uP!/LYL, required authors) and set `lfl`
+ * (any author). Each doc's `source` map carries its export's rules for the rules strip.
  *
- * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11)
+ * Load = 1 query. Writes happen only on explicit operator actions: import, transcript save.
+ *
+ * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12)
  */
 @Component({
   selector: 'app-scope-enhancement-map',
@@ -60,16 +61,11 @@ export class ScopeEnhancementMapComponent implements OnInit {
 
   readonly CLASS_LABEL = CLASS_LABEL;
   readonly classOptions = CLASSES;
-  readonly rules = BUILD_RULES;
+  readonly SET_LABEL = SET_LABEL;
+  readonly setOptions = SETS;
+  readonly GROUP_DATE_LABEL = GROUP_DATE_LABEL;
   readonly isoDay = isoDay;
-  readonly titleCase = titleCase;
-
-  // authors
-  authors: AuthorList | null = null;
-  authorsLoading = true;
-  authorsError: string | null = null;
-  authorsMissing = false;
-  showAuthorIds = false;
+  readonly lastRxDay = lastRxDay;
 
   // episodes
   loading = false;
@@ -85,6 +81,9 @@ export class ScopeEnhancementMapComponent implements OnInit {
   dataSource = new MatTableDataSource<EpisodeRow>([]);
   displayedColumns = ['participant', 'specialist', 'prescription', 'queue', 'forms', 'transcript', 'action'];
   queueOptions: Array<{ id: string; name: string }> = [];
+  specialistOpts: Array<{ id: string; name: string }> = [];
+  sources: SourceSummary[] = [];
+  untagged = 0;
 
   private actor: Actor | null = null;
 
@@ -110,48 +109,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    await this.loadAuthors();
     await this.load();
-  }
-
-  // ── authors ────────────────────────────────────────────────────────────────────────────────
-
-  async loadAuthors(): Promise<void> {
-    this.authorsLoading = true;
-    this.authorsError = null;
-    this.authorsMissing = false;
-    try {
-      const snap = await getDoc(doc(this.firestore, CLASSIFY_DOC.collection, CLASSIFY_DOC.id));
-      const list = parseAuthorList(snap.exists() ? snap.data() : null);
-      this.authors = list.authors.length ? list : null;
-      this.authorsMissing = !list.authors.length;
-    } catch (e: any) {
-      console.error('loadAuthors failed', e);
-      this.authorsError = e?.message ?? 'Failed to load the required author list';
-    } finally {
-      this.authorsLoading = false;
-    }
-  }
-
-  /** One-time setup of classify/requiredatcauthors from the reference requiredauthorlist.json. */
-  openAuthorSetup(): void {
-    this.dialog.open(AuthorSetupDialog, { width: '560px', autoFocus: false })
-      .afterClosed().subscribe(async (list: AuthorList | undefined) => {
-        if (!list?.authors.length) return;
-        try {
-          await setDoc(doc(this.firestore, CLASSIFY_DOC.collection, CLASSIFY_DOC.id), {
-            authors: list.authors.map((a) => ({ id: a.id, name: a.name })),
-            updatedat: serverTimestamp(),
-            updatedby: await this.getActor(),
-          });
-          this.snackbar.open(`Saved ${list.authors.length} required authors`, 'Close', { duration: 3000 });
-          await this.loadAuthors();
-          this.rebuildRows();
-        } catch (e: any) {
-          console.error('author setup failed', e);
-          this.snackbar.open(`Save failed: ${e?.message ?? e}`, 'Close', { duration: 6000 });
-        }
-      });
   }
 
   // ── load (1 query) ─────────────────────────────────────────────────────────────────────────
@@ -175,22 +133,26 @@ export class ScopeEnhancementMapComponent implements OnInit {
     }
   }
 
-  /** Docs → rows (re-run when the author list changes, so specialist names follow classify). */
+  /** Docs → rows, then the options and rules strip derived from them. */
   private rebuildRows(): void {
     this.rows = this.docs
-      .map((d) => docToRow(d.id, d.data, this.authors))
+      .map((d) => docToRow(d.id, d.data))
       .filter((r): r is EpisodeRow => !!r)
       .sort((a, b) => a.rxStart - b.rxStart);
     const qs = new Map<string, string>();
     this.rows.forEach((r) => r.queueId && qs.set(r.queueId, r.queueName));
     this.queueOptions = [...qs].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+    this.specialistOpts = specialistOptions(this.rows);
+    this.sources = sourceSummaries(this.rows);
+    this.untagged = untaggedCount(this.rows);
     this.applyView();
   }
 
   // ── import (one-time, from episodes_export.json) ───────────────────────────────────────────
 
   openImport(): void {
-    this.dialog.open(EpisodeImportDialog, { width: '620px', autoFocus: false, data: { existing: this.rows.length } })
+    const existing = (set: EpisodeSet) => this.rows.filter((r) => r.set === set).length;
+    this.dialog.open(EpisodeImportDialog, { width: '620px', autoFocus: false, data: { existing } })
       .afterClosed().subscribe((parsed: ParsedImport | undefined) => { if (parsed?.ok) void this.runImport(parsed); });
   }
 
@@ -206,12 +168,12 @@ export class ScopeEnhancementMapComponent implements OnInit {
       for (let i = 0; i < parsed.episodes.length; i += BATCH_LIMIT) {
         const batch = writeBatch(this.atcSvc.atcDb);
         for (const e of parsed.episodes.slice(i, i + BATCH_LIMIT)) {
-          batch.set(doc(this.atcSvc.atcDb, COLLECTION, e.anchorAtcId), episodeMetadata(e, serverTimestamp()), { merge: true });
+          batch.set(doc(this.atcSvc.atcDb, COLLECTION, e.anchorAtcId), episodeMetadata(e, parsed.source!, serverTimestamp()), { merge: true });
         }
         await batch.commit();
         this.importProgress = Math.min(i + BATCH_LIMIT, parsed.episodes.length);
       }
-      this.snackbar.open(`Imported ${parsed.episodes.length} episodes`, 'Close', { duration: 4000 });
+      this.snackbar.open(`Imported ${parsed.episodes.length} ${SET_LABEL[parsed.source!.set]} episodes`, 'Close', { duration: 4000 });
       await this.load();
     } catch (e: any) {
       console.error('import failed', e);
@@ -223,15 +185,18 @@ export class ScopeEnhancementMapComponent implements OnInit {
 
   // ── view ───────────────────────────────────────────────────────────────────────────────────
 
+  /** Tiles follow the Set filter only (so they read as that set's totals); the table follows every filter. */
   applyView(): void {
-    this.tiles = tileCounts(this.rows);
+    this.tiles = tileCounts(this.filter.set ? this.rows.filter((r) => r.set === this.filter.set) : this.rows);
     this.dataSource.data = filterRows(this.rows, this.filter);
     this.dataSource.paginator?.firstPage();
   }
 
-  clearFilters(): void { this.filter = { ...EMPTY_FILTER }; this.applyView(); }
-  focusClass(cls: EpisodeClass): void { this.filter = { ...EMPTY_FILTER, cls }; this.applyView(); }
-  focusTranscript(t: 'yes' | 'no'): void { this.filter = { ...EMPTY_FILTER, transcript: t }; this.applyView(); }
+  /** Tile clicks keep the chosen set; "episodes" clears everything but the set. */
+  clearFilters(): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set }; this.applyView(); }
+  resetAll(): void { this.filter = { ...EMPTY_FILTER }; this.applyView(); }
+  focusClass(cls: EpisodeClass): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set, cls }; this.applyView(); }
+  focusTranscript(t: 'yes' | 'no'): void { this.filter = { ...EMPTY_FILTER, set: this.filter.set, transcript: t }; this.applyView(); }
 
   prescriptionLabel(r: EpisodeRow): string {
     return isoDay(r.rxStart) === isoDay(r.rxEnd) ? isoDay(r.rxStart) : `${isoDay(r.rxStart)} → ${isoDay(r.rxEnd)}`;

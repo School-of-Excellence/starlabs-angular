@@ -383,3 +383,26 @@ same thousands of forms + ~2,000 per-profile ATC queries each time. The referenc
   (the rules now live only in `export_episodes.js`).
 - Known trade-off: transcripts download with the list; if that grows heavy, move `transcript_text` to a
   subcollection of the same doc.
+
+---
+
+## 12. Revision 2026-11-30 (operator-approved): two exports, one collection, no classify
+
+**Input:** two finished exports (reference project `data/`), imported once each into the same collection:
+
+| set | file | meta | episodes |
+|---|---|---|---|
+| `core` | `episodes_export_latest_before_rx.json` | products uP!/LYL · required authors · groupDate `latest_before_rx` | 378 (113 / 173 / 92) |
+| `lfl` | `episodes_export_lfl_latest_before_rx.json` | products LFL · **any author** · groupDate `latest_before_rx` | 21 (0 / 21 / 0) |
+
+No shared anchor ids or ATC ids between them; every display field is present in both.
+
+- **`source` map on every doc** (copied from the file's `meta` at import): `set` (`lfl` if products include LFL,
+  else `core`), `products[]`, `anyauthor`, `groupdate`, `rxbefore`, `gapdays`, `windowdays`, `builtat`.
+  The rules strip is built from the distinct sources; a **Set** filter (Core / LFL) scopes tiles and table.
+  Files without `meta.products` / `meta.groupDate` (older exports) are rejected.
+- **Transcript field `source:'paste'` → `transcriptsource`** so it cannot clash with the `source` map.
+- **classify/requiredatcauthors dropped.** The LFL set's 12 authors are not in the required list, so the specialist
+  filter is built from the authors stored on the rows. The classify read, the authors strip and the author-setup
+  dialog are removed. Load = 1 query.
+- **Dates shown as IST days** (UTC+5:30), not UTC — 14 core rows were off by one day.
