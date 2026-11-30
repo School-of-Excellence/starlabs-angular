@@ -32,6 +32,10 @@
 .set-core { background: #e8eaf6; color: #283593; }
 .set-lfl { background: #fff3e0; color: #a14a00; }
 .set-field { width: 110px; }
+.product-chip {
+  display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 10.5px; font-weight: 600;
+  vertical-align: middle; margin-left: 4px; background: #eef1f6; color: #3d4556;
+}
 
 /* banners */
 .err-box {

@@ -152,3 +152,18 @@ The transcript dialog gained an optional **Dropbox video link** field with a liv
 - Table: a "video" link / "no video" mark per row, plus a Video link filter.
 - It checks the format only. It does not prove the file exists or is still shared (a browser HEAD to Dropbox is blocked by CORS).
 - Verified: unit 33/33; emulator walkthrough `/tmp/sem-emu/shots4.js` 12/12.
+
+### No document ids in the UI or console; product chip (operator request, 2026-11-30)
+- **Operator rule:** no Firestore document id in the frontend or console logs. Removed the profile id under the name,
+  the ATC ids (row tooltip, transcript dialog, forms dialog → shown as "N ATCs"), and the queue id tooltip. Fallbacks no
+  longer show ids: participant → "Unnamed participant", specialist → "Unknown specialist", queue → "Unnamed queue",
+  form → "Form". Search is by participant name only (ids aren't shown, so searching them would be invisible).
+- **Errors:** every console.error / snackbar / inline error goes through `safeErrorMessage()`, which redacts Firestore paths
+  and 20+ char id-like tokens and keeps the error code. Raw error objects are no longer logged (they can carry paths).
+- **Bug found by the new spec:** `episodeMetadata` stored the queue *id* as `queuename` when the name was missing, so
+  the id would have shown as the queue. Fixed in the app and in `import_episodes.js`. Production is unaffected: all 399 docs
+  have real queue names.
+- The row chip next to the participant now shows the **product** (uP!/LYL/B!G/LFL) instead of Core/LFL. The Set filter
+  and the rules strip keep Core/LFL.
+- Verified: unit 35/35; emulator `shots5.js` 7/7: DOM text, title/aria/tooltip attributes, all three dialogs, the
+  snackbar and every console message scanned for the synthetic ids → none.

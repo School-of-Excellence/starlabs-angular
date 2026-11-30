@@ -6,6 +6,7 @@ import {
   docToRow, episodeMetadata, EpisodeRow, ExportEpisode, ExportMeta, filterRows, EMPTY_FILTER, isoDay, lastRxDay,
   parseExport, readSource, renderFormQA, sourceFromMeta, sourceSummaries, specialistOptions, tileCounts,
   transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS, checkVideoLink,
+  safeErrorMessage, UNKNOWN_SPECIALIST,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -139,8 +140,13 @@ describe('scope-enhancement-map (pure)', () => {
       expect(docToRow('A', { class: 'skipped' })).toBeNull();
     });
 
-    it('specialist name falls back to the id', () => {
-      expect(rowOf(ep('A', { authorIds: ['a9'], authorNames: [] })).specialistNames).toEqual(['a9']);
+    it('a missing specialist name never falls back to the id', () => {
+      expect(rowOf(ep('A', { authorIds: ['a9'], authorNames: [] })).specialistNames).toEqual([UNKNOWN_SPECIALIST]);
+    });
+
+    it('a missing queue name never falls back to the queue id', () => {
+      const e = ep('A'); e.formGroup = { ...e.formGroup!, queueName: undefined as any };
+      expect(rowOf(e).queueName).toBe('');
     });
   });
 
@@ -171,7 +177,9 @@ describe('scope-enhancement-map (pure)', () => {
       expect(filterRows(rows, { ...EMPTY_FILTER, cls: 'first_cycle' }).map((r) => r.key)).toEqual(['A']);
       expect(filterRows(rows, { ...EMPTY_FILTER, transcript: 'yes' }).map((r) => r.key)).toEqual(['B']);
       expect(filterRows(rows, { ...EMPTY_FILTER, transcript: 'no' }).length).toBe(2);
-      expect(filterRows(rows, { ...EMPTY_FILTER, search: 'p-c' }).map((r) => r.key)).toEqual(['C']);
+      expect(filterRows(rows, { ...EMPTY_FILTER, search: 'test c' }).map((r) => r.key)).toEqual(['C']);
+      // ids are not searchable (they are never shown)
+      expect(filterRows(rows, { ...EMPTY_FILTER, search: 'p-c' }).length).toBe(0);
     });
 
     it('tiles count classes and transcripts', () => {
@@ -289,6 +297,18 @@ describe('scope-enhancement-map (pure)', () => {
       expect(without.hasVideo).toBeFalse();
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'yes' }).map((r) => r.key)).toEqual(['V']);
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'no' }).map((r) => r.key)).toEqual(['W']);
+    });
+  });
+
+  describe('safeErrorMessage', () => {
+    it('redacts Firestore paths and id-like tokens, keeps the code', () => {
+      const m = safeErrorMessage({ code: 'permission-denied',
+        message: 'No access to projects/p1/databases/firestore-atc/documents/atc_se_transcript/Ab3dEf6hIj9kLm2nOp5q' });
+      expect(m).toContain('permission-denied');
+      expect(m).not.toContain('Ab3dEf6hIj9kLm2nOp5q');
+      expect(m).not.toContain('atc_se_transcript/');
+      expect(safeErrorMessage(new Error('doc Ab3dEf6hIj9kLm2nOp5q missing'))).toBe('doc [id] missing');
+      expect(safeErrorMessage('plain')).toBe('plain');
     });
   });
 

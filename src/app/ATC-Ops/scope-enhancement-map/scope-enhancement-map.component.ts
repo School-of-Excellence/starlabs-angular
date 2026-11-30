@@ -23,6 +23,7 @@ import { AtcFirebaseService } from '../atc-firebase.service';
 import {
   Actor, BATCH_LIMIT, CLASS_LABEL, CLASSES, COLLECTION, docToRow, EMPTY_FILTER, EpisodeClass, EpisodeRow,
   episodeMetadata, EpisodeSet, filterRows, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
+  safeErrorMessage, UNNAMED_PARTICIPANT,
   SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, untaggedCount, VideoLinkCheck,
 } from './scope-enhancement-map';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
@@ -62,6 +63,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
   readonly CLASS_LABEL = CLASS_LABEL;
   readonly classOptions = CLASSES;
   readonly SET_LABEL = SET_LABEL;
+  readonly UNNAMED_PARTICIPANT = UNNAMED_PARTICIPANT;
   readonly setOptions = SETS;
   readonly GROUP_DATE_LABEL = GROUP_DATE_LABEL;
   readonly isoDay = isoDay;
@@ -126,8 +128,8 @@ export class ScopeEnhancementMapComponent implements OnInit {
       this.rebuildRows();
       this.loaded = true;
     } catch (e: any) {
-      console.error('load failed', e);
-      this.loadError = e?.message ?? String(e);
+      this.loadError = safeErrorMessage(e);
+      console.error('load failed:', this.loadError);
     } finally {
       this.loading = false;
     }
@@ -140,7 +142,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
       .filter((r): r is EpisodeRow => !!r)
       .sort((a, b) => a.rxStart - b.rxStart);
     const qs = new Map<string, string>();
-    this.rows.forEach((r) => r.queueId && qs.set(r.queueId, r.queueName));
+    this.rows.forEach((r) => r.queueId && qs.set(r.queueId, r.queueName || 'Unnamed queue'));
     this.queueOptions = [...qs].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
     this.specialistOpts = specialistOptions(this.rows);
     this.sources = sourceSummaries(this.rows);
@@ -176,8 +178,9 @@ export class ScopeEnhancementMapComponent implements OnInit {
       this.snackbar.open(`Imported ${parsed.episodes.length} ${SET_LABEL[parsed.source!.set]} episodes`, 'Close', { duration: 4000 });
       await this.load();
     } catch (e: any) {
-      console.error('import failed', e);
-      this.snackbar.open(`Import failed after ${this.importProgress} episodes: ${e?.message ?? e}`, 'Close', { duration: 8000 });
+      const msg = safeErrorMessage(e);
+      console.error('import failed:', msg);
+      this.snackbar.open(`Import failed after ${this.importProgress} episodes: ${msg}`, 'Close', { duration: 8000 });
     } finally {
       this.importing = false;
     }
@@ -214,7 +217,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
         const s = await getDoc(doc(this.atcSvc.formsDb, 'formsByClient', docId));
         if (!s.exists()) return null;
         const d: any = s.data();
-        return { formname: String(d.formname ?? d.formid ?? docId), date: toMs(d.date), formarray: Array.isArray(d.formarray) ? d.formarray : [] };
+        return { formname: String(d.formname ?? 'Form'), date: toMs(d.date), formarray: Array.isArray(d.formarray) ? d.formarray : [] };
       },
     };
     this.dialog.open(FormsViewDialog, { data, width: '760px', maxHeight: '90vh', autoFocus: false });
@@ -246,7 +249,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
     const d = this.docs.find((x) => x.id === r.key);
     if (d) d.data = { ...d.data, ...fields, updatedat: Date.now() };
     this.rebuildRows();
-    this.snackbar.open(`Transcript saved for ${r.participantName || r.profileid}`, 'Close', { duration: 3000 });
+    this.snackbar.open(`Transcript saved for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
   }
 
   private async getActor(): Promise<Actor> {
@@ -261,7 +264,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
         pid = s.docs[0]?.id ?? null;
         name = (s.docs[0]?.data() as any)?.name ?? null;
       }
-    } catch (e) { console.error('actor lookup failed', e); }
+    } catch (e) { console.error('actor lookup failed:', safeErrorMessage(e)); }
     this.actor = { uid, pid, name };
     return this.actor;
   }

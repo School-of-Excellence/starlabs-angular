@@ -7,7 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import {
-  checkVideoLink, CLASS_LABEL, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript, VideoLinkCheck,
+  checkVideoLink, CLASS_LABEL, safeErrorMessage, UNNAMED_PARTICIPANT, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript, VideoLinkCheck,
 } from './scope-enhancement-map';
 
 export interface SeTranscriptDoc {
@@ -41,10 +41,9 @@ export interface SeTranscriptData {
     </h2>
     <mat-dialog-content class="tx-body">
       <div class="meta">
-        <strong>{{ d.row.participantName || d.row.profileid }}</strong>
+        <strong>{{ d.row.participantName || UNNAMED_PARTICIPANT }}</strong>
         · {{ CLASS_LABEL[d.row.cls] }}
         · episode {{ isoDay(d.row.rxStart) }} · {{ d.row.atcIds.length }} ATC{{ d.row.atcIds.length === 1 ? '' : 's' }}
-        <div class="sub">ATC ids: <span class="mono">{{ d.row.atcIds.join(', ') }}</span></div>
         <div class="sub">Specialist: {{ d.row.specialistNames.join(', ') }}</div>
       </div>
 
@@ -139,6 +138,7 @@ export interface SeTranscriptData {
 })
 export class SeTranscriptDialog implements OnInit {
   readonly CLASS_LABEL = CLASS_LABEL;
+  readonly UNNAMED_PARTICIPANT = UNNAMED_PARTICIPANT;
   readonly isoDay = isoDay;
   readonly minChars = MIN_TRANSCRIPT_CHARS;
 
@@ -157,7 +157,7 @@ export class SeTranscriptDialog implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try { this.existing = await this.d.load(); }
-    catch (e) { console.error('transcript load failed', e); this.existing = null; }
+    catch (e) { console.error('transcript load failed:', safeErrorMessage(e)); this.existing = null; }
     finally {
       this.loadingDoc = false;
       this.editing = !this.existing;
@@ -184,8 +184,9 @@ export class SeTranscriptDialog implements OnInit {
       await this.d.save(this.text, this.video.trim() ? this.videoCheck : null);
       this.ref.close(true);
     } catch (e: any) {
-      console.error('transcript save failed', e);
-      this.saveError = `Save failed: ${e?.message ?? e}`;
+      const msg = safeErrorMessage(e);
+      console.error('transcript save failed:', msg);
+      this.saveError = `Save failed: ${msg}`;
     } finally {
       this.saving = false;
     }

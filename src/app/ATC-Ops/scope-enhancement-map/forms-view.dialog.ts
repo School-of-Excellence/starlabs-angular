@@ -5,7 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
-import { CLASS_LABEL, EpisodeRow, GROUP_DATE_LABEL, isoDay, renderFormQA, SET_LABEL } from './scope-enhancement-map';
+import { CLASS_LABEL, EpisodeRow, GROUP_DATE_LABEL, isoDay, renderFormQA, UNNAMED_PARTICIPANT } from './scope-enhancement-map';
 
 export interface FormDocView { formname: string; date: number | null; formarray: any[]; }
 
@@ -26,13 +26,13 @@ export interface FormsViewData {
   template: `
     <h2 mat-dialog-title class="fv-title">
       <mat-icon>description</mat-icon>
-      <span>{{ r.participantName || r.profileid }}</span>
-      <span class="cls">{{ CLASS_LABEL[r.cls] }} · {{ SET_LABEL[r.set] }}</span>
+      <span>{{ r.participantName || UNNAMED_PARTICIPANT }}</span>
+      <span class="cls">{{ CLASS_LABEL[r.cls] }}<ng-container *ngIf="r.product"> · {{ r.product }}</ng-container></span>
     </h2>
 
     <mat-dialog-content class="fv-body">
       <section class="why" data-testid="sem-fv-why">
-        <strong>Why:</strong> form-group in queue <strong>{{ r.queueName || r.queueId || '—' }}</strong>
+        <strong>Why:</strong> form-group in queue <strong>{{ r.queueName || '—' }}</strong>
         dated <strong>{{ isoDay(r.formDate) }}</strong>,
         <strong>{{ r.formGapDays }} days</strong> before the episode's first ATC ({{ isoDay(r.rxStart) }}) —
         inside the 0–{{ windowDays }} day window<ng-container *ngIf="groupDateLabel"> ({{ groupDateLabel }})</ng-container>. Forms: <strong>{{ r.formNames.join(' + ') || r.formSummary }}</strong>.
@@ -61,7 +61,7 @@ export interface FormsViewData {
       <section>
         <h3>ATCs in this episode</h3>
         <div class="atcs">
-          <span class="mono">{{ r.atcIds.join(', ') }}</span>
+          <span>{{ r.atcIds.length }} ATC{{ r.atcIds.length === 1 ? '' : 's' }}</span>
           <span class="sub"> · {{ r.product }} · {{ isoDay(r.rxStart) }}<ng-container *ngIf="r.rxEnd !== r.rxStart"> → {{ isoDay(r.rxEnd) }}</ng-container></span>
           <div class="sub">Specialist: {{ r.specialistNames.join(', ') }}</div>
         </div>
@@ -94,7 +94,7 @@ export interface FormsViewData {
 })
 export class FormsViewDialog implements OnInit {
   readonly CLASS_LABEL = CLASS_LABEL;
-  readonly SET_LABEL = SET_LABEL;
+  readonly UNNAMED_PARTICIPANT = UNNAMED_PARTICIPANT;
   get windowDays(): number { return this.r.source?.windowdays ?? 60; }
   get groupDateLabel(): string { const g = this.r.source?.groupdate; return g ? (GROUP_DATE_LABEL[g] ?? g) : ''; }
   readonly isoDay = isoDay;

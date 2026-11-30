@@ -218,7 +218,7 @@ export function episodeMetadata(e: ExportEpisode, source: EpisodeSource, now: un
     authorids: e.authorIds,
     authornames: e.authorNames,
     formgroup: fg ? {
-      queueid: fg.queueId, queuename: fg.queueName ?? fg.queueId, date: new Date(fg.date), gapdays: fg.gapDays,
+      queueid: fg.queueId, queuename: fg.queueName ?? '', date: new Date(fg.date), gapdays: fg.gapDays,
       formids: fg.formIds ?? [], formnames: fg.formNames ?? [], formdocids: fg.formDocIds ?? [],
     } : null,
     source: { ...source },
@@ -262,9 +262,13 @@ export function formSummary(formIds: string[], formNames: string[]): string {
   return [...new Set(short.length ? short : formNames)].join(' + ');
 }
 
-/** Specialist names as stored at import (title-cased); the id when a name is missing. */
+/** Shown instead of a missing name — a document id is never displayed. */
+export const UNKNOWN_SPECIALIST = 'Unknown specialist';
+export const UNNAMED_PARTICIPANT = 'Unnamed participant';
+
+/** Specialist names as stored at import (title-cased); never the id when a name is missing. */
 export function specialistNames(ids: string[], stored: string[]): string[] {
-  return ids.map((id, i) => { const n = String(stored[i] ?? '').trim(); return n ? titleCase(n) : id; });
+  return ids.map((_id, i) => { const n = String(stored[i] ?? '').trim(); return n ? titleCase(n) : UNKNOWN_SPECIALIST; });
 }
 
 export function docToRow(id: string, d: any): EpisodeRow | null {
@@ -289,7 +293,7 @@ export function docToRow(id: string, d: any): EpisodeRow | null {
     specialistIds: ids,
     specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : []),
     queueId: String(fg?.queueid ?? ''),
-    queueName: String(fg?.queuename ?? fg?.queueid ?? ''),
+    queueName: String(fg?.queuename ?? ''),
     formDate: toMs(fg?.date),
     formGapDays: typeof fg?.gapdays === 'number' ? fg.gapdays : null,
     formIds, formNames,
@@ -355,8 +359,7 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.transcript === 'no' && r.hasTranscript) return false;
     if (f.video === 'yes' && !r.hasVideo) return false;
     if (f.video === 'no' && r.hasVideo) return false;
-    if (term && !r.participantName.toLowerCase().includes(term) && !r.profileid.toLowerCase().includes(term)
-        && !r.atcIds.some((id) => id.toLowerCase().includes(term))) return false;
+    if (term && !r.participantName.toLowerCase().includes(term)) return false;
     return true;
   });
 }
@@ -466,6 +469,23 @@ export function checkVideoLink(raw: string): VideoLinkCheck {
   d.searchParams.delete('raw');
   d.searchParams.set('dl', '1');
   return { ok: true, directUrl: d.toString(), sharedUrl: t, fileName, error: null };
+}
+
+// ── errors: never surface a document id / path ───────────────────────────────────────────
+
+/**
+ * Error text safe to show in the UI or console: Firestore resource paths and id-like tokens
+ * (auto ids are 20 chars) are redacted. Use for every console.error / snackbar / inline error.
+ */
+export function safeErrorMessage(e: unknown): string {
+  const anyE = e as any;
+  const code = typeof anyE?.code === 'string' ? anyE.code : '';
+  const msg = typeof anyE?.message === 'string' ? anyE.message : String(e ?? 'Unknown error');
+  const clean = msg
+    .replace(/projects\/[^\s'"]+/g, '[path]')
+    .replace(/documents\/[^\s'"]+/g, '[path]')
+    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, '[id]');
+  return code && !clean.includes(code) ? `${code}: ${clean}` : clean;
 }
 
 // ── transcript ────────────────────────────────────────────────────────────────────────────
