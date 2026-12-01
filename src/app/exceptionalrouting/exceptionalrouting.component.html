@@ -16,14 +16,15 @@
       <p class="info-msg">
         This content is available only in the mobile app.
         <span class="desktop-only">Please download the app using the QR code below.</span>
-        <span class="mobile-only">Tap a button or scan a QR code below to download the app.</span>
+        <span class="mobile-only">Please download the app using the button below.</span>
       </p>
     </div>
 
-    <!-- Store buttons (phones only). The visitor's own platform is shown first. -->
-    <div class="store-buttons mobile-only" [class.ios-first]="platform === 'ios'">
+    <!-- Store button (phones only): only the visitor's own platform's store.
+         If the platform can't be detected, both are shown. -->
+    <div class="store-buttons mobile-only">
 
-      <a class="store-btn android" [class.primary]="platform === 'android'" [href]="androidStoreUrl">
+      <a *ngIf="platform !== 'ios'" class="store-btn android" [class.primary]="platform === 'android'" [href]="androidStoreUrl">
         <span class="material-icons" aria-hidden="true">android</span>
         <span class="store-text">
           <small>Get it on</small>
@@ -31,7 +32,7 @@
         </span>
       </a>
 
-      <a class="store-btn ios" [class.primary]="platform === 'ios'" [href]="iosStoreUrl">
+      <a *ngIf="platform !== 'android'" class="store-btn ios" [class.primary]="platform === 'ios'" [href]="iosStoreUrl">
         <span class="material-icons" aria-hidden="true">phone_iphone</span>
         <span class="store-text">
           <small>Download on the</small>
@@ -41,8 +42,8 @@
 
     </div>
 
-    <!-- QR Section (all screens; smaller on phones). Each QR is also a link to its store. -->
-    <div class="qr-container">
+    <!-- QR Section (larger screens only). Each QR is also a link to its store. -->
+    <div class="qr-container desktop-only">
 
       <a class="qr-box" [href]="androidStoreUrl" target="_blank" rel="noopener">
         <img [src]="androidQrSrc" alt="QR code for the Android app on Google Play" />

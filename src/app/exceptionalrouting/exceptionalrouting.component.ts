@@ -24,7 +24,7 @@ export class ExceptionalroutingComponent implements OnInit {
   readonly androidQrSrc = ExceptionalroutingComponent.qrSrc(this.androidStoreUrl);
   readonly iosQrSrc = ExceptionalroutingComponent.qrSrc(this.iosStoreUrl);
 
-  /** The visitor's phone platform, used to put their store button first on mobile. */
+  /** The visitor's phone platform; on mobile only that store's button is shown ('other' shows both). */
   platform: 'android' | 'ios' | 'other' = ExceptionalroutingComponent.detectPlatform();
 
   private static qrSrc(data: string): string {
