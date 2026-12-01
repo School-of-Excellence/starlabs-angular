@@ -249,9 +249,9 @@ export class ScopeEnhancementMapComponent implements OnInit {
       load: async () => {
         const s = await getDoc(doc(this.atcSvc.atcDb, COLLECTION, r.key));
         const d: any = s.exists() ? s.data() : null;
-        if (!d?.transcript_text) return null;
+        if (!d?.transcript_text && !d?.video_url) return null;   // nothing saved yet
         return {
-          text: String(d.transcript_text), chars: Number(d.chars ?? 0),
+          text: typeof d.transcript_text === 'string' ? d.transcript_text : '', chars: Number(d.chars ?? 0),
           savedAt: toMs(d.savedat), updatedAt: toMs(d.updatedat),
           updatedBy: d.updatedby?.name ?? d.updatedby?.pid ?? null,
           videoShared: d.video_url_shared ?? null, videoUrl: d.video_url ?? null, videoFileName: d.video_filename ?? null,
@@ -265,12 +265,17 @@ export class ScopeEnhancementMapComponent implements OnInit {
 
   /** Merge the transcript into the episode's own doc, then update the row in place. */
   private async saveTranscript(r: EpisodeRow, text: string, video: VideoLinkCheck | null): Promise<void> {
-    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), !r.hasTranscript, video);
-    await setDoc(doc(this.atcSvc.atcDb, COLLECTION, r.key), fields, { merge: true });
+    const isFirst = !r.hasTranscript && !r.hasVideo;
+    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), isFirst, video, deleteField());
+    const ref = doc(this.atcSvc.atcDb, COLLECTION, r.key);
+    await setDoc(ref, fields, { merge: true });
+    // re-read this one doc (the write may have deleted fields) so the row matches what is stored
+    const fresh = await getDoc(ref);
     const d = this.docs.find((x) => x.id === r.key);
-    if (d) d.data = { ...d.data, ...fields, updatedat: Date.now() };
+    if (d && fresh.exists()) d.data = fresh.data();
     this.rebuildRows();
-    this.snackbar.open(`Transcript saved for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
+    const what = text.trim() && video ? 'Transcript and video link' : text.trim() ? 'Transcript' : 'Video link';
+    this.snackbar.open(`${what} saved for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
   }
 
   /** Clear the transcript + video link from the episode doc, then update the row in place. */
