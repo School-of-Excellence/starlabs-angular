@@ -1050,7 +1050,7 @@
 
             <!-- Flow Stats Cards -->
             <!-- Total Eligible -->
-            <div class="d-flex board" *ngIf="selectedProductLabel && !stagesLoading">
+            <div class="d-flex board" *ngIf="selectedProductLabel && !stagesLoading" (wheel)="onBoardWheel($event)">
               <div id="loading" *ngIf="participantLoading">
                 <div class="spinner"></div>
               </div>
@@ -1116,7 +1116,7 @@
                           <div class="card" *ngFor="let card of getScheduledOnboardingCards(); trackBy: trackByCard">
                             <div class="card-top">
                               <div class="card-info">
-                                <div class="card-name">{{ mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid) }}</div>
+                                <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid)) }}</span><div class="card-name">{{ mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid) }}</div>
                               </div>
                             </div>
                             <span class="card-status s-scheduled">SCHEDULED</span>
@@ -1138,7 +1138,7 @@
                           <div class="card" *ngFor="let app of getStageScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard">
                             <div class="card-top">
                               <div class="card-info">
-                                <div class="card-name">{{ mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app) }}</div>
+                                <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app)) }}</span><div class="card-name">{{ mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app) }}</div>
                               </div>
                             </div>
                             <span class="card-status s-scheduled">SCHEDULED</span>
@@ -1166,7 +1166,7 @@
                           </div>
                           <div class="card card--overdue" *ngFor="let c of groups.overdue; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <div class="detail-row">
@@ -1195,7 +1195,7 @@
                           </div>
                           <div class="card" *ngFor="let c of groups.upcoming; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <div class="detail-row">
@@ -1220,7 +1220,7 @@
                           </div>
                           <div class="card" *ngFor="let c of groups.noDate; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <button data-testid="ddc-btn-098" class="dd-initiate-btn" (click)="openBookAppointmentForCard(c, col)">
@@ -1237,10 +1237,11 @@
                       <ng-container *ngIf="getStageTab(col) !== 'scheduled' && col.toLowerCase().trim() !== 'onboarding'">
                         <div class="card" *ngFor="let c of getNotScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard">
                           <div class="card-top">
-                            <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
+                            <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                           </div>
                           <span class="card-status s-waiting">WAITING</span>
-                          <div class="detail-row">
+                          <!-- Hidden when there's no date to show (e.g. reached Diagnostics via the Pre VideoAsks — no form / appointment date) -->
+                          <div class="detail-row" *ngIf="showActiveStage(c) || showDelayDate(c)">
                             <span class="d-flex flex-column">
                               <span>
                                 <span class="detail-label">{{ showActiveStage(c) }}</span>
@@ -1270,14 +1271,24 @@
                       <div class="card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard">
                           <div class="card-top">
                               <div class="card-info">
-                                  <div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
+                                  <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
                               </div>
                           </div>
                           <div class="product-tag">
                               <span class="status-tag" [ngClass]="c.status?.toLowerCase() || 'na'">{{ c.status || 'Initiated' }}</span>
                               <span class="status-tag bonus" *ngIf="isBonusPackage(c)">Bonus</span>
                           </div>
-                          <div class="detail-row" *ngIf="!c.status || c.status?.toLowerCase() === 'initiated'">
+                          <!-- CTD Pre / Post Video Ask: each VideoAsk with a tick when answered + its delivery status (2026-12-01) -->
+                          <div class="va-steps" *ngIf="ctdVideoAskKind(col) as kind">
+                              <div class="va-steps__head">VideoAsks <b>{{ ctdVideoAskDoneCount(c, kind) }} / {{ ctdVideoAskMeta[kind].length }}</b>&nbsp;answered<span class="va-steps__warn" *ngIf="ctdVideoAskPendingCount(c, kind) as n"> · {{ n }} not uploaded</span></div>
+                              <div class="va-step" *ngFor="let r of ctdVideoAskRows(c, kind)" [class.is-done]="r.done" [class.is-pending]="r.pending"
+                                  [matTooltip]="r.pending ? 'Recorded in the app and marked completed, but the video never finished uploading — no answer reached StarLabs. It may still be on the participant\'s phone.' : ''">
+                                  <span class="va-step__mark">{{ r.done ? '✓' : r.pending ? '⚠' : '○' }}</span>
+                                  <span class="va-step__name">{{ r.title.replace('CTD ', '') }}</span>
+                                  <span class="va-step__status" [attr.data-status]="r.status">{{ r.status | titlecase }}</span>
+                              </div>
+                          </div>
+                          <div class="detail-row" *ngIf="(!c.status || c.status?.toLowerCase() === 'initiated') && c.tentativestart">
                               <span class="d-flex flex-column">
                                   <span>
                                       <span class="detail-label">Tentative Start: </span>

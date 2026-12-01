@@ -18968,3 +18968,313 @@ i.seat-chip {
 ::ng-deep .dd-why .mat-expansion-panel-body { padding: 0 14px 10px; }
 ::ng-deep .dd-why .dd-why__table td { padding: 4px 8px !important; font-size: 12px; line-height: 1.35; }
 .dd-why .dd-why__sec { width: 210px; }
+
+/* CTD Pre / Post Video Ask card steps (2026-12-01) */
+.va-steps { margin-top: 8px; border-top: 1px dashed #e5e7eb; padding-top: 6px; }
+.va-steps__head { font-size: 11px; color: #6b7280; margin-bottom: 4px; }
+.va-steps__head b { color: #111827; }
+.va-step { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 0; color: #6b7280; }
+.va-step.is-done { color: #111827; }
+.va-step__mark { width: 14px; text-align: center; font-weight: 700; color: #9ca3af; }
+.va-step.is-done .va-step__mark { color: #059669; }
+.va-step__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-step__status { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #f3f4f6; color: #4b5563; white-space: nowrap; }
+.va-step__status[data-status="completed"] { background: #dcfce7; color: #166534; }
+.va-step__status[data-status="ongoing"] { background: #fef3c7; color: #92400e; }
+.va-step__status[data-status="ready"] { background: #e0e7ff; color: #3730a3; }
+.va-step__status[data-status="not in sequence"] { background: #fee2e2; color: #991b1b; }
+
+/* VideoAsk recorded in the app but never uploaded (2026-12-01) */
+.va-steps__warn { color: #b45309; font-weight: 600; }
+.va-step.is-pending { color: #92400e; }
+.va-step.is-pending .va-step__mark { color: #d97706; }
+.va-step__note { color: #b45309; font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   Stages board cards — final layer (operator 2026-12-01: "no padding or spacing, enhance a little").
+   Earlier layers (≈ lines 9785 and 14540) fight each other and one left the card with 0 padding and
+   the name row with 34px right padding. This block is the single source of truth for Stages cards;
+   it sits last and repeats .card for specificity so it wins over those !important rules.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+:host .flow-section .column .col-body {
+  padding: 10px !important;
+  gap: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 12px 14px !important;
+  margin: 0 !important;
+  background: #fff !important;
+  border: 1px solid #e6e9f0 !important;
+  border-left: 3px solid #c7cdf8 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  overflow: hidden !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+:host .flow-section .column .col-body .card.card:hover {
+  border-color: #c9cfe0 !important;
+  border-left-color: #6366f1 !important;
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.22) !important;
+  transform: translateY(-1px);
+}
+
+/* Name */
+:host .flow-section .column .col-body .card.card .card-top {
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-name {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  line-height: 1.3 !important;
+}
+
+/* Status / package chips — no inner box, just pills */
+:host .flow-section .column .col-body .card.card .product-tag {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .status-tag,
+:host .flow-section .column .col-body .card.card .card-status {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: auto !important;
+  align-self: flex-start !important;
+  padding: 2px 9px !important;
+  border-radius: 999px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+  line-height: 1.5 !important;
+  text-transform: capitalize;
+}
+
+:host .flow-section .column .col-body .card.card .product-tag > .status-tag {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  min-width: 0 !important;   /* an older rule gives status tags min-width: 130px */
+  width: auto !important;
+  max-width: max-content !important;
+}
+
+:host .flow-section .column .col-body .card.card .status-tag.bonus {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+}
+
+/* Detail block (dates, waiting) — separated by a hairline */
+:host .flow-section .column .col-body .card.card .detail-row {
+  padding: 8px 0 0 !important;
+  margin: 0 !important;
+  border-top: 1px dashed #eceff5 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column {
+  gap: 3px !important;
+  padding: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column > span {
+  display: flex !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: #8a94a6 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+:host .flow-section .column .col-body .card.card .detail-val {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+}
+
+/* VideoAsk steps */
+:host .flow-section .column .col-body .card.card .va-steps {
+  margin: 0 !important;
+  padding: 8px 0 0 !important;
+  border-top: 1px dashed #eceff5 !important;
+}
+
+:host .flow-section .column .col-body .card.card .va-step {
+  padding: 3px 0 !important;
+}
+
+:host .flow-section .column .col-body .no-data-card {
+  padding: 18px 12px !important;
+  border-radius: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card .va-step.is-pending { cursor: help; }
+
+/* Stages cards — initials avatar + name row (2026-12-01) */
+:host .flow-section .column .col-body .card.card .card-info {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-width: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-avatar {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #4338ca;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  border: 1px solid #dfe3fb;
+}
+
+:host .flow-section .column .col-body .card.card .card-name {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Stages board scrolling (2026-12-01): the board scrolls sideways only; each column is a fixed-height
+   flex column whose card list fills what's left and scrolls on its own. Before, the board also scrolled
+   vertically and every col-body was a fixed 540px inside a 720px overflow-hidden column, so in columns
+   with the tall Completed / Cancelled + tabs header the last cards sat below the clip and could not be reached. */
+:host .flow-section .board {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  height: auto !important;
+  padding-bottom: 8px !important;
+  scrollbar-width: thin;
+}
+
+:host .flow-section .board .column {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 680px !important;
+  max-height: 680px !important;
+  overflow: hidden !important;
+}
+
+:host .flow-section .board .column > *:not(.col-body) {
+  flex: 0 0 auto !important;
+}
+
+:host .flow-section .board .column > .col-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Stages cards — compact pass (operator 2026-12-01: "make the cards compact"). Overrides the spacing above. */
+:host .flow-section .board .column > .col-body {
+  padding: 8px !important;
+  gap: 7px !important;
+}
+
+:host .flow-section .column .col-body .card.card {
+  gap: 6px !important;
+  padding: 9px 11px !important;
+  border-radius: 9px !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-info { gap: 8px !important; }
+
+:host .flow-section .column .col-body .card.card .card-avatar {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  font-size: 9.5px;
+}
+
+:host .flow-section .column .col-body .card.card .card-name { font-size: 13px !important; }
+
+:host .flow-section .column .col-body .card.card .status-tag,
+:host .flow-section .column .col-body .card.card .card-status {
+  padding: 1px 8px !important;
+  font-size: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row,
+:host .flow-section .column .col-body .card.card .va-steps {
+  padding-top: 6px !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column { gap: 2px !important; }
+
+:host .flow-section .column .col-body .card.card .va-steps__head { margin-bottom: 2px !important; }
+:host .flow-section .column .col-body .card.card .va-step { padding: 1px 0 !important; font-size: 11px !important; }
+:host .flow-section .column .col-body .card.card .va-step__status { padding: 0 7px !important; font-size: 10px !important; }
+:host .flow-section .column .col-body .card.card .detail-row,
+:host .flow-section .column .col-body .card.card .detail-row > span,
+:host .flow-section .column .col-body .card.card .detail-row > span > span {
+  background: transparent !important;
+}
+
+/* Stages board horizontal scroll fix (2026-12-01):
+   • `scrollbar-width: thin` switched off the board's ::-webkit-scrollbar styling, so on macOS the scrollbar was an
+     overlay that hid until scrolled — back to `auto` so the always-visible 8px bar returns.
+   • `overscroll-behavior: contain` on the card lists also blocked HORIZONTAL swipes from reaching the board;
+     contain the vertical axis only. */
+:host .flow-section .board {
+  scrollbar-width: auto !important;
+}
+
+:host .flow-section .board .column > .col-body {
+  overscroll-behavior: auto !important;
+  overscroll-behavior-y: contain !important;
+  overscroll-behavior-x: auto !important;
+}
+/* An older rule sets scrollbar-color on the board, which also makes Chrome drop the ::-webkit-scrollbar styling
+   (macOS then shows an overlay bar only while scrolling). Reset it and draw an always-visible 10px bar. */
+:host .flow-section .d-flex.board {
+  scrollbar-color: auto !important;
+  scrollbar-width: auto !important;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar {
+  height: 10px !important;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-track {
+  background: #eef1f6 !important;
+  border-radius: 999px;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-thumb {
+  background: #b9c3d3 !important;
+  border-radius: 999px;
+  border: 2px solid #eef1f6;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-thumb:hover {
+  background: #8f9bb0 !important;
+}
