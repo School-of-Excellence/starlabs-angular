@@ -1652,9 +1652,7 @@ export class DeliveryDashboardCloneComponent {
             console.log("error apply date filter", err);
         }
 
-        if (this.selectedProductLabel) {
-            await this.selectProduct(this.selectedProductLabel);
-        }
+        this.refreshSelectedProduct();
 
         this.populateActionableCohorts(this.productFilterControl.value as string[]);
     }
@@ -1664,7 +1662,42 @@ export class DeliveryDashboardCloneComponent {
         return conversionRatePct(funnel.completed.length, this.getCardGroupedFiltered(cardId).length);
     }
 
-    async selectProduct(product: string) {
+    // ===== Stages loading (operator 2026-12-01: "click a product → stuck, then it loads again by itself") =====
+    // The first pick started the appointments + forms feeds without waiting, built an empty-ish board, then every
+    // feed emission re-ran selectProduct, which CLEARED the board before rebuilding it. Now: the first pick shows the
+    // skeleton until both feeds have answered (max 20 s) and builds once; feed updates go through
+    // refreshSelectedProduct(), which coalesces bursts and rebuilds in place without blanking the cards.
+    private stageFeedsStarted = false;
+    private formsFeedLoaded = false;
+    private stageInitialLoad = false;
+    private ticketFeedStarted = false;
+    private selectRunId = 0;
+    private stageRefreshTimer: any = null;
+
+    /** Feed / filter updates call this instead of selectProduct: debounced, keeps the current cards on screen. */
+    refreshSelectedProduct(): void {
+        if (!this.selectedProductLabel || this.stageInitialLoad) return;
+        clearTimeout(this.stageRefreshTimer);
+        this.stageRefreshTimer = setTimeout(() => {
+            if (this.selectedProductLabel) this.selectProduct(this.selectedProductLabel, true);
+        }, 300);
+    }
+
+    private waitUntil(cond: () => boolean, maxMs: number): Promise<void> {
+        return new Promise(resolve => {
+            const t0 = Date.now();
+            const tick = () => (cond() || Date.now() - t0 > maxMs) ? resolve() : setTimeout(tick, 150);
+            tick();
+        });
+    }
+
+    async selectProduct(product: string, refresh = false) {
+        const runId = ++this.selectRunId;
+        const switching = product !== this.selectedProductLabel;
+        // A background refresh of the same product keeps the current cards until the rebuilt ones are ready.
+        if (refresh && !switching) {
+            return this.buildSelectedProduct(product, runId);
+        }
         this.participantLoading = true;
         // Clear previous product's data immediately so stale cards don't show while loading
         this.productData = {
@@ -1677,12 +1710,34 @@ export class DeliveryDashboardCloneComponent {
         this.selectedProductLabel = product;
         this.stages = this.stagesConfig[product] || [];
 
-        if (this.allAppointments?.length === 0) {
+        const feedsReady = () => !!this.loadingStates.appointments && this.formsFeedLoaded;
+        if (!this.stageFeedsStarted) {
+            this.stageFeedsStarted = true;
+            this.stageInitialLoad = true;
             await this.filterAppointmentsByType('all', null);
             await this.FilterReportData(productId);
-            if (product === 'Critical Support') await this.fetchTicketRiseParticipants();
         }
+        // Every pick (also a second click while the first still waits) holds the skeleton until both feeds answered.
+        if (!feedsReady()) {
+            this.stagesLoading = true;
+            this.cdr.detectChanges();
+            await this.waitUntil(feedsReady, 20000);
+        }
+        this.stageInitialLoad = false;
+        // Show the skeleton, not an empty board, while this product's board is built (CTD also reads VideoAsk data).
+        this.stagesLoading = true;
+        this.cdr.detectChanges();
+        if (product === 'Critical Support' && !this.ticketFeedStarted) {
+            this.ticketFeedStarted = true;
+            await this.fetchTicketRiseParticipants();
+        }
+        if (runId !== this.selectRunId) return; // a newer pick took over while we waited
+        await this.buildSelectedProduct(product, runId);
+    }
 
+    /** Builds the Stages board for the selected product from the data already loaded. */
+    private async buildSelectedProduct(product: string, runId: number): Promise<void> {
+        const productId = this.getCardIdForProduct(product);
         if (product === 'EI Starter Pack') {
             this.selectedColumns = this.columns.eiStarterPack;
             await this.filterProductData('eiStarterPack', product, productId);
@@ -1699,10 +1754,13 @@ export class DeliveryDashboardCloneComponent {
             this.selectedColumns = this.ctdColumns();
             await this.loadCtdVideoAsk(productId);
             await this.filterProductData('ctdAppointment', product, productId);
+            await this.loadCtdVideoAskStatus();
             await this.filterStageData('ctdAppointment');
         }
+        if (runId !== this.selectRunId) return;
         this.participantLoading = false;
         this.stagesLoading = false;
+        this.cdr.detectChanges();
     }
 
     async filterAppointmentsByType(mode: string, appointmentTypeId: string): Promise<void> {
@@ -1781,9 +1839,7 @@ export class DeliveryDashboardCloneComponent {
                                 this.loadedAppointments = updatedAppointments;
                                 this.allAppointments = [...updatedAppointments, ...this.loadedForms];
 
-                                if (this.selectedProductLabel) {
-                                    await this.selectProduct(this.selectedProductLabel);
-                                }
+                                this.refreshSelectedProduct();
                                 this.cdr.detectChanges();
                             }
                             this.loadingStates.appointments = true;
@@ -1907,7 +1963,7 @@ export class DeliveryDashboardCloneComponent {
                     } else if (this.selectedProductType === 'ctdAppointment') {
                         // No form / appointment yet, but a VideoAsk may already be answered.
                         const step = this.ctdFurthestStep([], this.ctdVideoAnswersFor(data));
-                        (step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible).push(mergedData);
+                        (step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible).push({ ...mergedData, enrolmentid: data.docid });
                     }
                 }
                 else if (attendedAppointments.length > 0) {
@@ -2037,7 +2093,9 @@ export class DeliveryDashboardCloneComponent {
                     else if (this.selectedProductType === 'ctdAppointment') {
                         const step = this.ctdFurthestStep(attendedAppointments, this.ctdVideoAnswersFor(data));
                         const target = step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible;
-                        target.push(step?.app ? { ...mergedData, ...step.app } : mergedData);
+                        // The form / appointment spread overwrites docid with ITS id — keep the enrolment's (enrolmentid),
+                        // which the VideoAsk status and Diagnostics Waiting look up (operator 2026-12-01, Nitish Nischal).
+                        target.push(step?.app ? { ...mergedData, ...step.app, enrolmentid: data.docid } : { ...mergedData, enrolmentid: data.docid });
                     }
                 }
             }
@@ -2112,10 +2170,7 @@ export class DeliveryDashboardCloneComponent {
         }).subscribe(async (participantTickets: any) => {
 
             this.ticketRequest = participantTickets;
-
-            if (this.selectedProductLabel) {
-                await this.selectProduct(this.selectedProductLabel);
-            }
+            this.refreshSelectedProduct();
         });
         this.ticketRequestSubscription.add(sub);
     }
@@ -2145,6 +2200,9 @@ export class DeliveryDashboardCloneComponent {
             );
             observables.push(obs$);
         }
+
+        // No enrolments loaded yet → combineLatest([]) never emits; don't hold the Stages skeleton on it.
+        if (!observables.length) { this.formsFeedLoaded = true; return; }
 
         const sub = combineLatest(observables).subscribe(async (snapshots) => {
             const updatedForms: any[] = [];
@@ -2181,7 +2239,11 @@ export class DeliveryDashboardCloneComponent {
             // Replace, don't append: appending re-added every form on each forms refresh (duplicates).
             this.loadedForms = updatedForms;
             this.allAppointments = [...this.loadedAppointments, ...updatedForms];
-            if (this.selectedProductLabel) await this.selectProduct(this.selectedProductLabel);
+            this.formsFeedLoaded = true;
+            this.refreshSelectedProduct();
+        }, (err: any) => {
+            console.error('Forms feed (formsByClient) failed:', err);
+            this.formsFeedLoaded = true; // let the Stages board render without forms instead of waiting
         });
         this.formsSubscription.add(sub);
     };
@@ -2460,6 +2522,13 @@ export class DeliveryDashboardCloneComponent {
     // Which VideoAsk is Pre / Post is read from the sequence, so swapping a VideoAsk needs no code change.
     // Answers live in participantvideoask (videoaskid + participantproductid; older answers only carry profileid).
     private ctdVideoAskIds: { pre: Set<string>; post: Set<string> } | null = null;
+    /** Pre / Post VideoAsks in delivery-sequence order, with their arenavideoask titles — drawn on the cards. */
+    ctdVideoAskMeta: { pre: { id: string; title: string }[]; post: { id: string; title: string }[] } = { pre: [], post: [] };
+    /** participantproductid → videoaskId → delivery status of that step (participantdeliverysequence). */
+    private ctdVideoAskStatus = new Map<string, Map<string, string>>();
+    /** participantproductid → videoaskIds recorded in the app but never uploaded (placeholder answer, no videoaskid). */
+    private ctdVideoAskPending = new Map<string, Set<string>>();
+    private ctdVaRowsCache = new Map<string, { title: string; done: boolean; pending: boolean; status: string }[]>();
     private ctdVideoAnswers = new Map<string, { pre: Set<string>; post: Set<string> }>();
 
     private async loadCtdVideoAsk(productId: string): Promise<void> {
@@ -2469,6 +2538,8 @@ export class DeliveryDashboardCloneComponent {
             if (!this.ctdVideoAskIds) {
                 const pre = new Set<string>();
                 const post = new Set<string>();
+                const preOrder: string[] = [];
+                const postOrder: string[] = [];
                 const snap = await runInInjectionContext(this.injector, () => getDocs(query(
                     collection(this.firestore, 'productToDeliverySequence'),
                     where('product', '==', doc(this.firestore, 'products', productId)))));
@@ -2483,13 +2554,20 @@ export class DeliveryDashboardCloneComponent {
                         paths.forEach((p, i) => {
                             if (!p.startsWith('arenavideoask/')) return;
                             const id = p.split('/')[1];
-                            if (i < first) pre.add(id); else if (i > last) post.add(id);
+                            if (i < first) { if (!pre.has(id)) preOrder.push(id); pre.add(id); }
+                            else if (i > last) { if (!post.has(id)) postOrder.push(id); post.add(id); }
                         });
                     }
                 }
                 // Cache only a real result, so a failed or empty read is retried next time.
                 if (pre.size || post.size) this.ctdVideoAskIds = { pre, post };
                 else return;
+                const titleOf = async (id: string) => {
+                    const v = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'arenavideoask', id)));
+                    return ((v.data() as any)?.['title'] || '').toString().trim();
+                };
+                const withTitles = (ids: string[]) => Promise.all(ids.map(async id => ({ id, title: await titleOf(id).catch(() => '') })));
+                this.ctdVideoAskMeta = { pre: await withTitles(preOrder), post: await withTitles(postOrder) };
             }
             if (!this.ctdVideoAskIds) return;
             const { pre, post } = this.ctdVideoAskIds;
@@ -2514,9 +2592,145 @@ export class DeliveryDashboardCloneComponent {
         }
     }
 
+    /**
+     * Delivery status of each VideoAsk step for the cards in the Pre / Post Video Ask columns (operator 2026-12-01).
+     * participantdeliverysequence/<profile>.products[participantproductid].delivery[] holds {sequenceref, status};
+     * sequenceref → deliverables/<id>, whose deliveryref is the arenavideoask step. Read only for those cards.
+     */
+    private async loadCtdVideoAskStatus(): Promise<void> {
+        const ctd = this.productData?.ctdAppointment || {};
+        // Impact Valuation cards are read too: their sequence decides whether they wait for Pre Video Ask or Diagnostics.
+        const cards = [...(ctd.impactValuation || []), ...(ctd.preVideoAsk || []), ...(ctd.postVideoAsk || [])];
+        const docids = Array.from(new Set(cards.map((c: any) => this.ctdEnrolmentId(c)).filter(Boolean))) as string[];
+        this.ctdVaRowsCache.clear();
+        if (!docids.length) { this.ctdVideoAskStatus = new Map(); return; }
+        try {
+            const vaOfDeliverable = new Map<string, string>();
+            const pending = new Map<string, Set<string>>();
+            for (let i = 0; i < docids.length; i += 30) {
+                const chunk = docids.slice(i, i + 30);
+                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'deliverables'),
+                    where('participantproductid', 'in', chunk))));
+                for (const d of snap.docs) {
+                    const path = ((d.data() as any)?.['deliveryref']?.path || '').toString();
+                    if (path.startsWith('arenavideoask/')) vaOfDeliverable.set(d.id, path.split('/')[1]);
+                }
+                // The app (breakthroughs-flutter arenaVideoAsk.dart) marks the step completed and writes a placeholder
+                // participantvideoask {participantproductid, deliverableid, productref} BEFORE the background upload
+                // fills in videoaskid / file. A placeholder with no videoaskid = recorded on the phone, never uploaded.
+                const answers = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'participantvideoask'),
+                    where('participantproductid', 'in', chunk))));
+                for (const d of answers.docs) {
+                    const a: any = d.data();
+                    if (a['videoaskid']) continue;
+                    const va = vaOfDeliverable.get(a['deliverableid']);
+                    if (!va || !a['participantproductid']) continue;
+                    if (!pending.has(a['participantproductid'])) pending.set(a['participantproductid'], new Set());
+                    pending.get(a['participantproductid'])!.add(va);
+                }
+            }
+            this.ctdVideoAskPending = pending;
+            const out = new Map<string, Map<string, string>>();
+            const profiles = Array.from(new Set(cards.map((c: any) => c?.profileid).filter(Boolean))) as string[];
+            await Promise.all(profiles.map(async pid => {
+                const seq = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'participantdeliverysequence', pid)));
+                for (const prod of ((seq.data() as any)?.['products'] || [])) {
+                    if (!docids.includes(prod?.participantproductid)) continue;
+                    const steps = new Map<string, string>();
+                    for (const step of (prod?.delivery || [])) {
+                        const va = vaOfDeliverable.get(step?.sequenceref?.id);
+                        if (va) steps.set(va, (step?.status || '').toString().trim() || 'not started');
+                    }
+                    out.set(prod.participantproductid, steps);
+                }
+            }));
+            this.ctdVideoAskStatus = out;
+            this.ctdVaRowsCache.clear();
+
+            // Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish
+            // Nischal: Pre Video Ask "ready" yet listed as waiting for Diagnostics):
+            //  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
+            //    with Pre VideoAsks in its sequence, its next step is Pre Video Ask, not Diagnostics.
+            //  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
+            const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
+            const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
+            ctd.readyForDiagnostics = [
+                ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
+                ...(ctd.preVideoAsk || []).filter((c: any) => {
+                    const ids = preSteps(c);
+                    return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
+                }),
+            ];
+            this.cdr.detectChanges();
+        } catch (err) {
+            console.error('CTD VideoAsk delivery status load failed:', err);
+        }
+    }
+
+    /**
+     * Mouse wheel over the Stages board outside a card list (column headers, gaps) scrolls the board sideways, so a
+     * plain mouse can move across the 12 columns. Inside a card list the wheel keeps scrolling that list.
+     */
+    onBoardWheel(event: WheelEvent): void {
+        const board = event.currentTarget as HTMLElement | null;
+        if (!board || (event.target as HTMLElement)?.closest?.('.col-body')) return;
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return; // trackpad sideways swipe: browser handles it
+        if (board.scrollWidth <= board.clientWidth) return;
+        board.scrollLeft += event.deltaY;
+        event.preventDefault();
+    }
+
+    /** Two-letter initials for the Stages card avatar (no profile_data read per card). */
+    stageInitials(name: any): string {
+        const parts = (name || '').toString().replace(/\(.*?\)/g, ' ').trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) return '?';
+        return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0][1] || ''))).toUpperCase();
+    }
+
+    /** The CTD enrolment (participantsproduct docid) behind a card — docid may be a merged form's / appointment's id. */
+    private ctdEnrolmentId(card: any): string {
+        return card?.enrolmentid || card?.docid;
+    }
+
+    /** 'pre' / 'post' for the CTD VideoAsk columns, else null. */
+    ctdVideoAskKind(col: string): 'pre' | 'post' | null {
+        if (this.selectedProductType !== 'ctdAppointment') return null;
+        const k = (col || '').toLowerCase().trim();
+        return k === 'pre video ask' ? 'pre' : k === 'post video ask' ? 'post' : null;
+    }
+
+    /** One row per VideoAsk of the column, in sequence order: answered (tick) + its delivery status. Cached per card. */
+    ctdVideoAskRows(card: any, kind: 'pre' | 'post'): { title: string; done: boolean; pending: boolean; status: string }[] {
+        const enrolment = this.ctdEnrolmentId(card);
+        const key = `${enrolment}|${kind}`;
+        const hit = this.ctdVaRowsCache.get(key);
+        if (hit) return hit;
+        const answered = this.ctdVideoAnswersFor(card)[kind];
+        const status = this.ctdVideoAskStatus.get(enrolment);
+        const notUploaded = this.ctdVideoAskPending.get(enrolment);
+        const rows = this.ctdVideoAskMeta[kind].map((v, i) => ({
+            title: v.title || `CTD ${kind === 'pre' ? 'Pre' : 'Post'} video ask - ${String(i + 1).padStart(2, '0')}`,
+            done: answered.has(v.id),
+            pending: !answered.has(v.id) && !!notUploaded?.has(v.id),
+            status: status?.get(v.id) || 'not in sequence',
+        }));
+        this.ctdVaRowsCache.set(key, rows);
+        return rows;
+    }
+
+    ctdVideoAskDoneCount(card: any, kind: 'pre' | 'post'): number {
+        return this.ctdVideoAskRows(card, kind).filter(r => r.done).length;
+    }
+
+    ctdVideoAskPendingCount(card: any, kind: 'pre' | 'post'): number {
+        return this.ctdVideoAskRows(card, kind).filter(r => r.pending).length;
+    }
+
     /** VideoAsks this enrolment has answered (its own, plus the participant's answers that carry no enrolment). */
     private ctdVideoAnswersFor(item: any): { pre: Set<string>; post: Set<string> } {
-        const own = this.ctdVideoAnswers.get(item?.docid);
+        const own = this.ctdVideoAnswers.get(item?.enrolmentid || item?.docid);
         const loose = this.ctdVideoAnswers.get('p:' + item?.profileid);
         return {
             pre: new Set([...(own?.pre || []), ...(loose?.pre || [])]),
@@ -2952,10 +3166,7 @@ export class DeliveryDashboardCloneComponent {
                             .filter((i: any) => !(i?.['status'] || '').toString().trim() && !i?.['productonboardingscheduled'])
                             .map((i: any) => i?.['profileid'])
                     );
-                    await this.applyDateFilter();
-                    if (this.selectedProductLabel) {
-                        this.selectProduct(this.selectedProductLabel);
-                    }
+                    await this.applyDateFilter(); // ends with refreshSelectedProduct()
                 });
             this.participantsProductDataSubscription.add(sub);
         });
@@ -7655,7 +7866,7 @@ export class DeliveryDashboardCloneComponent {
     private readonly stagePoolRule: Record<string, Record<string, string>> = {
         ctdAppointment: {
             impactValuation: 'Impact Valuation Activity (furthest step: CTD – Impact Valuation Activity form submitted)',
-            readyForDiagnostics: 'Impact Valuation Activity or Pre Video Ask (furthest step: CTD – Impact Valuation Activity submitted, or a CTD Pre VideoAsk answered)',
+            readyForDiagnostics: 'Impact Valuation Activity with no Pre VideoAsk in its delivery sequence (enrolled before the VideoAsks), or Pre Video Ask with every Pre VideoAsk step completed',
             diagnostics: 'Diagnostics (furthest step: CTD Diagnostics attended)',
             implementation1: 'Implementation 1 (one CTD Implementation attended)',
             implementation2: 'Implementation 2 (two CTD Implementations attended)',
