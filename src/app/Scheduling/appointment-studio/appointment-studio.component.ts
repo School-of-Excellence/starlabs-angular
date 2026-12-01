@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CallTabService } from '../../LiveKit/ready-check/call-tab.service';
+import { UpdateGateService } from '../../LiveKit/ready-check/update-gate.service';
 import { MatTableDataSource } from '@angular/material/table';
 import { Firestore, collection, query, orderBy, where, collectionSnapshots, Query, doc, limit, getDocs, getDoc, serverTimestamp, setDoc, updateDoc, deleteField } from '@angular/fire/firestore';
 import { MatDialog } from '@angular/material/dialog';
@@ -31,6 +32,7 @@ import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 export class AppointmentStudioComponent {
   // Join opens the call in a new tab Safari won't block (plan 2026-11-27-join-ready-check, Phase 1).
   private callTab = inject(CallTabService);
+  private updateGate = inject(UpdateGateService);
 
   Array = Array
 
@@ -652,6 +654,7 @@ export class AppointmentStudioComponent {
     if(appointment["platform"] == "openvidu"){
       // Open the new tab NOW, inside the click (before any await) — see CallTabService.
       const callWin = this.callTab.open()
+      if (!(await this.updateGate.allowJoin(callWin))) return // newer STARLABS version → update popup, no call (plan 2026-12-01-call-update-gate)
       var loading = this.dialog.open(LoadingProgressComponent, {
         data: {msg: "Setting uP!..."},
         disableClose: true

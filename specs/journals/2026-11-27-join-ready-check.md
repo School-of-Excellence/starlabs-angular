@@ -69,3 +69,23 @@ Revert: `git checkout 7665319a -- src/app/LiveKit/ready-check/ready-check.compon
   processor cores (video calls run best with 4 or more) and it has about 2 GB of memory (4 GB or more
   is recommended). Close other apps and browser tabs before joining…" (`rck-computer-help`).
   Note `navigator.deviceMemory` is Chrome/Edge only, rounded and capped at 8 GB.
+
+## 2026-12-01 — "Update to start the call" (operator; plan `specs/plans/2026-12-01-call-update-gate.md`)
+Operator: when a participant or specialist clicks to join an OpenVidu call and a newer STARLABS web version is out,
+show "new update available, update to start the call". Gate on all four OpenVidu joins: participant studio
+**Join Meeting Now** (appointment + queue), appointment studio join, queue studio **Start Meeting**. Zoom untouched.
+| Decision | Why |
+|---|---|
+| Check runs AFTER `callTab.open()` and BEFORE any room work | The blank tab must open inside the click (Safari); no room is created/reactivated for a join that won't happen. Blocked → the blank tab is closed. |
+| `UpdateGateService` is injected in `AppComponent` | Angular's `checkForUpdate()` resolves **false** for a version that is already downloaded (verified), so the gate remembers VERSION_READY from the app's 5-minute / tab-focus checks. |
+| 3 s cap; no service worker / offline / error → join goes ahead | Never strand someone on the gate. A normal check takes ~15 ms; the first one right after the service worker installs took 3 s. |
+| "Update now" = `activateUpdate()` + reload; then tap join again | A browser only opens a new tab from a fresh tap, so the join can't continue by itself after the reload. |
+| Queue Join Meeting Now moved to `callTab.open()/go()` | It opened `/joinroom` synchronously; it now has to wait for the check. |
+Tested in a scratch copy (production-style build with the service worker, pointed at starlabs-test; a test-only
+`window.__updateGate` handle, NOT in the branch), served by a hosting-like local server: no update → join allowed
+(~20 ms); new build served → popup, join blocked; Update now → page on the new build, join allowed; update already
+found by the background check → still blocked; Not now → closes, next join shows it again. Not run against real
+rooms / deployed hosting. Hooks `upd-dialog`, `upd-update`, `upd-later` — no e2e yet (operator: no e2e for now).
+Revert: delete `ready-check/update-gate.service.ts` + `update-required-dialog.component.ts`, drop the
+`allowJoin` lines in list-openvidu-room / appointment-studio / dynamic-studio-v2 and the inject in app.component;
+restore `joinRoom_Queue`'s direct `window.open`.

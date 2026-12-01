@@ -1,5 +1,6 @@
 import { Component, OnInit, ChangeDetectorRef, QueryList, ElementRef, ViewChildren, ViewChild, NgZone, TemplateRef, inject } from '@angular/core';
 import { CallTabService } from '../../LiveKit/ready-check/call-tab.service';
+import { UpdateGateService } from '../../LiveKit/ready-check/update-gate.service';
 import { AtcAudioComponent } from '../../ATC/atc-audio/atc-audio.component';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { MatDialog, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
@@ -84,6 +85,7 @@ import {
 export class DynamicStudioV2Component {
   // Join opens the call in a new tab Safari won't block (plan 2026-11-27-join-ready-check, Phase 1).
   private callTab = inject(CallTabService);
+  private updateGate = inject(UpdateGateService);
   @ViewChildren('itemElement') itemElements: QueryList<ElementRef>;
   @ViewChild('formDialogTpl') formDialogTpl!: TemplateRef<any>;
   @ViewChild('atcDialogTpl') atcDialogTpl!: TemplateRef<any>;
@@ -5056,6 +5058,7 @@ export class DynamicStudioV2Component {
   async joinOpenViduRoom(){
     // Open the new tab NOW, inside the click (before any await) — see CallTabService.
     const callWin = this.callTab.open()
+    if (!(await this.updateGate.allowJoin(callWin))) return // newer STARLABS version → update popup, no call (plan 2026-12-01-call-update-gate)
     var loading = this.dialog.open(LoadingProgressComponent, {
       data: {msg: "Setting uP!..."},
       disableClose: true

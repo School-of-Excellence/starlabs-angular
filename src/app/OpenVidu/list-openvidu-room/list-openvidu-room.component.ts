@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CallTabService } from '../../LiveKit/ready-check/call-tab.service';
+import { UpdateGateService } from '../../LiveKit/ready-check/update-gate.service';
 import { AuthguardService } from '../../authguard.service';
 import { collection, collectionData, doc, Firestore, getDocs, query, where, getDoc, serverTimestamp, setDoc, updateDoc, deleteField } from '@angular/fire/firestore';
 import { interval, Subject, Subscription, takeUntil } from 'rxjs';
@@ -19,6 +20,7 @@ import { MatDialog } from '@angular/material/dialog';
 export class ListOpenviduRoomComponent {
   // Join opens the call in a new tab Safari won't block (plan 2026-11-27-join-ready-check, Phase 1).
   private callTab = inject(CallTabService);
+  private updateGate = inject(UpdateGateService);
 
   Array = Array
 
@@ -103,12 +105,14 @@ export class ListOpenviduRoomComponent {
     }
   }
 
-  joinRoom_Queue(assignment){
+  async joinRoom_Queue(assignment){
     console.log(assignment)
     if(this.openViduStudio.includes(assignment["studioid"])){
       console.log("OpenVidu")
-      var hostname = window.location.origin
-      window.open(`${hostname}/joinroom/${assignment["docid"]}`, '_blank')
+      // Tab opened inside the click, then the update check (plan 2026-12-01-call-update-gate), then the call.
+      const callWin = this.callTab.open()
+      if (!(await this.updateGate.allowJoin(callWin))) return
+      this.callTab.go(callWin, assignment["docid"])
     }
     else{
       console.log("Zoom")
@@ -125,6 +129,7 @@ export class ListOpenviduRoomComponent {
     if(appointment["platform"] == "openvidu"){
       // Open the new tab NOW, inside the click (before any await) — see CallTabService.
       const callWin = this.callTab.open()
+      if (!(await this.updateGate.allowJoin(callWin))) return // newer STARLABS version → update popup, no call (plan 2026-12-01-call-update-gate)
       var loading = this.dialog.open(LoadingProgressComponent, {
         data: {msg: "Setting uP!..."},
         disableClose: true
