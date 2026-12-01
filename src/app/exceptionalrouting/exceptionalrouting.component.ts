@@ -18,6 +18,29 @@ export class ExceptionalroutingComponent implements OnInit {
   deeplinkPath: string = '';
   mode: 'app' | 'invalid' = 'invalid';
 
+  readonly androidStoreUrl =
+    'https://play.google.com/store/apps/details?id=com.soe.launchyourlegacy';
+  readonly iosStoreUrl = 'https://apps.apple.com/in/app/breakthroughs/id1450187620';
+  readonly androidQrSrc = ExceptionalroutingComponent.qrSrc(this.androidStoreUrl);
+  readonly iosQrSrc = ExceptionalroutingComponent.qrSrc(this.iosStoreUrl);
+
+  /** The visitor's phone platform, used to put their store button first on mobile. */
+  platform: 'android' | 'ios' | 'other' = ExceptionalroutingComponent.detectPlatform();
+
+  private static qrSrc(data: string): string {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(data)}`;
+  }
+
+  private static detectPlatform(): 'android' | 'ios' | 'other' {
+    const ua = navigator.userAgent || '';
+    if (/android/i.test(ua)) return 'android';
+    // iPadOS 13+ reports itself as a Mac, so also check for touch support.
+    if (/iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
+      return 'ios';
+    }
+    return 'other';
+  }
+
   mobileRoutes: string[] = [
     '/generalcontent/',
     '/eiflix/',
@@ -59,12 +82,10 @@ export class ExceptionalroutingComponent implements OnInit {
   }
 
   goToAndroid(): void {
-    window.location.href =
-      'https://play.google.com/store/apps/details?id=com.soe.launchyourlegacy';
+    window.location.href = this.androidStoreUrl;
   }
 
   goToIOS(): void {
-    window.location.href =
-      'https://apps.apple.com/in/app/breakthroughs/id1450187620';
+    window.location.href = this.iosStoreUrl;
   }
 }

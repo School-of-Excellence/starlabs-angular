@@ -57,11 +57,139 @@ h1 {
   justify-content: center;
 }
 
-/* Each QR block */
+/* Each QR block (a link to its store) */
 .qr-box {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.qr-box:hover img {
+  box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+}
+
+/* ---- Desktop vs phone ----
+   Phones (narrow screens) also get tappable store buttons above the QR codes,
+   since a visitor can't scan a QR code on their own screen. The QR codes stay,
+   smaller and side by side, so the phone can be shown to someone else to scan. */
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: revert;
+  }
+
+  .store-buttons.mobile-only {
+    display: flex;
+  }
+
+  .full-page {
+    gap: 24px;
+    padding: 0 16px;
+    box-sizing: border-box;
+  }
+
+  .qr-container {
+    gap: 20px;
+    flex-wrap: nowrap;
+  }
+
+  .qr-box img {
+    width: 130px;
+    height: 130px;
+    padding: 8px;
+    border-radius: 12px;
+  }
+
+  .qr-box p {
+    font-size: 12px;
+    margin-top: 6px;
+  }
+}
+
+/* Short phones (e.g. iPhone SE): tighten so the logo clears the top toolbar */
+@media (max-width: 600px) and (max-height: 740px) {
+  .full-page {
+    gap: 16px;
+    padding-top: 56px;
+  }
+
+  .app-logo {
+    width: 64px;
+    height: 64px;
+    border-radius: 14px;
+  }
+
+  .info-msg {
+    margin-top: 8px;
+  }
+}
+
+/* Store buttons */
+.store-buttons.mobile-only {
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.store-buttons.ios-first .store-btn.ios {
+  order: -1;
+}
+
+.store-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: #fff;
+  color: #111;
+  border: 1px solid #d0d4dc;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.store-btn:active {
+  transform: scale(0.98);
+}
+
+.store-btn.primary {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.store-btn .material-icons {
+  font-size: 28px;
+}
+
+.store-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.store-text small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.store-text strong {
+  font-size: 18px;
+  font-weight: 600;
 }
 
 /* QR image */
