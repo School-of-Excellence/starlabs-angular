@@ -47,6 +47,7 @@ export interface SlideoverRow {
   notStarted: boolean;
   balance: number | null;
   totalpurchasevalue: number | null;
+  opportunitiesConsumed?: string[];
 }
 
 /** One display row of the unified activity timeline (mapped by the dashboard from
@@ -78,6 +79,12 @@ export interface SlideoverLogPayload {
   state?: CoachHealthState;                                  // health
   dueDate?: Date | null;                                     // schedule
 }
+
+export const UP_LIVE_PRODUCT_IDS: readonly string[] = [
+  '0ayiNALL1HDVvCXDHcZ4',
+  'N0MhGQnxP9S8TdavuRJR',
+  'Rq9cu2Z3FSuILXdwYtca',
+];
 
 /** Dialog data for the slide-over. The panel is presentational: the DASHBOARD owns every Firestore
  *  read/write. The Log composer, flag toggle and coach control delegate via these callbacks; the
@@ -200,6 +207,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
           <dl class="so-kv">
             <div><dt>Journey</dt><dd>{{ row.journeyname || '—' }}</dd></div>
             <div><dt>Product</dt><dd class="cap">{{ row.productType || '—' }}</dd></div>
+            <div><dt>uP! count</dt><dd class="num" data-testid="jcso-up-count">{{ upCount }}</dd></div>
           </dl>
         </section>
 
@@ -1049,6 +1057,9 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 })
 export class ParticipantSlideoverComponent implements OnInit {
   row: SlideoverRow;
+  get upCount(): number {
+    return (this.row.opportunitiesConsumed ?? []).filter(id => UP_LIVE_PRODUCT_IDS.includes(id)).length;
+  }
 
   tickets: TicketItem[] = [];
   ticketsLoading = true;
