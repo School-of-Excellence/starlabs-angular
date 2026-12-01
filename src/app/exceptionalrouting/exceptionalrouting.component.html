@@ -1,4 +1,4 @@
-<div class="full-page">
+<div class="full-page" [class.device]="platform !== 'other'">
 
   <!-- APP SCREEN -->
   <ng-container *ngIf="mode === 'app'">

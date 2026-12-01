@@ -70,11 +70,24 @@ h1 {
   box-shadow: 0 8px 24px rgba(0,0,0,0.16);
 }
 
-/* ---- Desktop vs phone ----
-   Phones (narrow screens) get a tappable store button instead of the QR codes,
-   since a visitor can't scan a QR code on their own screen. */
+/* ---- Desktop vs phone/tablet ----
+   Android and iOS devices (phones AND tablets, detected from the user agent →
+   .device) and any narrow screen get a tappable store button instead of the
+   QR codes, since a visitor can't scan a QR code on their own screen. */
 .mobile-only {
   display: none;
+}
+
+.full-page.device .desktop-only {
+  display: none !important;
+}
+
+.full-page.device .mobile-only {
+  display: revert;
+}
+
+.full-page.device .store-buttons.mobile-only {
+  display: flex;
 }
 
 @media (max-width: 600px) {
