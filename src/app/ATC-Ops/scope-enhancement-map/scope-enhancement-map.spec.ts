@@ -8,6 +8,7 @@ import {
   transcriptFields, untaggedCount, validateTranscript, MIN_TRANSCRIPT_CHARS, checkVideoLink,
   safeErrorMessage, UNKNOWN_SPECIALIST, unresolvedAuthorIds, productOptions, SET_LABEL,
   transcriptRemovalFields, TRANSCRIPT_FIELDS,
+  checkEntry,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -325,6 +326,35 @@ describe('scope-enhancement-map (pure)', () => {
       expect(without.hasVideo).toBeFalse();
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'yes' }).map((r) => r.key)).toEqual(['V']);
       expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'no' }).map((r) => r.key)).toEqual(['W']);
+    });
+  });
+
+  describe('checkEntry — transcript and video link are each optional, at least one', () => {
+    const LINK = 'https://www.dropbox.com/s/abc/rec.mp4?dl=0';
+    const TEXT = 'x'.repeat(MIN_TRANSCRIPT_CHARS);
+    it('video link only is enough', () => expect(checkEntry('', LINK).ok).toBeTrue());
+    it('transcript only is enough', () => expect(checkEntry(TEXT, '').ok).toBeTrue());
+    it('both is fine', () => expect(checkEntry(TEXT, LINK).ok).toBeTrue());
+    it('neither is refused', () => expect(checkEntry('  ', ' ').error).toContain('transcript or a video link'));
+    it('a filled-in transcript must still be long enough', () => expect(checkEntry('short', LINK).ok).toBeFalse());
+    it('a filled-in link must still pass the check', () => {
+      expect(checkEntry(TEXT, 'https://www.dropbox.com/scl/fo/a/b?rlkey=k').ok).toBeFalse();
+      expect(checkEntry('', 'https://drive.google.com/file/d/a/view').ok).toBeFalse();
+    });
+    it('video-only save removes the transcript fields and stores the link', () => {
+      const DEL = { del: true };
+      const f = transcriptFields('', { uid: 'u', pid: 'p', name: 'n' }, 'T', true, checkVideoLink(LINK), DEL);
+      expect(f['transcript_text']).toBe(DEL);
+      expect(f['chars']).toBe(DEL);
+      expect(f['transcriptsource']).toBe(DEL);
+      expect(f['video_url_shared']).toBe(LINK);
+      expect(f['savedby']).toBeTruthy();
+    });
+    it('a video-only doc reads as "no transcript, video saved"', () => {
+      const d: any = { ...episodeMetadata(ep('A'), sourceFromMeta(meta()), null), video_url: 'https://dl.dropboxusercontent.com/s/a/b.mp4?dl=1' };
+      const r = docToRow('A', d)!;
+      expect(r.hasTranscript).toBeFalse();
+      expect(r.hasVideo).toBeTrue();
     });
   });
 

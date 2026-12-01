@@ -229,10 +229,10 @@
         <ng-container matColumnDef="action">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let r">
-            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.hasTranscript" (click)="openTranscript(r)">
+            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.hasTranscript && !r.hasVideo" (click)="openTranscript(r)">
               <mat-icon>content_paste</mat-icon> Paste
             </button>
-            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.hasTranscript" (click)="openTranscript(r)">
+            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.hasTranscript || r.hasVideo" (click)="openTranscript(r)">
               <mat-icon>visibility</mat-icon> View / edit
             </button>
           </td>
