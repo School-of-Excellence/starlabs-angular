@@ -202,3 +202,14 @@ Import dialog, or the Admin SDK for set-up).
 - SEM-01 initially failed on the test's own timing (the cancelled dialog was still animating out → two file inputs).
 - Note: CLAUDE.md's ATC line ("every other src/app/ATC/** screen … stays excluded") is out of date — the hub has
   re-allowed many ATC screens since 2026-10-17, and now this one. Worth updating the line.
+
+### 2026-12-01 — video link alone can be saved; release unit-lane fix
+- **Operator:** the video link is optional, but a link could not be saved without a transcript (Save needed ≥ 200 chars).
+  `checkEntry(text, video)`: a transcript, a link, or both — at least one, and each must be valid if filled in. A link-only
+  save deletes the transcript fields (`deleteField`); reopening shows the link + "No transcript saved" (`sem-tx-text-none`);
+  the row offers View / edit. Clearing a saved transcript in Edit asks for confirmation. App `043a668d`, unit 49/49.
+  Hub branch `test/sem-video-only` `2ac8b6b` adds SEM-12 (12/12 twice locally, gate MATCHED). The first hub PR
+  (`e76c2c0`) is already on hub `main`.
+- **Release failed in the unit lane** (10 failures in `delivery-dashboard-days-waiting.unit.spec.ts`, present on development
+  and production too): the spec builds the component with `Object.create()`, and 2d7349a5 added a read of
+  `this.recordsByProfile`. Fixture fix `e979180c`; full unit lane 2661/2661.

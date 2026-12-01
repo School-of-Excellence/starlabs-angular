@@ -7,7 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import {
-  checkVideoLink, CLASS_LABEL, safeErrorMessage, UNNAMED_PARTICIPANT, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript, VideoLinkCheck,
+  checkEntry, checkVideoLink, CLASS_LABEL, safeErrorMessage, UNNAMED_PARTICIPANT, EpisodeRow, isoDay, MIN_TRANSCRIPT_CHARS, validateTranscript, VideoLinkCheck,
 } from './scope-enhancement-map';
 
 export interface SeTranscriptDoc {
@@ -58,7 +58,7 @@ export interface SeTranscriptData {
             <ng-container *ngIf="existing.updatedAt && existing.updatedAt !== existing.savedAt">
               · updated {{ isoDay(existing.updatedAt) }}</ng-container>
             <ng-container *ngIf="existing.updatedBy"> by {{ existing.updatedBy }}</ng-container>
-            · {{ existing.chars | number }} chars
+            <ng-container *ngIf="existing.chars"> · {{ existing.chars | number }} chars</ng-container>
           </div>
           <div class="video-saved" data-testid="sem-tx-video-saved" *ngIf="existing.videoUrl">
             <mat-icon>movie</mat-icon>
@@ -66,10 +66,12 @@ export interface SeTranscriptData {
             <span class="sub">(direct download)</span>
           </div>
           <div class="sub" data-testid="sem-tx-video-none" *ngIf="!existing.videoUrl">No video link saved.</div>
-          <div class="text">{{ existing.text }}</div>
+          <div class="text" *ngIf="existing.text">{{ existing.text }}</div>
+          <div class="sub" data-testid="sem-tx-text-none" *ngIf="!existing.text">No transcript saved.</div>
         </div>
 
         <ng-container *ngIf="editing">
+          <div class="sub">Save a transcript, a video link, or both.</div>
           <label class="lbl" for="sem-video">Video link (Dropbox, optional)</label>
           <input id="sem-video" data-testid="sem-tx-video-input" class="video-input" [(ngModel)]="video" autocomplete="off"
                  placeholder="https://www.dropbox.com/scl/fi/…/recording.mp4?rlkey=…&dl=0">
@@ -82,11 +84,12 @@ export interface SeTranscriptData {
               <span class="mono">{{ videoCheck.directUrl }}</span></span>
           </div>
 
-          <label class="lbl">Transcript</label>
+          <label class="lbl">Transcript (optional when a video link is given)</label>
           <textarea data-testid="sem-tx-input" class="input" [(ngModel)]="text"
                     placeholder="Paste the Scope Enhancement transcript here…"></textarea>
-          <div class="count" [class.bad]="!!text && !check.ok">
-            {{ check.chars | number }} characters (minimum {{ minChars }})<span *ngIf="text && !check.ok"> — too short</span>
+          <div class="count" [class.bad]="!!text.trim() && !check.ok">
+            <ng-container *ngIf="text.trim()">{{ check.chars | number }} characters (minimum {{ minChars }})<span *ngIf="!check.ok"> — too short</span></ng-container>
+            <ng-container *ngIf="!text.trim()">No transcript<span *ngIf="!video.trim()"> — paste a transcript or a video link</span></ng-container>
           </div>
         </ng-container>
         <div class="err" *ngIf="saveError" data-testid="sem-tx-error">{{ saveError }}</div>
@@ -173,8 +176,8 @@ export class SeTranscriptDialog implements OnInit {
 
   get check() { return validateTranscript(this.text); }
   get videoCheck(): VideoLinkCheck { return checkVideoLink(this.video); }
-  /** Transcript must be valid; the video link is optional but, if filled in, must pass the check. */
-  get canSave(): boolean { return this.check.ok && (!this.video.trim() || this.videoCheck.ok); }
+  /** A transcript, a video link, or both — at least one; whatever is filled in must be valid. */
+  get canSave(): boolean { return checkEntry(this.text, this.video).ok; }
 
   /** Edit both fields, pre-filled — so the link can be added/changed without re-pasting the transcript. */
   startEdit(): void {
@@ -203,6 +206,8 @@ export class SeTranscriptDialog implements OnInit {
 
   async save(): Promise<void> {
     if (!this.canSave || this.saving) return;
+    if (this.existing?.text && !this.text.trim()
+        && !confirm('The transcript box is empty — save only the video link and remove the saved transcript?')) return;
     this.saving = true;
     this.saveError = null;
     try {

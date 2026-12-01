@@ -551,6 +551,19 @@ export function validateTranscript(text: string): { ok: boolean; chars: number; 
   return { ok: true, chars: t.length, error: null };
 }
 
+/**
+ * What the dialog may save: a transcript, a Dropbox video link, or both — each optional, but at least one,
+ * and whatever is filled in must be valid (transcript ≥ MIN_TRANSCRIPT_CHARS, link passes checkVideoLink).
+ */
+export function checkEntry(text: string, video: string): { ok: boolean; error: string | null } {
+  const hasText = !!(text ?? '').trim();
+  const hasVideo = !!(video ?? '').trim();
+  if (!hasText && !hasVideo) return { ok: false, error: 'Paste a transcript or a video link' };
+  if (hasText) { const t = validateTranscript(text); if (!t.ok) return { ok: false, error: t.error }; }
+  if (hasVideo) { const v = checkVideoLink(video); if (!v.ok) return { ok: false, error: v.error }; }
+  return { ok: true, error: null };
+}
+
 export interface Actor { uid: string | null; pid: string | null; name: string | null; }
 
 /**
@@ -558,14 +571,18 @@ export interface Actor { uid: string | null; pid: string | null; name: string | 
  * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
  */
 export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean,
-                                 video: VideoLinkCheck | null = null): Record<string, unknown> {
-  const t = text.trim();
+                                 video: VideoLinkCheck | null = null, del: unknown = null): Record<string, unknown> {
+  const t = (text ?? '').trim();
   const v = video?.ok ? video : null;
-  const p: Record<string, unknown> = {
-    transcript_text: t, chars: t.length, transcriptsource: 'paste', updatedby: actor, updatedat: now,
+  // No transcript (a video-link-only save): the transcript fields are removed (`del` = deleteField()).
+  const p: Record<string, unknown> = t
+    ? { transcript_text: t, chars: t.length, transcriptsource: 'paste' }
+    : { transcript_text: del, chars: del, transcriptsource: del };
+  Object.assign(p, {
+    updatedby: actor, updatedat: now,
     // always written (null = no link) so clearing the input removes a previously saved link
     video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
-  };
+  });
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
 }
