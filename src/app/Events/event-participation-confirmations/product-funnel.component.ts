@@ -37,7 +37,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar, MAT_SNACK_BAR_DEFAULT_OPTIONS } from '@angular/material/snack-bar';
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -61,6 +61,7 @@ import { AhNotificationComponent } from '../../Participants Profile Management/p
 import { EmailInputComponent } from '../../Participants Profile Management/participants-analytics/email-input/email-input.component';
 import { UpdateEventDetailComponent } from '../event-list/update-event-detail/update-event-detail.component';
 import { EventCtaConfigComponent } from '../event-list/event-cta-config/event-cta-config.component';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 
 // ===================== Types & Interfaces =====================
 
@@ -194,6 +195,30 @@ interface OperatorConfig {
   isComplete: (cond: Condition) => boolean;
 }
 
+interface updateStatusPopupType{
+  title : string;
+  participantSearch : string;
+  participantOptionSearch : string;
+  columns : any[];
+  arenaSearch : string;
+  participantActionMap : ParticipantActionMap;
+  arenaDeliveryMap ?: Object;
+  arenaSelectedDelivery ?: Object;
+  type : 'approved' | 'attended' | 'unattended';
+}
+
+interface ActionMap{
+  docid : string ;
+  profileid : string;
+  arenaeventid : string;
+  productRef : any;
+  participantProductId : any;
+  isnew : boolean;
+  canProceed : boolean;
+}
+
+type ParticipantActionMap = {[key : string] : {[key : string] : Partial<ActionMap>}}
+
 // ===================== Component =====================
 
 @Component({
@@ -221,6 +246,7 @@ interface OperatorConfig {
     NgxMatSelectSearchModule,
     ReactiveFormsModule,
     MatButtonModule,
+    MatAutocompleteModule
   ],
   providers: [
     {
@@ -252,6 +278,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   @ViewChild('checklistpopup') checklistpopup!: TemplateRef<any>;
   @ViewChild('importTpl') importTpl!: TemplateRef<any>;
   @ViewChild('inputFile') inputFile: ElementRef;
+  @ViewChild('updateStatusTpl') updateStatusTpl!: TemplateRef<any>;
 
   // ================================== Constants & Config =========================
 
@@ -783,7 +810,23 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       defaultColumn: false,
       visible: () => true,
       showFilter: true,
-    }
+    },
+    // docid : {
+    //   label: 'Docid',
+    //   type: 'enum',
+    //   defaultHtml: '—',
+    //   defaultColumn: false,
+    //   visible: () => true,
+    //   showFilter: false,
+    // },
+    // participantproductid : {
+    //   label: 'Participant Product ID',
+    //   type: 'enum',
+    //   defaultHtml: '—',
+    //   defaultColumn: false,
+    //   visible: () => true,
+    //   showFilter: false,
+    // }
   };
 
   // ================================== State =========================
@@ -957,6 +1000,43 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   sidePanelData = null;
 
   selectedCtaType : 'addon' | 'upgrade' | 'continuity' | 'all' = 'all';
+
+  // ============  update status pop =============
+
+  updateStatusConfig : {[key : string ] : updateStatusPopupType}= {
+    approved : {
+      title : 'MOVE ALL PARTICIPANTS TO APPROVED STATUS IN ALL PRODUCTS',
+      participantSearch : '',
+      participantOptionSearch : '',
+      columns : [],
+      arenaSearch : '',
+      participantActionMap : {},
+      arenaDeliveryMap : {},
+      arenaSelectedDelivery : {},
+      type : 'approved'
+    },
+    attended : {
+      title : 'MOVE ALL PARTICIPANTS TO ATTENDED STATUS IN ALL PRODUCTS',
+      participantSearch : '',
+      participantOptionSearch : '',
+      columns : [],
+      arenaSearch : '',
+      participantActionMap : {},
+      type : 'attended'
+    } ,
+    unattended : {
+      title : 'MOVE ALL PARTICIPANTS TO UNATTENDED STATUS IN ALL PRODUCTS',
+      participantSearch : '',
+      participantOptionSearch : '',
+      columns : [],
+      arenaSearch : '',
+      participantActionMap : {},
+      type : 'unattended'
+    }
+  }
+
+  updateStatusPopupData : updateStatusPopupType | null = null;
+  updateStatusPopupRef : MatDialogRef<any> | null = null;
 
   // ================================== Constructor & Lifecycle =========================
 
@@ -2309,19 +2389,139 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     return this.approveDisabledReason() === '';
   }
 
-  // function to approve selected participants
+  // function to approve selected participants -- surya
   async approveSelected() {
+    const parentArenaId = this.arena['docid'];
     if (!this.canApprove()) return;
     const selected = this.selection.selected.filter((r) => this.isApprovable(r));
     if (!selected.length) return;
-    const canApp = await this.checkForParentEventApproval(selected);
-    if (canApp?.length > 0) {
-      const msg = `Participants not approved for hero event : ${canApp.join(',')}`;
-      alert(msg);
-      return;
+    let participantActionMap = {};
+    const arenaDeliveryMap = {};
+    let arenaSelectedDelivery = {};
+
+    for (const pid of selected) {
+      const participantproductid = this.participantProductMap[pid]?.['docid'] ?? null;
+      const requestData = this.getRecentRequestData(this.participantRequestMap[pid]);
+      participantActionMap[pid] = participantActionMap[pid] ?? {};
+      let arenaObject = { arenaeventid : parentArenaId , productRef : this.arena['productref'] , participantProductId : participantproductid , isnew : true  , canProceed : true};
+      if (requestData) {
+        arenaObject = {...arenaObject , ...requestData , isnew : false};
+      }
+      participantActionMap[pid][parentArenaId] = arenaObject;
     }
 
-    // await this.loadMeta(selected);
+    arenaSelectedDelivery[this.arena['docid']] = this.selectedDeliverySet;
+    arenaDeliveryMap[this.arena['docid']] = this.deliverySetList;
+
+    if (this.arena?.heroevent) {
+       const subEvents = this.subEvents.filter((event)=> !event?.heroevent);
+       const subEventIds = subEvents?.map((event)=>event['docid']);
+       const products = subEvents.map((event)=>event['productref']).filter((product)=>product);
+       const subEventMap = subEvents.reduce((map , arena)=>{
+        map[arena['docid']] = arena;
+        return map;
+       } , {});
+       const arenaCohortMap = {};
+       let popUpNeed = false;
+
+       if (subEvents.length > 0) {
+          const participantChunk = [];
+          for (let i = 0; i < selected.length; i += this.INITIATE_CHUNK_SIZE) participantChunk.push(selected.slice(i, i + this.INITIATE_CHUNK_SIZE));
+          
+          const participantProductMap = {};
+          if (parentArenaId) {
+            for (const chunk of participantChunk) {
+              const [participantReqSnap , participantProductSnap] = await Promise.all([
+                getDocs(query(collection(this.firestore , 'event participation request'),where('arenaeventid' , 'in' , subEventIds) , where('profileid' , 'in' , chunk), where('status' , '==' , 'requested'))),
+                getDocs(query(collection(this.firestore , 'participantsproduct'),where('productref' , 'in' , products) , where('status' , '==' , null) , where('profileid' , 'in' , chunk))),
+              ]);
+
+              for (const productref of participantProductSnap.docs) {
+                const product = productref.data();
+                const profileId = product['profileid'] ?? null;
+                const productId = product['productref']?.id;
+                if (profileId && productId) {
+                  participantProductMap[profileId] = participantProductMap[profileId] ?? {};
+                  participantProductMap[profileId][productId] = product;
+                }
+              }
+
+              for (const arenaRequestRef of participantReqSnap.docs) {
+                const arenaRequest = arenaRequestRef.data();
+                const arena = subEventMap[arenaRequest['arenaeventid']];
+                const arenaId = arena['docid']
+                const profileId = arenaRequest['profileid']
+                const eligibility = arenaRequest['eligibility'] ?? {};
+                const journeyId = eligibility['journeyid'] ?? [];
+                const customerStatus = eligibility['customerstatus'] ?? [];
+                const cohortId = eligibility['cohortid'] ?? [];
+                let cohortMembers = [];
+                const productConsumption = eligibility['productconsumption'] ?? [];
+                const isOwner = !!participantProductMap[profileId]?.[arena['productref']?.id];
+                const participantProductId = participantProductMap[profileId]?.[arena['productref']?.id]?.['docid'] ?? null;
+
+                if (cohortId?.length > 0) {
+                  if (Object.hasOwn(arenaCohortMap , arena['docid'])) {
+                    cohortMembers = arenaCohortMap[arena['docid']] ?? [];
+                  } else {
+                    const members = [];
+                    const cohortSnap = await getDocs(query(collection(this.firestore , 'big cohorts'),where('docid' , 'in' , cohortId)));
+                    for (const cohortRef of cohortSnap.docs) {
+                      const cohort = cohortRef.data();
+                      const participants = cohort['participantidlist'] ?? [];
+                      for (const pid of participants) {
+                        members.push(pid);
+                      }
+                    }
+                    arenaCohortMap[arena['docid']] = members;
+                    cohortMembers = members;
+                  }
+                }
+
+                const bucket = this.participantBucket(profileId , isOwner , customerStatus , productConsumption , journeyId, cohortId , cohortMembers);
+                if (bucket === 'eligible') {
+                  participantActionMap[profileId][arenaId] = {...arenaRequest , participantProductId , isnew : false , canProceed : true };
+                  if (!arenaDeliveryMap[arenaId]) {
+                    console.log(arenaId , 'First Id');
+                    arenaSelectedDelivery[arenaId] = null;
+                    arenaDeliveryMap[arenaId] = await this.loadDeliverySets(arena)
+                  }
+                  if (!popUpNeed) {
+                    popUpNeed = true;
+                  }
+                }
+              }
+            }
+          }
+          if (popUpNeed) {
+            const dialogConfig = this.updateStatusConfig['approved'];
+            dialogConfig['participantActionMap'] = participantActionMap;
+            dialogConfig['columns'] = [...this.subEvents];
+            dialogConfig['arenaDeliveryMap'] = arenaDeliveryMap;
+            dialogConfig['arenaSelectedDelivery'] = arenaSelectedDelivery;
+            this.updateStatusPopupData = dialogConfig;
+            this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+            const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+            if (!this.validateUpdateStatusPopUp(result)) {
+              alert('fill all the fields to proceed');
+              return
+            }
+            if (!result) return;
+            participantActionMap = result?.participantActionMap ?? {};
+            arenaSelectedDelivery = result?.arenaSelectedDelivery ?? {};
+          }else {
+            console.log('no popup need proceed');
+          }
+       }
+    } else {
+      const canApp = await this.checkForParentEventApproval(selected);
+      if (canApp?.length > 0) {
+        const msg = `Participants not approved for hero event : ${canApp.join(',')}`;
+        alert(msg);
+        return;
+      }
+    }
+
     const risky = selected.filter((pid: string) => {
       const finance = this.participantMetadata[pid]?.financialstatus;
       return ['locked', 'defaulted'].includes((finance || '').toLowerCase().replace(/\s+/g, ' ').trim());
@@ -2333,14 +2533,15 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       panelClass: 'sx-dialog',
       data: {
         title: 'Approve participants',
-        body: `Approve ${selected.length} eligible participant(s) with delivery sequence “${this.selectedDeliverySet}”.`,
+        body: `Approve ${selected.length} eligible participant(s)”.`,
         warn: risky.length ? `${risky.length} have Locked or Defaulted finance.` : '',
         confirm: `Approve ${selected.length}`,
       },
     });
     const ok = await ref.afterClosed().toPromise();
     if (!ok) return;
-    await this.runApprove(selected);
+    console.log('from approveselected : ' , participantActionMap , arenaDeliveryMap)
+    await this.runApprove(participantActionMap , arenaSelectedDelivery);
   }
 
   // function to check participants are approved for the hero event
@@ -2371,10 +2572,127 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   }
 
   // function to run approve in chunks
-  private async runApprove(selected: string[]) {
-    const total = selected.length;
-    const chunks: string[][] = [];
-    for (let i = 0; i < total; i += this.INITIATE_CHUNK_SIZE) chunks.push(selected.slice(i, i + this.INITIATE_CHUNK_SIZE));
+  // private async runApprove(selected: string[]) {
+  //   const total = selected.length;
+  //   const chunks: string[][] = [];
+  //   for (let i = 0; i < total; i += this.INITIATE_CHUNK_SIZE) chunks.push(selected.slice(i, i + this.INITIATE_CHUNK_SIZE));
+
+  //   this.progress = {
+  //     msg: 'Approving...',
+  //     value: 0,
+  //     total,
+  //     eta: this.etaText(chunks.length - 1),
+  //   };
+  //   const pref = this.dialog.open(this.progressTpl, {
+  //     width: '380px',
+  //     disableClose: true,
+  //     autoFocus: false,
+  //     panelClass: 'sx-dialog',
+  //   });
+  //   let success = 0;
+  //   const failed: string[] = [];
+
+  //   for (let c = 0; c < chunks.length; c++) {
+  //     const chunk = chunks[c];
+  //     try {
+  //       const batch = writeBatch(this.firestore);
+  //       for (const row of chunk) {
+  //         const participantproductid = this.participantProductMap[row]?.['docid'] ?? null;
+  //         const requestData = this.getRecentRequestData(this.participantRequestMap[row]);
+  //         if (!participantproductid) continue;
+  //         let participationId: string;
+  //         let participationData: any;
+  //         if (requestData) {
+  //           if (requestData['status'] !== 'requested') continue;
+  //           participationId = requestData['docid'];
+  //           participationData = {
+  //             eventref: this.arena['eventref'],
+  //             productref: this.arena['productref'],
+  //             status: 'approved',
+  //             profileid: row,
+  //             participantproductid: participantproductid,
+  //             arenaeventid: this.arena['docid'],
+  //             initiatedfrom: 'web',
+  //           };
+  //         } else {
+  //           participationId = doc(collection(this.firestore, 'event participation request')).id;
+  //           participationData = {
+  //             docid: participationId,
+  //             doccreateddate: serverTimestamp(),
+  //             eventref: this.arena['eventref'],
+  //             productref: this.arena['productref'],
+  //             status: 'approved',
+  //             profileid: row,
+  //             participantproductid: participantproductid,
+  //             arenaeventid: this.arena['docid'],
+  //             initiatedfrom: 'web',
+  //           };
+  //         }
+  //         const participationRef = doc(this.firestore, 'event participation request', participationId);
+  //         batch.set(participationRef, participationData, { merge: true });
+  //         const productData: any = {
+  //           eventref: this.arena['eventref'],
+  //           arenaeventid: this.arena['docid'],
+  //           status: 'initiated',
+  //           eventparticipationid: participationRef.id,
+  //           deliverytype: this.selectedDeliverySet,
+  //           'statusdate.initiated': serverTimestamp(),
+  //         };
+  //         if (this.arena['type'] == 'queue') productData['queuevariationid'] = this.selectedQueueVariation;
+  //         batch.update(doc(this.firestore, 'participantsproduct', participantproductid!), productData);
+  //       }
+  //       await batch.commit();
+  //       success += chunk.length;
+  //     } catch (err) {
+  //       failed.push(...chunk);
+  //     }
+  //     this.progress.value = Math.round(((success + failed.length) / total) * 100);
+  //     this.progress.eta = this.etaText(chunks.length - 1 - c);
+  //     if (c < chunks.length - 1) {
+  //       this.progress.msg = `Waiting before next batch — ${success} / ${total} done`;
+  //       await new Promise((res) => setTimeout(res, this.INITIATE_CHUNK_DELAY_MS));
+  //       this.progress.msg = 'Approving...';
+  //     }
+  //   }
+  //   pref.close();
+
+  //   if (failed.length) {
+  //     this.selection.clear();
+  //     failed.forEach((r) => this.selection.select(r));
+  //     this.dialog
+  //       .open(this.failuresTpl, {
+  //         width: '420px',
+  //         autoFocus: false,
+  //         panelClass: 'sx-dialog',
+  //         data: { success, total, failed: failed },
+  //       })
+  //       .afterClosed()
+  //       .subscribe((res) => {
+  //         if (res === 'retry') this.runApprove(failed);
+  //       });
+  //   } else {
+  //     this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {
+  //       duration: 4000,
+  //     });
+  //     // await this.loadData();
+  //   }
+  // }
+
+  // surya
+  private async runApprove(participantActionMap: any , arenaSelectedDelivery : any) {
+    const allEventRequestToUpdate = [];
+    for (const participant of Object.values(participantActionMap)) {
+      for (const arenaEventReq of Object.values(participant)) {
+        if (arenaEventReq?.canProceed) {
+          allEventRequestToUpdate.push(arenaEventReq);
+        }
+      }
+    }
+    const total = allEventRequestToUpdate?.length;
+    const chunks: any[][] = [];
+    for (let i = 0; i < allEventRequestToUpdate.length; i += this.INITIATE_CHUNK_SIZE) chunks.push(allEventRequestToUpdate.slice(i, i + this.INITIATE_CHUNK_SIZE));
+
+    console.log('from run approve : ' , allEventRequestToUpdate)
 
     this.progress = {
       msg: 'Approving...',
@@ -2395,22 +2713,21 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       const chunk = chunks[c];
       try {
         const batch = writeBatch(this.firestore);
-        for (const row of chunk) {
-          const participantproductid = this.participantProductMap[row]?.['docid'] ?? null;
-          const requestData = this.getRecentRequestData(this.participantRequestMap[row]);
+        for (const eventReq of chunk) {
+          const participantproductid = eventReq['participantProductId'] ?? null;
           if (!participantproductid) continue;
           let participationId: string;
           let participationData: any;
-          if (requestData) {
-            if (requestData['status'] !== 'requested') continue;
-            participationId = requestData['docid'];
+          if (!eventReq?.isnew) {
+            if (eventReq['status'] !== 'requested') continue;
+            participationId = eventReq['docid'];
             participationData = {
               eventref: this.arena['eventref'],
-              productref: this.arena['productref'],
+              productref: eventReq['productref'],
               status: 'approved',
-              profileid: row,
+              profileid: eventReq['profileid'],
               participantproductid: participantproductid,
-              arenaeventid: this.arena['docid'],
+              arenaeventid: eventReq['arenaeventid'],
               initiatedfrom: 'web',
             };
           } else {
@@ -2419,11 +2736,11 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
               docid: participationId,
               doccreateddate: serverTimestamp(),
               eventref: this.arena['eventref'],
-              productref: this.arena['productref'],
+              productref: eventReq['productref'],
               status: 'approved',
-              profileid: row,
+              profileid: eventReq['profileid'],
               participantproductid: participantproductid,
-              arenaeventid: this.arena['docid'],
+              arenaeventid: eventReq['arenaeventid'],
               initiatedfrom: 'web',
             };
           }
@@ -2431,10 +2748,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
           batch.set(participationRef, participationData, { merge: true });
           const productData: any = {
             eventref: this.arena['eventref'],
-            arenaeventid: this.arena['docid'],
+            arenaeventid: eventReq['arenaeventid'],
             status: 'initiated',
             eventparticipationid: participationRef.id,
-            deliverytype: this.selectedDeliverySet,
+            deliverytype: arenaSelectedDelivery[eventReq['arenaeventid']],
             'statusdate.initiated': serverTimestamp(),
           };
           if (this.arena['type'] == 'queue') productData['queuevariationid'] = this.selectedQueueVariation;
@@ -2467,13 +2784,12 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         })
         .afterClosed()
         .subscribe((res) => {
-          if (res === 'retry') this.runApprove(failed);
+          if (res === 'retry') this.runApprove(failed , arenaSelectedDelivery);
         });
     } else {
       this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {
         duration: 4000,
       });
-      // await this.loadData();
     }
   }
 
@@ -2487,18 +2803,80 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
 
   // ================================== Attendance & Revoke =========================
 
-  // ---- Attendance ----
+  // ---- Attendance ---- surya
   async markAttended(plist: string[] , restoreProduct = false) {
     if(!confirm(restoreProduct
       ? "Sure, would you like to update the selection? The selected list will be marked as attended and their cancelled product will be restored."
       : "Sure, would you like to update the selection? The selected list will be marked as attended.")) return
-    const targets = plist
+    const selectedPid = plist
       .map((pid) => {
         const reqDoc = this.getRecentRequestData(this.participantRequestMap[pid] ?? []);
-        return reqDoc ? { profileid: pid, approvedRequestId: reqDoc['docid'], attended: this.segmentList['attended'].includes(pid) } : {};
-      })
-      .filter((r) => r.approvedRequestId && !r.attended);
-    if (!targets.length) return;
+        return reqDoc;
+      }).filter((r) => r?.docid && !this.segmentList['attended'].includes(r?.profileid ?? ''));
+
+    if (!selectedPid.length) return;
+    
+    const pids = selectedPid.map((p)=>p?.profileid)
+    const parentArenaId = this.arena['docid'];
+    let participantActionMap : ParticipantActionMap = {};
+
+    for (const p of selectedPid) {
+      const profileId = p?.profileid;
+      participantActionMap[profileId] = participantActionMap[profileId] ?? {};
+      participantActionMap[profileId][parentArenaId] = { docid : p?.docid , canProceed : true , profileid : profileId ,  ...p};
+    }
+
+    if (this.arena?.heroevent) {
+      const subEvents = this.subEvents.filter((event)=> !event?.heroevent);
+      const subEventIds = subEvents?.map((event)=>event['docid']);
+      let popUpNeed = false;
+
+      if (subEvents.length > 0) {
+        const participantChunk = [];
+        for (let i = 0; i < pids.length; i += this.INITIATE_CHUNK_SIZE) participantChunk.push(pids.slice(i, i + this.INITIATE_CHUNK_SIZE));
+        
+        if (parentArenaId) {
+          for (const chunk of participantChunk) {
+            const participantReqSnap  = await getDocs(query(collection(this.firestore , 'event participation request'),where('arenaeventid' , 'in' , subEventIds) , where('profileid' , 'in' , chunk), where('status' , '==' , 'approved')));
+
+            for (const arenaRequestRef of participantReqSnap.docs) {
+              const arenaRequest = arenaRequestRef.data();
+              const arenaId = arenaRequest['arenaeventid'];
+              const profileId = arenaRequest['profileid']
+              participantActionMap[profileId][arenaId] = {...arenaRequest , canProceed : true };
+                if (!popUpNeed) {
+                  popUpNeed = true;
+                }
+              }
+            }
+          }
+        }
+        if (popUpNeed) {
+          const dialogConfig = this.updateStatusConfig['attended'];
+          dialogConfig['participantActionMap'] = participantActionMap;
+          dialogConfig['columns'] = [...this.subEvents];
+          this.updateStatusPopupData = dialogConfig;
+          this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+          const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+          if (!result) return;
+          participantActionMap = result?.participantActionMap ?? {};
+        } else {
+          console.log('no popup need proceed');
+        }
+      }
+  
+    const targets = [];
+    for (const p of Object.keys(participantActionMap)) {
+      const requests = Object.values(participantActionMap[p]);
+      for (const req of requests) {
+        if (req?.canProceed) {
+          targets.push(req);
+        }
+      }
+    }
+
+    console.log('from mark attended : ' , targets);
+
     this.progress = {
       msg: 'Marking attended...',
       value: 0,
@@ -2512,7 +2890,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       panelClass: 'sx-dialog',
     });
     try {
-      const refList = targets.map((r) => doc(this.firestore, 'event participation request', r.approvedRequestId!));
+      const refList = targets.map((r) => doc(this.firestore, 'event participation request', r.docid!));
       const batch = writeBatch(this.firestore);
       targets.forEach((r, i) => {
         batch.update(refList[i], {
@@ -2569,13 +2947,76 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   // Mirrors the legacy "Mark as Not Attended": cancels participantsproduct, deletes the events_profiles
   // record, and nulls the deliverables. Use this DURING the event; no-show (product-preserving) is at finalize.
   async markUnattended(plist: string[]) {
-    const targets = plist
+    const selectedPid = plist
       .map((pid) => {
         const reqDoc = this.getRecentRequestData(this.participantRequestMap[pid] ?? []);
-        return reqDoc ? { profileid: pid, approvedRequestId: reqDoc['docid'] } : {};
+        return reqDoc;
       })
-      .filter((r) => r.approvedRequestId);
-    if (!targets.length) return;
+      .filter((r) => r?.docid && !this.segmentList['unattended'].includes(r?.profileid ?? ''));
+
+    if (!selectedPid.length) return;
+    
+    const pids = selectedPid.map((p)=>p?.profileid)
+    const parentArenaId = this.arena['docid'];
+    let participantActionMap : ParticipantActionMap = {};
+
+    for (const p of selectedPid) {
+      const profileId = p?.profileid;
+      participantActionMap[profileId] = participantActionMap[profileId] ?? {};
+      participantActionMap[profileId][parentArenaId] = { docid : p?.docid , canProceed : true , profileid : profileId ,  ...p};
+    }
+
+    if (this.arena?.heroevent) {
+      const subEvents = this.subEvents.filter((event)=> !event?.heroevent);
+      const subEventIds = subEvents?.map((event)=>event['docid']);
+      let popUpNeed = false;
+
+      if (subEvents.length > 0) {
+        const participantChunk = [];
+        for (let i = 0; i < pids.length; i += this.INITIATE_CHUNK_SIZE) participantChunk.push(pids.slice(i, i + this.INITIATE_CHUNK_SIZE));
+        
+        if (parentArenaId) {
+          for (const chunk of participantChunk) {
+            const participantReqSnap  = await getDocs(query(collection(this.firestore , 'event participation request'),where('arenaeventid' , 'in' , subEventIds) , where('profileid' , 'in' , chunk), where('status' , '==' , 'approved')));
+
+            for (const arenaRequestRef of participantReqSnap.docs) {
+              const arenaRequest = arenaRequestRef.data();
+              const arenaId = arenaRequest['arenaeventid'];
+              const profileId = arenaRequest['profileid']
+              participantActionMap[profileId][arenaId] = {...arenaRequest , canProceed : true };
+                if (!popUpNeed) {
+                  popUpNeed = true;
+                }
+              }
+            }
+          }
+        }
+        if (popUpNeed) {
+          const dialogConfig = this.updateStatusConfig['attended'];
+          dialogConfig['participantActionMap'] = participantActionMap;
+          dialogConfig['columns'] = [...this.subEvents];
+          this.updateStatusPopupData = dialogConfig;
+          this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+          const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+          if (!result) return;
+          participantActionMap = result?.participantActionMap ?? {};
+        }else {
+          console.log('no popup need proceed');
+        }
+      }
+  
+    const targets = [];
+    for (const p of Object.keys(participantActionMap)) {
+      const requests = Object.values(participantActionMap[p]);
+      for (const req of requests) {
+        if (req?.canProceed) {
+          targets.push(req);
+        }
+      }
+    }
+
+    console.log('from mark unattended : ',targets);
+
     const ref = this.dialog.open(this.confirmTpl, {
       width: '440px',
       autoFocus: false,
@@ -2604,7 +3045,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     });
     try {
       const batch = writeBatch(this.firestore);
-      const reqRefs = targets.map((r) => doc(this.firestore, 'event participation request', r.approvedRequestId!));
+      const reqRefs = targets.map((r) => doc(this.firestore, 'event participation request', r.docid!));
       targets.forEach((r, i) => {
         batch.update(reqRefs[i], 
         { 
@@ -3115,7 +3556,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       });
       return;
     }
-    await this.runApprove([]);
+    // await this.runApprove([]);
   }
 
   // Assign the product to the imported "no product" people via the shared bulk-add dialog.
@@ -3744,6 +4185,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       value = eventParticipationDoc['ctatype'] ?? null;
     } else if (column === 'reqstatus') {
       value = eventParticipationDoc['status'] ?? null;
+    } else if (column === 'docid') {
+      value = eventParticipationDoc['docid'] ?? null;
+    } else if (column === 'participantproductid') {
+      value = this.segment === 'eligible' ? this.participantProductMap[pid]?.docid ?? null : eventParticipationDoc['participantproductid'];
     } else if (column === 'status') {
       if (this.segment === 'eligible') {
         return 'ready to approve';
@@ -4881,6 +5326,128 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     this.segment = 'overallRequested';
     this.defaultSelection();
     this.toggleSidePanel();
+  }
+
+  // bulk status update popup
+
+  getParticipantsOption(s : string = ''){
+    let participants = Object.keys(this.updateStatusPopupData?.participantActionMap ?? {});
+    const search = s?.toLocaleLowerCase()?.trim() ?? '';
+    if (search.length > 0) {
+      participants = participants.filter((pid)=>{
+        const name = ( this.participantMetadata[pid]?.name ?? '')?.toLocaleLowerCase()?.trim();
+        return name?.includes(search);
+      })
+    }
+    return participants
+  }
+
+
+  getParticipantsListForPopUp(){
+     let participants = Object.keys(this.updateStatusPopupData?.participantActionMap ?? {});
+    const search = this.updateStatusPopupData?.participantSearch?.toLocaleLowerCase()?.trim() ?? '';
+    const pMap = this.updateStatusPopupData?.participantActionMap;
+    console.log(search)
+    if (search.length > 0) {
+      participants = participants.filter((pid)=>{
+        const name = ( this.participantMetadata[pid]?.name ?? '')?.toLocaleLowerCase()?.trim();
+        console.log(name)
+        return name?.includes(search);
+      })
+    }
+    return (participants.sort((p1 , p2)=> {
+      return Object.keys(pMap[p2]).length - Object.keys(pMap[p1]).length
+    }))
+  }
+
+    /* ---------- autocomplete searches ---------- */
+  onUpdateStatusType(field: string, value: string) {
+    if (!value) this.pickUpdateStatusSearch(field, '');
+  }
+
+  pickUpdateStatusSearch(field: string, label: string) {
+    this.updateStatusPopupData![field] = label;                     // the picked value is patched into the model
+  }
+
+  clearUpdateStatusSearch(field: string, input: HTMLInputElement) {
+    input.value = '';
+    this.onUpdateStatusType(field, '');
+    input.focus();
+  }
+
+  restoreUpdateStatusSearch(field: string, input: HTMLInputElement) {
+    input.value = this.updateStatusPopupData?.[field] ?? '';
+  }
+
+  isAllCheckBoxSelectedForColumn(column : string){
+    let total = 0;
+    let checkedCount = 0;
+
+    for (const participant of Object.values(this.updateStatusPopupData?.participantActionMap)) {
+      const arena = participant[column] ?? null;
+      if (arena) {
+        total++
+        if (arena['canProceed']) {
+          checkedCount++
+        }
+      }
+    }
+
+    return total !== 0 && total === checkedCount;
+  }
+
+  isCheckBoxSelectedForColumn(column : string){
+    let total = 0;
+    let checkedCount = 0;
+
+    for (const participant of Object.values(this.updateStatusPopupData?.participantActionMap)) {
+      const arena = participant[column] ?? null;
+      if (arena) {
+        total++
+        if (arena['canProceed']) {
+          checkedCount++
+        }
+      }
+    }
+
+    return checkedCount > 0;
+  }
+
+  toggleUpdateStatusColumn(arenaid: string, checked: boolean) {
+    for (const participant of Object.values(this.updateStatusPopupData?.participantActionMap)) {
+      const arena = participant[arenaid] ?? null;
+      if (arena) {
+        arena['canProceed'] = checked;
+      }
+    }
+  }
+
+  toggleColumnCell(pid : string , arenaid : string){
+    if (this.updateStatusPopupData && this.updateStatusPopupData?.participantActionMap[pid]?.[arenaid]?.canProceed) {
+      this.updateStatusPopupData.participantActionMap[pid][arenaid].canProceed =  !this.updateStatusPopupData?.participantActionMap[pid]?.[arenaid]?.canProceed;
+    }
+  }
+
+  validateUpdateStatusPopUp(popData : updateStatusPopupType){
+    let valid = true;
+    if (popData?.type === 'approved') {
+      const allSelected = Object.keys(popData?.arenaSelectedDelivery).every((arenaId)=>{
+        let selected = true;
+        if (!popData?.arenaSelectedDelivery[arenaId]) {
+          const hasApprove = Object.values(popData?.participantActionMap).some((participant)=> participant[arenaId]?.canProceed);
+          selected = !hasApprove
+        } 
+        return selected;
+      });
+      valid = allSelected
+    }
+    return valid;
+  }
+
+  closeUpdateStatusPopup(result : boolean){
+    this.updateStatusPopupRef.close(result);
+    this.updateStatusPopupRef = null;
+    this.updateStatusPopupData = null;
   }
 
   // ================================== UI Helpers =========================

@@ -794,7 +794,17 @@ export class UpdateEventDetailComponent {
           if (pathMatch && pathMatch[1]) {
             const filePath = pathMatch[1];
             const storageRef = ref(this.storage, filePath);
-            await deleteObject(storageRef);
+            
+            try {
+              await deleteObject(storageRef);
+              console.log("Event image deleted successfully from storage");
+            } catch (storageError: any) {
+              if (storageError?.code === "storage/object-not-found") {
+                console.warn( "Image does not exist in Firebase Storage. Clearing image reference anyway:",filePath);
+              } else {
+                throw storageError;
+              }
+            }
 
             this.eventimage.url = null;
             this.eventimage.previewurl = null;

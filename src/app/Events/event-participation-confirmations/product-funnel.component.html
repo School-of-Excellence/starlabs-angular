@@ -1268,3 +1268,98 @@
 
   </div>
 </aside>
+
+<ng-template #updateStatusTpl let-popup>
+  <div class="us" *ngIf="updateStatusPopupData">
+
+    <!-- header -->
+    <div class="us-head">
+      <h2 class="us-title">{{ popup.title }}</h2>
+      <button type="button" class="us-x" aria-label="Close" mat-dialog-close>×</button>
+    </div>
+
+    <!-- autocomplete searches + counts -->
+    <div class="us-tools">
+
+      <div class="us-ac">
+        <input #pInput class="us-input" type="text" placeholder="Search participants" aria-label="Search participants"
+               [value]="participantMetadata[popup.participantSearch]?.name"
+               [matAutocomplete]="pAuto"
+               (input)="onUpdateStatusType('participantSearch', pInput.value)">
+        <button type="button" class="us-clr" aria-label="Clear participant search"
+                *ngIf="pInput.value"
+                (mousedown)="$event.preventDefault()"
+                (click)="clearUpdateStatusSearch('participantSearch', pInput)">×</button>
+        <mat-autocomplete #pAuto="matAutocomplete" class="us-panel"
+                          (optionSelected)="pickUpdateStatusSearch('participantSearch', $event.option.value)"
+                          (closed)="restoreUpdateStatusSearch('participantSearch', pInput)">
+          <mat-option *ngFor="let pid of getParticipantsOption(pInput.value); trackBy: trackByLabel" [value]="participantMetadata[pid]?.name">
+            <span class="us-opt"><span>{{ participantMetadata[pid]?.name }}</span></span>
+          </mat-option>
+          <mat-option *ngIf="!getParticipantsOption(pInput.value).length" disabled>No matches</mat-option>
+        </mat-autocomplete>
+      </div>
+
+      <span class="us-count">
+        Participants <b>{{ getParticipantsOption().length }}</b>
+      </span>
+    </div>
+
+    <div class="us-legend">Tick to update · <span class="us-dash">—</span> not in this arena · greyed box = cannot proceed</div>
+
+    <!-- participants × arenas -->
+    <div class="us-table-wrap">
+      <table class="us-table">
+        <thead>
+          <tr>
+            <th class="us-first">Participants</th>
+            <th *ngFor="let col of popup?.columns; trackBy: trackByColId">
+              <div class="us-col-h">
+                <mat-checkbox 
+                              [indeterminate]="!isAllCheckBoxSelectedForColumn(col['docid']) && isCheckBoxSelectedForColumn(col['docid'])"
+                              [checked]="isAllCheckBoxSelectedForColumn(col['docid'])"
+                              [disabled]="arena['docid'] === col['docid']"
+                              (change)="toggleUpdateStatusColumn(col['docid'], $event.checked)">
+                </mat-checkbox>
+                <span>{{ col['title'] }}<small class="us-sub"></small></span>
+                <mat-form-field appearance="outline" class="sx-seq" subscriptSizing="dynamic" *ngIf="popup?.type === 'approved'">
+                  <mat-label>Delivery sequence</mat-label>
+                  <mat-select data-testid="pf-bar-delivery-set" [(ngModel)]="popup['arenaSelectedDelivery'][col['docid']]" required [disabled]="arena['docid'] === col['docid']">
+                    <mat-option *ngFor="let set of popup['arenaDeliveryMap'][col['docid']] ?? []" [value]="set['deliverytype']">{{ set['deliverytype'] }}</mat-option>
+                    <mat-option *ngIf="!(popup['arenaDeliveryMap'][col['docid']] ?? []).length" disabled>No sequence configured for this product</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let pid of getParticipantsListForPopUp(); trackBy: trackByPid">
+            <td class="us-first">{{ participantMetadata[pid]?.name ?? pid }}</td>
+
+            <td *ngFor="let col of popup?.columns; trackBy: trackByColId">
+              <ng-container *ngIf="updateStatusPopupData?.participantActionMap[pid]?.[col['docid']] as cell; else notInArena">
+                <mat-checkbox [checked]="cell?.canProceed"
+                              [disabled]="arena['docid'] === col['docid']"
+                              [(ngModel)]="cell.canProceed"
+                              ></mat-checkbox>
+              </ng-container>
+              <ng-template #notInArena><span class="us-dash">—</span></ng-template>
+            </td>
+          </tr>
+
+          <tr *ngIf="!getParticipantsListForPopUp().length || !getParticipantsListForPopUp().length">
+            <td class="us-empty" [attr.colspan]="getParticipantsListForPopUp().length + 1">No matches</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- footer -->
+    <div class="us-foot">
+      <button type="button" class="us-btn" mat-dialog-close (click)="closeUpdateStatusPopup(false)">Cancel</button>
+      <button type="button" class="us-btn us-pri" (click)="closeUpdateStatusPopup(updateStatusPopupData)" [disabled]="!validateUpdateStatusPopUp(updateStatusPopupData)">Proceed</button>
+    </div>
+  </div>
+</ng-template>
