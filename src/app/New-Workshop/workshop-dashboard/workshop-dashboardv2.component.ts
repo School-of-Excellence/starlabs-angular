@@ -1571,31 +1571,6 @@ export class WorkshopDashboardV2Component implements OnInit, OnDestroy {
   //   });
   // }
 
-  async openZoomDialog(zoomdata: any, index: number) {
-    const { ZoomCallComponent } = await import('./zoom-call/zoom-call.component');
-    const dialogRef = this.dialog.open(ZoomCallComponent, {
-      data: { mapProfile: this.mapProfileNew, mapProfileold: this.mapProfile, zoomdata },
-      width: '90vw', height: '90vh', maxWidth: '100vw', maxHeight: '100vh', disableClose: true
-    });
-
-    dialogRef.afterClosed().subscribe(async (result) => {
-      if (!result || !Array.isArray(result.profileIds)) { console.warn('No profile'); return; }
-      const challengeId = zoomdata['challengeid'];
-      const workshopId = this.workshopId;
-      if (!challengeId || !workshopId) { console.error('Missing challengeId or workshopId'); return; }
-      try {
-        const workshopRef = doc(this.firestoreDefault, 'workshopconfiguration', workshopId);
-        const updatedChallenges = [...this.workshopData.challenges];
-        const challengeIndex = updatedChallenges.findIndex((c: any) => c.challengeid === challengeId);
-        if (challengeIndex === -1) { console.error('Challenge not found'); return; }
-        updatedChallenges[challengeIndex] = { ...updatedChallenges[challengeIndex], zoomattended: result.profileIds };
-        await updateDoc(workshopRef, { challenges: updatedChallenges });
-      } catch (error) {
-        console.error('Errorzoom:', error);
-      }
-    });
-  }
-
   async reviewAssignment(participant: any) {
     try {
       const enrolledParticipant = this.enrolledParticipants.find(ep => ep.profileid === participant.profileid);
@@ -2260,24 +2235,6 @@ export class WorkshopDashboardV2Component implements OnInit, OnDestroy {
       categoryId,
       categoryName: categoryId ? (this.categoryNamesMap.get(categoryId) || '—') : '—'
     };
-  }
-
-  openZoomAttendees(challenge: any, index: number) {
-    const profileIds = challenge.zoomattended || [];
-    if (!profileIds.length) { console.warn('No attendees found'); return; }
-    this.selectedParticipants = profileIds.map((id: string) => ({
-      profileid: id,
-      name: this.mapProfile[id]?.name || this.mapProfileNew[id]?.name || 'Unknown',
-      metadata: this.mapProfile[id] || this.mapProfileNew[id] || {}
-    }));
-    this.selectedStatusInfo = {
-      status: 'zoomattended', challengeIndex: index,
-      challengeName: challenge.heading || 'Zoom Call',
-      subChallengeName: 'Zoom Attendees', count: profileIds.length
-    };
-    this.showParticipantPanel = true;
-    this.filterOption = 'all';
-    this.applyFilterSide();
   }
 
   normalizeStatus(status: string | undefined): string { return normalizeSubChallengeStatus(status); }
