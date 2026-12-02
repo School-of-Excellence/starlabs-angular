@@ -8,6 +8,7 @@ import { CdkDrag, CdkDragEnd } from '@angular/cdk/drag-drop';
 import { doc, docData, getDoc, setDoc, updateDoc, deleteField, serverTimestamp, Firestore } from '@angular/fire/firestore';
 import { ReadyCheckComponent } from '../ready-check/ready-check.component';
 import { CheckItem, PrecheckRecorder, ServerState } from '../ready-check/precheck-recorder';
+import { LatestVersion, fetchLatestVersion, isOlderVersion, oldVersionMessage, webVersion } from '../ready-check/web-release';
 import { environment } from '../../../environments/environment';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthguardService } from '../../authguard.service';
@@ -163,6 +164,14 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   // without saying goodbye — works even when the participant's internet is completely off
   // (their page can't write anything then).
   dropped: { id: string; name: string; at: number }[] = [];
+
+  // Release check (plan 2026-12-02-participant-web-release): participants write the STARLABS release they run
+  // to the room doc's `releases` map; the specialist compares it with the latest deployed release.
+  latestRelease: LatestVersion = { build: 0, version: '' };   // build 0 = unknown → nobody flagged
+  private latestReleaseAsked = false;
+  private releases: Record<string, any> = {};
+  private oldInCallKey = '';
+  private oldInCallRows: { id: string; name: string }[] = [];
   private leftOnPurpose = new Set<string>();
   private static readonly GHOST_SUFFIX = ' - Ghost';
 
@@ -374,9 +383,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
               if(this.provider === "do") this.onServerReady()
               else this.checkServer()
               this.startPrecheckRecord(id, data["hosts"] || [])
+              this.recordMyRelease(id, data["hosts"] || [], data["releases"] || {})
             }
 
             this.readNotJoined(data["precheck"])
+            this.releases = data["releases"] || {}
             this.lastRoomData = data
 
             this.roomDetail = {
@@ -389,6 +400,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
             }
             // After roomDetail: isHost() reads its hosts (phase 4 waiting room).
             this.readWaitingRoom(data)
+            this.askLatestRelease()
           }
           else{
             // Meeting ended / not active: no "not joined yet" record should remain.
@@ -1258,6 +1270,49 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
 
   dismissDropped(id: string): void {
     this.dropped = this.dropped.filter(d => d.id !== id);
+  }
+
+  // ── Release check (plan 2026-12-02-participant-web-release) ──────────────────────────────
+  /** Participant: record the release this page runs (hosts are never recorded, like the Ready check). */
+  private recordMyRelease(roomId: string, hosts: string[], releases: Record<string, any>): void {
+    const me = this.loggedinProfileid;
+    const version = webVersion();   // "1.0.145" ("dev" for a local build)
+    if (!me || hosts.includes(me) || releases[me] === version) return;
+    void updateDoc(doc(this.firestore, 'openviduroom', roomId), { [`releases.${me}`]: version })
+      .catch(e => console.log('[release] write failed:', e));
+  }
+
+  /** Specialist: read the latest deployed release once per page. */
+  private askLatestRelease(): void {
+    if (this.latestReleaseAsked || !this.isHost()) return;
+    this.latestReleaseAsked = true;
+    void fetchLatestVersion().then(v => this.zone.run(() => this.latestRelease = v));
+  }
+
+  /** Someone (waiting, not joined yet, or in the call) runs an older STARLABS release. */
+  oldRelease(id: string): boolean {
+    return this.isHost() && isOlderVersion(this.releases[id], this.latestRelease.build);
+  }
+
+  oldReleaseText(id: string): string {
+    return oldVersionMessage(this.releases[id], this.latestRelease);
+  }
+
+  /** People already in the call on an older release (same array while nothing changes). */
+  oldInCall(): { id: string; name: string }[] {
+    const room = this.room();
+    const rows: { id: string; name: string }[] = [];
+    if (room && this.latestRelease.build && this.isHost()) {
+      const hosts: string[] = this.roomDetail?.hosts || [];
+      room.remoteParticipants.forEach(p => {
+        const id = p.identity;
+        if (!id || id.endsWith(JoinLivekitCallComponent.GHOST_SUFFIX) || hosts.includes(id)) return;
+        if (this.oldRelease(id)) rows.push({ id, name: p.name || id });
+      });
+    }
+    const key = rows.map(r => `${r.id}:${r.name}:${this.releases[r.id] ?? ''}`).join('|');
+    if (key !== this.oldInCallKey) { this.oldInCallKey = key; this.oldInCallRows = rows; }
+    return this.oldInCallRows;
   }
 
   /** Dropped rows not already explained by the participant's own entry (e.g. "reconnecting"). */

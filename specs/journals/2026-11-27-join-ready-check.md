@@ -89,3 +89,26 @@ rooms / deployed hosting. Hooks `upd-dialog`, `upd-update`, `upd-later` — no e
 Revert: delete `ready-check/update-gate.service.ts` + `update-required-dialog.component.ts`, drop the
 `allowJoin` lines in list-openvidu-room / appointment-studio / dynamic-studio-v2 and the inject in app.component;
 restore `joinRoom_Queue`'s direct `window.open`.
+
+## 2026-12-02 — Specialist sees who is on an old STARLABS version (operator; plan `specs/plans/2026-12-02-participant-web-release.md`)
+Operator: the update popup only reaches people on this release, so specialists need to see which participant is
+behind and ask them to update. Version format chosen by the operator (after "Release N", then "b145"): the
+**actual version number, e.g. `1.0.145`**, automatic.
+| Decision | Why |
+|---|---|
+| Version = `<major.minor from package.json>.<deploy run number>`, stamped by a CI step before `ng build` | There was no real web version (`getAppVersion()` returned a fixed "1.0.0"; package.json said 0.0.0 — now 1.0.0, lockfile root entries to match). The run number counts up by itself; major.minor is bumped by hand only for big releases. Test and live share the counter, so live numbers skip some. |
+| Only the build part is compared | A major.minor bump never makes everyone look old (or new); the build number is always increasing. |
+| Latest version read from `/assets/build-info.json` (`{"build": 145, "version": "1.0.145"}`, `cache: 'no-store'`), not the specialist's own build | Correct even when the specialist's own app is behind. JSON is outside every service-worker asset group, so it always comes from the site. |
+| Stored as `openviduroom/<roomId>.releases.<profileId>` = `"1.0.145"` (own map), written once by the participant's call page | The Ready check (`precheck.<pid>`) and waiting (`waiting.<pid>`) entries are **deleted when the person joins**, so they can't carry it for people already in the call. Same room doc the page already writes; hosts are not recorded (like the Ready check). |
+| Missing entry = old | Apps from before this change write nothing — exactly the people who need the nudge this time. Latest unknown (local "dev" deploy / fetch failed) → nobody flagged. |
+| Shown in three places, specialist only | Waiting-room row (`lkj-wr-old-release`), not-joined row (`lkj-notjoined-old-release`), and an "Old STARLABS version" list for people already in the call (`lkj-old-release-row`): "Old version (1.0.143, latest is 1.0.145) — ask them to reload STARLABS". Clears by itself when the participant reloads. |
+| `getAppVersion()` returns the version (`1.0.145`, `dev` locally) | `FCM_token.current_version` (Eiflix operations dashboard Version column) becomes real. |
+Verified: `ng build --configuration development`; unit `web-release.unit.spec.ts` 6/6 (WRL-01…06); stamp step
+simulated with run 145 → `WEB_VERSION = '1.0.145'` + valid JSON. **Not run in a live call** (needs two signed-in
+people and a running video server) — first real check is a call on starlabs-test after the test deploy. No e2e spec
+yet for the three hooks.
+Revert: delete `src/app/build-info.ts`, `src/assets/build-info.json`, `ready-check/web-release.ts` (+ unit spec);
+drop the "Stamp version" step in `deploy_19.yml`; package.json/lock version back to 0.0.0; in join-livekit-call
+remove `recordMyRelease`, `askLatestRelease`, `oldRelease`, `oldReleaseText`, `oldInCall` and their calls/fields,
+the three `*-old-release` blocks in the HTML and the `.nj-old/.wr-old/.nj-sub` CSS; `getAppVersion()` back to
+`"1.0.0"`. (Versions already written to room docs / FCM_token stay; they are harmless strings.)

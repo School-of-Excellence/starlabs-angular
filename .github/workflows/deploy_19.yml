@@ -111,6 +111,17 @@ jobs:
       - name: Install Angular CLI
         run: npm install -g @angular/cli@19.2.13
 
+      # Version = <major.minor from package.json>.<this workflow's run number>, e.g. 1.0.145 — counts up on every
+      # deploy, no manual step. Built into the app and published at /assets/build-info.json so the call screen
+      # can tell a participant on an older version (plan 2026-12-02-participant-web-release).
+      - name: Stamp version
+        run: |
+          BUILD=${{ github.run_number }}
+          VERSION="$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").$BUILD"
+          printf "export const WEB_BUILD = %s;\nexport const WEB_VERSION = '%s';\n" "$BUILD" "$VERSION" > src/app/build-info.ts
+          printf '{"build": %s, "version": "%s"}\n' "$BUILD" "$VERSION" > src/assets/build-info.json
+          cat src/app/build-info.ts src/assets/build-info.json
+
       - name: Build Angular App
         run: ng build --configuration production
 

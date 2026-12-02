@@ -1530,3 +1530,9 @@
   color: #4f46e5; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
 }
 .wr-hint { font-size: 12px; color: #6b7280; line-height: 1.4; margin-top: 2px; }
+
+/* Plan 2026-12-02-participant-web-release: someone on an older STARLABS release. */
+.nj-old { color: #fcd34d; font-size: 12px; margin-top: 2px; }
+.wr-old { color: #b45309; font-size: 12px; margin-top: 2px; white-space: normal; }
+.nj-title.nj-sub { margin-top: 8px; }
+.nj-title.nj-sub:first-child { margin-top: 0; }
