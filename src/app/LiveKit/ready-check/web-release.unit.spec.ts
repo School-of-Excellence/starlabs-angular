@@ -5,7 +5,7 @@
 // not the screen: an app from before versions were recorded writes nothing (must be flagged), a local
 // build writes "dev", and an unknown latest build (build-info.json missing / offline) must flag nobody.
 // Versions look like 1.0.145 (operator 2026-12-02); only the build part (145) is compared, so bumping
-// major.minor in package.json never makes everyone look old or new.
+// major.minor in the deploy step never makes everyone look old or new.
 
 import { buildNumber, isOlderVersion, oldVersionMessage, webVersion } from './web-release';
 

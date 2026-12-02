@@ -1,7 +1,7 @@
 import { WEB_BUILD, WEB_VERSION } from '../../build-info';
 
 // STARLABS web version (plan 2026-12-02-participant-web-release, operator 2026-12-02): every deploy is
-// <major.minor>.<build>, e.g. 1.0.145 — major.minor from package.json, build = the deploy workflow's run
+// <major.minor>.<build>, e.g. 1.0.145 — major.minor set in the deploy step, build = the deploy workflow's run
 // number (always increasing). Each participant's call page stores its version as
 // openviduroom/<roomId>.releases.<profileId>; the specialist compares the BUILD part with the latest deployed
 // build (/assets/build-info.json) and asks anyone behind to reload STARLABS.
