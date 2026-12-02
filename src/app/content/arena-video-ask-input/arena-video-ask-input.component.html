@@ -37,9 +37,7 @@
         <img width="170" height="300" [src]="videoAskForm.url">
       </div>
       <div *ngIf="videoAskForm.questiontype === 'video'">
-        <video  class="ml-1" width="170" height="300" controls>
-          <source [src]="sanitize(videoAskForm.url)">
-        </video>
+        <video  class="ml-1" width="170" height="300" controls [src]="sanitize(videoAskForm.url)"></video>
       </div>
     </div>
     <!-- set active -->
@@ -71,7 +69,7 @@
       <mat-label>Filter</mat-label>
       <input data-testid="ava-inp-008" matInput (keyup)="applyFilter($event)" placeholder="Ex....." #input>
     </mat-form-field>
-    
+
     <div class="mat-elevation-z8">
       <table mat-table [dataSource]="dataSource" matSort>
         <ng-container matColumnDef="title">
@@ -88,12 +86,12 @@
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Event </th>
           <td mat-cell *matCellDef="let row"> {{row.eventref != null ? mapEvent[row.eventref.id]['name'] : ""}} </td>
         </ng-container>
-    
+
         <ng-container matColumnDef="questiontype">
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Upload Type </th>
           <td mat-cell *matCellDef="let row"> {{row.questiontype}}</td>
         </ng-container>
-    
+
         <ng-container matColumnDef="questionurl">
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Preview </th>
           <td mat-cell *matCellDef="let row">
@@ -101,17 +99,24 @@
               <img width="170" height="300" [src]="sanitize(row.questionurl)" alt="">
             </span>
             <span *ngIf="row.questiontype === 'video'">
-              <video  class="ml-1" width="170" height="300" controls>
-                <source [src]="sanitize(row.questionurl)">
-              </video>
+              <video  class="ml-1" width="170" height="300" controls [src]="sanitize(row.questionurl)"></video>
             </span>
           </td>
         </ng-container>
-    
+
         <ng-container matColumnDef="active">
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Active </th>
           <td mat-cell *matCellDef="let row">
             <mat-slide-toggle data-testid="ava-matslidetoggle-009" [checked]="row.active" (change)="docChange($event,row)">Active</mat-slide-toggle>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="edit">
+          <th mat-header-cell *matHeaderCellDef> Edit </th>
+          <td mat-cell *matCellDef="let row">
+            <button data-testid="ava-btn-011" mat-icon-button type="button" (click)="onEdit(row)">
+              <mat-icon>edit</mat-icon>
+            </button>
           </td>
         </ng-container>
 
@@ -121,17 +126,35 @@
             <button data-testid="ava-btn-010" mat-stroked-button type="button" (click)="onDocDelete(row)">Delete</button>
           </td>
         </ng-container>
-    
+
         <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
         <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
-    
+
         <!-- Row shown when there is no matching data. -->
         <tr class="mat-row" *matNoDataRow>
           <td class="mat-cell" colspan="4">No data matching the filter "{{input.value}}"</td>
         </tr>
       </table>
-    
+
       <mat-paginator [pageSizeOptions]="[5, 10, 25, 100,300]"></mat-paginator>
     </div>
   </div>
+   <!-- edit dialog -->
+  <ng-template #editDialog>
+    <h2 mat-dialog-title>Edit</h2>
+    <mat-dialog-content>
+      <mat-form-field appearance="outline" class="w-100">
+        <mat-label>Title</mat-label>
+        <input data-testid="ava-inp-013" type="text" matInput [(ngModel)]="editForm.title">
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="w-100">
+        <mat-label>Description</mat-label>
+        <textarea data-testid="ava-txt-014" matInput [(ngModel)]="editForm.description" rows="6"></textarea>
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button data-testid="ava-btn-015" mat-stroked-button type="button" mat-dialog-close>Cancel</button>
+      <button data-testid="ava-btn-016" mat-stroked-button type="button" (click)="onUpdate()">Update</button>
+    </mat-dialog-actions>
+  </ng-template>
 </main>

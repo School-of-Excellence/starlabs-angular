@@ -1,73 +1,23 @@
 # PROGRESS
 
 ## Current state
-- **starlabs-angular `nanda-development`**: HEAD `f1124b66`. Everything since 2026-11-12 is **local and
-  uncommitted**: 17 modified files and 9 new ones (2 unit specs, 1 plan, 6 journals). Not merged, not deployed.
-- **starlabs-e2e-tests `main`**: pushed through `69bd71c`. The full workshops suite ran first: 169 passed /
-  0 failed / 33 skipped. The new spec files are gated on hooks that ship with the uncommitted app changes, so
-  CI skips them until those land.
-- Unit tests:
-  - `workshop-dashboard.export.spec.ts` 15/15, `newusersprofile.columns.spec.ts` 5/5,
-    `workshop-access.model.spec.ts` 7/7.
-  - The dashboard folder has 197 passing and 1 failing; the failure is the old empty "should create" stub.
-- The test servers are stopped and the cloud-function `functions/package.json` is restored.
+- **starlabs-angular `feature/scope-enhancement-atc-map`**: screen `/scope-enhancement-atc-map`
+  (`src/app/ATC-Ops/scope-enhancement-map/`) is feature-complete on the branch. **Not pushed, not deployed.** Route config is done.
+- **Prod data loaded 2026-11-30:** `fir-sample-aae4a` `firestore-atc/atc_se_transcript` has 399 docs (uP!/LYL 378 = 113/173/92,
+  LFL 21), loaded via `map-scope-enhancement-to-required-atc/scripts/import_episodes.js` (dry run by default, `--commit=<project>`).
+- Build: `NODE_OPTIONS=--max-old-space-size=8192 ng build --configuration development` exit 0. Unit spec 41/41.
 
-## Last session changes (2026-11-12 → 11-16)
-- **Workshop dashboard, Total Enrolled.**
-  - The export adds Enrollment Date (with time) and Tags.
-  - The side filter is All / New / Exist. People in `movedtoexist` count as Exist everywhere, which also fixes
-    the "New" tags.
-  - Cards show tag names. There is a Tag filter, and a sort that opens newest-enrolled first.
-  - Participant Data shows the enrollment's tags.
-  - Journals: `2026-11-12-total-enrolled-*`, `-new-exist-and-export-tags`, `2026-11-13-total-enrolled-sort-and-pd-tags`.
-- **Clear button.** Only `Workshop Admin.clearworkshop` or that workshop's own Clear tick grants it; full
-  dashboard access no longer does.
-  - Fixed along the way: the access editor's save deep-merged the grants map, so removing someone or pressing
-    None kept their stored actions. It now uses `mergeFields`.
-  - Journal: `2026-11-12-clear-button-access`.
-- **New Users screen (`/newusersprofile`).**
-  - Manage tags can rename a tag. Before, clicking a tag in that mode did nothing.
-  - Column chooser: Name, Phone, Email, Created and Tags by default, saved per browser.
-  - Layout:
-    - a two-row toolbar;
-    - a sticky header;
-    - a selection bar under the table instead of the side panel that squeezed it;
-    - real loading and no-match states;
-    - full tag names;
-    - a Created filter that matches the other filters.
-  - A two-reviewer pass found 10 small bugs; all are fixed and tested (NUS-06..11).
-  - Plan `specs/plans/2026-11-12-new-users-screen.md`; journal `2026-11-12-new-users-screen`.
-- **EiFlix home config, Upcoming Workshops.** Confirmed now counts the responses, the same set View lists,
-  instead of the number stored on the widget. The stored number is untouched, and EiFlix still shows it.
-  Journal: `2026-11-13-eiflix-confirmed-vs-responses`.
-- **Failures and their root causes.**
-  - WS-40 timed out once in the full suite. It passed on a rerun and nothing touches it, so it was a flake.
-  - WNE-07's first negative control used p1, who is "enrolled, not started" and so has no progress row.
-    Switched to p0, untagged.
-  - Behaviour-only changes need a new hook. The hub-ahead guard only skips a spec file that references a hook
-    the branch lacks; otherwise older branches would go red.
-  - A session cut-off left one e2e rerun unrun. It ran later, with the follow-up work.
+## Last session changes (2026-11-30) — journal `specs/journals/2026-11-26-scope-enhancement-atc-map.md`
+- Two exports in one collection: each doc carries `source` (export rules). Product filter (uP!/LYL/B!G/LFL); "Core" is never shown.
+- classify dropped. Specialist names missing from the export (12 LFL authors stored the id) are looked up in `profile_data`, for those ids only.
+- Dropbox video link in the transcript dialog with a format check (file link, rlkey, video extension) → direct-download URL.
+- No document ids in the UI or console (`safeErrorMessage` redacts paths/ids). Product chip next to the participant. Dates in IST.
+- Remove button clears a wrongly saved transcript + video link (episode kept, removedby recorded).
+- Bugs found by specs: title-cased id fallback; queue id stored as queue name when the name was missing (prod unaffected).
+- Emulator walkthroughs (synthetic, `/tmp/sem-emu/shots3..7.js`) all green.
 
 ## Pending
-1. **Operator: commit all the angular files above together.** The pushed hub specs key on their hooks.
-2. **Before deploying to production:**
-   - put the right profile ids in `static meta data/Workshop Admin.clearworkshop` (full-access people lose
-     Clear on deploy);
-   - confirm the Firestore rules allow **updating** `newusertags`, or renames will fail with "Could not
-     rename the tag".
-3. **EiFlix Confirmed**: the stored `confirmed` can still differ from the real responses. Option 3, a one-off
-   repair, is not done; it needs approval and an approved way into production.
-4. **New Users audit, not done:**
-   - three-state chips in bulk tag edit;
-   - search inside the filter menus;
-   - debounced search;
-   - a load-error state;
-   - collapsing the filters on narrow screens.
-5. **Known, left as is:**
-   - a full-access person's hidden per-workshop Clear tick still grants Clear;
-   - a failed admin-lists read can let the editor save empty lists.
-6. `graphify` isn't installed here, so the graph-rebuild step was skipped.
-7. Carried over:
-   - `/engagementdashboardv2` needs a route-config entry and `authGuard`;
-   - EiFlix consumers must read `showtext`, and the learner app `allowedit`.
-   - Older ATC slider items: see `specs/journals/2026-11-03-participant-view-and-slider-contract.md`.
+1. e2e DONE (operator-approved): hub `starlabs-e2e-tests` branch `test/scope-enhancement-atc-map` (`e76c2c0`), SEM-01..11
+   green locally; readiness gate = ✅ TEST SUITES MATCHED. Push the hub branch + open its PR alongside the app branch.
+2. Push the app branch (`git push -u origin HEAD`) + preview/PR into `development`, deploy. Then on prod: paste one transcript (proves the app's Firestore rules allow the write).
+3. `graphify` python module is missing on this machine, so the graph was not rebuilt.

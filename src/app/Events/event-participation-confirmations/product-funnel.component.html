@@ -426,9 +426,9 @@
 
         <ng-container>
           <div>
-            <button class="greenbtn" mat-stroked-button data-testid="epa-attend-mark-attended" (click)="markAttended(selectedToAttend)" *ngIf="segment === 'approved' && selectedToAttend.length > 0">Mark as Attended ({{selectedToAttend.length}})</button>
-            <button class="greenbtn" mat-stroked-button data-testid="epa-attend-mark-attended" (click)="markAttended(selectedToAttend , true)" *ngIf="segment === 'unattended' && selectedToAttend.length > 0">Mark as from Attended ({{selectedToAttend.length}})</button>
-            <button class="redbtn" mat-stroked-button data-testid="epa-attend-mark-notattended" (click)="markUnattended(selectedToUnAttend)" *ngIf="(segment === 'approved' || segment === 'attended' ) && selectedToUnAttend.length > 0">Mark as Not Attended ({{selectedToUnAttend.length}})</button>
+            <button class="greenbtn" mat-stroked-button data-testid="pf-bar-mark-attended" (click)="markAttended(selectedToAttend)" *ngIf="segment === 'approved' && selectedToAttend.length > 0">Mark as Attended ({{selectedToAttend.length}})</button>
+            <button class="greenbtn" mat-stroked-button data-testid="pf-bar-mark-restore" (click)="markAttended(selectedToAttend , true)" *ngIf="segment === 'unattended' && selectedToAttend.length > 0">Mark as from Attended ({{selectedToAttend.length}})</button>
+            <button class="redbtn" mat-stroked-button data-testid="pf-bar-mark-notattended" (click)="markUnattended(selectedToUnAttend)" *ngIf="(segment === 'approved' || segment === 'attended' ) && selectedToUnAttend.length > 0">Mark as Not Attended ({{selectedToUnAttend.length}})</button>
           </div>
         </ng-container>
 

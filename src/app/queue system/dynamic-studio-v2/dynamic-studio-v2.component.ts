@@ -1,4 +1,5 @@
 import { Component, OnInit, ChangeDetectorRef, QueryList, ElementRef, ViewChildren, ViewChild, NgZone, TemplateRef, inject } from '@angular/core';
+import { AtcAudioComponent } from '../../ATC/atc-audio/atc-audio.component';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { MatDialog, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
 import { firstValueFrom, Subject, Subscription, takeUntil,combineLatest } from 'rxjs';
@@ -74,6 +75,7 @@ import {
     ReactiveFormsModule,
     MatDialogModule,
     ViewParticipantAtcComponent,
+    AtcAudioComponent,
   ],
   templateUrl: './dynamic-studio-v2.component.html',
   styleUrl: './dynamic-studio-v2.component.css'
@@ -5097,8 +5099,9 @@ export class DynamicStudioV2Component {
 
       loading.close()
 
-      var hostname = window.location.origin
-      window.open(`${hostname}/joinroom/${liveAssignmentID}`, '_blank')
+      // Same tab (2026-11-24): a new tab opened after the awaits above is no longer a click,
+      // so Safari blocked it as a pop-up. Browser Back returns to the studio.
+      this.router.navigate(['/joinroom', liveAssignmentID]);
     }
     catch(err){
       loading.close()

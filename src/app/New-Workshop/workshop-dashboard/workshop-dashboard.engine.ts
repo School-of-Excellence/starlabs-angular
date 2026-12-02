@@ -861,6 +861,230 @@ export function canReviewAssignment(participant: any): boolean {
   } catch (error) { return false; }
 }
 
+/**
+ * The side-panel person menu's line under a disabled "View participant data" (operator 2026-11-17): why
+ * there is nothing to open. Only a started person with a participant workshop doc has a progress row,
+ * so the reason depends on the person's first enrolled doc in this workshop (undefined = not enrolled).
+ */
+export function personMenuNoDataNote(enrolledDoc: { status?: any } | null | undefined): string {
+  if (!enrolledDoc) return 'Not enrolled in this workshop';
+  if (enrolledDoc.status === 'enrolled') return 'Started — no progress recorded yet';
+  return 'Not started — no data in this workshop yet';
+}
+
+/** One segment tag in the person menu's Manage tag list (a newusertags doc of the segments type). */
+export interface SegmentTag { id: string; name: string; }
+
+/**
+ * Manage tag (operator 2026-11-19): the segment tags as the person menu lists them — the same list New Users
+ * offers. A tag with a blank name is left out (it would be an empty row), and so is a row with no id or a
+ * repeated id. Sorted A→Z ignoring case; tags whose names differ only in case keep the order they came in.
+ */
+export function segmentTagList(rows: readonly { id?: any; name?: any }[] | null | undefined): SegmentTag[] {
+  const out: SegmentTag[] = [];
+  const seen = new Set<string>();
+  for (const r of rows || []) {
+    const id = typeof r?.id === 'string' ? r.id : '';
+    const name = r?.name === null || r?.name === undefined ? '' : String(r.name).trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name });
+  }
+  // Array.prototype.sort is stable, so names equal once lower-cased keep their incoming order.
+  return out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+
+/**
+ * The tag ids a person carries in this workshop: every tag on every enrolled doc of theirs. The operator says a
+ * person has one enrolment per workshop; if a second doc ever exists, a tag on either counts as carried.
+ */
+export function personTagIds(
+  enrolled: readonly { profileid?: any; tags?: any }[] | null | undefined,
+  profileid: string | null | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  if (!profileid) return out;
+  for (const e of enrolled || []) {
+    if (e?.profileid !== profileid || !Array.isArray(e.tags)) continue;
+    for (const t of e.tags) if (typeof t === 'string' && t) out.add(t);
+  }
+  return out;
+}
+
+/** What choosing a tag in Manage tag writes: these enrolled docs, the tag added (true) or removed (false). */
+export interface TagTogglePlan { docIds: string[]; add: boolean; }
+
+/**
+ * Choosing a tag in Manage tag (2026-11-19): added when the person does not carry it (personTagIds), removed when
+ * they do — on every enrolled doc of theirs in this workshop, so their docs never disagree. Only their own docs.
+ * null = nothing to write (no person, no tag, or not enrolled here).
+ */
+export function tagTogglePlan(
+  enrolled: readonly { profileid?: any; id?: any; tags?: any }[] | null | undefined,
+  profileid: string | null | undefined,
+  tagId: string | null | undefined,
+): TagTogglePlan | null {
+  if (!profileid || !tagId) return null;
+  const docIds: string[] = [];
+  for (const e of enrolled || []) {
+    if (e?.profileid === profileid && typeof e.id === 'string' && e.id && !docIds.includes(e.id)) docIds.push(e.id);
+  }
+  if (!docIds.length) return null;
+  return { docIds, add: !personTagIds(enrolled, profileid).has(tagId) };
+}
+
+/**
+ * A doc's tag ids once a toggle has been written, as Firestore applies it: an add appends the id when it is not
+ * there yet (arrayUnion); a remove drops every copy (arrayRemove). The rest keep their order. A new array.
+ */
+export function applyTagToggle(tags: any, tagId: string, add: boolean): string[] {
+  const ids: string[] = Array.isArray(tags) ? tags.filter((t: any): t is string => typeof t === 'string') : [];
+  if (!add) return ids.filter(t => t !== tagId);
+  return ids.includes(tagId) ? ids : [...ids, tagId];
+}
+
+/**
+ * new_user_data is read once and the dashboard no longer waits for it (2026-11-18), so a side panel opened
+ * before it lands holds entries built without it: a new user's row says 'Unknown' and carries no contact
+ * details, which the search, the exports and the senders all read. When it lands the open panel is patched in
+ * place — its rows, filters and search stay — with what this returns for each entry: the name where the entry
+ * had none (or 'Unknown'), the contact details where it had none (or an empty object). `profile` is the
+ * dashboard's profile map entry (participant metadata, overlaid with the still-new users' new_user_data doc);
+ * `newProfile` is the person's new_user_data doc. Details come only from `profile`: a person moved to a full
+ * profile keeps their stale new_user_data doc, which must not stand in for their details (isNewUserProfile).
+ * Never overwrites what the entry already had. null = nothing to change.
+ */
+export function panelEntryFill(entry: any, profile: any, newProfile: any): { name?: string; metadata?: any } | null {
+  const out: { name?: string; metadata?: any } = {};
+  const had = entry?.name === null || entry?.name === undefined ? '' : String(entry.name).trim();
+  if (!had || had === 'Unknown') {
+    const known = profile?.name || newProfile?.name;
+    if (known) out.name = known;
+  }
+  const m = entry?.metadata;
+  const noDetails = m === null || m === undefined || (typeof m === 'object' && Object.keys(m).length === 0);
+  if (noDetails && profile && typeof profile === 'object' && Object.keys(profile).length > 0) out.metadata = profile;
+  return out.name !== undefined || out.metadata !== undefined ? out : null;
+}
+
+/**
+ * new_user_data is read once, so someone who signs up and enrolls while the dashboard is open is in neither
+ * profile map: "Unknown", counted as Existing, and "No login yet" in Not in Chat Group (2026-11-19). These are
+ * the enrolled ids to look up on their own: unique, trimmed, non-empty, in neither `metaDocdata` (participant
+ * metadata) nor `newUserMap` (new_user_data), and not in `seen` (asked already: an id not found is an orphan
+ * enrolment and is not read again). An id with '/' cannot be a document id; one in a batch fails the whole
+ * query, so it is left out. Enrolment order is kept.
+ */
+export function missingProfileIds(
+  enrolledIds: readonly any[] | null | undefined,
+  metaDocdata: Record<string, any> | null | undefined,
+  newUserMap: Record<string, any> | null | undefined,
+  seen: ReadonlySet<string> | null | undefined,
+): string[] {
+  const has = (m: Record<string, any> | null | undefined, id: string) => !!m && Object.prototype.hasOwnProperty.call(m, id);
+  const out: string[] = [];
+  const taken = new Set<string>();
+  for (const raw of enrolledIds || []) {
+    const id = raw === null || raw === undefined ? '' : String(raw).trim();
+    if (!id || id.includes('/') || taken.has(id)) continue;
+    taken.add(id);
+    if (has(metaDocdata, id) || has(newUserMap, id) || seen?.has(id)) continue;
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * The late-enrollee lookup's query snapshots → new_user_data docs by id, each with its `id` (as readNewUserData).
+ * A snapshot answered from the local cache is not an answer (2026-11-19 review): offline, the cache is empty, and
+ * these people would be taken for orphan enrolments and never asked again. It throws a transient 'unavailable'
+ * error instead, so the read is retried and, failing that, asked again later.
+ */
+export function newUserDocsById(
+  snaps: readonly { metadata?: { fromCache?: boolean }; docs: readonly { id: string; data: () => any }[] }[],
+): Record<string, any> {
+  if (snaps.some(s => s?.metadata?.fromCache === true)) {
+    throw Object.assign(new Error('new_user_data lookup answered from the cache, not the server'), { code: 'unavailable' });
+  }
+  const byId: Record<string, any> = {};
+  for (const snap of snaps) {
+    for (const d of snap.docs) {
+      const data: any = { ...(d.data() || {}) };
+      data['id'] = d.id;
+      byId[d.id] = data;
+    }
+  }
+  return byId;
+}
+
+/**
+ * The one-time new_user_data read (2026-11-18 review): Firestore Lite sends it as a single request with no retry
+ * and no timeout of its own, so one dropped connection used to leave the three People cards on "—" until a reload,
+ * and a stalled one left them loading for good. A read is retried only when trying again can help — the network
+ * or the server hiccuped. Lite reports a request that never got an HTTP answer (a dropped connection, an aborted
+ * fetch) as 'unknown'. Rules, auth and a bad query fail the same way every time, so they are not retried.
+ * Classified by the error's `code` string only (no Firestore import, like the rest of this file).
+ */
+export const TRANSIENT_READ_CODES: readonly string[] =
+  ['unknown', 'unavailable', 'deadline-exceeded', 'internal', 'resource-exhausted', 'aborted', 'cancelled'];
+
+export function isTransientReadError(err: any): boolean {
+  const code = typeof err?.code === 'string' ? err.code.replace(/^firestore\//, '') : '';
+  return TRANSIENT_READ_CODES.includes(code);
+}
+
+/** What retryRead rejects with when the deadline passes first. */
+export class ReadTimeoutError extends Error {
+  readonly code = 'deadline-exceeded';
+  constructor(readonly timeoutMs: number) {
+    super(`gave up after ${Math.round(timeoutMs / 1000)}s`);
+    this.name = 'ReadTimeoutError';
+  }
+}
+
+export interface RetryReadOptions<T> {
+  /** The wait before each retry; its length is how many retries there are. */
+  delaysMs: number[];
+  /** The whole read, retries and waits included, gives up after this — so a caller is never left waiting forever. */
+  timeoutMs: number;
+  /** An attempt already out when the deadline passed that lands afterwards. No new attempt starts after the deadline. */
+  onLate?: (value: T) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Runs `read`, retrying transient failures after each of `delaysMs`, and settles by `timeoutMs` at the latest:
+ * with the value, with the first error that is not worth retrying (or the last one), or with ReadTimeoutError.
+ */
+export function retryRead<T>(read: () => Promise<T>, opts: RetryReadOptions<T>): Promise<T> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new ReadTimeoutError(opts.timeoutMs));
+    }, opts.timeoutMs);
+    const finish = (fn: () => void) => { if (settled) return false; settled = true; clearTimeout(timer); fn(); return true; };
+    (async () => {
+      for (let attempt = 0; ; attempt++) {
+        let value: T;
+        try {
+          value = await read();
+        } catch (err) {
+          if (settled) return;
+          if (attempt >= opts.delaysMs.length || !isTransientReadError(err)) { finish(() => reject(err)); return; }
+          await sleep(opts.delaysMs[attempt]);
+          if (settled) return;   // the deadline passed while waiting: no new attempt
+          continue;
+        }
+        if (!finish(() => resolve(value))) opts.onLate?.(value);
+        return;
+      }
+    })();
+  });
+}
+
 /** Tooltip on a previous submission in the assignment history. */
 export function oldResultTooltip(oldResult: { isQuestionAssignment?: boolean; date?: any }): string {
   return oldResult.isQuestionAssignment
