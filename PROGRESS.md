@@ -5,7 +5,8 @@
   PR #437 → production).
 - **starlabs-e2e-tests `main`** has been pushed through `32df557` (2026-12-02: the dashboard access rework specs —
   WDA/WCA/WSQ; WPA deleted). Nothing local.
-- **Uncommitted on `nanda-development` (the operator commits and pushes):**
+- **Committed on `nanda-development` as `ef499f2c` ("release workshop dashboard"), not pushed yet.** The operator is
+  merging `development` (PR #448 charan-release) into it:
   - the 11-26 All Assignments export, and New Sign-ups limited to enrolled users;
   - the 12-01 dashboard work: Enroll dialog, side-panel email, table filters, early paint, light reads;
   - the Zoom attendance removal, including the deleted `zoom-call/` folder;
@@ -23,6 +24,12 @@
     `triggerFunction` is OFF on both.
   - The 3 Affiliate docs were deleted.
 - **`starlabs-test` Hosting:** the live channel keeps 10 releases; about 6.9 GB used of the 10 GB cap.
+- **Arrived with the `development` merge (another developer's work):** the scope-enhancement ATC map
+  (`/scope-enhancement-atc-map`, `src/app/ATC-Ops/scope-enhancement-map/`; journal
+  `2026-11-26-scope-enhancement-atc-map`). Per its own PROGRESS (2026-11-30):
+  - production `firestore-atc/atc_se_transcript` holds 399 loaded docs;
+  - unit 41/41;
+  - its hub branch `test/scope-enhancement-atc-map` (`e76c2c0`, SEM-01..11) still needs its push and PR.
 
 ## Last session changes (2026-12-01 → 02) — journal `2026-12-01-dashboard-enroll-and-table-filters`
 - **Enroll dialog rebuilt:**
@@ -53,8 +60,8 @@
     with `git checkout`.
 
 ## Pending
-0. **The operator commits and pushes `starlabs-angular`**: everything listed as uncommitted above. The hub
-   (`32df557`) is already pushed, as the order requires.
+0. **Operator: finish the `development` merge** (PROGRESS.md conflict resolved), **then push `nanda-development`.**
+   The hub (`32df557`) is already pushed, as the order requires.
 0c. **Move next:** 16 production person-workshop entries hold the old Participant progress tick and lose the Move
    next button after the rework. The operator chose to leave it (2026-12-02): admins re-tick "Move to next step"
    where needed.
@@ -77,3 +84,7 @@
    - `getMediaUrls` waits on the `serviceAccountTokenCreator` grant;
    - the slider 1-based migration;
    - the ATC suite has not been run locally.
+6. **Scope-enhancement ATC map (the other developer's items):**
+   - push the hub branch `test/scope-enhancement-atc-map` and open its PR;
+   - deploy;
+   - on production, paste one transcript to prove the Firestore rules allow the write.

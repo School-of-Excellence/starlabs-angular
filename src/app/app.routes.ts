@@ -381,6 +381,7 @@ export const routes: Routes = [
   // ATC generation pipeline ops
   {path: 'queue-atc-generation', loadComponent: () => import('./ATC-Ops/atc-generation-ops/atc-generation-ops.component').then(m => m.AtcGenerationOpsComponent), canActivate: [authGuard]},
   {path: 'queue-atc-usage', loadComponent: () => import('./ATC-Ops/atc-usage-dashboard/atc-usage-dashboard.component').then(m => m.AtcUsageDashboardComponent), canActivate: [authGuard]},
+  {path: 'scope-enhancement-atc-map', loadComponent: () => import('./ATC-Ops/scope-enhancement-map/scope-enhancement-map.component').then(m => m.ScopeEnhancementMapComponent), canActivate: [authGuard]},
 
   // Storage signed-URL harness (2026-11-04). Self-contained test screen: owns the
   // `signed_url_test` collection and the `signed-url-test/` Storage prefix, touches

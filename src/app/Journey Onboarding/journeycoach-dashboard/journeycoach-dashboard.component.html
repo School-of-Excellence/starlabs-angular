@@ -531,7 +531,7 @@
 
               <!-- Default text cell -->
               <span [class.jcd-badge-cell]="isBadgeColumn(column.key)"
-                *ngIf="column.header !== 'Name' && !['schedule','schedulefor','action','notes','journeyplan','addnotes','generalnotes','waitingperiod','delayeddays','profiletags','menubutton','salenotes','subscriptionend','markcoach'].includes(column.key)">
+                *ngIf="column.header !== 'Name' && !['schedule','schedulefor','action','notes','journeyplan','addnotes','generalnotes','waitingperiod','delayeddays','profiletags','menubutton','salenotes','subscriptionend','markcoach','coachscheduledfor'].includes(column.key)">
                 {{ formatCellValue(row, column) }}
               </span>
 
@@ -556,7 +556,7 @@
                   [style.background]="row['onboardingscheduled'] ? (row['onboardingscheduled'].toDate() > currentDate ? '#16a34a' : '#dc2626') : (row['onreschedule'] ? '#dc2626' : '#2563eb')"
                   (click)="openSchedule(row,'onboarding')">
                   {{ row['onboardingscheduled'] != null
-                    ? (row['onboardingscheduled'].toDate() | date:'mediumDate')
+                    ? ((row['onboardingscheduled'].toDate() | date:'MMM d h:mma') | uppercase)
                     : (row['onreschedule'] ? 'Re-Schedule' : 'Schedule') }}
                 </button>
               </span>
@@ -649,8 +649,19 @@
                   [style.border-color]="[null,undefined].includes(mapCoachAppointments[row['profileid']]) ? '#2563eb' : '#16a34a'"
                   [style.color]="[null,undefined].includes(mapCoachAppointments[row['profileid']]) ? '#2563eb' : '#16a34a'"
                   (click)="![null,undefined].includes(mapCoachAppointments[row['profileid']]) && mapCoachAppointments[row['profileid']][0]['attended'] ? null : openSchedule(row,'coach')">
-                  {{ [null,undefined].includes(mapCoachAppointments[row['profileid']]) ? 'Schedule' : mapCoachAppointments[row['profileid']][0]['attended'] ? 'Completed' : (mapCoachAppointments[row['profileid']][0]?.['starttime']?.toDate() | date:'mediumDate') }}
+                  {{ [null,undefined].includes(mapCoachAppointments[row['profileid']]) ? 'Schedule' : mapCoachAppointments[row['profileid']][0]['attended'] ? 'Completed' : ((mapCoachAppointments[row['profileid']][0]?.['starttime']?.toDate() | date:'MMM d h:mma') | uppercase) }}
                 </button>
+              </span>
+
+              <!-- Coaching call: who it is scheduled with (only when a call is booked and not yet attended) -->
+              <span *ngIf="column.key === 'coachscheduledfor'">
+                <ng-container *ngIf="mapCoachAppointments[row['profileid']]?.[0] as appt">
+                  <ng-container *ngIf="!appt.attended && !appt.cancelled">
+                    <span *ngFor="let host of appt.hosts" style="font-size:13px; display:block">
+                      {{ mapprofile[host.id] || 'N/A' }}
+                    </span>
+                  </ng-container>
+                </ng-container>
               </span>
 
               <!-- Mark Coach Complete / Book Again -->

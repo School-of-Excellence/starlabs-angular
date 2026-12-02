@@ -16,6 +16,8 @@
 
 | 6 | uncommitted (2026-11-24) | Summary cards: Total = Booked + Not booked + Delivered + Cancelled, then Utilisation | `…/sas-logic.ts` (`summaryHours`), `…/specialist-appointment-studio.component.ts` (`HomeTab.summary` replaces `hours`), `.html` (six cards), `.css` (`.is-bad`, `.sas-stat-warn`), `sas-logic.spec.ts`, `.component.spec.ts` | Studio folder as #1 |
 
+| 7 | uncommitted (2026-11-27) | Queue Planner reservations block delete and are shown | `…/specialist-appointment.service.ts` (`queueHolds`, `QueueHold`), `…/specialist-appointment-studio.component.ts` (`HomeTab.holds`, `heldBy`, `holdNote`, `canDelete`, `deleteWindow` guard, `WindowDialog.holds`), `.html` (window card, Availability row, window dialog), `.css` (`.sas-queue*`), `.component.spec.ts` | Studio folder as #1 |
+
 The files change together; reverting one alone breaks the build (the template calls `setCalF`,
 `cardStatus`, `dayHasCards`, `calCounts`, which live in the component and use `sas-logic` helpers).
 
@@ -208,6 +210,111 @@ Verified: specs 127/127 (Booked / Not booked set the right statuses and narrow t
 the Past filter). Read-only on 4200, 23–29 Nov, all specialists: Booked 43 → 43 sessions; Cancelled 13 → 13;
 Delivered 17 → 17 Past rows; needs update 2 → 2 rows; Not booked → 110 open/unused windows; Total → Availability
 (172 windows) scrolled into view.
+
+## 2026-11-27 — Queue Planner reservations (option A)
+
+Operator: availability that the Queue Planner has taken can still be deleted here, and the planner keeps a
+reference to the deleted doc.
+
+The flow, traced:
+1. Studio / Add availability → `availability/{id}`; `computeSlot` cuts slots (`available: true, booked: false`).
+2. Queue Planner `saveAppointmentSlots` reserves a slot by writing a **`queue availability`** doc
+   (`slottype: 'appointment'`, `availabilityid`, `hostref`, `startdate` / `enddate`, `appointmentref: null`,
+   `bookedby: null`). **It never touches the availability doc**, so the slot still reads free.
+3. The participant books it in Flutter (`Delivery Queue/queueAppointment.dart`): one transaction marks the slot
+   `booked`, closes overlapping slots, creates the appointment (`queueref`, `slotdata`) and fills `bookedby` /
+   `appointmentref` on the queue doc.
+
+The studio's delete rule only looked at the availability doc (future + no slot booked), so between steps 2 and 3
+a reserved window could be deleted, one by one or in bulk. Then the queue doc points at a missing doc; Flutter's
+`filterBookableSlots` drops the slot silently (the participant just stops seeing it) and booking throws
+"No Availability"; the planner still lists the reservation. The appointment type carries no queue flag in code —
+the planner takes the type from the queue stage's `actionresource`; the only `queue_appointment` flag in code is a
+participant flag (Participants Analytics).
+
+Fix A (studio only, reads only): `queueHolds(from, to)` reads `queue availability` with the planner's own query
+(`slottype == 'appointment'`, `startdate` in the calendar range) and names the queue from
+`queue generation.queuename`. Unbooked, not-ended reservations are keyed by `availabilityid`. `canDelete` (row
+checkbox, Select all, the dialog's Delete) also requires no reservation; `deleteWindow` alerts with the queue,
+stage and time and stops before the confirm. The window card, the Availability row and the window dialog say
+"Reserved for queue: <name> · N slot(s)". A booked reservation does not block (the slot itself is booked then).
+Not done here (option B): regular booking still sees a reserved slot as free.
+
+Verified: tsc clean; specs 128/128 (new: a reserved window can't be deleted or bulk-selected and the alert names
+the queue; a booked reservation and a free window stay deletable). Live check pending: the signed-in browser tab
+was gone and the new one is at the login page.
+
+## 2026-11-27 — report D: reservations pointing at deleted availability (production, read-only)
+
+Run with the operator's gcloud login, Firestore REST `:runQuery` / `:batchGet` only (script in the session
+scratchpad, not the repo). `queue availability` with `slottype == 'appointment'`: **472 reservations** over 82
+availability docs, **5 docs missing → 22 broken reservations**, all in "A&H Evolution Preparation Event -
+November 2026", stage Scope Enhancement:
+
+| When (IST) | Specialist | Reservations | Availability doc (deleted) |
+|---|---|---|---|
+| Tue 1 Dec 14:30–16:30 | Nalluri Geethika | 5 (one per segment) | RUghSU5JTBLyTt8U376Y |
+| Wed 2 Dec 14:30–16:30 | Nalluri Geethika | 5 | HMJiNQ76IdQUuor63xqp |
+| Thu 3 Dec 14:30–16:30 | Nalluri Geethika | 5 | nWTkZRnmFxXUb4HvAsb9 |
+| Mon 16 Nov 14:30–16:30 (past) | Afshan Banu | 6 | otoTvO8BMutHqV38ZF3N |
+| Tue 17 Nov 14:30–16:30 (past) | Afshan Banu | 1 | RAZYRs7KMd7QM3kJCAod |
+
+All 22 are unbooked. The 15 future ones are live: participants of that queue cannot see or book Scope
+Enhancement on 1–3 Dec (Flutter drops a slot whose availability doc is missing), while the planner still lists
+them. Re-adding availability does not repair them — a new window gets a new doc id; the planner has to remove and
+re-reserve those slots against the new window. Other counts: future reserved & ok 76, future booked 9, past
+booked 40, past reserved-never-booked 325.
+
+## 2026-11-30 — Daphne Pearl's 3 pm Journey Coaching slot could not be rebooked
+
+Appointment `6sw0fc3QBYUKjH4Dmtda`: Journey Coaching (30 min), Daphne Pearl, Mon 30 Nov 15:00–15:30 IST, booked for
+Aparna Raghunandan by Rene Eapen on 26 Nov. **Cancelled by Rene Eapen** on Sat 28 Nov 12:45:44 IST from the Journey
+Onboarding schedule dialog: that dialog's cancel writes a general note on `participant metadata/{participant}` with
+`updatedby`, and the only note is Rene's, 2 ms after `cancelledon` ("Call with Daphne on 30th Monday @ 3 pm"). No
+reason stored; no rebooking.
+
+Why it couldn't be booked: `availability/JYysJpzvzaWVc2qoWfPO` (15:00–16:00, slots 15:00 and 15:30) was last written
+at booking time — the cancel never freed slot 0, which stayed `booked: true, available: false`. `cancelAppointment`
+(authguard) marks the appointment cancelled first, then frees the slot in a separate, un-awaited step whose errors are
+only logged to the console, so any failure there leaves a cancelled session holding its slot. Production rules allow
+the write (any signed-in user), and the deployed code is the same as this branch, so the exact failure on 28 Nov
+can't be recovered.
+
+**Production fix (operator asked, 2026-11-30 13:10 IST):** one guarded PATCH on that doc — only field
+`2XDbWUnCkw8XGCD3vTdu`, slot 0 set `booked: false, available: true`, with `currentDocument.updateTime` as
+precondition; checked first that no live appointment holds the slot and the slot is still in the future. Diff vs
+backup: only slot 0's two flags changed. Backup JSON in the session scratchpad
+(`backup-availability-JYysJpzvzaWVc2qoWfPO.json`).
+
+Scan of all 152 sessions cancelled since 1 Nov (read-only): slot still booked for 87 — 15 legitimately rebooked by
+someone else, 59 specialist-marked after the session (no-show / "Cancelled By …", past, by design not freed), and
+**13 cancelled with no reason whose slot was never freed**; Daphne's was the only one still in the future.
+Fix to plan: free the slot in the same write as the cancel (batch/transaction) and surface errors instead of
+`console.log`.
+
+## 2026-11-30 — is the stuck-slot bug new? No.
+
+The web cancel's slot-freeing was rewritten for group appointments (Mahalakshmi `878e0671`, 5 Nov; pulled into
+charan-release as `ec93617f`, 6 Nov; live with PR #392 at 6 Nov 17:15 IST): it now awaits the cancelled write and an
+appointment-type read before freeing. Production scan (read-only) of cancellations with no specialist reason since
+June, slot state now — freed / still booked with no live booking (STUCK) / rebooked by someone else / availability
+deleted:
+
+| Cancelled | freed | STUCK | rebooked | deleted | stuck rate (of freed+stuck) |
+|---|---|---|---|---|---|
+| Jun 2026 | 32 | 10 | 3 | 21 | 24% |
+| Jul | 26 | 5 | 2 | 14 | 16% |
+| Aug | 21 | 3 | 2 | 16 | 13% |
+| Sep | 57 | 10 | 8 | 11 | 15% |
+| Oct | 37 | 4 | 3 | 7 | 10% |
+| Nov, before 6 Nov 17:15 | 11 | 0 | 0 | 1 | 0% |
+| Nov, after 6 Nov 17:15 | 49 | 11 | 14 | 11 | 18% |
+
+So roughly one in six cancellations has left its slot booked since at least June; the 6 Nov change did not start it
+(its rate sits inside the earlier range). The common cause across versions: both cancel paths free the slot as a
+separate step after marking the appointment cancelled, without a transaction, and swallow its errors (web:
+`console.log`; Cloud Function `requestApptCancel`: `.catch(console.log)`). Fix: mark cancelled and free the slot in
+one transaction (or have one server trigger on `cancelled` do the freeing), and surface failures.
 
 ## Pending
 
