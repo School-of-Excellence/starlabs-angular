@@ -12,6 +12,7 @@ import {
   readAdminLists,
   readGrants,
 } from './workshop-access.model';
+import { readDirectoryLight } from './participant-directory-light';
 
 /** One choosable person, as shown in the access pickers. */
 export interface WorkshopPerson { id: string; name: string; email: string; }
@@ -64,14 +65,7 @@ export class WorkshopAccessService {
           console.warn('Participant directory cache unavailable:', err);
         }
         try {
-          const res: any = await this.guard.getParticipantMetaMap();
-          const docdata = res?.docdata || {};
-          const people: WorkshopPerson[] = Object.keys(docdata)
-            .map(id => ({
-              id,
-              name: (docdata[id]?.name ?? '').toString().trim(),
-              email: (docdata[id]?.email ?? '').toString().trim(),
-            }))
+          const people: WorkshopPerson[] = (await this.readDirectoryRows())
             .filter(p => p.name || p.email)
             .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
           // Store only what a picker needs — three short strings per person —
@@ -80,11 +74,34 @@ export class WorkshopAccessService {
           return people;
         } catch (err) {
           console.error('Could not read the participant directory:', err);
+          // Not kept: the next picker (or the Enroll dialog opened again) reads again (2026-12-01).
+          this.directoryPromise = null;
           return [];
         }
       })();
     }
     return this.directoryPromise;
+  }
+
+  /**
+   * Every participant metadata doc as {id, name, email}. The light read first (name and email only — see
+   * participant-directory-light.ts, 2026-12-01); should it fail for any reason, the whole-document SDK read as before,
+   * so a picker never loses people because of the light path.
+   */
+  private async readDirectoryRows(): Promise<WorkshopPerson[]> {
+    try {
+      const token = await this.auth.currentUser?.getIdToken();
+      if (token) return await readDirectoryLight(this.firestore.app, token);
+    } catch (err) {
+      console.warn('Light participant directory read failed; reading whole documents instead:', err);
+    }
+    const res: any = await this.guard.getParticipantMetaMap();
+    const docdata = res?.docdata || {};
+    return Object.keys(docdata).map(id => ({
+      id,
+      name: (docdata[id]?.name ?? '').toString().trim(),
+      email: (docdata[id]?.email ?? '').toString().trim(),
+    }));
   }
 
   /**
