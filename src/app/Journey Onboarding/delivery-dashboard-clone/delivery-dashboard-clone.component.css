@@ -9636,6 +9636,14 @@ table.specialist-table tr:hover td {
   background: var(--p-amber);
 }
 
+:host .stages-pchip-dot-ctd {
+  background: var(--p-teal);
+}
+
+:host .stages-ctd-cycle {
+  margin-left: 10px;
+}
+
 :host .stages-pchip.active .stages-pchip-dot {
   box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.04);
 }
@@ -18864,3 +18872,409 @@ i.seat-chip {
 /* Stages header: Export (30px) sat lower than the 40px participant search beside it */
 :host .flow-section .header-right { display: flex; align-items: center; gap: 10px; }
 :host .flow-section .header-right .dd-btn { box-sizing: border-box; height: var(--dd-ctl-h); display: inline-flex; align-items: center; gap: 6px; }
+
+/* Add-on chip (operator 2026-11-19): the Participants group now has 5 chips — Total, Not Elig., Purch., Bonus, Add-on.
+   Same selectors as the 4-column rules above; later in the file, so these win. */
+:host .dd-app .dd-prow__chips,
+:host .dd-app .dd-prow>.dd-prow__chips,
+:host .dd-app .dd-prow > .dd-prow__chips {
+  grid-template-columns: repeat(5, 1fr) !important;
+}
+:host .dd-app .dd-prow__chips .dd-prow__chip:nth-child(5) .dd-prow__chip-num {
+  color: #0ea5e9 !important;
+}
+:host .dd-app .dd-prow__chips .dd-prow__chip:nth-child(5) .dd-prow__chip-num.zero {
+  color: #cbd5e1 !important;
+}
+/* 5 participant chips need a little more of the row: chips column 2.2fr → 2.7fr (header + rows stay in step). */
+:host .dd-app .dd-prow-colhead,
+:host .dd-app .dd-prow {
+  grid-template-columns:
+    minmax(160px, 1.8fr)
+    minmax(56px, 0.55fr)
+    minmax(64px, 0.6fr)
+    minmax(0, 2.7fr)
+    minmax(0, 2.6fr)
+    minmax(0, 1.3fr)
+    minmax(0, 1.1fr) !important;
+}
+
+/* "Why not here?" dialog (2026-11-19) */
+.dd-why-btn { margin-left: 10px; }
+.dd-why { width: min(920px, 94vw); max-height: 86vh; min-height: min(640px, 86vh); overflow: auto; }
+.dd-why__controls { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+.dd-why__search { position: relative; flex: 1 1 200px; }
+.dd-why__input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+.dd-why__matches { position: absolute; z-index: 5; left: 0; right: 0; top: 42px; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.08); max-height: min(460px, 60vh); overflow: auto; }
+.dd-why__match { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; background: none; cursor: pointer; font-size: 13px; }
+.dd-why__match:hover { background: #f3f4f6; }
+.dd-why__section { flex: 0 1 210px; }
+.dd-why__muted { color: #6b7280; font-weight: 400; }
+.dd-why__hint { color: #6b7280; font-size: 13px; padding: 6px 0; }
+.dd-why__product { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; margin-top: 12px; }
+.dd-why__ptitle { font-weight: 600; font-size: 14px; }
+.dd-why__summary { font-size: 12px; color: #4b5563; margin: 4px 0; }
+.dd-why__now { font-size: 12.5px; margin-bottom: 8px; }
+.dd-why__table td { font-size: 12.5px; vertical-align: top; }
+.dd-why__table tr.is-in td { color: #047857; }
+.dd-why__mark { width: 22px; font-weight: 700; color: #b91c1c; }
+.dd-why__table tr.is-in .dd-why__mark { color: #047857; }
+.dd-why__sec { width: 230px; white-space: nowrap; font-weight: 500; }
+.dd-why__accordion { display: block; margin-top: 12px; }
+.dd-why__panel { margin-bottom: 8px !important; border: 1px solid #e5e7eb; border-radius: 10px !important; box-shadow: none !important; }
+.dd-why__phead { height: auto !important; min-height: 52px; padding-top: 10px !important; padding-bottom: 10px !important; }
+.dd-why__phead .mat-content { align-items: center; }
+.dd-why .dd-why__ptitle { flex: 1 1 auto; display: block; margin-right: 12px; line-height: 1.35; }
+.dd-why .dd-why__pdesc { flex: 0 0 auto; justify-content: flex-end; margin-right: 8px; }
+.dd-why__badge { font-size: 11.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #fee2e2; color: #991b1b; white-space: nowrap; }
+.dd-why__badge.is-in { background: #dcfce7; color: #166534; }
+.dd-why__status { flex: 0 1 150px; }
+.dd-why .dd-why__pdesc { gap: 8px; align-items: center; }
+.dd-why__status-chip { font-size: 11.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; white-space: nowrap; background: #f3f4f6; color: #374151; }
+.dd-why__status-chip[data-status="initiated"] { background: #e0e7ff; color: #3730a3; }
+.dd-why__status-chip[data-status="ongoing"] { background: #fef3c7; color: #92400e; }
+.dd-why__status-chip[data-status="completed"] { background: #dcfce7; color: #166534; }
+.dd-why__status-chip[data-status="cancelled"], .dd-why__status-chip[data-status="shifted"] { background: #fee2e2; color: #991b1b; }
+
+/* "Why not here?" — compact layout, one filter row, taller dialog (operator 2026-11-19). Later rules win. */
+.dd-why {
+  min-height: min(760px, 88vh); max-height: 92vh; overflow: hidden;
+  --mat-form-field-container-height: 36px;
+  --mat-form-field-container-vertical-padding: 6px;
+  --mat-form-field-container-text-size: 13px;
+  --mat-select-trigger-text-size: 13px;
+}
+.dd-why .modal-header { padding: 10px 16px; }
+.dd-why .modal-header h3 { font-size: 15px; margin: 0; }
+.dd-why .modal-body { padding: 0 16px 12px; overflow-y: auto; }
+.dd-why .dd-why__controls {
+  position: sticky; top: 0; z-index: 6; background: #fff;
+  flex-wrap: nowrap; gap: 8px; align-items: center; margin: 0; padding: 10px 0 8px;
+}
+.dd-why .dd-why__search { flex: 1 1 0; min-width: 120px; }
+.dd-why .dd-why__input { height: 36px; font-size: 13px; padding: 0 10px; }
+.dd-why .dd-why__matches { top: 38px; }
+.dd-why .dd-why__section, .dd-why .dd-why__status { min-width: 0; }
+.dd-why .dd-why__controls .dd-why__section { flex: 0 1 190px; }
+.dd-why .dd-why__controls .dd-why__status { flex: 0 1 130px; }
+.dd-why .dd-why__hint { font-size: 12px; padding: 4px 0; }
+.dd-why .dd-why__accordion { margin-top: 4px; }
+.dd-why .dd-why__panel { margin-bottom: 6px !important; }
+.dd-why .dd-why__phead { min-height: 40px; padding: 6px 14px !important; }
+.dd-why .dd-why__ptitle { font-size: 13px; }
+.dd-why .dd-why__badge, .dd-why .dd-why__status-chip { font-size: 11px; padding: 1px 8px; }
+.dd-why .dd-why__summary { font-size: 11.5px; margin: 0 0 2px; }
+.dd-why .dd-why__now { font-size: 12px; margin-bottom: 6px; }
+::ng-deep .dd-why .mat-expansion-panel-body { padding: 0 14px 10px; }
+::ng-deep .dd-why .dd-why__table td { padding: 4px 8px !important; font-size: 12px; line-height: 1.35; }
+.dd-why .dd-why__sec { width: 210px; }
+
+/* CTD Pre / Post Video Ask card steps (2026-12-01) */
+.va-steps { margin-top: 8px; border-top: 1px dashed #e5e7eb; padding-top: 6px; }
+.va-steps__head { font-size: 11px; color: #6b7280; margin-bottom: 4px; }
+.va-steps__head b { color: #111827; }
+.va-step { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 0; color: #6b7280; }
+.va-step.is-done { color: #111827; }
+.va-step__mark { width: 14px; text-align: center; font-weight: 700; color: #9ca3af; }
+.va-step.is-done .va-step__mark { color: #059669; }
+.va-step__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-step__status { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #f3f4f6; color: #4b5563; white-space: nowrap; }
+.va-step__status[data-status="completed"] { background: #dcfce7; color: #166534; }
+.va-step__status[data-status="ongoing"] { background: #fef3c7; color: #92400e; }
+.va-step__status[data-status="ready"] { background: #e0e7ff; color: #3730a3; }
+.va-step__status[data-status="not in sequence"] { background: #fee2e2; color: #991b1b; }
+
+/* VideoAsk recorded in the app but never uploaded (2026-12-01) */
+.va-steps__warn { color: #b45309; font-weight: 600; }
+.va-step.is-pending { color: #92400e; }
+.va-step.is-pending .va-step__mark { color: #d97706; }
+.va-step__note { color: #b45309; font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   Stages board cards — final layer (operator 2026-12-01: "no padding or spacing, enhance a little").
+   Earlier layers (≈ lines 9785 and 14540) fight each other and one left the card with 0 padding and
+   the name row with 34px right padding. This block is the single source of truth for Stages cards;
+   it sits last and repeats .card for specificity so it wins over those !important rules.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+:host .flow-section .column .col-body {
+  padding: 10px !important;
+  gap: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 12px 14px !important;
+  margin: 0 !important;
+  background: #fff !important;
+  border: 1px solid #e6e9f0 !important;
+  border-left: 3px solid #c7cdf8 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  overflow: hidden !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+:host .flow-section .column .col-body .card.card:hover {
+  border-color: #c9cfe0 !important;
+  border-left-color: #6366f1 !important;
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.22) !important;
+  transform: translateY(-1px);
+}
+
+/* Name */
+:host .flow-section .column .col-body .card.card .card-top {
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-name {
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  line-height: 1.3 !important;
+}
+
+/* Status / package chips — no inner box, just pills */
+:host .flow-section .column .col-body .card.card .product-tag {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .status-tag,
+:host .flow-section .column .col-body .card.card .card-status {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: auto !important;
+  align-self: flex-start !important;
+  padding: 2px 9px !important;
+  border-radius: 999px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+  line-height: 1.5 !important;
+  text-transform: capitalize;
+}
+
+:host .flow-section .column .col-body .card.card .product-tag > .status-tag {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  min-width: 0 !important;   /* an older rule gives status tags min-width: 130px */
+  width: auto !important;
+  max-width: max-content !important;
+}
+
+:host .flow-section .column .col-body .card.card .status-tag.bonus {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+}
+
+/* Detail block (dates, waiting) — separated by a hairline */
+:host .flow-section .column .col-body .card.card .detail-row {
+  padding: 8px 0 0 !important;
+  margin: 0 !important;
+  border-top: 1px dashed #eceff5 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column {
+  gap: 3px !important;
+  padding: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column > span {
+  display: flex !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: #8a94a6 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+:host .flow-section .column .col-body .card.card .detail-val {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+}
+
+/* VideoAsk steps */
+:host .flow-section .column .col-body .card.card .va-steps {
+  margin: 0 !important;
+  padding: 8px 0 0 !important;
+  border-top: 1px dashed #eceff5 !important;
+}
+
+:host .flow-section .column .col-body .card.card .va-step {
+  padding: 3px 0 !important;
+}
+
+:host .flow-section .column .col-body .no-data-card {
+  padding: 18px 12px !important;
+  border-radius: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card .va-step.is-pending { cursor: help; }
+
+/* Stages cards — initials avatar + name row (2026-12-01) */
+:host .flow-section .column .col-body .card.card .card-info {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-width: 0 !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-avatar {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #4338ca;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  border: 1px solid #dfe3fb;
+}
+
+:host .flow-section .column .col-body .card.card .card-name {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Stages board scrolling (2026-12-01): the board scrolls sideways only; each column is a fixed-height
+   flex column whose card list fills what's left and scrolls on its own. Before, the board also scrolled
+   vertically and every col-body was a fixed 540px inside a 720px overflow-hidden column, so in columns
+   with the tall Completed / Cancelled + tabs header the last cards sat below the clip and could not be reached. */
+:host .flow-section .board {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  height: auto !important;
+  padding-bottom: 8px !important;
+  scrollbar-width: thin;
+}
+
+:host .flow-section .board .column {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 680px !important;
+  max-height: 680px !important;
+  overflow: hidden !important;
+}
+
+:host .flow-section .board .column > *:not(.col-body) {
+  flex: 0 0 auto !important;
+}
+
+:host .flow-section .board .column > .col-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Stages cards — compact pass (operator 2026-12-01: "make the cards compact"). Overrides the spacing above. */
+:host .flow-section .board .column > .col-body {
+  padding: 8px !important;
+  gap: 7px !important;
+}
+
+:host .flow-section .column .col-body .card.card {
+  gap: 6px !important;
+  padding: 9px 11px !important;
+  border-radius: 9px !important;
+}
+
+:host .flow-section .column .col-body .card.card .card-info { gap: 8px !important; }
+
+:host .flow-section .column .col-body .card.card .card-avatar {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  font-size: 9.5px;
+}
+
+:host .flow-section .column .col-body .card.card .card-name { font-size: 13px !important; }
+
+:host .flow-section .column .col-body .card.card .status-tag,
+:host .flow-section .column .col-body .card.card .card-status {
+  padding: 1px 8px !important;
+  font-size: 10px !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row,
+:host .flow-section .column .col-body .card.card .va-steps {
+  padding-top: 6px !important;
+}
+
+:host .flow-section .column .col-body .card.card .detail-row > span.d-flex.flex-column { gap: 2px !important; }
+
+:host .flow-section .column .col-body .card.card .va-steps__head { margin-bottom: 2px !important; }
+:host .flow-section .column .col-body .card.card .va-step { padding: 1px 0 !important; font-size: 11px !important; }
+:host .flow-section .column .col-body .card.card .va-step__status { padding: 0 7px !important; font-size: 10px !important; }
+:host .flow-section .column .col-body .card.card .detail-row,
+:host .flow-section .column .col-body .card.card .detail-row > span,
+:host .flow-section .column .col-body .card.card .detail-row > span > span {
+  background: transparent !important;
+}
+
+/* Stages board horizontal scroll fix (2026-12-01):
+   • `scrollbar-width: thin` switched off the board's ::-webkit-scrollbar styling, so on macOS the scrollbar was an
+     overlay that hid until scrolled — back to `auto` so the always-visible 8px bar returns.
+   • `overscroll-behavior: contain` on the card lists also blocked HORIZONTAL swipes from reaching the board;
+     contain the vertical axis only. */
+:host .flow-section .board {
+  scrollbar-width: auto !important;
+}
+
+:host .flow-section .board .column > .col-body {
+  overscroll-behavior: auto !important;
+  overscroll-behavior-y: contain !important;
+  overscroll-behavior-x: auto !important;
+}
+/* An older rule sets scrollbar-color on the board, which also makes Chrome drop the ::-webkit-scrollbar styling
+   (macOS then shows an overlay bar only while scrolling). Reset it and draw an always-visible 10px bar. */
+:host .flow-section .d-flex.board {
+  scrollbar-color: auto !important;
+  scrollbar-width: auto !important;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar {
+  height: 10px !important;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-track {
+  background: #eef1f6 !important;
+  border-radius: 999px;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-thumb {
+  background: #b9c3d3 !important;
+  border-radius: 999px;
+  border: 2px solid #eef1f6;
+}
+
+:host .flow-section .d-flex.board::-webkit-scrollbar-thumb:hover {
+  background: #8f9bb0 !important;
+}

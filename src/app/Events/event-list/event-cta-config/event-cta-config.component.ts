@@ -50,6 +50,7 @@ export class EventCtaConfigComponent {
       }),
       confirmationmessage : ['', {validators: [Validators.required], updateOn:"change"}],
       requested :  ['', {validators: [Validators.required], updateOn:"change"}],
+      heroeventmessage :  ['', {validators: [Validators.required], updateOn:"change"}],
     });
 
     this.fetchData();
@@ -69,7 +70,8 @@ export class EventCtaConfigComponent {
       continuity : ctaconfig['continuity'] ?? fallbackConfig,
       nocta : ctaconfig['nocta'] ?? fallbackConfig,
       confirmationmessage : eventStatusMsg['confirmationmessage']?.message ?? '',
-      requested : eventStatusMsg['requested']?.message ?? ''
+      requested : eventStatusMsg['requested']?.message ?? '',
+      heroeventmessage : eventStatusMsg['heroeventmessage']?.message ?? ''
     }
 
     this.appCalenderConfig.patchValue(appCalenderConfig)
@@ -100,6 +102,9 @@ export class EventCtaConfigComponent {
         },
         requested : {
           message : value['requested'] || ''
+        },
+        heroeventmessage : {
+          message : value['heroeventmessage'] || ''
         }
       }
 

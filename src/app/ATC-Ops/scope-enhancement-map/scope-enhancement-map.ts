@@ -1,0 +1,588 @@
+/**
+ * Scope Enhancement ↔ required-author ATC map — PURE logic (no Angular, no Firestore).
+ *
+ * The episodes are PRECOMPUTED offline (past data, end date fixed): the reference project's
+ * map-scope-enhancement-to-required-atc/scripts/export_episodes.js runs the matching rules
+ * (forms → required-author ATCs → 60-day episodes → form-group 0–60 d before → class) and writes
+ * data/episodes_export.json. The screen imports that file ONCE into a single collection,
+ * firestore-atc/atc_se_transcript/{anchorAtcId}, and from then on only reads it. The pasted
+ * transcript is written into the SAME doc.
+ *
+ * Two exports are imported into the same collection (§12): the core set (uP!/LYL, required
+ * authors) and the LFL set (any author). Each doc carries the export's rules in `source`.
+ *
+ * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12 revisions 2026-11-30)
+ */
+
+// ── constants ─────────────────────────────────────────────────────────────────────────────
+
+export const COLLECTION = 'atc_se_transcript';
+/** Same floor as extract_transcripts.js — shorter is not a real session transcript. */
+export const MIN_TRANSCRIPT_CHARS = 200;
+/** Firestore batch cap. */
+export const BATCH_LIMIT = 500;
+
+export type EpisodeClass = 'first_cycle' | 'second_cycle' | 'standalone_preatc';
+export const CLASSES: EpisodeClass[] = ['first_cycle', 'second_cycle', 'standalone_preatc'];
+export const CLASS_LABEL: Record<EpisodeClass, string> = {
+  first_cycle: 'First cycle',
+  second_cycle: 'Second cycle',
+  standalone_preatc: 'Standalone Pre-ATC',
+};
+
+export const FORM_SHORT_NAME: Record<string, string> = {
+  pSvB62jcyrgSSUI1WqtC: 'Pre-ATC',
+  PXG71F09gzNoDCraQFBG: 'Aspiration',
+  jaGY5kDrrhECQsny95Ns: 'uP! Life',
+  QundpMXgXlXiCJYZ7WU4: 'B!G',
+};
+
+// ── names ─────────────────────────────────────────────────────────────────────────────────
+
+/** "harini ramachandran" → "Harini Ramachandran" (author names are stored lowercase). */
+export function titleCase(s: string): string {
+  return (s ?? '').replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
+}
+
+// ── dates ─────────────────────────────────────────────────────────────────────────────────
+
+/** Firestore Timestamp | Date | ISO string | ms → ms, or null. */
+export function toMs(v: any): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v?.toMillis === 'function') return v.toMillis();
+  if (typeof v?.toDate === 'function') return v.toDate().getTime();
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v.getTime();
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string') { const t = Date.parse(v); return isNaN(t) ? null : t; }
+  return null;
+}
+
+/** India Standard Time offset (UTC+5:30, no DST) — every participant/specialist works in IST. */
+export const IST_OFFSET_MS = 330 * 60_000;
+
+/** 'YYYY-MM-DD' as the IST calendar day (fixed offset, so the result is the same in any browser TZ). */
+export function isoDay(t: number | null | undefined): string {
+  return t === null || t === undefined ? '' : new Date(t + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+// ── import: episodes_export.json → Firestore docs ─────────────────────────────────────────
+
+export interface ExportFormGroup {
+  queueId: string; queueName: string; date: string; gapDays: number;
+  formIds: string[]; formNames: string[]; formDocIds: string[];
+}
+export interface ExportEpisode {
+  anchorAtcId: string; atcIds: string[]; profileid: string; participantName: string;
+  class: EpisodeClass | null; skipReason?: string | null; product: string;
+  rxStart: string; rxEnd: string; authorIds: string[]; authorNames: string[];
+  formGroup: ExportFormGroup | null;
+}
+export interface ExportMeta {
+  kind: string; version: number; builtAt: string; rxBefore: string;
+  products: string[]; anyAuthor: boolean; groupDate: string;
+  episodeGapDays: number; matchWindowDays: number; counts: Record<string, unknown>;
+}
+export interface ExportFile {
+  meta: ExportMeta;
+  episodes: ExportEpisode[];
+  skipped?: ExportEpisode[];
+}
+
+// ── source: which export a doc came from ─────────────────────────────────────────────────
+
+export type EpisodeSet = 'core' | 'lfl';
+export const SETS: EpisodeSet[] = ['core', 'lfl'];
+/** Internal grouping only — the UI always names the products, never "core". */
+export const SET_LABEL: Record<EpisodeSet, string> = { core: 'uP! / LYL', lfl: 'LFL' };
+
+/** The export's rules, stored on every episode doc as `source` (lowercase Firestore keys). */
+export interface EpisodeSource {
+  set: EpisodeSet;
+  products: string[];
+  anyauthor: boolean;
+  groupdate: string;
+  rxbefore: string;
+  gapdays: number;
+  windowdays: number;
+  builtat: string;
+}
+
+export const GROUP_DATE_LABEL: Record<string, string> = {
+  earliest: 'form-group dated by its earliest form',
+  latest: 'form-group dated by its latest form',
+  latest_before_rx: 'form-group dated by its latest form on/before the first prescription',
+};
+
+/** LFL is its own set (any author); everything else is the core required-author set. */
+export function sourceFromMeta(m: ExportMeta): EpisodeSource {
+  return {
+    set: m.products.includes('LFL') ? 'lfl' : 'core',
+    products: [...m.products],
+    anyauthor: m.anyAuthor === true,
+    groupdate: m.groupDate,
+    rxbefore: m.rxBefore,
+    gapdays: m.episodeGapDays,
+    windowdays: m.matchWindowDays,
+    builtat: m.builtAt,
+  };
+}
+
+/** Stored map → EpisodeSource, or null if the doc predates §12 / is malformed. */
+export function readSource(raw: any): EpisodeSource | null {
+  if (!raw || !SETS.includes(raw.set) || !Array.isArray(raw.products)) return null;
+  return {
+    set: raw.set, products: raw.products.map(String), anyauthor: raw.anyauthor === true,
+    groupdate: String(raw.groupdate ?? ''), rxbefore: String(raw.rxbefore ?? ''),
+    gapdays: Number(raw.gapdays ?? 0), windowdays: Number(raw.windowdays ?? 0), builtat: String(raw.builtat ?? ''),
+  };
+}
+
+/** The last day included: rxBefore is exclusive ('2026-02-01' → '2026-01-31'). */
+export function lastRxDay(rxBefore: string): string {
+  const t = Date.parse(rxBefore);
+  return isNaN(t) ? rxBefore : new Date(t - 86_400_000).toISOString().slice(0, 10);
+}
+
+export interface ParsedImport {
+  ok: boolean;
+  error: string | null;
+  meta: ExportMeta | null;
+  source: EpisodeSource | null;
+  episodes: ExportEpisode[];
+  counts: Record<EpisodeClass, number>;
+  invalid: number;
+}
+
+const isStr = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+
+/** Validate one exported episode — only classified, well-formed ones are imported. */
+export function isValidEpisode(e: any): e is ExportEpisode {
+  return !!e && isStr(e.anchorAtcId) && Array.isArray(e.atcIds) && e.atcIds.every(isStr)
+    && e.atcIds.includes(e.anchorAtcId) && isStr(e.profileid)
+    && CLASSES.includes(e.class) && toMs(e.rxStart) !== null && toMs(e.rxEnd) !== null
+    && Array.isArray(e.authorIds) && Array.isArray(e.authorNames);
+}
+
+/** meta must name its products and group-date rule — older exports did not, so their set is unknown. */
+export function isValidMeta(m: any): m is ExportMeta {
+  return !!m && m.kind === 'scope-enhancement-episodes' && Array.isArray(m.products) && m.products.length > 0
+    && m.products.every(isStr) && isStr(m.groupDate) && isStr(m.rxBefore) && isStr(m.builtAt)
+    && typeof m.episodeGapDays === 'number' && typeof m.matchWindowDays === 'number';
+}
+
+/**
+ * Parse the export file text. `episodes` is imported with `meta` copied onto each doc as
+ * `source`; `skipped` stays local. Duplicate anchors keep the first.
+ */
+export function parseExport(text: string): ParsedImport {
+  const empty: ParsedImport = { ok: false, error: null, meta: null, source: null, episodes: [], counts: { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 }, invalid: 0 };
+  let raw: any;
+  try { raw = JSON.parse(text); } catch { return { ...empty, error: 'Not valid JSON' }; }
+  if (raw?.meta?.kind !== 'scope-enhancement-episodes' || !Array.isArray(raw?.episodes)) {
+    return { ...empty, error: 'Not an episodes_export.json file (expected meta.kind = "scope-enhancement-episodes")' };
+  }
+  if (!isValidMeta(raw.meta)) {
+    return { ...empty, error: 'Export meta has no products / groupDate — re-run scripts/export_episodes.js' };
+  }
+  const source = sourceFromMeta(raw.meta);
+  const seen = new Set<string>();
+  const episodes: ExportEpisode[] = [];
+  let invalid = 0;
+  for (const e of raw.episodes) {
+    if (!isValidEpisode(e)) { invalid++; continue; }
+    if (seen.has(e.anchorAtcId)) continue;
+    seen.add(e.anchorAtcId);
+    episodes.push(e);
+  }
+  const counts = { first_cycle: 0, second_cycle: 0, standalone_preatc: 0 } as Record<EpisodeClass, number>;
+  episodes.forEach((e) => counts[e.class as EpisodeClass]++);
+  if (!episodes.length) return { ...empty, meta: raw.meta, source, invalid, error: 'No valid episodes in the file' };
+  return { ok: true, error: null, meta: raw.meta, source, episodes, counts, invalid };
+}
+
+/**
+ * Exported episode → the METADATA fields of its Firestore doc. Never contains transcript
+ * fields, so a re-import (setDoc merge) can never overwrite a saved transcript. Dates are
+ * passed through `toDate` so the caller supplies real Date objects (stored as Timestamps).
+ */
+export function episodeMetadata(e: ExportEpisode, source: EpisodeSource, now: unknown): Record<string, unknown> {
+  const fg = e.formGroup;
+  return {
+    anchoratcid: e.anchorAtcId,
+    atcids: e.atcIds,
+    profileid: e.profileid,
+    participantname: e.participantName ?? '',
+    class: e.class,
+    product: e.product ?? null,
+    rxstart: new Date(e.rxStart),
+    rxend: new Date(e.rxEnd),
+    authorids: e.authorIds,
+    authornames: e.authorNames,
+    formgroup: fg ? {
+      queueid: fg.queueId, queuename: fg.queueName ?? '', date: new Date(fg.date), gapdays: fg.gapDays,
+      formids: fg.formIds ?? [], formnames: fg.formNames ?? [], formdocids: fg.formDocIds ?? [],
+    } : null,
+    source: { ...source },
+    importedat: now,
+  };
+}
+
+// ── Firestore doc → table row ─────────────────────────────────────────────────────────────
+
+export interface EpisodeRow {
+  key: string;                 // doc id = anchor ATC id
+  set: EpisodeSet;
+  source: EpisodeSource | null;
+  atcIds: string[];
+  profileid: string;
+  participantName: string;
+  cls: EpisodeClass;
+  product: string;
+  rxStart: number;
+  rxEnd: number;
+  specialistIds: string[];
+  specialistNames: string[];
+  queueId: string;
+  queueName: string;
+  formDate: number | null;
+  formGapDays: number | null;
+  formIds: string[];
+  formNames: string[];
+  formDocIds: string[];
+  formSummary: string;
+  hasTranscript: boolean;
+  chars: number;
+  hasVideo: boolean;
+  videoUrl: string | null;
+  videoFileName: string | null;
+  updatedAt: number | null;
+}
+
+export function formSummary(formIds: string[], formNames: string[]): string {
+  const short = formIds.map((id) => FORM_SHORT_NAME[id]).filter(Boolean);
+  return [...new Set(short.length ? short : formNames)].join(' + ');
+}
+
+/** Shown instead of a missing name — a document id is never displayed. */
+export const UNKNOWN_SPECIALIST = 'Unknown specialist';
+export const UNNAMED_PARTICIPANT = 'Unnamed participant';
+
+/** A stored author name that is not a real name: empty, or the export's id fallback (name === id). */
+export function isMissingName(id: string, name: unknown): boolean {
+  const n = typeof name === 'string' ? name.trim() : '';
+  return !n || n === id;
+}
+
+/**
+ * Author ids whose stored name is missing (the LFL export stored the id as the name for authors
+ * outside the required list). Only these are looked up in profile_data — nothing else is queried.
+ */
+export function unresolvedAuthorIds(docs: any[]): string[] {
+  const out = new Set<string>();
+  for (const d of docs) {
+    const ids: string[] = Array.isArray(d?.authorids) ? d.authorids : [];
+    const names: unknown[] = Array.isArray(d?.authornames) ? d.authornames : [];
+    ids.forEach((id, i) => { if (typeof id === 'string' && id && isMissingName(id, names[i])) out.add(id); });
+  }
+  return [...out];
+}
+
+/**
+ * Specialist names: the stored name, else the name looked up in profile_data (`resolved`),
+ * else "Unknown specialist" — never the id.
+ */
+export function specialistNames(ids: string[], stored: unknown[], resolved?: Map<string, string>): string[] {
+  return ids.map((id, i) => {
+    if (!isMissingName(id, stored[i])) return titleCase(String(stored[i]).trim());
+    const r = resolved?.get(id)?.trim();
+    return r ? titleCase(r) : UNKNOWN_SPECIALIST;
+  });
+}
+
+export function docToRow(id: string, d: any, resolved?: Map<string, string>): EpisodeRow | null {
+  if (!d || !CLASSES.includes(d.class)) return null;
+  const fg = d.formgroup ?? null;
+  const text = typeof d.transcript_text === 'string' ? d.transcript_text : '';
+  const ids: string[] = Array.isArray(d.authorids) ? d.authorids : [];
+  const formIds: string[] = fg?.formids ?? [];
+  const formNames: string[] = fg?.formnames ?? [];
+  const source = readSource(d.source);
+  return {
+    key: id,
+    set: source?.set ?? 'core',
+    source,
+    atcIds: Array.isArray(d.atcids) ? d.atcids : [id],
+    profileid: String(d.profileid ?? ''),
+    participantName: String(d.participantname ?? ''),
+    cls: d.class,
+    product: String(d.product ?? ''),
+    rxStart: toMs(d.rxstart) ?? 0,
+    rxEnd: toMs(d.rxend) ?? toMs(d.rxstart) ?? 0,
+    specialistIds: ids,
+    specialistNames: specialistNames(ids, Array.isArray(d.authornames) ? d.authornames : [], resolved),
+    queueId: String(fg?.queueid ?? ''),
+    queueName: String(fg?.queuename ?? ''),
+    formDate: toMs(fg?.date),
+    formGapDays: typeof fg?.gapdays === 'number' ? fg.gapdays : null,
+    formIds, formNames,
+    formDocIds: Array.isArray(fg?.formdocids) ? fg.formdocids : [],
+    formSummary: formSummary(formIds, formNames),
+    hasTranscript: text.trim().length > 0,
+    chars: text.trim().length ? Number(d.chars ?? text.trim().length) : 0,
+    hasVideo: typeof d.video_url === 'string' && d.video_url.length > 0,
+    videoUrl: typeof d.video_url === 'string' && d.video_url ? d.video_url : null,
+    videoFileName: typeof d.video_filename === 'string' && d.video_filename ? d.video_filename : null,
+    updatedAt: toMs(d.updatedat),
+  };
+}
+
+// ── forms Q&A (view forms dialog) ─────────────────────────────────────────────────────────
+
+/**
+ * formarray → displayable Q&A, the reference fetchForms + renderForms rule: label / video /
+ * audio fields and empty values dropped; date answers → YYYY-MM-DD; arrays / objects
+ * flattened to "-key: value" lines.
+ */
+export function renderFormQA(formarray: any[] | undefined): Array<{ q: string; a: string }> {
+  const out: Array<{ q: string; a: string }> = [];
+  for (const f of formarray ?? []) {
+    if (!f || ['label', 'video', 'audio'].includes(f.type)) continue;
+    let v: any = f.value;
+    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) continue;
+    if (f.type === 'date') { const t = toMs(v); v = t === null ? String(v) : isoDay(t); }
+    else if (Array.isArray(v)) {
+      v = v.flatMap((el: any) => el && typeof el === 'object'
+        ? Object.entries(el).map(([k, x]) => `-${k.trim()}: ${x}`)
+        : el !== null && el !== undefined ? [`-${el}`] : []).join('\n');
+    } else if (typeof v === 'object') {
+      v = Object.entries(v).map(([k, x]) => `-${k.trim()}: ${x}`).join('\n');
+    } else v = String(v);
+    if (!v) continue;
+    out.push({ q: String(f.fieldname ?? '').trim(), a: v });
+  }
+  return out;
+}
+
+// ── filters + tiles ───────────────────────────────────────────────────────────────────────
+
+export interface RowFilter {
+  product: string;             // '' = all
+  search: string;
+  specialist: string;          // author id or ''
+  cls: string;                 // EpisodeClass or ''
+  queue: string;               // queueId or ''
+  transcript: '' | 'yes' | 'no';
+  video: '' | 'yes' | 'no';
+}
+export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
+
+export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
+  const term = f.search.trim().toLowerCase();
+  return rows.filter((r) => {
+    if (f.product && r.product !== f.product) return false;
+    if (f.specialist && !r.specialistIds.includes(f.specialist)) return false;
+    if (f.cls && r.cls !== f.cls) return false;
+    if (f.queue && r.queueId !== f.queue) return false;
+    if (f.transcript === 'yes' && !r.hasTranscript) return false;
+    if (f.transcript === 'no' && r.hasTranscript) return false;
+    if (f.video === 'yes' && !r.hasVideo) return false;
+    if (f.video === 'no' && r.hasVideo) return false;
+    if (term && !r.participantName.toLowerCase().includes(term)) return false;
+    return true;
+  });
+}
+
+export interface Tiles {
+  episodes: number;
+  first_cycle: number;
+  second_cycle: number;
+  standalone_preatc: number;
+  withTranscript: number;
+  withoutTranscript: number;
+}
+
+export function tileCounts(rows: EpisodeRow[]): Tiles {
+  const c = (k: EpisodeClass) => rows.filter((r) => r.cls === k).length;
+  const withT = rows.filter((r) => r.hasTranscript).length;
+  return {
+    episodes: rows.length,
+    first_cycle: c('first_cycle'), second_cycle: c('second_cycle'), standalone_preatc: c('standalone_preatc'),
+    withTranscript: withT, withoutTranscript: rows.length - withT,
+  };
+}
+
+/** Products present in the rows, sorted (the Product filter). */
+export function productOptions(rows: EpisodeRow[]): string[] {
+  return [...new Set(rows.map((r) => r.product).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+/** Specialists present in the rows (both sets), id → stored name, sorted by name. */
+export function specialistOptions(rows: EpisodeRow[]): Array<{ id: string; name: string }> {
+  const m = new Map<string, string>();
+  rows.forEach((r) => r.specialistIds.forEach((id, i) => { if (!m.has(id)) m.set(id, r.specialistNames[i] ?? id); }));
+  return [...m].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One rules-strip line per imported set: the newest build's rules + how many rows it holds. */
+export interface SourceSummary { set: EpisodeSet; source: EpisodeSource; count: number; mixedBuilds: boolean; }
+
+export function sourceSummaries(rows: EpisodeRow[]): SourceSummary[] {
+  const out = new Map<EpisodeSet, SourceSummary>();
+  for (const r of rows) {
+    if (!r.source) continue;
+    const cur = out.get(r.set);
+    if (!cur) { out.set(r.set, { set: r.set, source: r.source, count: 1, mixedBuilds: false }); continue; }
+    cur.count++;
+    if (r.source.builtat !== cur.source.builtat) {
+      cur.mixedBuilds = true;
+      if (r.source.builtat > cur.source.builtat) cur.source = r.source;
+    }
+  }
+  return SETS.filter((s) => out.has(s)).map((s) => out.get(s)!);
+}
+
+/** Rows with no `source` (imported before §12) — they need a re-import. */
+export function untaggedCount(rows: EpisodeRow[]): number {
+  return rows.filter((r) => !r.source).length;
+}
+
+// ── video link (Dropbox) ──────────────────────────────────────────────────────────────────
+
+/** File types accepted as the Scope Enhancement recording. */
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'mpg', 'mpeg', '3gp'];
+
+export interface VideoLinkCheck {
+  ok: boolean;
+  /** Direct-download URL (dl.dropboxusercontent.com …dl=1) — what a downloader/worker fetches. */
+  directUrl: string | null;
+  /** The share link as pasted (trimmed). */
+  sharedUrl: string | null;
+  fileName: string | null;
+  error: string | null;
+}
+
+/**
+ * Is this pasted link a downloadable Dropbox VIDEO FILE? Same rule as
+ * /evolution-prep-participants-v2 normalizeDropboxUrl / isDropboxFolderLink:
+ *  - https, host dropbox.com / www.dropbox.com / dl.dropboxusercontent.com
+ *  - a FILE link (/scl/fi/<id>/<name> or legacy /s/<id>/<name>) — folder links (/scl/fo/, /sh/) are
+ *    not downloadable as one file (a worker 404s on them)
+ *  - /scl/fi/ links need their rlkey (Dropbox refuses the link without it)
+ *  - the file name ends in a video extension
+ * The direct URL swaps the host to dl.dropboxusercontent.com and forces dl=1, keeping rlkey/st.
+ * Format check only — it does not prove the file still exists or is shared.
+ */
+export function checkVideoLink(raw: string): VideoLinkCheck {
+  const fail = (error: string): VideoLinkCheck => ({ ok: false, directUrl: null, sharedUrl: null, fileName: null, error });
+  const t = (raw ?? '').trim();
+  if (!t) return fail('Paste the video link');
+  if (/\s/.test(t)) return fail('The link contains spaces — paste a single link');
+  let u: URL;
+  try { u = new URL(t); } catch { return fail('Not a valid link (expected https://www.dropbox.com/…)'); }
+  if (u.protocol !== 'https:') return fail('Link must start with https://');
+  const host = u.hostname.toLowerCase();
+  if (!['dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com'].includes(host)) {
+    return fail(`Not a Dropbox link (${host}) — copy the link from Dropbox`);
+  }
+  const path = u.pathname;
+  if (/^\/(scl\/fo|sh)\//i.test(path)) return fail('This is a FOLDER link — open the video file in Dropbox and copy its own link');
+  const m = path.match(/^\/(scl\/fi|s)\/[^/]+\/([^/]+)$/i);
+  if (!m) return fail('Not a Dropbox file share link (expected …/scl/fi/<id>/<file name>)');
+  if (m[1].toLowerCase() === 'scl/fi' && !u.searchParams.get('rlkey')) {
+    return fail('Link is missing its rlkey — use "Copy link" in Dropbox and paste the whole link');
+  }
+  let fileName = m[2];
+  try { fileName = decodeURIComponent(fileName); } catch { /* keep as is */ }
+  const ext = (fileName.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
+  if (!VIDEO_EXTENSIONS.includes(ext)) {
+    return fail(`"${fileName}" is not a video file (allowed: ${VIDEO_EXTENSIONS.join(', ')})`);
+  }
+  const d = new URL(u.toString());
+  d.hostname = 'dl.dropboxusercontent.com';
+  d.searchParams.delete('raw');
+  d.searchParams.set('dl', '1');
+  return { ok: true, directUrl: d.toString(), sharedUrl: t, fileName, error: null };
+}
+
+/** Every field a transcript save writes — removed together by "Remove". */
+export const TRANSCRIPT_FIELDS = [
+  'transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat',
+  'video_url', 'video_url_shared', 'video_filename',
+] as const;
+
+/**
+ * Fields that clear a wrongly saved transcript (and its video link) from the episode doc. `del` is
+ * Firestore's deleteField() sentinel (passed in to keep this module SDK-free). Episode metadata is
+ * untouched; who removed it and when is kept.
+ */
+export function transcriptRemovalFields(actor: Actor, now: unknown, del: unknown): Record<string, unknown> {
+  const p: Record<string, unknown> = {};
+  TRANSCRIPT_FIELDS.forEach((k) => { p[k] = del; });
+  p['removedby'] = actor;
+  p['removedat'] = now;
+  p['updatedby'] = actor;
+  p['updatedat'] = now;
+  return p;
+}
+
+// ── errors: never surface a document id / path ───────────────────────────────────────────
+
+/**
+ * Error text safe to show in the UI or console: Firestore resource paths and id-like tokens
+ * (auto ids are 20 chars) are redacted. Use for every console.error / snackbar / inline error.
+ */
+export function safeErrorMessage(e: unknown): string {
+  const anyE = e as any;
+  const code = typeof anyE?.code === 'string' ? anyE.code : '';
+  const msg = typeof anyE?.message === 'string' ? anyE.message : String(e ?? 'Unknown error');
+  const clean = msg
+    .replace(/projects\/[^\s'"]+/g, '[path]')
+    .replace(/documents\/[^\s'"]+/g, '[path]')
+    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, '[id]');
+  return code && !clean.includes(code) ? `${code}: ${clean}` : clean;
+}
+
+// ── transcript ────────────────────────────────────────────────────────────────────────────
+
+export function validateTranscript(text: string): { ok: boolean; chars: number; error: string | null } {
+  const t = (text ?? '').trim();
+  if (!t) return { ok: false, chars: 0, error: 'Paste the transcript first' };
+  if (t.length < MIN_TRANSCRIPT_CHARS) return { ok: false, chars: t.length, error: 'Too short' };
+  return { ok: true, chars: t.length, error: null };
+}
+
+/**
+ * What the dialog may save: a transcript, a Dropbox video link, or both — each optional, but at least one,
+ * and whatever is filled in must be valid (transcript ≥ MIN_TRANSCRIPT_CHARS, link passes checkVideoLink).
+ */
+export function checkEntry(text: string, video: string): { ok: boolean; error: string | null } {
+  const hasText = !!(text ?? '').trim();
+  const hasVideo = !!(video ?? '').trim();
+  if (!hasText && !hasVideo) return { ok: false, error: 'Paste a transcript or a video link' };
+  if (hasText) { const t = validateTranscript(text); if (!t.ok) return { ok: false, error: t.error }; }
+  if (hasVideo) { const v = checkVideoLink(video); if (!v.ok) return { ok: false, error: v.error }; }
+  return { ok: true, error: null };
+}
+
+export interface Actor { uid: string | null; pid: string | null; name: string | null; }
+
+/**
+ * Transcript (+ optional video link) fields merged into the episode doc. `savedat`/`savedby` only on the FIRST save,
+ * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
+ */
+export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean,
+                                 video: VideoLinkCheck | null = null, del: unknown = null): Record<string, unknown> {
+  const t = (text ?? '').trim();
+  const v = video?.ok ? video : null;
+  // No transcript (a video-link-only save): the transcript fields are removed (`del` = deleteField()).
+  const p: Record<string, unknown> = t
+    ? { transcript_text: t, chars: t.length, transcriptsource: 'paste' }
+    : { transcript_text: del, chars: del, transcriptsource: del };
+  Object.assign(p, {
+    updatedby: actor, updatedat: now,
+    // always written (null = no link) so clearing the input removes a previously saved link
+    video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
+  });
+  if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
+  return p;
+}
