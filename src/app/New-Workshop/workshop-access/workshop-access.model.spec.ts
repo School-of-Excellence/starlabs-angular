@@ -1,8 +1,83 @@
-import { WorkshopAccess, readAdminLists, EMPTY_ADMIN_LISTS, NO_ACCESS, WORKSHOP_ACCESS_KEYS } from './workshop-access.model';
+import {
+  WorkshopAccess, readAdminLists, readGrants, normaliseGrants, EMPTY_ADMIN_LISTS, NO_ACCESS, WORKSHOP_ACCESS_KEYS,
+  OPEN_DASHBOARD_KEYS, GRANTABLE_ACCESS_KEYS, CLEAR_LIST_ONLY_KEYS, WorkshopAccessKey,
+} from './workshop-access.model';
+
+const OPEN: WorkshopAccessKey[] = ['export', 'participantprogress', 'allassignments', 'allforms', 'allvideoask'];
+const GRANTABLE: WorkshopAccessKey[] = ['sendcommunication', 'qanda', 'diagnose', 'enroll', 'movenext', 'extend'];
 
 /**
- * Clear (operator 2026-11-12): only the shared clear list or the workshop's own Clear tick gives it.
- * Full dashboard access does not — and the clear list does not open a dashboard on its own.
+ * Open reading, ticked actions (operator 2026-12-02): past the dashboard's route config, everyone reads and exports;
+ * only the actions that change something come from Full dashboard access or this workshop's ticks.
+ */
+describe('WorkshopAccess — open reading, ticked actions', () => {
+  it('splits every action into the five open ones, the six that are ticked, and Clear (the list only)', () => {
+    expect([...OPEN_DASHBOARD_KEYS]).toEqual(OPEN);
+    expect(GRANTABLE_ACCESS_KEYS.map(k => k.key)).toEqual(GRANTABLE);
+    expect([...CLEAR_LIST_ONLY_KEYS]).toEqual(['clear']);
+    expect([...OPEN, ...GRANTABLE, 'clear'].sort()).toEqual(WORKSHOP_ACCESS_KEYS.map(k => k.key).sort());
+  });
+
+  it('someone on no list and with no tick reads and exports, and nothing more', () => {
+    for (const a of [new WorkshopAccess('stranger', { other: ['qanda'] }, ['admin']), NO_ACCESS, new WorkshopAccess(null, {}, [])]) {
+      for (const k of OPEN) expect(a.can(k)).withContext(`open ${k}`).toBeTrue();
+      for (const k of GRANTABLE) expect(a.can(k)).withContext(`ticked ${k}`).toBeFalse();
+      expect(a.can('clear')).toBeFalse();
+      expect(a.keys).toEqual(OPEN);
+    }
+  });
+
+  it("a tick gives that action on this workshop, and only that one", () => {
+    const a = new WorkshopAccess('p1', { p1: ['qanda'] }, []);
+    expect(a.can('qanda')).toBeTrue();
+    for (const k of GRANTABLE.filter(k => k !== 'qanda')) expect(a.can(k)).withContext(k).toBeFalse();
+    expect(a.keys).toEqual(['qanda', ...OPEN]);
+  });
+
+  it('Move to next step is its own tick: viewing progress is open, moving someone on is not', () => {
+    const viewer = new WorkshopAccess('p1', { p1: ['participantprogress'] }, []);   // an old Participant progress tick
+    expect(viewer.can('participantprogress')).toBeTrue();
+    expect(viewer.can('movenext')).withContext('the old tick does not carry Move next').toBeFalse();
+    const mover = new WorkshopAccess('p2', { p2: ['movenext'] }, []);
+    expect(mover.can('movenext')).toBeTrue();
+    expect(mover.can('enroll')).toBeFalse();
+    expect(new WorkshopAccess('admin', {}, ['admin']).can('movenext')).withContext('full access includes it').toBeTrue();
+    expect(readGrants({ dashboardaccess: { p1: ['participantprogress'], p2: ['movenext'] } })).toEqual({ p2: ['movenext'] });
+  });
+
+  it('full dashboard access gives every action except Clear', () => {
+    const a = new WorkshopAccess('admin', {}, ['admin']);
+    for (const k of [...OPEN, ...GRANTABLE].filter(k => k !== 'clear')) expect(a.can(k)).withContext(k).toBeTrue();
+    expect(a.can('clear')).toBeFalse();
+  });
+
+  it('"Limited access" is everyone who is not on the full list', () => {
+    expect(new WorkshopAccess('p1', {}, ['admin']).isPartial).toBeTrue();
+    expect(new WorkshopAccess('p1', { p1: ['enroll'] }, ['admin']).isPartial).toBeTrue();
+    expect(new WorkshopAccess('admin', {}, ['admin']).isPartial).toBeFalse();
+  });
+
+  it('a stored tick for an open action is ignored when read, and dropped when saved', () => {
+    const stored = { dashboardaccess: { a: ['export', 'qanda', 'allforms', 'clear'], b: ['export', 'participantprogress'], c: ['nonsense', 'enroll'], d: ['clear'] } };
+    // b had only open actions, d only a Clear tick (the list only since 2026-12-02): both gone.
+    expect(readGrants(stored)).toEqual({ a: ['qanda'], c: ['enroll'] });
+    expect(normaliseGrants({ z: ['allvideoask', 'extend', 'sendcommunication', 'clear'], y: ['export'] } as any))
+      .toEqual({ z: ['sendcommunication', 'extend'] });
+  });
+
+  it('a Partial list left in the shared document (2026-12-01) gives nothing', () => {
+    const lists: any = readAdminLists({ workshopdashboardadmin: ['admin'], workshopdashboardpartial: ['p1'] });
+    expect(lists.partialDashboard).toBeUndefined();
+    const a = new WorkshopAccess('p1', {}, lists.dashboardAdmins, lists.clearWorkshop);
+    expect(a.isAdmin).toBeFalse();
+    for (const k of GRANTABLE) expect(a.can(k)).withContext(k).toBeFalse();
+  });
+});
+
+/**
+ * Clear (operator 2026-12-02): ONLY the shared clear list gives it — kept by hand in the shared document. Full
+ * dashboard access does not, and a workshop's Clear tick (allowed 2026-11-12 → 2026-12-01) no longer does either.
+ * Everyone can open every dashboard, so the list means Clear on every dashboard.
  */
 describe('WorkshopAccess — Clear', () => {
   const admins = ['admin', 'adminClear'];
@@ -16,7 +91,6 @@ describe('WorkshopAccess — Clear', () => {
     expect(a.can('enroll')).toBe(true);
     expect(a.can('diagnose')).toBe(true);
     expect(a.keys).not.toContain('clear');
-    expect(a.isLockedOut).toBe(false);
   });
 
   it('the clear list gives Clear to a full-access person', () => {
@@ -24,22 +98,24 @@ describe('WorkshopAccess — Clear', () => {
     expect(access('adminClear').keys).toContain('clear');
   });
 
-  it("this workshop's own Clear tick gives Clear", () => {
+  it("a Clear tick stored on this workshop gives nothing (the list only, 2026-12-02)", () => {
     const a = access('ticked');
-    expect(a.can('clear')).toBe(true);
-    expect(a.can('diagnose')).toBe(false);
-    expect(a.keys).toEqual(['qanda', 'clear']);
+    expect(a.can('clear')).toBe(false);
+    expect(a.can('qanda')).toBe(true);
+    expect(a.keys).toEqual(['qanda', ...OPEN]);
   });
 
-  it('the clear list adds Clear where the person can already get in', () => {
+  it('the clear list gives Clear on top of what the person has', () => {
     const a = access('grantedOther');
     expect(a.can('clear')).toBe(true);
     expect(a.can('export')).toBe(true);
-    expect(a.isLockedOut).toBe(false);
+    expect(a.can('enroll')).toBe(false);
   });
 
-  it('the clear list does not open a dashboard on its own', () => {
-    expect(access('listOnly').isLockedOut).toBe(true);
+  it('the clear list alone gives Clear and the open actions, nothing else', () => {
+    const a = access('listOnly');
+    expect(a.can('clear')).toBe(true);
+    expect(a.keys).toEqual(['clear', ...OPEN]);
   });
 
   it('nobody else gets Clear', () => {
@@ -59,7 +135,7 @@ describe('WorkshopAccess — Clear', () => {
 
 /**
  * Manage tag (operator 2026-11-19): the side-panel person menu's Manage tag is for the shared clear list ONLY.
- * Unlike can('clear'), the workshop's own Clear tick does not give it, and neither does full dashboard access.
+ * Like can('clear') since 2026-12-02: no workshop tick gives it, and neither does full dashboard access.
  */
 describe('WorkshopAccess — inClearList (Manage tag)', () => {
   const admins = ['admin', 'adminClear'];
@@ -69,12 +145,12 @@ describe('WorkshopAccess — inClearList (Manage tag)', () => {
 
   it('is true for someone on the clear list', () => {
     expect(access('adminClear').inClearList()).toBe(true);
-    expect(access('listOnly').inClearList()).toBe(true);   // even where the list alone does not open the dashboard
+    expect(access('listOnly').inClearList()).toBe(true);   // the list alone, with no tick and no full access
   });
 
-  it("is false for someone with only this workshop's Clear tick, although can('clear') is true", () => {
+  it("is false for someone with only a stored Clear tick on this workshop — and so is can('clear')", () => {
     const a = access('ticked');
-    expect(a.can('clear')).toBe(true);
+    expect(a.can('clear')).toBe(false);
     expect(a.inClearList()).toBe(false);
   });
 

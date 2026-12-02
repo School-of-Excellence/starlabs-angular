@@ -454,6 +454,14 @@ describe('workshop-dashboard.glance', () => {
       const rows = newSignups({ z: { name: 'Bea', created: t }, y: { name: 'amy', created: t }, x: { name: 'Bea', created: t } }, win);
       expect(rows.map(r => r.id)).toEqual(['y', 'x', 'z']);
     });
+    it('with the enrolled ids, keeps only people enrolled in this workshop', () => {
+      const enrolled = new Set(['inside', 'moved', 'before', 'stranger']);
+      expect(newSignups(map, win, enrolled).map(s => s.id)).toEqual(['moved', 'inside']);
+    });
+    it('with an empty enrolled set, lists nobody; without one, everyone in the window', () => {
+      expect(newSignups(map, win, new Set())).toEqual([]);
+      expect(newSignups(map, win, null).map(s => s.id)).toEqual(['atEnd', 'notMoved', 'moved', 'inside', 'atStart']);
+    });
     it('is empty without a set window or without data', () => {
       expect(newSignups(map, { missing: 'start' })).toEqual([]);
       expect(newSignups(map, { invalid: true })).toEqual([]);

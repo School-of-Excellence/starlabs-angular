@@ -24,10 +24,8 @@
   the pointer). The content suite's `openSelect` / `_shared/mat-select.ts` already handles this: use it for any
   mat-select in a spec.
 
-## Pending
-- Hub commit `d82b723` (CN-47/48) is local until the operator says push. It must be on hub `main` before the
-  operator pushes `nanda-development`, or the gate blocks the branch.
-- The operator commits/pushes `nanda-development` (43+ commits ahead, including the two pulls and this journal).
+## Hub push
+- Hub commit `d82b723` (CN-47/48) was pushed to hub `main` on 2026-11-25, before `nanda-development` was pushed.
 
 ## 2026-11-26 — CI console: "approval superseded"
 - The rollout approval covered `25a28df`. The 08:30 push `2699f6d9` (a one-line comment change) reached GitHub, and
@@ -39,3 +37,12 @@
 - Separate: the dev preview channel fails with HTTP 429, the Hosting storage quota on `starlabs-test`
   (site `breakthroughs-test`). Someone with access must lower the releases kept per channel or upgrade the plan.
   It does not block the approval.
+
+## 2026-11-26 — re-approval, Hosting storage, release
+- Re-approving failed: `approveRollout` creates a PR first, and PR #435 (from the superseded approval) was still
+  open, so GitHub refused a second one and nothing was recorded. Closing #435 (not merging) let approval open #436.
+  A console fix would reuse the open PR.
+- The dev preview 429 persisted on Blaze: Hosting enforced a 10 GB project limit. `breakthroughs-test` kept every
+  live release (1,166, 26.4 GB, since June 2025). Retention 100 left 13.7 GB (the newest releases are ~78 MB, and
+  four other sites hold ~2.2 GB); retention 10 brought the project to 6.9 GB and the dev preview deployed.
+- Released: #436 → development (12:11 IST) and #437 → production (12:15 IST); both deploys succeeded.

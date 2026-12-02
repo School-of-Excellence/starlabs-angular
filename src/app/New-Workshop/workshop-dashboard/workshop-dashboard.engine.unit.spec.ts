@@ -75,7 +75,7 @@ import {
   shouldSetAsCurrent,
   shouldSetZoomCallAsCurrent,
   toMillis,
-  filterParticipantsByName,
+  filterParticipantsByName, filterParticipantsByText,
   daysRemaining,
   daysRemainingLabel,
 } from './workshop-dashboard.engine';
@@ -1289,6 +1289,26 @@ describe('workshop-dashboard.engine', () => {
   // ────────────────────────────────────────────────────────────────────────────────────────────
   // Side-panel name search.
   // ────────────────────────────────────────────────────────────────────────────────────────────
+  describe('filterParticipantsByText (side panel: name or email)', () => {
+    const people = [
+      { name: 'Anita Rao', email: 'anita@mail.test' }, { name: 'Bala', email: 'b.krishnan@work.test' }, { name: 'Chitra', email: '' },
+    ];
+    const texts = (p: any) => [p.name, p.email];
+    it('matches the name or the email, any case, the whole term', () => {
+      expect(filterParticipantsByText(people, 'anita', texts).length).toBe(1);
+      expect(filterParticipantsByText(people, 'KRISHNAN@', texts).map(p => p.name)).toEqual(['Bala']);
+      expect(filterParticipantsByText(people, 'mail.test', texts).map(p => p.name)).toEqual(['Anita Rao']);
+      expect(filterParticipantsByText(people, 'rao anita', texts)).toEqual([]);
+    });
+    it('empty keeps everyone (a copy); missing texts never throw', () => {
+      const out = filterParticipantsByText(people, '  ', texts);
+      expect(out).toEqual(people);
+      expect(out).not.toBe(people);
+      expect(filterParticipantsByText(null, 'x', texts)).toEqual([]);
+      expect(filterParticipantsByText([{}], 'x', () => [undefined, null])).toEqual([]);
+    });
+  });
+
   describe('filterParticipantsByName', () => {
     const people = [
       { name: 'Anita Rao' }, { name: 'Bala Krishnan' }, { name: 'anita sharma' }, { name: 'Chitra' },

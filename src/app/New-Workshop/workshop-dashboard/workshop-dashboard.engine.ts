@@ -1170,6 +1170,22 @@ export function filterParticipantsByName<T>(
 }
 
 /**
+ * The side-panel search (operator 2026-12-01): name OR email. Same rules as filterParticipantsByName — the whole term,
+ * trimmed, any case, anywhere in the text; empty keeps everyone — tried against each text the item offers.
+ */
+export function filterParticipantsByText<T>(
+  list: T[] | null | undefined,
+  term: string | null | undefined,
+  textsOf: (item: T) => Array<string | null | undefined>,
+): T[] {
+  const all = list || [];
+  const q = (term ?? '').trim().toLowerCase();
+  if (q === '') return all.slice();
+  return all.filter(item => (textsOf(item) || [])
+    .some(t => (typeof t === 'string' ? t : '').trim().toLowerCase().includes(q)));
+}
+
+/**
  * Whole calendar days from today until an evergreen extension's `extenduntill`.
  *
  * CALENDAR days, not elapsed hours. `extenduntill` is stored at 23:59 on the chosen day, so an

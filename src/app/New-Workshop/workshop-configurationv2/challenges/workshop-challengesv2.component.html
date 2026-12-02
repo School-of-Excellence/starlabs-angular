@@ -662,7 +662,9 @@
           <span class="help edited">{{ editedSetsText }}</span>
           <span class="help warn" *ngIf="untypedWarning">{{ untypedWarning }}</span>
           <span class="grow"></span>
-          <span class="help">Saves the whole curriculum. Enrollment and Settings save separately.</span>
+          <!-- wc1-save-scope landed with "no more Zoom attendance keys" (2026-12-01): it gates the hub's WZA spec to app
+               builds whose save no longer writes zoomattend. -->
+          <span class="help" data-testid="wc1-save-scope">Saves the whole curriculum. Enrollment and Settings save separately.</span>
           <button data-testid="wc1-discard-changes-60" type="button" class="btn btn-ghost" (click)="discardChanges()">Discard</button>
           <button data-testid="wc1-save-challenges-page-61" type="button" class="btn btn-primary" (click)="saveChallengesPage()">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"></path><path d="M8 3v5h7V3M8 21v-7h8v7"></path></svg>
