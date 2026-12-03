@@ -211,6 +211,62 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
           </dl>
         </section>
 
+        <!-- Products -->
+        <section class="so-sec" aria-live="polite">
+          <button type="button" class="so-sec-h so-sec-toggle" [attr.aria-expanded]="!isCollapsed('products')" (click)="toggleCollapsed('products')">
+            <span>Products <span class="so-count" *ngIf="!productsLoading">{{ purchases.length }}</span></span>
+            <mat-icon class="so-chev" [class.open]="!isCollapsed('products')">expand_more</mat-icon>
+          </button>
+          <div *ngIf="!isCollapsed('products')">
+            <div *ngIf="productsLoading" class="so-skel-group">
+              <div class="so-skel"></div><div class="so-skel"></div>
+            </div>
+            <p class="so-empty" *ngIf="!productsLoading && productsError">Couldn't load products.</p>
+            <p class="so-empty" *ngIf="!productsLoading && !productsError && !purchases.length">No purchases found.</p>
+
+            <nav class="so-jt" aria-label="Journey timeline" *ngIf="!productsLoading && purchases.length">
+              <div class="so-jt-item" *ngFor="let p of purchases">
+                <button type="button" class="so-jt-node" [class.sel]="p === openPurchase"
+                        [attr.data-status]="p.status" [attr.aria-expanded]="p === openPurchase"
+                        (click)="togglePurchase(p)">
+                  <span class="so-jt-dot"></span>
+                  <span class="so-jt-body">
+                    <span class="so-jt-name">{{ p.name }}<span class="so-jt-st">{{ p.status }}</span></span>
+                    <span class="so-jt-meta">{{ p.start ? (p.start | date:'d MMM y') : '—' }} – {{ p.end ? (p.end | date:'d MMM y') : '—' }}</span>
+                  </span>
+                  <mat-icon class="so-chev" [class.open]="p === openPurchase">expand_more</mat-icon>
+                </button>
+
+                <div class="so-jt-detail" *ngIf="p === openPurchase">
+                  <p class="so-group-label">Consumed ({{ p.consumed }})</p>
+                  <ng-container *ngIf="p.consumedRows.length; else noCons">
+                    <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.consumedRows }"></ng-container>
+                  </ng-container>
+                  <ng-template #noCons><p class="so-empty">Nothing consumed yet.</p></ng-template>
+
+                  <p class="so-group-label">Unconsumed ({{ p.products.length - p.consumed }})</p>
+                  <ng-container *ngIf="p.unconsumedRows.length; else noUncons">
+                    <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.unconsumedRows }"></ng-container>
+                  </ng-container>
+                  <ng-template #noUncons><p class="so-empty">Nothing left unconsumed.</p></ng-template>
+                </div>
+              </div>
+            </nav>
+
+            <!-- shared product row list -->
+            <ng-template #prodRows let-rows>
+              <ul class="so-list">
+                <li *ngFor="let r of rows" class="so-list-row">
+                  <span class="so-list-main">
+                    {{ r.name }}<span class="so-jt-x" *ngIf="r.count > 1"> ×{{ r.count }}</span>
+                    <span class="so-cat" *ngIf="r.tag">{{ r.tag }}</span>
+                  </span>
+                </li>
+              </ul>
+            </ng-template>
+          </div>
+        </section>
+
         <!-- Finance -->
         <section class="so-sec">
           <h3 class="so-sec-h">Finance</h3>
@@ -840,6 +896,56 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-note { margin: 8px 0 0; font-size: 12.5px; color: var(--so-ink2); }
     .so-empty { margin: 0; font-size: 12.5px; color: var(--so-muted); }
     .so-muted { color: var(--so-muted); }
+
+    /* ---- journey timeline ---- */
+    .so-jt { position: relative; display: flex; flex-direction: column; gap: 2px; }
+    .so-jt::before {
+      content: ''; position: absolute; left: 7px; top: 14px; bottom: 14px; width: 2px;
+      background: var(--so-border); border-radius: 2px;
+    }
+    .so-jt-item { position: relative; }
+    .so-jt-node {
+      display: flex; gap: 9px; align-items: flex-start; width: 100%;
+      padding: 8px 8px 8px 2px; border: 0; border-radius: 10px;
+      background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer;
+      transition: background-color .12s ease;
+    }
+    .so-jt-node:hover, .so-jt-node.sel { background: var(--so-accent-soft); }
+    .so-jt-node .so-chev { margin-left: auto; margin-top: 2px; }
+
+    .so-jt-dot {
+      position: relative; flex: none; width: 12px; height: 12px; margin-top: 3px;
+      border: 2px solid var(--so-muted); border-radius: 50%; box-sizing: border-box;
+      background: var(--so-bg);
+      transition: box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
+    }
+    .so-jt-node[data-status="ongoing"] .so-jt-dot,
+    .so-jt-node[data-status="initiated"] .so-jt-dot { border-color: #1f9d55; background: #1f9d55; }
+    .so-jt-node[data-status="completed"] .so-jt-dot { border-color: var(--so-accent); background: var(--so-accent); }
+    .so-jt-node[data-status="cancelled"] .so-jt-st,
+    .so-jt-node[data-status="shifted"] .so-jt-st { color: #d70015; }
+    .so-jt-node.sel .so-jt-dot { box-shadow: 0 0 0 3px var(--so-accent-soft); }
+    .so-jt-node[data-status="ongoing"].sel .so-jt-dot,
+    .so-jt-node[data-status="initiated"].sel .so-jt-dot { box-shadow: 0 0 0 3px rgba(31,157,85,.18); }
+
+    .so-jt-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+    .so-jt-name { font-size: 12.5px; font-weight: 600; color: var(--so-ink); overflow-wrap: anywhere; }
+    .so-jt-meta { font-size: 11px; color: var(--so-ink2); text-transform: capitalize; }
+    /* status line (2nd span in .so-jt-body) takes the status colour */
+    .so-jt-st { margin-left: 6px; font-size: 11px; font-weight: 600; text-transform: capitalize; color: var(--so-ink2); }
+    .so-jt-node[data-status="ongoing"] .so-jt-st,
+    .so-jt-node[data-status="initiated"] .so-jt-st { color: #1d7a3a; }
+    .so-jt-node[data-status="completed"] .so-jt-st,
+    .so-jt-node[data-status="upgraded"] .so-jt-st { color: var(--so-accent); }
+    .so-jt-node[data-status="cancelled"] .so-jt-st,
+    .so-jt-node[data-status="shifted"] .so-jt-st { color: #d70015; }
+
+    .so-jt-x { color: var(--so-muted); font-weight: 600; }
+
+    /* expanded branch */
+    .so-jt-detail { padding: 0 0 8px 23px; }
+    .so-jt-detail .so-group-label:first-child { margin-top: 4px; }
+
     .so-group-label {
       margin: 12px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
       letter-spacing: 0.05em; color: var(--so-muted);
@@ -1093,6 +1199,11 @@ export class ParticipantSlideoverComponent implements OnInit {
   coachNotes: CoachNoteItem[] = [];
   coachNotesLoading = true;
 
+  purchases: any[] = [];
+  productsLoading = true;
+  productsError = false;
+  openPurchase: any = null;
+
   // How many rows each intel section FETCHES (most-recent-first). Display defaults to the
   // first 3 (the template slice handles that); a larger fetch lets "Show all" reveal real data.
   private readonly sectionCap = 50;
@@ -1173,6 +1284,7 @@ export class ParticipantSlideoverComponent implements OnInit {
       list('Breakthroughs', this.breakthroughs),
       list('AEL', this.ael),
       list('Coach notes', this.coachNotes),
+      list('Products', this.purchases.flatMap(j => j.products.map((p: any) => ({ journey: j.name, journeystatus: j.status, product: p.name, status: p.status || 'unconsumed', date: fmtExportDate(p.date) })))),
     ]);
   }
 
@@ -1222,6 +1334,81 @@ export class ParticipantSlideoverComponent implements OnInit {
     void this.loadBreakthroughs();
     void this.loadAel();
     void this.loadCoachNotes();
+    void this.loadProducts();
+  }
+
+  // same data and order as the Manage Purchase screen
+  private async loadProducts(): Promise<void> {
+    const profileid = this.row.profileid;
+    const names: Record<string, Promise<string>> = {};
+    const nameOf = (ref: DocumentReference, field: string) => {
+      if (!ref) return Promise.resolve('');
+      names[ref.path] ??= getDoc(ref).then(snap => snap.data()?.[field] ?? '');
+      return names[ref.path];
+    };
+
+    try {
+      const mapProducts: Record<string, any> = {};
+      const productSnap = await getDocs(query(collection(this.firestore, 'participantsproduct'), where('profileid', '==', profileid)));
+      productSnap.docs.forEach(e => mapProducts[e.data()['docid']] = e.data());
+
+      const mapPurchase: Record<string, any> = {};
+      const purchaseSnap = await getDocs(query(collection(this.firestore, 'journeyproductpurchase'), where('profileid', '==', profileid)));
+      purchaseSnap.docs.forEach(e => mapPurchase[e.id] = e.data());
+
+      const journeySnap = await getDocs(query(collection(this.firestore, 'participantjourneyproduct'), where('profileid', '==', profileid)));
+      const hidden = ['cancelled', 'shifted'];
+      const list = await Promise.all(journeySnap.docs.filter(e => !hidden.includes(String(e.data()['journeystatus'] ?? '').toLowerCase())).map(async e => {
+        const journey = e.data();
+        const products = (await Promise.all((journey['participantproducts'] ?? []).map(async (x: any) => {
+          const pp = mapProducts[x['participantproductid']] ?? {};
+          if (['cancelled', 'shifted'].includes(pp['status'])) return null;
+          const packagename = await nameOf(pp['packageref'], 'package');
+          return {
+            name: await nameOf(x['productref'], 'product'),
+            tag: /^(bonus|addons)$|gift/i.test(packagename) ? packagename : '',
+            status: pp['status'] ?? null,
+            date: this.toDate(pp['status'] == 'completed' ? pp['statusdate']?.['completed'] : pp['subscriptionend']),
+          };
+        }))).filter(p => p);
+        const purchase = mapPurchase[journey['purchaseref']?.id];
+        return {
+          name: await nameOf(journey['journeyref'], 'journey') || purchase?.['watsonpurchaselabel'] || 'Purchase',
+          status: journey['journeystatus'] ?? null,
+          date: this.toDate(journey['purchasedate']) ?? this.toDate(journey['subscriptionstart']) ?? this.toDate(journey['subscriptionend']),
+          start: this.toDate(journey['subscriptionstart']),
+          end: this.toDate(journey['subscriptionend']),
+          products: products,
+          consumed: products.filter(p => p.status == 'completed').length,
+          consumedRows: this.groupRows(products.filter(p => p.status == 'completed')),
+          unconsumedRows: this.groupRows(products.filter(p => p.status != 'completed')),
+        };
+      }));
+
+      // oldest journey first, most recent last
+      this.purchases = list.sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
+      this.openPurchase = this.purchases[this.purchases.length - 1] ?? null;
+    } catch (e) {
+      console.warn('slideover products read failed', e);
+      this.productsError = true;
+    } finally {
+      this.productsLoading = false;
+    }
+  }
+
+  togglePurchase(p: any): void {
+    this.openPurchase = this.openPurchase === p ? null : p;
+  }
+
+  // same product + same status shows once with a count
+  private groupRows(products: any[]): any[] {
+    const rows: any[] = [];
+    for (const p of products) {
+      const same = rows.find(r => r.name == p.name && r.status == p.status);
+      if (same) same.count++;
+      else rows.push({ ...p, count: 1 });
+    }
+    return rows;
   }
 
   private async loadTickets(): Promise<void> {
