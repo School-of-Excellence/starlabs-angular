@@ -1396,6 +1396,15 @@ export class DeliveryDashboardCloneComponent {
         return Array.from(names).join(', ');
     }
 
+    /**
+     * Financial status Locked or Defaulted (any case) — such participants are Not Eligible in the Product Overview
+     * (operator 2026-12-03; they used to count as Eligible). Funnel steps and Stages are unchanged.
+     */
+    isFinanceLockedOrDefaulted(profileId: string): boolean {
+        const fin = (this.mapMetaData?.[profileId]?.['financialstatus'] || '').toString().toLowerCase().trim();
+        return fin === 'locked' || fin === 'defaulted';
+    }
+
     /** Cycle number of each record (1 = first) within its participant+product, ordered by its earliest status date. */
     private cycleOrdinalMap(records: any[]): Map<string, number> {
         const byKey = new Map<string, Map<string, any>>();
@@ -1572,7 +1581,8 @@ export class DeliveryDashboardCloneComponent {
                 const totalBalance = (parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0) - totalPaid;
                 const minPayment = parseInt(item?.['minimumpayment']) || 0;
                 const isEligible = !this.excludedModes.has(mode) && (totalBalance <= 0 || totalPaid >= minPayment)
-                    && !this.ongoingParallelFor(profileId, productId);
+                    && !this.ongoingParallelFor(profileId, productId)
+                    && !this.isFinanceLockedOrDefaulted(profileId);
                 const tentativestart = item?.tentativestart || null;
                 const packageId = item?.packageref?.id;
 
@@ -7824,9 +7834,9 @@ export class DeliveryDashboardCloneComponent {
         bonus: "Bonus — Eligible products (no status yet) given on a package named \"Bonus\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         addons: "Add-on — Eligible products (no status yet) taken on a package named \"Addons\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         purchased: "Purchased — Eligible products (no status yet) bought on a regular package (not \"Bonus\" and not \"Addons\").\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
-        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
+        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• financial status is Locked or Defaulted, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
         total: "Overall — every product with a cycle not initiated yet, eligible or not.\n• Counted when ANY cycle of the product has no status — a new cycle counts even while another cycle of the same product is ongoing.\n• One per participant per product.\n• Overall = Eligible + Not Eligible.\n• Never loaded: cancelled or shifted records, and customers who are not Active / Non active (e.g. discontinued).\n• Date filter: NOT used.",
-        eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
+        eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• Financial status is not Locked or Defaulted.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
     };
 
     /**
@@ -8683,10 +8693,12 @@ export class DeliveryDashboardCloneComponent {
         const parallelTxt = `Ongoing parallel product: ${parallel} — excluded from Eligible and Awaiting Initiation.`;
         const ovMinPay = parseInt(ns?.['minimumpayment']) || 0;
         const ovPayOk = balance <= 0 || paid >= ovMinPay;
-        const ovEligible = modeOk && ovPayOk && !parallel;
+        const finBlocked = this.isFinanceLockedOrDefaulted(id);
+        const finTxt = `Financial status is "${meta['financialstatus']}" — Locked / Defaulted participants are Not Eligible.`;
+        const ovEligible = modeOk && ovPayOk && !parallel && !finBlocked;
         const ovPayTxt = `Paid ₹${paid.toLocaleString('en-IN')} against a ₹${ovMinPay.toLocaleString('en-IN')} minimum while ₹${balance.toLocaleString('en-IN')} is still owed.`;
         const ovNotStarted = () => gate || (ns ? PASS : `No cycle of this product is still to start (records: ${statuses}) — only products with a cycle that has no status are counted here.`);
-        const ovEligibility = () => !modeOk ? modeTxt : !ovPayOk ? ovPayTxt : parallel ? parallelTxt : PASS;
+        const ovEligibility = () => !modeOk ? modeTxt : !ovPayOk ? ovPayTxt : finBlocked ? finTxt : parallel ? parallelTxt : PASS;
 
         const readiness = () => {
             if (gate || s) return notStarted();

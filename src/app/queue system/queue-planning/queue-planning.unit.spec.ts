@@ -442,6 +442,24 @@ describe('QueuePlanningComponent (unit)', () => {
         row({ id: 'r1', selectedSegment: 's1', stageData: { 'Stage A': { cohortIds: [], dates: [slot()] } } }),
         row({ id: 'r2', selectedSegment: 's2', stageData: { 'Stage A': { cohortIds: [], dates: [slot()] } } }),
       ];
+      // The fixture slots sit on fixed 2026-11-10 dates, so they age into the past. Slots that have
+      // already ended are hidden unless "include past slots" is on (that rule has its own case below).
+      // Turning it on here keeps the date-window cases independent of today's date.
+      c.includePastSlots = true;
+    });
+
+    it('hides a slot that has already ended unless "include past slots" is on', () => {
+      const past = slot({ startdate: new Date(2020, 0, 1, 9, 0), enddate: new Date(2020, 0, 1, 17, 0) });
+      const future = slot({ startdate: new Date(2099, 0, 1, 9, 0), enddate: new Date(2099, 0, 1, 17, 0) });
+      c.planningRows = [
+        row({ id: 'old', stageData: { 'Stage A': { cohortIds: [], dates: [past] } } }),
+        row({ id: 'new', stageData: { 'Stage A': { cohortIds: [], dates: [future] } } }),
+      ];
+      c.filterDateStart = new Date(2019, 0, 1);
+      c.includePastSlots = false;
+      expect(c.getFilteredPlanningRows().map(r => r.id)).toEqual(['new']);
+      c.includePastSlots = true;
+      expect(c.getFilteredPlanningRows().map(r => r.id)).toEqual(['old', 'new']);
     });
 
     it('keeps every row when no filter is set', () => {
