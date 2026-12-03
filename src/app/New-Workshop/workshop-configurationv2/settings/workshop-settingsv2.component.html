@@ -774,7 +774,7 @@
         <div data-testid="ws-access-section" class="sec-head" [class.closed]="isCollapsed('access')" (click)="toggleSection('access')">
           <span class="chev"><ng-container [ngTemplateOutlet]="isCollapsed('access') ? icChevRight : icChevDown"></ng-container></span>
           <h2 class="sec-title">Dashboard Access</h2>
-          <span class="count" *ngIf="accessLoaded" [class.on]="accessAnyone" [class.zero]="!accessAnyone">{{ accessSummary }}</span>
+          <span class="count" *ngIf="accessLoaded" [class.on]="accessAnyone">{{ accessSummary }}</span>
           <span class="grow"></span>
           <span class="sec-hint">Dashboard &middot; who can open and use the workshop dashboard, and Q&amp;A</span>
         </div>
@@ -787,7 +787,7 @@
             <!-- ── shared across every workshop ── -->
             <div class="acc-banner" data-testid="ws-access-global-note">
               <ng-container [ngTemplateOutlet]="icAlert"></ng-container>
-              <span>The three lists below are <b>not about this workshop</b> &mdash; they are shared by every workshop. They are edited here for convenience, so a change here changes every workshop at once. Nobody has access unless they are picked. What each person may do on <b>this</b> dashboard is set further down.</span>
+              <span>The three lists below are <b>not about this workshop</b> &mdash; they are shared by every workshop. They are edited here for convenience, so a change here changes every workshop at once. What each person may do on <b>this</b> dashboard is set further down.</span>
             </div>
 
             <div class="grid3">
@@ -864,9 +864,11 @@
               </div>
             </div>
 
-            <div class="acc-state" data-testid="ws-access-state" [class.off]="!accessAnyone">
-              <span class="pill" [class.pill-ok]="accessAnyone" [class.pill-err]="!accessAnyone">{{ accessAnyone ? 'Only the people picked can open this dashboard' : 'Nobody can open this dashboard' }}</span>
-              <span class="help">{{ accessAnyone ? 'Everyone else is blocked, including from the actions below.' : 'Nobody has been picked, so this dashboard is closed to everyone. Add a person to Full dashboard access, or pick someone under This workshop.' }}</span>
+            <!-- Reading and export are open to everyone who can open a dashboard (operator 2026-12-02): the route
+                 settings decide who that is, not this section. Only the actions that change something are picked. -->
+            <div class="acc-state" data-testid="ws-access-state">
+              <span class="pill pill-ok">Everyone who opens the dashboard can read and export</span>
+              <span class="help" data-testid="ws-access-open-note">{{ accessOpenLabels }} need no tick. Clear is given separately by an administrator, not here. The other actions need Full dashboard access or a tick under This workshop.</span>
             </div>
 
             <!-- ── this workshop ── -->
@@ -874,7 +876,7 @@
               <div class="acc-sub-head">
                 <div>
                   <div class="s-sub">This workshop</div>
-                  <div class="help">Pick a person, then tick what they can do on this workshop&rsquo;s dashboard. People with full access are not listed here.</div>
+                  <div class="help">Pick a person, then tick the actions they can take on this workshop&rsquo;s dashboard. People with full access are not listed here.</div>
                 </div>
                 <div class="field pop-anchor acc-add" data-pop>
                   <button data-testid="ws-access-person-picker" type="button" class="input pick" (click)="togglePopover('acc:person')">
@@ -895,7 +897,7 @@
                 </div>
               </div>
 
-              <div class="help pad" data-testid="ws-access-empty" *ngIf="!accessRowsShown.length">Nobody has been given access to this dashboard yet.</div>
+              <div class="help pad" data-testid="ws-access-empty" *ngIf="!accessRowsShown.length">Nobody has been given actions on this dashboard yet.</div>
 
               <div class="acc-row" data-testid="ws-access-row" *ngFor="let id of accessRowsShown">
                 <div class="acc-row-head">

@@ -689,18 +689,6 @@
                               (click)="onChallengeMainStatusClick('notstarted', i, challengeStat.participantsByStatus.get('notstarted')?.length || 0)">
                       {{ challengeStat.participantsByStatus.get('notstarted')?.length || 0 }} Not Started
                     </mat-chip>
-                    <mat-chip data-testid="wd1-open-zoom-dialog-28" class="zoomcall-chip clickable" 
-                              *ngIf="workshopData?.challenges?.[i]?.type === 'zoomcall'"
-                              (click)="openZoomDialog(workshopData?.challenges?.[i],i)">
-                      Zoom Call Action
-                    </mat-chip>
-                    <mat-chip data-testid="wd1-open-zoom-attendees-29" class="zoom-attendees-chip clickable"
-                      *ngIf="
-                        workshopData?.challenges?.[i]?.type === 'zoomcall' &&
-                        workshopData?.challenges?.[i]?.zoomattended?.length > 0"
-                      (click)="openZoomAttendees(workshopData?.challenges?.[i], i)">
-                      Zoom Attendees ({{ workshopData?.challenges?.[i]?.zoomattended?.length }})
-                    </mat-chip>
                   </div>
                 </div>
                 <div class="sub-challenges-container">

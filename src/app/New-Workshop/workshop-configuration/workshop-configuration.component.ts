@@ -1933,7 +1933,6 @@ dropChallengeOuter(event: CdkDragDrop<AbstractControl[]>) {
     const newChallengeId = this.generateId();
     const challengeGroup = this.fb.group({
       challengeid: [newChallengeId],
-      zoomattend: [[]],
       name: ['',],
       description: ['',],
       type:['',],
@@ -2172,7 +2171,6 @@ private rebuildActivityIds(): void {
     const curriculumGroup = this.fb.group({
       type: [challenge.type || ''],
       challengeid: [challenge['challengeid'] || this.generateId()],
-      zoomattend: [challenge['zoomattend'] || []],
       zoomlink: [challenge.zoomlink || ''],
       completedzoomurl: [challenge.completedzoomurl || ''],
       zoomvideoref: [challenge.zoomvideoref || null],
@@ -2217,7 +2215,6 @@ private rebuildActivityIds(): void {
         this.fb.group({
           name: [c.name || ''],
           challengeid: [c['challengeid'] || this.generateId()],
-          zoomattend: [c['zoomattend']], 
           description: [c.description || ''],
           type:[c.type || ''],
           contentref: [c.contentref ||''],

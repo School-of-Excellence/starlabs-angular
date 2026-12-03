@@ -1,8 +1,9 @@
-import { Component, OnInit} from '@angular/core';
-import { Observable } from 'rxjs';
+import { Component, NgZone, OnDestroy, OnInit, inject } from '@angular/core';
+import { Observable, Subscription } from 'rxjs';
+import { FormsModule } from '@angular/forms';
 import {
   Firestore, collectionData, collection, doc, updateDoc,
-  getDoc, addDoc, Timestamp, getDocs, serverTimestamp, deleteField
+  getDoc, addDoc, Timestamp, serverTimestamp, deleteField
 } from '@angular/fire/firestore';
 import { MatCardModule } from '@angular/material/card';
 import { CommonModule } from '@angular/common';
@@ -19,47 +20,22 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { EiflixBannerComponent } from '../eiflix-banner/eiflix-banner.component';
 import { WorkshopDialogComponent } from '../workshop-dialog/workshop-dialog.component';
-import { NewusersComponent } from '../newusers/newusers.component';
 import { WorkshopAccessService } from '../workshop-access/workshop-access.service';
 import {
   canEditWorkshops as canEditWorkshopsRule,
   canOpenNewUsers as canOpenNewUsersRule,
 } from '../workshop-access/workshop-access.model';
 
-export type WorkshopStatusFilter = 'all' | 'active' | 'inactive' | 'completed';
-export type WorkshopTypeFilter = 'all' | 'Workshop' | 'CP Workshop' | 'Evergreen Workshop';
+// The pure rules live in workshops.rules.ts (redesign 2026-12-01); re-exported for existing imports.
+export * from './workshops.rules';
+import {
+  FOCUS_LABEL, WorkshopFocus, WorkshopOverview, WorkshopStatusFilter, WorkshopTypeFilter, dateRangeLabel,
+  filterWorkshops, isActiveWorkshop, isTestModeWorkshop, liveSpotlight, needsCloseout,
+  workshopOverview, workshopProgress, workshopTypeLabel, WorkshopProgress,
+} from './workshops.rules';
 
-/** Root `workshoptype` (v2) wins; legacy documents fall back to the Settings flags. */
-export function workshopTypeLabel(w: any): Exclude<WorkshopTypeFilter, 'all'> {
-  switch (w?.workshoptype) {
-    case 'evergreenworkshop': return 'Evergreen Workshop';
-    case 'cpworkshop': return 'CP Workshop';
-    case 'liveworkshop': return 'Workshop';
-  }
-  return w?.evergreenWorkshop ? 'Evergreen Workshop' : (w?.categorybased ? 'CP Workshop' : 'Workshop');
-}
-
-/** Live anywhere: the app switch, the web switch or the EiFlix mobile switch. */
-export function isLiveAnywhere(w: any): boolean {
-  return w?.active === true || w?.webactive === true || w?.eiflixmobileactive === true;
-}
-
-/** What the Active filter and the green Active chip both mean: live anywhere and not completed. */
-export function isActiveWorkshop(w: any): boolean {
-  return w?.workshopcompleted !== true && isLiveAnywhere(w);
-}
-
-/** Status and type filters; a completed workshop is neither active nor inactive. */
-export function filterWorkshops(list: any[], status: WorkshopStatusFilter, type: WorkshopTypeFilter): any[] {
-  return list.filter(w => {
-    const done = w?.workshopcompleted === true;
-    if (status === 'active' && (done || !isLiveAnywhere(w))) return false;
-    if (status === 'inactive' && (done || isLiveAnywhere(w))) return false;
-    if (status === 'completed' && !done) return false;
-    return type === 'all' || workshopTypeLabel(w) === type;
-  });
-}
-
+/** How many Live now cards show before "See all live". */
+const SPOT_LIMIT = 6;
 
 @Component({
   selector: 'app-workshops',
@@ -74,29 +50,42 @@ export function filterWorkshops(list: any[], status: WorkshopStatusFilter, type:
     MatMenuModule,
     MatDividerModule,
     MatTooltipModule,
+    FormsModule,
   ],
   templateUrl: './workshops.component.html',
   styleUrl: './workshops.component.css'
 })
-export class WorkshopsComponent implements OnInit {
+export class WorkshopsComponent implements OnInit, OnDestroy {
   // The Active column (Breakthroughs App / Web / EiFlix Mobile switches) is hidden for now (operator
   // 2026-10-15); its markup is commented out in the template. Put 'active' back first to restore it.
   displayedColumns: string[] = [/* 'active', */ 'title', 'type', 'created', 'startDate', 'endDate', 'status', 'edit'];
   workshops$: Observable<any[]>;
-  mapProfileNew: any = {};
-  mapProfile: any = {};
-  objectKeys = Object.keys;
 
   // Both start closed and open only if a list names this person: nothing here
   // is available to someone who was not picked.
   canEdit = false;
   canNewUsers = false;
 
-  statusFilter: WorkshopStatusFilter = 'all';
+  /** Active by default (operator 2026-12-01): the list opens on the live, not-completed workshops. */
+  statusFilter: WorkshopStatusFilter = 'active';
   typeFilter: WorkshopTypeFilter = 'all';
   sortField: 'created' | 'startDate' | 'endDate' = 'created';
   sortDirection: 'asc' | 'desc' = 'desc';
   filteredWorkshops: any[] = [];
+
+  // ───────── redesign (2026-12-01; specs/journals/2026-12-01-workshops-redesign/) ─────────
+  private zone = inject(NgZone);
+  private sub: Subscription | null = null;
+  search = '';
+  /** An at-a-glance card or a "Needs attention" pill picked a focus; it replaces the status filter until cleared. */
+  focus: WorkshopFocus | null = null;
+  readonly focusLabel = FOCUS_LABEL;
+  /** Every workshop the stream delivered; null until the first delivery. */
+  all: any[] | null = null;
+  overview: WorkshopOverview = workshopOverview([], Date.now());
+  spotlight: any[] = [];
+  readonly spotLimit = SPOT_LIMIT;
+  private now = Date.now();
 
   constructor(
     private firestore: Firestore,
@@ -111,7 +100,10 @@ export class WorkshopsComponent implements OnInit {
 
   async ngOnInit() {
     this.loadWorkshopAccess();
-    await this.loadNewUserData();
+    this.sub = this.workshops$.subscribe(list => this.zone.run(() => {
+      this.all = list || [];
+      this.recompute();
+    }));
   }
 
   /** Who may create, edit and switch workshops, and who may open the new users screen. */
@@ -135,22 +127,94 @@ export class WorkshopsComponent implements OnInit {
     this.snackBar.open('You do not have access to change workshops.', 'Close', { duration: 3000 });
   }
 
-  private async loadNewUserData() {
-    try {
-      const userRef = collection(this.firestore, 'new_user_data');
-      const userSnap = await getDocs(userRef);
-      this.mapProfileNew = {};
-      userSnap.forEach(doc => {
-        const data = doc.data();
-        data['id'] = doc.id;
-        this.mapProfileNew[doc.id] = data;
-      });
-    } catch (err) {
-      console.error('Error:', err);
-    }
+  applyFilters(): void { this.recompute(); }
+
+  /** Re-derive the overview, Live now and the list from the last delivery and the current filters. */
+  recompute(): void {
+    const all = this.all || [];
+    this.now = Date.now();
+    this.overview = workshopOverview(all, this.now);
+    this.spotlight = liveSpotlight(all);
+    this.applyAllFilters(all);
   }
 
-  applyFilters(): void { }
+  setStatus(status: WorkshopStatusFilter): void {
+    this.statusFilter = status;
+    this.focus = null;
+    this.recompute();
+  }
+
+  setType(type: WorkshopTypeFilter): void {
+    this.typeFilter = type;
+    this.recompute();
+  }
+
+  /** At-a-glance cards: Live now / Test mode / Completed are statuses; Running / Starting soon are focuses. */
+  pickGlance(what: 'live' | 'running' | 'soon' | 'testmode' | 'completed'): void {
+    if (what === 'live') return this.setStatus('active');
+    if (what === 'testmode') return this.setStatus('testmode');
+    if (what === 'completed') return this.setStatus('completed');
+    this.setFocus(what);
+  }
+
+  setFocus(focus: WorkshopFocus): void {
+    this.focus = focus;
+    this.recompute();
+  }
+
+  clearFocus(): void {
+    this.focus = null;
+    this.statusFilter = 'active';
+    this.recompute();
+  }
+
+  isGlanceOn(what: 'live' | 'running' | 'soon' | 'testmode' | 'completed'): boolean {
+    if (what === 'running' || what === 'soon') return this.focus === what;
+    if (this.focus) return false;
+    return (what === 'live' && this.statusFilter === 'active')
+      || (what === 'testmode' && this.statusFilter === 'testmode')
+      || (what === 'completed' && this.statusFilter === 'completed');
+  }
+
+  onSearch(value: string): void {
+    this.search = value;
+    this.recompute();
+  }
+
+  clearSearchAndShowAll(): void {
+    this.search = '';
+    this.setStatus('all');
+  }
+
+  /** "See all live": the list on Active, scrolled into view. */
+  showAllLive(): void {
+    this.setStatus('active');
+    setTimeout(() => document.getElementById('wsx-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  progress(w: any): WorkshopProgress {
+    return workshopProgress(w, this.now);
+  }
+
+  dateRange(w: any): string {
+    return dateRangeLabel(w);
+  }
+
+  /** The "Ended … — not marked completed" note under a title: Needs attention's rule (test workshops left out). */
+  isEnded(w: any): boolean {
+    return needsCloseout(w, this.now);
+  }
+
+  /** Channel pills on a Live now card: the three live switches. */
+  channels(w: any): { key: string; label: string; on: boolean }[] {
+    return [
+      { key: 'app', label: 'App', on: w?.active === true },
+      { key: 'web', label: 'Web', on: w?.webactive === true },
+      { key: 'eiflix', label: 'EiFlix', on: w?.eiflixmobileactive === true },
+    ];
+  }
+
+  trackById = (_: number, w: any) => w?.id;
 
   setSortField(field: 'created' | 'startDate' | 'endDate'): void {
     if (this.sortField === field) {
@@ -159,10 +223,11 @@ export class WorkshopsComponent implements OnInit {
       this.sortField = field;
       this.sortDirection = 'desc';
     }
+    this.recompute();
   }
 
   applyAllFilters(workshops: any[]): any[] {
-    const result = filterWorkshops(workshops, this.statusFilter, this.typeFilter);
+    const result = filterWorkshops(workshops, this.statusFilter, this.typeFilter, { focus: this.focus, query: this.search, now: this.now });
 
     result.sort((a, b) => {
       let aVal = 0, bVal = 0;
@@ -239,18 +304,6 @@ export class WorkshopsComponent implements OnInit {
     });
   }
 
-  async openNewUserDialog() {
-    this.dialog.open(NewusersComponent, {
-      data: { mapProfile: this.mapProfileNew, mapProfileold: this.mapProfile },
-      width: '100vw',
-      height: '100vh',
-      maxWidth: '100vw',
-      maxHeight: '100vh',
-      autoFocus: false,
-      panelClass: 'new-users-dialog'
-    });
-  }
-
   // Open the New Users profile page in a new browser tab.
   openNewUsersTab() {
     if (!this.canNewUsers) {
@@ -262,8 +315,9 @@ export class WorkshopsComponent implements OnInit {
   }
 
   ngOnDestroy() {
-  this.dialog.closeAll();
-}
+    this.sub?.unsubscribe();
+    this.dialog.closeAll();
+  }
   
 
   openRefferalcodeDialog() {
@@ -368,15 +422,21 @@ export class WorkshopsComponent implements OnInit {
 
   async onWorkshopCompletedChange(workshop: any, event: any): Promise<void> {
     const isCompleted = event.checked;
-    if (!this.canEdit) { event.source.checked = !isCompleted; this.denyEdit(); return; }
+    const ok = await this.markCompleted(workshop, isCompleted);
+    if (!ok) event.source.checked = !isCompleted;
+  }
+
+  /**
+   * Mark a workshop completed (or not) after the same confirm — the table's switch and the Live now cards' ⋯ menu
+   * both land here. Resolves true when the write went through.
+   */
+  async markCompleted(workshop: any, isCompleted: boolean): Promise<boolean> {
+    if (!this.canEdit) { this.denyEdit(); return false; }
     const title = workshop?.detailpage?.title || 'this workshop';
     const confirmed = window.confirm(
       `Are you sure you want to mark "${title}" as ${isCompleted ? 'completed' : 'pending'}?`
     );
-    if (!confirmed) {
-      event.source.checked = !isCompleted;
-      return;
-    }
+    if (!confirmed) return false;
     try {
       const workshopRef = doc(this.firestore, `workshopconfiguration/${workshop.docid}`);
       // Completed ON stamps the completion time (server clock); OFF clears it.
@@ -398,15 +458,21 @@ export class WorkshopsComponent implements OnInit {
       } else {
         delete workshop.workshopcompletedat;
       }
+      this.recompute();
+      return true;
     } catch (error) {
       console.error('Error updating completion status:', error);
-      event.source.checked = !isCompleted;
       this.snackBar.open('Error updating completion status. Please try again.', 'Close', { duration: 3000 });
+      return false;
     }
   }
 
   typeLabel(w: any): string {
     return workshopTypeLabel(w);
+  }
+
+  isTestMode(w: any): boolean {
+    return isTestModeWorkshop(w);
   }
 
   isActive(w: any): boolean {
