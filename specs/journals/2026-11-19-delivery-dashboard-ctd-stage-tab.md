@@ -24,6 +24,8 @@
 
 | Participant Submissions dialog (click a Stages card) | uncommitted | `/delivery-dashboard` → Stages (every product) | the three component files | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/"` while uncommitted; afterwards `git revert <hash>`. Self-contained: `openSubmissions` / `viewSubmissionForm` / `formatWhen` + the `ddc-subm-*` modal + `(click)` on four card templates + the "Participant submissions dialog" CSS block |
 
+| Participant notes saved permanently (Participants tab: Stuck / Awaiting / Ready / Not consuming) | uncommitted | `/delivery-dashboard` → Participants → Notes / Resolution column + add-note dialog | `delivery-dashboard-clone.component.ts` | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/delivery-dashboard-clone.component.ts"` while uncommitted; afterwards `git revert <hash>`. Notes already written stay in participant metadata (append-only) |
+
 Self-contained: no other screen depends on it. The `ctdStageType()` alias fold sits in shared stage helpers, but it only rewrites two CTD type names, so other products are unaffected and reverting it alone is safe.
 
 ## What changed
@@ -169,6 +171,14 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - **Verified in Chrome on prod:** Khushbu Agarwal (CTD) — 4 forms with dates + View, VideoAsks 01 Play, 02 / 03 ⚠; View shows the form on top, closing it restores the dialog. Shafina B (EI Solution, Scheduled card) — correct enrolment, Ongoing.
 - **VideoAsk viewer (same day).** Each VideoAsk row's **Open** (replaced Play) opens the question next to the recorded answer: question from `arenavideoask.questiontype` ('image' | 'video') + `questionurl` (same fields `participant-videoask` uses; templates cached per session); answer = `videoAskHlsUrl` (Publitio 480p — never `fileurl`, which is becoming a Storage path). Not uploaded → the ⚠ explanation in the answer pane; uploaded but not converted → "still being converted". Sits at z-index 995 above the Submissions dialog (990), same layer, so no stacking issue. Verified: Khushbu Pre 01 — question video 1080×1920 7:21 and answer 270×480 1:30 both load; Pre 02 — question image + ⚠.
 - **e2e hooks to register before push:** `ddc-subm-video-open`, `ddc-va-overlay`, `ddc-va-dialog`, `ddc-va-close`, `ddc-stage-card`, `ddc-stage-card-waiting`, `ddc-stage-card-scheduled`, `ddc-stage-card-onboarding`, `ddc-subm-overlay`, `ddc-subm-dialog`, `ddc-subm-close`, `ddc-subm-form-view` (`ddc-subm-video-play` was replaced by `ddc-subm-video-open`).
+
+## Participant notes saved permanently (operator, 2026-12-03)
+
+- **Bug:** `addNotes` pushed the dialog's result onto the in-memory row only (snackbar "Note Added Temporarily"), and `populateActionableCohorts` built every row with `generalnotes: []`. Nothing was ever written, so the 5–6 Stuck notes the team added are gone — they have to be re-entered. (The legacy `delivery-dashboard` and `product-initiation-dashboard` have the same temporary-only code; not touched.)
+- **Store:** `participant metadata/<profile>.generalnotes` via `arrayUnion` — already used by the team (310 participants carry notes, same `{note, updatedby, updated}` shape) and read by the Journey Coach dashboards, so a note is visible there too. Cloud functions only `set(..., {merge: true})` on that doc, so notes survive their updates. Each entry adds `source: 'Delivery Dashboard'`, `section` (Stuck / Awaiting Initiation / …) and `product`.
+- **Load:** Stuck, Awaiting Initiation, Ready to Start and Not consuming rows take `generalnotes` from `mapMetaData` (loaded once per page load — another user's new note shows after a reload). After a save, every row of that participant updates in place; snackbar "Note saved", or "Couldn't save the note" on failure (e.g. Firestore rules) instead of silently keeping it in memory.
+- **Verified (Chrome, prod):** existing notes now appear — Stuck 7 of 52, Awaiting 95 of 548, Ready 42 of 164, Not consuming 1 of 7. **Save tested with the operator's OK (2026-12-03):** test note "TEST — notes save check (Delivery Dashboard), please ignore" added to Mohammed Asif (profile `hhxCMUCe1nRxTy6K0TTR`, Stuck, WiSH) through the dialog; after a full reload it is in participant metadata and on his Stuck and All rows. Removed the same day on the operator's OK: `arrayRemove` of that exact entry (matched on note text + `source`; it was his only note), re-read afterwards — 0 notes, profile fields intact.
+- **Section tag:** tab-specific rows carry no `status` (only the All tab adds one), so the test note saved `section: ""`; now derived from `bottleneck` / `issuetype` (Stuck) / `initiatedtime` (Not consuming).
 
 ## Pending
 

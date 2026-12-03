@@ -6160,13 +6160,57 @@ export class DeliveryDashboardCloneComponent {
             panelClass: 'custom-dialog-container'
         });
 
-        dialogRef.afterClosed().toPromise().then(generalnotes => {
-            if (![null, undefined, ''].includes(generalnotes)) {
-                element['generalnotes'] = element['generalnotes'] || []
-                element['generalnotes'].push(generalnotes)
-                this.guard.openSnackBar("Note Added Temporarily", "OK");
-            }
+        dialogRef.afterClosed().toPromise().then(async generalnotes => {
+            if ([null, undefined, ''].includes(generalnotes)) return;
+            await this.saveParticipantNote(element, generalnotes);
         })
+    }
+
+    // ===== Participant notes (operator 2026-12-03: Stuck notes vanished on reopen) =====
+    // The dialog result used to be pushed onto the in-memory row only ("Note Added Temporarily") and every rebuild
+    // started rows with generalnotes: [], so notes never survived. They now live where the team's other dashboards
+    // already keep them — participant metadata.generalnotes (append-only, arrayUnion; cloud functions only merge into
+    // this doc) — and every Participants-tab row reads them back from there.
+
+    /** The participant's saved notes (participant metadata.generalnotes), oldest first. */
+    private participantNotes(profileId: string): any[] {
+        const notes = this.mapMetaData?.[profileId]?.['generalnotes'];
+        return Array.isArray(notes) ? [...notes] : [];
+    }
+
+    private async saveParticipantNote(element: any, note: any): Promise<void> {
+        const profileId = element?.profileid || element?.clientid;
+        if (!profileId) {
+            this.guard.openSnackBar("Couldn't save the note: participant not found", 'OK');
+            return;
+        }
+        const entry = {
+            ...note,
+            source: 'Delivery Dashboard',
+            // Tab-specific rows carry no status (only the All tab adds one) — derive it from the row's own fields.
+            section: element?.status || element?.bottleneck
+                || (element?.issuetype ? 'Stuck' : element?.initiatedtime ? 'Initiated – Not Consuming' : ''),
+            product: element?.product || '',
+        };
+        try {
+            await runInInjectionContext(this.injector, () => updateDoc(
+                doc(this.firestore, 'participant metadata', profileId),
+                { generalnotes: arrayUnion(entry) }));
+            const meta = this.mapMetaData[profileId] || (this.mapMetaData[profileId] = {});
+            meta['generalnotes'] = [...(Array.isArray(meta['generalnotes']) ? meta['generalnotes'] : []), entry];
+            // Every row of this participant (any tab) shows it straight away.
+            for (const key of Object.keys(this.originalData || {})) {
+                for (const row of (this.originalData[key]?.data || [])) {
+                    if (row?.profileid === profileId) row['generalnotes'] = [...meta['generalnotes']];
+                }
+            }
+            element['generalnotes'] = [...meta['generalnotes']];
+            this.guard.openSnackBar('Note saved', 'OK');
+            this.cdr.detectChanges();
+        } catch (err) {
+            console.error('Saving participant note failed:', err);
+            this.guard.openSnackBar("Couldn't save the note — please try again", 'OK');
+        }
     }
 
     hidePopupWithDelay() {
@@ -8091,6 +8135,7 @@ export class DeliveryDashboardCloneComponent {
                     financialdata,
                     lastpaymentdate: lastPayment,
                     bottleneck: 'Awaiting for Initiation',
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8105,7 +8150,7 @@ export class DeliveryDashboardCloneComponent {
                     product: productName || 'N/A',
                     initiatedtime: initiated,
                     waitingperiod: daysSinceInitiated,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8141,7 +8186,7 @@ export class DeliveryDashboardCloneComponent {
                     stuckdaysbasis: 'status',
                     lastaction: status,
                     escalationlevel: escalation,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     participantproductid: item?.docid || null,
                     recentappointmentdate: null,
                     actualstuckdays: null,
@@ -8174,6 +8219,7 @@ export class DeliveryDashboardCloneComponent {
             financialdata: 'Cleared',
             lastpaymentdate: meta['lastpaymentdate'] || null,
             bottleneck: 'Ready for Initiation',
+            generalnotes: this.participantNotes(item.profileid),
             participantproductid: item.docid || null,
             subscriptionstart: item?.subscriptionstart || null,
             subscriptionend: item?.subscriptionend || null,
