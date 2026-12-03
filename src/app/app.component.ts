@@ -29,6 +29,7 @@ import { MatSnackBar, MatSnackBarRef } from '@angular/material/snack-bar';
 import { UpdatesnackbarComponent } from './updatesnackbar/updatesnackbar.component';
 import { SafeImgDirective } from './shared/safe-img.directive';
 import { Title } from '@angular/platform-browser';
+import { UpdateGateService } from './LiveKit/ready-check/update-gate.service';
 import { ProfilePictureComponent } from './ProfilePicture/profile-picture/profile-picture.component';
 
 interface NavItem {
@@ -129,6 +130,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private breakpointObserver = inject(BreakpointObserver);
 
   private channel = new BroadcastChannel('app-update-channel');
+  // Created at start so the OpenVidu join gate remembers an update found by the checks below (plan 2026-12-01-call-update-gate).
+  private updateGate = inject(UpdateGateService);
   private snackBarRef: MatSnackBarRef<UpdatesnackbarComponent> | null = null;
 
 
