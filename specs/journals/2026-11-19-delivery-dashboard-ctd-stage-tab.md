@@ -22,6 +22,8 @@
 
 | Locked / Defaulted financial status → Not Eligible | uncommitted | `/delivery-dashboard` → Product Overview (Eligible / Not Eligible / Purchased / Bonus / Add-on / This & Next Month), "Why not here?" | `delivery-dashboard-clone.component.ts` | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/delivery-dashboard-clone.component.ts"` while uncommitted; afterwards `git revert <hash>` — or drop the `isFinanceLockedOrDefaulted` term from the overview `isEligible` |
 
+| Participant Submissions dialog (click a Stages card) | uncommitted | `/delivery-dashboard` → Stages (every product) | the three component files | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/"` while uncommitted; afterwards `git revert <hash>`. Self-contained: `openSubmissions` / `viewSubmissionForm` / `formatWhen` + the `ddc-subm-*` modal + `(click)` on four card templates + the "Participant submissions dialog" CSS block |
+
 Self-contained: no other screen depends on it. The `ctdStageType()` alias fold sits in shared stage helpers, but it only rewrites two CTD type names, so other products are unaffected and reverting it alone is safe.
 
 ## What changed
@@ -157,6 +159,16 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - Product Overview's Eligible now also requires financial status not `locked` / `defaulted` (any case — the code base compares lowercase; `participant metadata.financialstatus`). Those products move to Not Eligible, so Overall = Eligible + Not Eligible still holds and Overall itself doesn't change. Purchased / Bonus / Add-on / This & Next Month follow Eligible.
 - Why only the overview: Ready to Start / Yet to Start already require finance Regular or Fully paid (`isReadyToStart`); funnel steps, Awaiting Initiation and the Stages pool weren't in the ask and are unchanged.
 - "Why not here?" names it: `Financial status is "locked" — Locked / Defaulted participants are Not Eligible.` Eligible / Not Eligible tooltips list the rule.
+
+## Participant Submissions dialog (operator, 2026-12-03)
+
+- **What:** clicking a card on the Stages board (plain column, Waiting, Scheduled, Scheduled onboarding — not the two onboarding groups that have Book buttons) opens "name · product · status" with that enrolment's **Forms** (formsByClient already loaded for the board, ✓ + date + View → shared `app-form-overlay-view`) and **VideoAsks** (`participantvideoask` where participantproductid == enrolment, read on open; title from the CTD sequence titles or `arenavideoask.title`; Play = `videoAskHlsUrl`; placeholder without videoaskid = ⚠ "Recorded, not uploaded", its VideoAsk found through the deliverable; no HLS yet = "Processing").
+- **Enrolment id:** `card.enrolmentid || card.participantproductid || card.docid` — appointment / form cards carry the merged item's docid.
+- **Form viewer layering:** the shared viewer renders inside the tab panel (`mat-tab-body`, z-index 1 stacking context), so no z-index on our dialog can put it underneath. The dialog's `*ngIf` adds `!formOverlay?.showOverlay` — hidden while a form is open, back (same data) when it closes. The viewer looks the name up in `mapProfile` (empty here) → `viewSubmissionForm` passes `mapprofile` too ("Unknown" before).
+- **Build gotcha hit:** an arrow function in a template binding (`{ toDate: () => v.when }`) fails the Angular build silently — `ng serve` kept serving the old bundle. Moved to `formatWhen()`.
+- **Verified in Chrome on prod:** Khushbu Agarwal (CTD) — 4 forms with dates + View, VideoAsks 01 Play, 02 / 03 ⚠; View shows the form on top, closing it restores the dialog. Shafina B (EI Solution, Scheduled card) — correct enrolment, Ongoing.
+- **VideoAsk viewer (same day).** Each VideoAsk row's **Open** (replaced Play) opens the question next to the recorded answer: question from `arenavideoask.questiontype` ('image' | 'video') + `questionurl` (same fields `participant-videoask` uses; templates cached per session); answer = `videoAskHlsUrl` (Publitio 480p — never `fileurl`, which is becoming a Storage path). Not uploaded → the ⚠ explanation in the answer pane; uploaded but not converted → "still being converted". Sits at z-index 995 above the Submissions dialog (990), same layer, so no stacking issue. Verified: Khushbu Pre 01 — question video 1080×1920 7:21 and answer 270×480 1:30 both load; Pre 02 — question image + ⚠.
+- **e2e hooks to register before push:** `ddc-subm-video-open`, `ddc-va-overlay`, `ddc-va-dialog`, `ddc-va-close`, `ddc-stage-card`, `ddc-stage-card-waiting`, `ddc-stage-card-scheduled`, `ddc-stage-card-onboarding`, `ddc-subm-overlay`, `ddc-subm-dialog`, `ddc-subm-close`, `ddc-subm-form-view` (`ddc-subm-video-play` was replaced by `ddc-subm-video-open`).
 
 ## Pending
 

@@ -19278,3 +19278,43 @@ i.seat-chip {
 :host .flow-section .d-flex.board::-webkit-scrollbar-thumb:hover {
   background: #8f9bb0 !important;
 }
+
+/* Participant submissions dialog (2026-12-03) */
+:host .flow-section .column .col-body .card.card.is-clickable { cursor: pointer; }
+.dd-subm { width: min(640px, 94vw); max-height: 86vh; overflow: auto; }
+.dd-subm .modal-header { padding: 12px 16px; align-items: flex-start; }
+.dd-subm__head h3 { margin: 0; font-size: 16px; }
+.dd-subm__sub { font-size: 12px; color: #6b7280; margin-top: 2px; }
+.dd-subm__status { font-weight: 600; color: #374151; }
+.dd-subm .modal-body { padding: 8px 16px 16px; }
+.dd-subm__section { margin-top: 10px; }
+.dd-subm__title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #4b5563; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.dd-subm__count { font-size: 11px; background: #eef2ff; color: #4338ca; border-radius: 999px; padding: 0 7px; }
+.dd-subm__empty { font-size: 12.5px; color: #9ca3af; padding: 6px 0; }
+.dd-subm__row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #eef0f4; border-radius: 8px; margin-bottom: 6px; font-size: 13px; }
+.dd-subm__row.is-pending { background: #fffbeb; border-color: #fde68a; }
+.dd-subm__icon { width: 16px; text-align: center; font-weight: 700; color: #9ca3af; }
+.dd-subm__icon.is-done { color: #059669; }
+.dd-subm__row.is-pending .dd-subm__icon { color: #d97706; }
+.dd-subm__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #111827; }
+.dd-subm__when { font-size: 12px; color: #6b7280; white-space: nowrap; }
+.dd-subm__row.is-pending .dd-subm__when { color: #b45309; font-weight: 600; }
+.dd-subm__btn { font-size: 12px; font-weight: 600; padding: 3px 12px; border-radius: 6px; border: 1px solid #c7d2fe; background: #eef2ff; color: #4338ca; cursor: pointer; text-decoration: none; }
+.dd-subm__btn:disabled { opacity: .45; cursor: default; }
+.dd-subm__muted { font-size: 11.5px; color: #9ca3af; }
+
+/* Below the shared form viewer (z-index 1000) so "View" opens on top of the Submissions dialog. */
+.modal-overlay.dd-subm-overlay { z-index: 990 !important; }
+
+/* VideoAsk viewer (2026-12-03) — above the Submissions dialog (990) */
+.modal-overlay.dd-va-overlay { z-index: 995 !important; }
+.dd-va { width: min(860px, 96vw); max-height: 92vh; overflow: auto; }
+.dd-va .modal-header { padding: 12px 16px; align-items: flex-start; }
+.dd-va__body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 16px 16px; }
+@media (max-width: 640px) { .dd-va__body { grid-template-columns: 1fr; } }
+.dd-va__pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dd-va__label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #4b5563; }
+.dd-va__media { width: 100%; max-height: 62vh; object-fit: contain; background: #0f172a; border-radius: 10px; }
+img.dd-va__media { background: #f8fafc; border: 1px solid #e5e7eb; }
+.dd-va__empty { font-size: 13px; color: #6b7280; background: #f8fafc; border: 1px dashed #d8dee8; border-radius: 10px; padding: 18px; line-height: 1.5; }
+.dd-va__empty.is-warn { color: #92400e; background: #fffbeb; border-color: #fde68a; }
