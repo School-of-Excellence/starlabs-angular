@@ -11,6 +11,7 @@ import { DatePipe } from '@angular/common';
 import { environment } from '../environments/environment';
 import { getApps, initializeApp } from '@angular/fire/app';
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
+import { webVersion } from './LiveKit/ready-check/web-release';
 
 interface NotificationData {
   id?: string;
@@ -1583,7 +1584,8 @@ export class AuthguardService {
   }
 
   private async getAppVersion(): Promise<string> {
-    return "1.0.0";
+    // Real STARLABS web version, e.g. "1.0.145" (plan 2026-12-02-participant-web-release); was a fixed "1.0.0".
+    return webVersion();
   }
 
   private async deactivateExistingTokensForDevice(deviceData: any, currentUid: string) {
