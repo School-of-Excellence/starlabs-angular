@@ -26,3 +26,13 @@ Build green. e2e before push: 17 new `qp-*` hooks (queue suite), none removed, n
 ## Revert guide (per screen)
 - Before commit: `git restore --staged --worktree "src/app/queue system/queue-planning/"`.
 - After commit: `git revert <sha>`. The three files revert together; nothing else depends on them.
+
+## CI follow-up (2026-12-03, run 47046244489 on 38c8f9d6)
+
+| Failure | Why | Fix |
+|---|---|---|
+| unit QPL-05 ×2 (window overlap, all filters together) | The rework hides slots that have already ended unless `includePastSlots` is on. The spec's fixture slots sit on fixed 2026-11-10 dates, which are now in the past. | QPL-05 `beforeEach` turns `includePastSlots` on. A new case pins the past-slot rule with dates in 2020 and 2099, so it never ages. |
+| hub queue `slot-deletion` QSD-01..07 | `.date-entry` is now `.slot-card`, the bin is `mat-icon.slot-card__icon--delete`, and the date label is `d MMM y` (no zero padding). | Hub spec locators only. The delete rule is unchanged (same `isSlotBooked` guard). |
+| hub atc `ei-ai` EIA-04 | No ATC code changed. It passes 4/4 on the local emulator lane. | None (flaky). The CI job was re-run. |
+
+**Revert:** spec-only; `git revert` the commit. No screen code changed.
