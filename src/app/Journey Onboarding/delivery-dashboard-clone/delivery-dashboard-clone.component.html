@@ -1050,7 +1050,7 @@
 
             <!-- Flow Stats Cards -->
             <!-- Total Eligible -->
-            <div class="d-flex board" *ngIf="selectedProductLabel && !stagesLoading">
+            <div class="d-flex board" *ngIf="selectedProductLabel && !stagesLoading" (wheel)="onBoardWheel($event)">
               <div id="loading" *ngIf="participantLoading">
                 <div class="spinner"></div>
               </div>
@@ -1113,10 +1113,10 @@
 
                       <ng-container *ngIf="getStageTab(col) !== 'waiting'">
                         <ng-container *ngIf="col.toLowerCase().trim() === 'onboarding'; else regularScheduledTpl">
-                          <div class="card" *ngFor="let card of getScheduledOnboardingCards(); trackBy: trackByCard">
+                          <div class="card is-clickable" data-testid="ddc-stage-card-onboarding" *ngFor="let card of getScheduledOnboardingCards(); trackBy: trackByCard" (click)="openSubmissions(card)">
                             <div class="card-top">
                               <div class="card-info">
-                                <div class="card-name">{{ mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid) }}</div>
+                                <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid)) }}</span><div class="card-name">{{ mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid) }}</div>
                               </div>
                             </div>
                             <span class="card-status s-scheduled">SCHEDULED</span>
@@ -1135,10 +1135,10 @@
                           </div>
                         </ng-container>
                         <ng-template #regularScheduledTpl>
-                          <div class="card" *ngFor="let app of getStageScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard">
+                          <div class="card is-clickable" data-testid="ddc-stage-card-scheduled" *ngFor="let app of getStageScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="openSubmissions(app)">
                             <div class="card-top">
                               <div class="card-info">
-                                <div class="card-name">{{ mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app) }}</div>
+                                <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app)) }}</span><div class="card-name">{{ mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app) }}</div>
                               </div>
                             </div>
                             <span class="card-status s-scheduled">SCHEDULED</span>
@@ -1166,7 +1166,7 @@
                           </div>
                           <div class="card card--overdue" *ngFor="let c of groups.overdue; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <div class="detail-row">
@@ -1195,7 +1195,7 @@
                           </div>
                           <div class="card" *ngFor="let c of groups.upcoming; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <div class="detail-row">
@@ -1220,7 +1220,7 @@
                           </div>
                           <div class="card" *ngFor="let c of groups.noDate; trackBy: trackByCard">
                             <div class="card-top">
-                              <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
+                              <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                             </div>
                             <span class="card-status s-waiting">WAITING</span>
                             <button data-testid="ddc-btn-098" class="dd-initiate-btn" (click)="openBookAppointmentForCard(c, col)">
@@ -1235,12 +1235,13 @@
                       </ng-container>
 
                       <ng-container *ngIf="getStageTab(col) !== 'scheduled' && col.toLowerCase().trim() !== 'onboarding'">
-                        <div class="card" *ngFor="let c of getNotScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard">
+                        <div class="card is-clickable" data-testid="ddc-stage-card-waiting" *ngFor="let c of getNotScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="openSubmissions(c)">
                           <div class="card-top">
-                            <div class="card-info"><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
+                            <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                           </div>
                           <span class="card-status s-waiting">WAITING</span>
-                          <div class="detail-row">
+                          <!-- Hidden when there's no date to show (e.g. reached Diagnostics via the Pre VideoAsks — no form / appointment date) -->
+                          <div class="detail-row" *ngIf="showActiveStage(c) || showDelayDate(c)">
                             <span class="d-flex flex-column">
                               <span>
                                 <span class="detail-label">{{ showActiveStage(c) }}</span>
@@ -1267,17 +1268,27 @@
                       </div>
                     </ng-container>
                     <ng-template #legacyBody>
-                      <div class="card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard">
+                      <div class="card is-clickable" data-testid="ddc-stage-card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard" (click)="openSubmissions(c)">
                           <div class="card-top">
                               <div class="card-info">
-                                  <div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
+                                  <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
                               </div>
                           </div>
                           <div class="product-tag">
                               <span class="status-tag" [ngClass]="c.status?.toLowerCase() || 'na'">{{ c.status || 'Initiated' }}</span>
                               <span class="status-tag bonus" *ngIf="isBonusPackage(c)">Bonus</span>
                           </div>
-                          <div class="detail-row" *ngIf="!c.status || c.status?.toLowerCase() === 'initiated'">
+                          <!-- CTD Pre / Post Video Ask: each VideoAsk with a tick when answered + its delivery status (2026-12-01) -->
+                          <div class="va-steps" *ngIf="ctdVideoAskKind(col) as kind">
+                              <div class="va-steps__head">VideoAsks <b>{{ ctdVideoAskDoneCount(c, kind) }} / {{ ctdVideoAskMeta[kind].length }}</b>&nbsp;answered<span class="va-steps__warn" *ngIf="ctdVideoAskPendingCount(c, kind) as n"> · {{ n }} not uploaded</span></div>
+                              <div class="va-step" *ngFor="let r of ctdVideoAskRows(c, kind)" [class.is-done]="r.done" [class.is-pending]="r.pending"
+                                  [matTooltip]="r.pending ? 'Recorded in the app and marked completed, but the video never finished uploading — no answer reached StarLabs. It may still be on the participant\'s phone.' : ''">
+                                  <span class="va-step__mark">{{ r.done ? '✓' : r.pending ? '⚠' : '○' }}</span>
+                                  <span class="va-step__name">{{ r.title.replace('CTD ', '') }}</span>
+                                  <span class="va-step__status" [attr.data-status]="r.status">{{ r.status | titlecase }}</span>
+                              </div>
+                          </div>
+                          <div class="detail-row" *ngIf="(!c.status || c.status?.toLowerCase() === 'initiated') && c.tentativestart">
                               <span class="d-flex flex-column">
                                   <span>
                                       <span class="detail-label">Tentative Start: </span>
@@ -1999,6 +2010,72 @@
       </mat-tab>
     </mat-tab-group>
   </div><!-- /.dd-app -->
+  <!-- VideoAsk viewer (2026-12-03): the question (image / video) next to the participant's recorded answer -->
+  <div data-testid="ddc-va-overlay" class="modal-overlay dd-va-overlay" *ngIf="videoAskView" (click)="closeVideoAskView()">
+    <div data-testid="ddc-va-dialog" class="modal-content dd-va" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="dd-subm__head">
+          <h3>{{ videoAskView.title }}</h3>
+          <div class="dd-subm__sub">{{ videoAskView.participant }}<ng-container *ngIf="videoAskView.when && !videoAskView.notUploaded"> · answered {{ formatWhen(videoAskView.when) }}</ng-container></div>
+        </div>
+        <button data-testid="ddc-va-close" class="modal-close" (click)="closeVideoAskView()">✕</button>
+      </div>
+      <div class="modal-body dd-va__body">
+        <div class="dd-va__pane">
+          <div class="dd-va__label">Question</div>
+          <ng-container [ngSwitch]="videoAskView.questionType">
+            <img *ngSwitchCase="'image'" class="dd-va__media" [src]="videoAskView.questionUrl" alt="VideoAsk question">
+            <video *ngSwitchCase="'video'" class="dd-va__media" [src]="videoAskView.questionUrl" controls preload="metadata" playsinline></video>
+            <div *ngSwitchDefault class="dd-va__empty">No question media on this VideoAsk.</div>
+          </ng-container>
+        </div>
+        <div class="dd-va__pane">
+          <div class="dd-va__label">Recorded answer</div>
+          <video *ngIf="videoAskView.url" class="dd-va__media" [src]="videoAskView.url" controls preload="metadata" playsinline></video>
+          <div *ngIf="!videoAskView.url && videoAskView.notUploaded" class="dd-va__empty is-warn">⚠ Recorded in the app and marked completed, but the video never finished uploading — nothing reached StarLabs. It may still be on the participant's phone.</div>
+          <div *ngIf="!videoAskView.url && videoAskView.processing" class="dd-va__empty">The answer is uploaded but still being converted for playback. Try again in a few minutes.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Participant submissions (2026-12-03): click a Stages card → the enrolment's forms and VideoAsks -->
+  <!-- Hidden (not closed) while a form is open in the shared viewer: that viewer lives inside the tab panel's z-index:1 layer, so nothing outside the panel can sit under it. -->
+  <div data-testid="ddc-subm-overlay" class="modal-overlay dd-subm-overlay" *ngIf="submissionsOpen && submissions && !formOverlay?.showOverlay" (click)="closeSubmissions()">
+    <div data-testid="ddc-subm-dialog" class="modal-content dd-subm" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div class="dd-subm__head">
+          <h3>{{ submissions.name }}</h3>
+          <div class="dd-subm__sub">{{ submissions.product }} · <span class="dd-subm__status">{{ submissions.status | titlecase }}</span></div>
+        </div>
+        <button data-testid="ddc-subm-close" class="modal-close" (click)="closeSubmissions()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="dd-subm__section">
+          <div class="dd-subm__title">Forms <span class="dd-subm__count">{{ submissions.forms.length }}</span></div>
+          <div class="dd-subm__empty" *ngIf="!submissions.forms.length">No forms submitted for this product.</div>
+          <div class="dd-subm__row" *ngFor="let f of submissions.forms">
+            <span class="dd-subm__icon" [class.is-done]="f.status === 'submitted'">{{ f.status === 'submitted' ? '✓' : '○' }}</span>
+            <span class="dd-subm__name">{{ f.formname || 'Form' }}</span>
+            <span class="dd-subm__when">{{ f.status === 'submitted' ? formatDateTime(f.date) : 'Not submitted' }}</span>
+            <button data-testid="ddc-subm-form-view" class="dd-subm__btn" type="button" [disabled]="f.status !== 'submitted'" (click)="viewSubmissionForm(f)">View</button>
+          </div>
+        </div>
+        <div class="dd-subm__section">
+          <div class="dd-subm__title">VideoAsks <span class="dd-subm__count">{{ submissions.videos.length }}</span></div>
+          <div class="dd-subm__empty" *ngIf="submissionsLoading">Loading VideoAsks…</div>
+          <div class="dd-subm__empty" *ngIf="!submissionsLoading && !submissions.videos.length">No VideoAsks for this product.</div>
+          <div class="dd-subm__row" *ngFor="let v of submissions.videos" [class.is-pending]="v.notUploaded">
+            <span class="dd-subm__icon" [class.is-done]="!v.notUploaded">{{ v.notUploaded ? '⚠' : '✓' }}</span>
+            <span class="dd-subm__name">{{ v.title }}</span>
+            <span class="dd-subm__when">{{ v.notUploaded ? 'Recorded, not uploaded' : (v.when ? formatWhen(v.when) : '—') }}</span>
+            <button data-testid="ddc-subm-video-open" class="dd-subm__btn" type="button" (click)="openVideoAskView(v)">Open</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- "Why not here?" (operator 2026-11-19): name → per product, In / Not in each section + the blocking rule. -->
   <div data-testid="ddc-why-overlay" class="modal-overlay" *ngIf="whyOpen" (click)="closeWhyDialog()">
     <div data-testid="ddc-why-dialog" class="modal-content dd-why" (click)="$event.stopPropagation()">

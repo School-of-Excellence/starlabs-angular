@@ -1,4 +1,4 @@
-import { Component, inject, ViewChild } from '@angular/core';
+import { Component, HostListener, inject, ViewChild } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
@@ -69,7 +69,7 @@ export class ParticipantVideoaskComponent {
   @ViewChild(MatSort, { static: true }) sort: MatSort;
   @ViewChild('table', { static: true }) table: MatTable<any>;
 
-  displayedColumns: string[] = ['profileid', 'videoaskid', 'event', 'fileurl', 'uploaded', 'addtohighlights', 'tag']
+  displayedColumns: string[] = ['profileid', 'videoaskid', 'event', 'questiontext', 'fileurl', 'uploaded', 'addtohighlights', 'tag']
   dataSource = new MatTableDataSource()
 
   /** Signed-URL migration (M-5): play only the Publitio 480p file, never fileurl. */
@@ -91,6 +91,8 @@ export class ParticipantVideoaskComponent {
   // videoask templates
   templateList = []
   templateMap = {}
+  /** arenavideoask docid -> the template doc, for the Video Ask Question column. */
+  templateDoc = {}
   filteredTemplateList = []
 
   // events, one normalised list per dimension
@@ -254,7 +256,10 @@ export class ParticipantVideoaskComponent {
     this.filteredWorkshopList = this.workshopList
     this.filteredProductList = this.productList
 
-    templates.docs.forEach(d => this.templateMap[d.id] = d.data()['title'])
+    templates.docs.forEach(d => {
+      this.templateMap[d.id] = d.data()['title']
+      this.templateDoc[d.id] = d.data()
+    })
     this.templateList = templates.docs
       .map(d => ({ docid: d.id, title: d.data()['title'] || d.id }))
       .sort((a, b) => a.title.localeCompare(b.title))
@@ -513,6 +518,30 @@ export class ParticipantVideoaskComponent {
   /** Videos are placeholders until clicked, so a page never opens N streams. */
   playVideo(row: any) {
     this.playing.add(row['docid'])
+  }
+
+  /** The video ask question (image or video) this row answered, from its arenavideoask template. */
+  question(row: any): { type: string, url: string } | null {
+    const template = this.templateDoc[row['videoaskid']]
+    if (!template?.['questionurl']) return null
+    return { type: template['questiontype'], url: template['questionurl'] }
+  }
+
+  /** Question videos are placeholders until clicked too, keyed apart from the answer video. */
+  isQuestionPlaying(docid: string): boolean {
+    return this.playing.has('q:' + docid)
+  }
+
+  playQuestion(row: any) {
+    this.playing.add('q:' + row['docid'])
+  }
+
+  /** Question image opened large so its text can be read; null when closed. */
+  expandedQuestion: string | null = null
+
+  @HostListener('document:keydown.escape')
+  closeQuestion() {
+    this.expandedQuestion = null
   }
 
   // ---------------------------------------------------------- conversion retry

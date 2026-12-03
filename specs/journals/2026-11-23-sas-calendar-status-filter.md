@@ -265,6 +265,57 @@ them. Re-adding availability does not repair them — a new window gets a new do
 re-reserve those slots against the new window. Other counts: future reserved & ok 76, future booked 9, past
 booked 40, past reserved-never-booked 325.
 
+## 2026-11-30 — Daphne Pearl's 3 pm Journey Coaching slot could not be rebooked
+
+Appointment `6sw0fc3QBYUKjH4Dmtda`: Journey Coaching (30 min), Daphne Pearl, Mon 30 Nov 15:00–15:30 IST, booked for
+Aparna Raghunandan by Rene Eapen on 26 Nov. **Cancelled by Rene Eapen** on Sat 28 Nov 12:45:44 IST from the Journey
+Onboarding schedule dialog: that dialog's cancel writes a general note on `participant metadata/{participant}` with
+`updatedby`, and the only note is Rene's, 2 ms after `cancelledon` ("Call with Daphne on 30th Monday @ 3 pm"). No
+reason stored; no rebooking.
+
+Why it couldn't be booked: `availability/JYysJpzvzaWVc2qoWfPO` (15:00–16:00, slots 15:00 and 15:30) was last written
+at booking time — the cancel never freed slot 0, which stayed `booked: true, available: false`. `cancelAppointment`
+(authguard) marks the appointment cancelled first, then frees the slot in a separate, un-awaited step whose errors are
+only logged to the console, so any failure there leaves a cancelled session holding its slot. Production rules allow
+the write (any signed-in user), and the deployed code is the same as this branch, so the exact failure on 28 Nov
+can't be recovered.
+
+**Production fix (operator asked, 2026-11-30 13:10 IST):** one guarded PATCH on that doc — only field
+`2XDbWUnCkw8XGCD3vTdu`, slot 0 set `booked: false, available: true`, with `currentDocument.updateTime` as
+precondition; checked first that no live appointment holds the slot and the slot is still in the future. Diff vs
+backup: only slot 0's two flags changed. Backup JSON in the session scratchpad
+(`backup-availability-JYysJpzvzaWVc2qoWfPO.json`).
+
+Scan of all 152 sessions cancelled since 1 Nov (read-only): slot still booked for 87 — 15 legitimately rebooked by
+someone else, 59 specialist-marked after the session (no-show / "Cancelled By …", past, by design not freed), and
+**13 cancelled with no reason whose slot was never freed**; Daphne's was the only one still in the future.
+Fix to plan: free the slot in the same write as the cancel (batch/transaction) and surface errors instead of
+`console.log`.
+
+## 2026-11-30 — is the stuck-slot bug new? No.
+
+The web cancel's slot-freeing was rewritten for group appointments (Mahalakshmi `878e0671`, 5 Nov; pulled into
+charan-release as `ec93617f`, 6 Nov; live with PR #392 at 6 Nov 17:15 IST): it now awaits the cancelled write and an
+appointment-type read before freeing. Production scan (read-only) of cancellations with no specialist reason since
+June, slot state now — freed / still booked with no live booking (STUCK) / rebooked by someone else / availability
+deleted:
+
+| Cancelled | freed | STUCK | rebooked | deleted | stuck rate (of freed+stuck) |
+|---|---|---|---|---|---|
+| Jun 2026 | 32 | 10 | 3 | 21 | 24% |
+| Jul | 26 | 5 | 2 | 14 | 16% |
+| Aug | 21 | 3 | 2 | 16 | 13% |
+| Sep | 57 | 10 | 8 | 11 | 15% |
+| Oct | 37 | 4 | 3 | 7 | 10% |
+| Nov, before 6 Nov 17:15 | 11 | 0 | 0 | 1 | 0% |
+| Nov, after 6 Nov 17:15 | 49 | 11 | 14 | 11 | 18% |
+
+So roughly one in six cancellations has left its slot booked since at least June; the 6 Nov change did not start it
+(its rate sits inside the earlier range). The common cause across versions: both cancel paths free the slot as a
+separate step after marking the appointment cancelled, without a transaction, and swallow its errors (web:
+`console.log`; Cloud Function `requestApptCancel`: `.catch(console.log)`). Fix: mark cancelled and free the slot in
+one transaction (or have one server trigger on `cancelled` do the freeing), and surface failures.
+
 ## Pending
 
 - **e2e before push**: `hook-diff.py … appointments` flags 12 new hooks (`sas-home-calf*`,

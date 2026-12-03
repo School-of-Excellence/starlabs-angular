@@ -314,7 +314,6 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
   private newActivityGroup(): FormGroup {
     return this.fb.group({
       challengeid: [this.generateId()],
-      zoomattend: [[]],
       name: [''],
       description: [''],
       type: [''],
@@ -458,7 +457,6 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
       const curriculumGroup = this.fb.group({
         type: [challenge.type || ''],
         challengeid: [challenge['challengeid'] || this.generateId()],
-        zoomattend: [challenge['zoomattend'] || []],
         zoomlink: [challenge.zoomlink || ''],
         completedzoomurl: [challenge.completedzoomurl || ''],
         zoomvideoref: [challenge.zoomvideoref || null],
@@ -489,7 +487,6 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
         subChallengeArray.push(this.fb.group({
           name: [c.name || ''],
           challengeid: [c['challengeid'] || this.generateId()],
-          zoomattend: [c['zoomattend']],
           description: [c.description || ''],
           type: [c.type || ''],
           contentref: [c.contentref || ''],

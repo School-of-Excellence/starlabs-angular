@@ -1,6 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
+import { CallTabService } from '../../LiveKit/ready-check/call-tab.service';
+import { UpdateGateService } from '../../LiveKit/ready-check/update-gate.service';
 import { AuthguardService } from '../../authguard.service';
-import { collection, collectionData, doc, Firestore, getDocs, query, where, getDoc, serverTimestamp, setDoc, updateDoc } from '@angular/fire/firestore';
+import { collection, collectionData, doc, Firestore, getDocs, query, where, getDoc, serverTimestamp, setDoc, updateDoc, deleteField } from '@angular/fire/firestore';
 import { interval, Subject, Subscription, takeUntil } from 'rxjs';
 import { MatButtonModule } from "@angular/material/button";
 import { CommonModule } from '@angular/common';
@@ -16,6 +18,9 @@ import { MatDialog } from '@angular/material/dialog';
   styleUrl: './list-openvidu-room.component.css'
 })
 export class ListOpenviduRoomComponent {
+  // Join opens the call in a new tab Safari won't block (plan 2026-11-27-join-ready-check, Phase 1).
+  private callTab = inject(CallTabService);
+  private updateGate = inject(UpdateGateService);
 
   Array = Array
 
@@ -100,12 +105,14 @@ export class ListOpenviduRoomComponent {
     }
   }
 
-  joinRoom_Queue(assignment){
+  async joinRoom_Queue(assignment){
     console.log(assignment)
     if(this.openViduStudio.includes(assignment["studioid"])){
       console.log("OpenVidu")
-      var hostname = window.location.origin
-      window.open(`${hostname}/joinroom/${assignment["docid"]}`, '_blank')
+      // Tab opened inside the click, then the update check (plan 2026-12-01-call-update-gate), then the call.
+      const callWin = this.callTab.open()
+      if (!(await this.updateGate.allowJoin(callWin))) return
+      this.callTab.go(callWin, assignment["docid"])
     }
     else{
       console.log("Zoom")
@@ -120,10 +127,14 @@ export class ListOpenviduRoomComponent {
     console.log(appointment)
 
     if(appointment["platform"] == "openvidu"){
+      // Open the new tab NOW, inside the click (before any await) — see CallTabService.
+      const callWin = this.callTab.open()
+      if (!(await this.updateGate.allowJoin(callWin))) return // newer STARLABS version → update popup, no call (plan 2026-12-01-call-update-gate)
       var loading = this.dialog.open(LoadingProgressComponent, {
         data: {msg: "Setting uP!..."},
         disableClose: true
       })
+      try{
 
       // Check Room Creation
       var roomDoc = doc(this.firestore, "openviduroom", appointment["docid"])
@@ -161,7 +172,7 @@ export class ListOpenviduRoomComponent {
         }
         else{
           if(!doc.data()["active"]){
-            await updateDoc(roomDoc, {active: true})
+            await updateDoc(roomDoc, {active: true, waiting: deleteField(), admitted: deleteField(), denied: deleteField()}) // reopened: fresh waiting room (plan 2026-11-27-openvidu-call-resilience)
           }
         }
       })
@@ -171,9 +182,15 @@ export class ListOpenviduRoomComponent {
 
       loading.close()
 
-      // Same tab (2026-11-24): a new tab opened after the awaits above is no longer a click,
-      // so Safari blocked it as a pop-up. Browser Back returns to the studio.
-      this.router.navigate(['/joinroom', appointment["docid"]]);
+      // New tab again (2026-11-27, replaces the 2026-11-24 same-tab change): the tab was opened
+      // inside the click above, so Safari allows it; this only points it at the call.
+      this.callTab.go(callWin, appointment["docid"])
+      } catch(err){
+        loading.close()
+        this.callTab.abort(callWin)
+        console.log(err)
+        alert("Could not set up the meeting room. Please try again.")
+      }
     }
     else{
       console.log("Zoom")
