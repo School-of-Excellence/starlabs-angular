@@ -24,7 +24,8 @@
          If the platform can't be detected, both are shown. -->
     <div class="store-buttons mobile-only">
 
-      <a *ngIf="platform !== 'ios'" class="store-btn android" [class.primary]="platform === 'android'" [href]="androidStoreUrl">
+      <a *ngIf="platform !== 'ios'" class="store-btn android" [class.primary]="platform === 'android'" [href]="androidStoreUrl"
+        data-testid="xr-store-android">
         <span class="material-icons" aria-hidden="true">android</span>
         <span class="store-text">
           <small>Get it on</small>
@@ -32,7 +33,8 @@
         </span>
       </a>
 
-      <a *ngIf="platform !== 'android'" class="store-btn ios" [class.primary]="platform === 'ios'" [href]="iosStoreUrl">
+      <a *ngIf="platform !== 'android'" class="store-btn ios" [class.primary]="platform === 'ios'" [href]="iosStoreUrl"
+        data-testid="xr-store-ios">
         <span class="material-icons" aria-hidden="true">phone_iphone</span>
         <span class="store-text">
           <small>Download on the</small>
@@ -45,12 +47,12 @@
     <!-- QR Section (larger screens only). Each QR is also a link to its store. -->
     <div class="qr-container desktop-only">
 
-      <a class="qr-box" [href]="androidStoreUrl" target="_blank" rel="noopener">
+      <a class="qr-box" [href]="androidStoreUrl" target="_blank" rel="noopener" data-testid="xr-qr-android">
         <img [src]="androidQrSrc" alt="QR code for the Android app on Google Play" />
         <p>Download for Android</p>
       </a>
 
-      <a class="qr-box" [href]="iosStoreUrl" target="_blank" rel="noopener">
+      <a class="qr-box" [href]="iosStoreUrl" target="_blank" rel="noopener" data-testid="xr-qr-ios">
         <img [src]="iosQrSrc" alt="QR code for the iOS app on the App Store" />
         <p>Download for iOS</p>
       </a>
