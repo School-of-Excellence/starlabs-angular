@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, ViewChild, TemplateRef, OnInit, OnDestroy, runInInjectionContext, Injector, NgZone } from '@angular/core'; // getFireStore
+import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule, DatePipe } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -6159,13 +6160,57 @@ export class DeliveryDashboardCloneComponent {
             panelClass: 'custom-dialog-container'
         });
 
-        dialogRef.afterClosed().toPromise().then(generalnotes => {
-            if (![null, undefined, ''].includes(generalnotes)) {
-                element['generalnotes'] = element['generalnotes'] || []
-                element['generalnotes'].push(generalnotes)
-                this.guard.openSnackBar("Note Added Temporarily", "OK");
-            }
+        dialogRef.afterClosed().toPromise().then(async generalnotes => {
+            if ([null, undefined, ''].includes(generalnotes)) return;
+            await this.saveParticipantNote(element, generalnotes);
         })
+    }
+
+    // ===== Participant notes (operator 2026-12-03: Stuck notes vanished on reopen) =====
+    // The dialog result used to be pushed onto the in-memory row only ("Note Added Temporarily") and every rebuild
+    // started rows with generalnotes: [], so notes never survived. They now live where the team's other dashboards
+    // already keep them — participant metadata.generalnotes (append-only, arrayUnion; cloud functions only merge into
+    // this doc) — and every Participants-tab row reads them back from there.
+
+    /** The participant's saved notes (participant metadata.generalnotes), oldest first. */
+    private participantNotes(profileId: string): any[] {
+        const notes = this.mapMetaData?.[profileId]?.['generalnotes'];
+        return Array.isArray(notes) ? [...notes] : [];
+    }
+
+    private async saveParticipantNote(element: any, note: any): Promise<void> {
+        const profileId = element?.profileid || element?.clientid;
+        if (!profileId) {
+            this.guard.openSnackBar("Couldn't save the note: participant not found", 'OK');
+            return;
+        }
+        const entry = {
+            ...note,
+            source: 'Delivery Dashboard',
+            // Tab-specific rows carry no status (only the All tab adds one) — derive it from the row's own fields.
+            section: element?.status || element?.bottleneck
+                || (element?.issuetype ? 'Stuck' : element?.initiatedtime ? 'Initiated – Not Consuming' : ''),
+            product: element?.product || '',
+        };
+        try {
+            await runInInjectionContext(this.injector, () => updateDoc(
+                doc(this.firestore, 'participant metadata', profileId),
+                { generalnotes: arrayUnion(entry) }));
+            const meta = this.mapMetaData[profileId] || (this.mapMetaData[profileId] = {});
+            meta['generalnotes'] = [...(Array.isArray(meta['generalnotes']) ? meta['generalnotes'] : []), entry];
+            // Every row of this participant (any tab) shows it straight away.
+            for (const key of Object.keys(this.originalData || {})) {
+                for (const row of (this.originalData[key]?.data || [])) {
+                    if (row?.profileid === profileId) row['generalnotes'] = [...meta['generalnotes']];
+                }
+            }
+            element['generalnotes'] = [...meta['generalnotes']];
+            this.guard.openSnackBar('Note saved', 'OK');
+            this.cdr.detectChanges();
+        } catch (err) {
+            console.error('Saving participant note failed:', err);
+            this.guard.openSnackBar("Couldn't save the note — please try again", 'OK');
+        }
     }
 
     hidePopupWithDelay() {
@@ -8090,6 +8135,7 @@ export class DeliveryDashboardCloneComponent {
                     financialdata,
                     lastpaymentdate: lastPayment,
                     bottleneck: 'Awaiting for Initiation',
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8104,7 +8150,7 @@ export class DeliveryDashboardCloneComponent {
                     product: productName || 'N/A',
                     initiatedtime: initiated,
                     waitingperiod: daysSinceInitiated,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8140,7 +8186,7 @@ export class DeliveryDashboardCloneComponent {
                     stuckdaysbasis: 'status',
                     lastaction: status,
                     escalationlevel: escalation,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     participantproductid: item?.docid || null,
                     recentappointmentdate: null,
                     actualstuckdays: null,
@@ -8173,6 +8219,7 @@ export class DeliveryDashboardCloneComponent {
             financialdata: 'Cleared',
             lastpaymentdate: meta['lastpaymentdate'] || null,
             bottleneck: 'Ready for Initiation',
+            generalnotes: this.participantNotes(item.profileid),
             participantproductid: item.docid || null,
             subscriptionstart: item?.subscriptionstart || null,
             subscriptionend: item?.subscriptionend || null,
@@ -8500,6 +8547,117 @@ export class DeliveryDashboardCloneComponent {
 
     openParticipant(profileId: string) {
         this.router.navigate(['/profilesummary', profileId]);
+    }
+
+    // ===== Participant submissions (operator 2026-12-03): click a Stages card → that enrolment's forms + VideoAsks =====
+    submissionsOpen = false;
+    submissionsLoading = false;
+    submissions: {
+        name: string; product: string; status: string; enrolment: string;
+        forms: any[];
+        videos: { title: string; when: Date | null; url: string | null; notUploaded: boolean; processing: boolean;
+            questionType: string; questionUrl: string | null; videoaskId: string }[];
+    } | null = null;
+    /** arenavideoask template per id (title, questiontype, questionurl) — cached for the session. */
+    private vaTemplateCache = new Map<string, any>();
+    /** The VideoAsk open in the viewer (question next to the recorded answer). */
+    videoAskView: any = null;
+
+    async openSubmissions(card: any): Promise<void> {
+        // Cards in form / appointment columns carry the merged item's docid; the enrolment is kept separately.
+        const enrolment: string = card?.enrolmentid || card?.participantproductid || card?.docid;
+        if (!enrolment) return;
+        const rec = (this.allMatchedProductsRaw || []).find((r: any) => r?.docid === enrolment)
+            || (this.everyProductRecordRaw || []).find((r: any) => r?.docid === enrolment);
+        const profileId = card?.profileid || card?.clientid || rec?.profileid || this.getStageModalProfileId(card);
+        const productId = rec?.productref?.id;
+        const ms = (v: any) => this.toDateOrNull(v)?.getTime() ?? 0;
+        const forms = (this.loadedForms || [])
+            .filter((f: any) => f?.participantproductid === enrolment)
+            .map((f: any) => ({ ...f, profileid: f?.profileid || profileId }))
+            .sort((a: any, b: any) => ms(a?.date) - ms(b?.date));
+        this.submissions = {
+            name: this.mapMetaData?.[profileId]?.['name'] || profileId || 'Participant',
+            product: (productId && (this.mapProductName?.[productId] || this.mapProduct?.[productId])) || this.selectedProductLabel,
+            status: (rec?.status || 'no status').toString(),
+            enrolment,
+            forms,
+            videos: [],
+        };
+        this.submissionsOpen = true;
+        this.submissionsLoading = true;
+        this.cdr.detectChanges();
+        try {
+            const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                collection(this.firestore, 'participantvideoask'),
+                where('participantproductid', '==', enrolment))));
+            const rows: any[] = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+            // Title per VideoAsk: known CTD titles first, else the arenavideoask doc. A placeholder (recorded in the
+            // app, never uploaded) has no videoaskid — find its VideoAsk through the deliverable it points at.
+            const templateOf = async (id: string) => {
+                if (!this.vaTemplateCache.has(id)) {
+                    const v = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'arenavideoask', id)));
+                    this.vaTemplateCache.set(id, (v.data() as any) || {});
+                }
+                return this.vaTemplateCache.get(id);
+            };
+            const videos = await Promise.all(rows.map(async r => {
+                let vaId: string = r['videoaskid'] || '';
+                if (!vaId && r['deliverableid']) {
+                    const dl = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'deliverables', r['deliverableid'])));
+                    const path = ((dl.data() as any)?.['deliveryref']?.path || '').toString();
+                    if (path.startsWith('arenavideoask/')) vaId = path.split('/')[1];
+                }
+                const url = r['videoaskid'] ? videoAskHlsUrl(r) : null;
+                const tpl = vaId ? await templateOf(vaId).catch(() => ({})) : {};
+                return {
+                    title: (tpl?.['title'] || 'VideoAsk').toString(),
+                    questionType: (tpl?.['questiontype'] || '').toString(),
+                    questionUrl: tpl?.['questionurl'] || null,
+                    videoaskId: vaId,
+                    when: this.toDateOrNull(r['uploaded']) || this.toDateOrNull(r['created']),
+                    url,
+                    notUploaded: !r['videoaskid'],
+                    processing: !!r['videoaskid'] && !url,
+                };
+            }));
+            if (this.submissions?.enrolment === enrolment) {
+                this.submissions.videos = videos.sort((a, b) => a.title.localeCompare(b.title));
+            }
+        } catch (err) {
+            console.error('Participant VideoAsks load failed:', err);
+        }
+        this.submissionsLoading = false;
+        this.cdr.detectChanges();
+    }
+
+    /** Opens a submitted form in the shared form viewer, which looks the name up in mapProfile (empty here). */
+    viewSubmissionForm(form: any): void {
+        this.formOverlay.mapProfile = { ...(this.mapProfile || {}), ...(this.mapprofile || {}) };
+        this.formOverlay.mapProfileNew = this.mapProfileNew;
+        this.formOverlay.mapQueue = this.mapQueue;
+        this.formOverlay.mapWorkshop = this.mapWorkshop;
+        this.formOverlay.mapWorkshopNew = this.mapWorkshopNew;
+        this.formOverlay.viewFormOverlay(form);
+    }
+
+    /** Same format as formatDateTime (used for the forms), for a plain Date. */
+    formatWhen(d: Date): string {
+        return this.formatDateTime({ toDate: () => d });
+    }
+
+    closeSubmissions(): void {
+        this.submissionsOpen = false;
+        this.submissions = null;
+        this.videoAskView = null;
+    }
+
+    openVideoAskView(v: any): void {
+        this.videoAskView = { ...v, participant: this.submissions?.name || '' };
+    }
+
+    closeVideoAskView(): void {
+        this.videoAskView = null;
     }
 
     openFormOverlay(row: any) {
