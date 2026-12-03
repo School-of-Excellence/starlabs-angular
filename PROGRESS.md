@@ -31,6 +31,10 @@
   - unit 41/41;
   - its hub branch `test/scope-enhancement-atc-map` (`e76c2c0`, SEM-01..11) still needs its push and PR.
 
+- **New (2026-12-03), uncommitted:** the HTML page section in the workshop editor (`detailpage.htmlpage` +
+  `detailpage.pagelink { link, showenrollbutton, showtop }`). It also stops the Enrollment save deleting those fields.
+  Journal `2026-12-03-workshop-config-html-page`. Hub `846bd52` (WHP-01..03) is local and not pushed.
+
 ## Last session changes (2026-12-01 → 02) — journal `2026-12-01-dashboard-enroll-and-table-filters`
 - **Enroll dialog rebuilt:**
   - a searchable list (name or email) with a New user tag, in the dashboard theme;
