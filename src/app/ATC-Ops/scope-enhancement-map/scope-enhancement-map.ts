@@ -255,10 +255,22 @@ export interface EpisodeRow {
   hasVideo: boolean;
   videoUrl: string | null;
   videoFileName: string | null;
+  /** Who set the saved link: 'auto' (queue → mapped event match) or 'manual' (operator). null = never set. */
+  videoSource: VideoSource | null;
+  /** The `participant videos` doc the saved link came from (null for a pasted link). */
+  videoPvid: string | null;
+  /** false when the saved link is not a downloadable Dropbox video file link. */
+  videoLinkOk: boolean;
   updatedAt: number | null;
   /** Videos on an event mapped to this row's queue; null until videos + mapping are loaded. */
   seVideoMatches: number | null;
+  /** Saved link vs the current match; null until videos + mapping are loaded. */
+  videoStatus: VideoStatus | null;
 }
+
+export type VideoSource = 'auto' | 'manual';
+/** ok = nothing to do · stale = an auto/empty row the next Apply would write · conflict = manual row whose match differs. */
+export type VideoStatus = 'ok' | 'stale' | 'conflict';
 
 export function formSummary(formIds: string[], formNames: string[]): string {
   const short = formIds.map((id) => FORM_SHORT_NAME[id]).filter(Boolean);
@@ -334,8 +346,12 @@ export function docToRow(id: string, d: any, resolved?: Map<string, string>): Ep
     hasVideo: typeof d.video_url === 'string' && d.video_url.length > 0,
     videoUrl: typeof d.video_url === 'string' && d.video_url ? d.video_url : null,
     videoFileName: typeof d.video_filename === 'string' && d.video_filename ? d.video_filename : null,
+    videoSource: readVideoSource(d),
+    videoPvid: typeof d.video_pvid === 'string' && d.video_pvid ? d.video_pvid : null,
+    videoLinkOk: d.video_linkok !== false,
     updatedAt: toMs(d.updatedat),
     seVideoMatches: null,
+    videoStatus: null,
   };
 }
 
@@ -375,10 +391,11 @@ export interface RowFilter {
   cls: string;                 // EpisodeClass or ''
   queue: string;               // queueId or ''
   transcript: '' | 'yes' | 'no';
-  video: '' | 'yes' | 'no';
-  sevideo: '' | 'yes' | 'no';  // SE video matched via the queue ↔ event map
+  video: VideoFilter;
 }
-export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '', sevideo: '' };
+/** Saved link: auto · manual · missing · out of date (stale or conflict with the current match). */
+export type VideoFilter = '' | 'auto' | 'manual' | 'missing' | 'outofdate';
+export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
   const term = f.search.trim().toLowerCase();
@@ -389,10 +406,10 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.queue && r.queueId !== f.queue) return false;
     if (f.transcript === 'yes' && !r.hasTranscript) return false;
     if (f.transcript === 'no' && r.hasTranscript) return false;
-    if (f.video === 'yes' && !r.hasVideo) return false;
-    if (f.video === 'no' && r.hasVideo) return false;
-    if (f.sevideo === 'yes' && !r.seVideoMatches) return false;
-    if (f.sevideo === 'no' && !!r.seVideoMatches) return false;
+    if (f.video === 'auto' && !(r.hasVideo && r.videoSource === 'auto')) return false;
+    if (f.video === 'manual' && !(r.hasVideo && r.videoSource === 'manual')) return false;
+    if (f.video === 'missing' && r.hasVideo) return false;
+    if (f.video === 'outofdate' && !(r.videoStatus === 'stale' || r.videoStatus === 'conflict')) return false;
     if (term && !r.participantName.toLowerCase().includes(term)) return false;
     return true;
   });
@@ -514,6 +531,7 @@ export function checkVideoLink(raw: string): VideoLinkCheck {
 export const TRANSCRIPT_FIELDS = [
   'transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat',
   'video_url', 'video_url_shared', 'video_filename',
+  'video_source', 'video_pvid', 'video_eventid', 'video_linkok', 'video_setat', 'video_setby',
 ] as const;
 
 /**
@@ -577,18 +595,24 @@ export interface Actor { uid: string | null; pid: string | null; name: string | 
  * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
  */
 export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean,
-                                 video: VideoLinkCheck | null = null, del: unknown = null): Record<string, unknown> {
+                                 video: VideoLinkCheck | null = null, del: unknown = null,
+                                 writeVideo = true): Record<string, unknown> {
   const t = (text ?? '').trim();
   const v = video?.ok ? video : null;
   // No transcript (a video-link-only save): the transcript fields are removed (`del` = deleteField()).
   const p: Record<string, unknown> = t
     ? { transcript_text: t, chars: t.length, transcriptsource: 'paste' }
     : { transcript_text: del, chars: del, transcriptsource: del };
-  Object.assign(p, {
-    updatedby: actor, updatedat: now,
-    // always written (null = no link) so clearing the input removes a previously saved link
-    video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
-  });
+  p['updatedby'] = actor;
+  p['updatedat'] = now;
+  // writeVideo=false: the link was not touched in the dialog, so the saved (maybe auto) link stays as it is.
+  // Otherwise always written (null = no link) so clearing the input removes a saved link — a MANUAL change.
+  if (writeVideo) {
+    Object.assign(p, {
+      video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
+      video_source: 'manual', video_pvid: null, video_eventid: null, video_linkok: true, video_setat: now, video_setby: actor,
+    });
+  }
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
 }
@@ -598,8 +622,6 @@ export function transcriptFields(text: string, actor: Actor, now: unknown, isFir
 /** The mapping screen's collection: one doc per video, `delete: true` = soft-deleted. */
 export const PARTICIPANT_VIDEOS = 'participant videos';
 
-/** Where a video's recorded date falls against the episode's first prescription (IST days). */
-export type VideoTiming = 'before' | 'after' | 'nodate';
 
 export interface ParticipantVideo {
   id: string;
@@ -630,11 +652,6 @@ export function groupVideosByProfile(videos: ParticipantVideo[]): Map<string, Pa
   return m;
 }
 
-/** Same IST day as the first prescription counts as before. */
-export function videoTiming(recordedDate: number | null, rxStart: number): VideoTiming {
-  if (recordedDate === null) return 'nodate';
-  return isoDay(recordedDate) <= isoDay(rxStart) ? 'before' : 'after';
-}
 
 /** Unique non-empty event ids across the videos (for one name lookup). */
 export function videoEventIds(videos: ParticipantVideo[]): string[] {
@@ -719,11 +736,71 @@ export function existingLinkKeys(queues: QueueWindow[], events: SeEvent[]): Set<
 
 export interface SeVideoMatch { best: ParticipantVideo | null; count: number; }
 
-/** The participant's videos on one of the queue's mapped events; best = nearest to the first Rx (undated last). */
-export function matchSeVideos(videos: ParticipantVideo[], eventIds: string[] | undefined, rxStart: number): SeVideoMatch {
+/**
+ * The participant's videos on one of the queue's mapped events. No prescription-date check (operator,
+ * 2026-12-04): best = the most recently recorded; undated last; ties → doc id, so the pick is stable.
+ */
+export function matchSeVideos(videos: ParticipantVideo[], eventIds: string[] | undefined): SeVideoMatch {
   const set = new Set(eventIds ?? []);
   const hits = videos.filter((v) => v.eventId && set.has(v.eventId));
-  const dist = (v: ParticipantVideo) => (v.recordedDate === null ? Infinity : Math.abs(v.recordedDate - rxStart));
-  const best = hits.length ? [...hits].sort((a, b) => dist(a) - dist(b))[0] : null;
+  const best = hits.length
+    ? [...hits].sort((a, b) => (b.recordedDate ?? -Infinity) - (a.recordedDate ?? -Infinity) || a.id.localeCompare(b.id))[0]
+    : null;
   return { best, count: hits.length };
+}
+
+// ── saved SE video link (on the episode doc) ─────────────────────────────────────────────
+
+/** A link saved before video_source existed was pasted by hand → manual. */
+export function readVideoSource(d: any): VideoSource | null {
+  if (d?.video_source === 'auto' || d?.video_source === 'manual') return d.video_source;
+  return typeof d?.video_url === 'string' && d.video_url ? 'manual' : null;
+}
+
+/**
+ * Episode-doc fields that save `v` (or no link when null) as the SE video. A Dropbox video file link is
+ * stored like a pasted one (direct-download URL + share link + file name); any other link is stored as is
+ * with video_linkok=false so the cell can flag it. `source: null` clears everything (auto → nothing).
+ */
+export function videoLinkFields(v: ParticipantVideo | null, source: VideoSource | null, actor: Actor, now: unknown): Record<string, unknown> {
+  const c = v?.url ? checkVideoLink(v.url) : null;
+  return {
+    video_url: v?.url ? (c?.ok ? c.directUrl : v.url) : null,
+    video_url_shared: v?.url ? v.url : null,
+    video_filename: v?.url ? (c?.ok ? c.fileName : (v.title || null)) : null,
+    video_linkok: v?.url ? !!c?.ok : null,
+    video_source: source,
+    video_pvid: v?.id ?? null,
+    video_eventid: v?.eventId ?? null,
+    video_setat: now,
+    video_setby: actor,
+    updatedat: now,
+    updatedby: actor,
+  };
+}
+
+/** Compare the saved link with the current best match. */
+export function videoStatus(r: Pick<EpisodeRow, 'videoSource' | 'videoPvid'>, best: ParticipantVideo | null): VideoStatus {
+  if (r.videoSource === 'manual') return best && best.id !== r.videoPvid ? 'conflict' : 'ok';
+  if (r.videoSource === 'auto') return (best?.id ?? null) === r.videoPvid ? 'ok' : 'stale';
+  return best ? 'stale' : 'ok';
+}
+
+export interface VideoSyncItem { key: string; video: ParticipantVideo | null; }
+export interface VideoSyncPlan {
+  /** auto / empty rows: write the new match (video null = clear an auto link). */
+  writes: VideoSyncItem[];
+  /** manual rows whose match differs — overwritten only when the operator approves. */
+  conflicts: VideoSyncItem[];
+}
+
+export function planVideoSync(rows: EpisodeRow[], best: (r: EpisodeRow) => ParticipantVideo | null): VideoSyncPlan {
+  const plan: VideoSyncPlan = { writes: [], conflicts: [] };
+  rows.forEach((r) => {
+    const b = best(r);
+    const s = videoStatus(r, b);
+    if (s === 'stale') plan.writes.push({ key: r.key, video: b });
+    if (s === 'conflict') plan.conflicts.push({ key: r.key, video: b });
+  });
+  return plan;
 }

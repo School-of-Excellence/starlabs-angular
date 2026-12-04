@@ -50,3 +50,18 @@ sometimes dated at or just after a queue's end.
 
 ## Verification
 Unit spec for every pure function; `ng build`; operator run on real data; e2e in hub `atc` suite before push.
+
+## Revision 2026-12-04 (operator-approved): save the matched link on the episode
+
+- **Auto:** when the row's queue has mapped events and the participant has a video on one of them, save that link on
+  `atc_se_transcript/{episode}`: `video_url` / `video_url_shared` / `video_filename` (as a paste would), plus
+  `video_source` ('auto' | 'manual'), `video_pvid`, `video_eventid`, `video_linkok`, `video_setat` / `video_setby`.
+  Several matches → the most recently **recorded** one. **No prescription-date check anywhere** (operator).
+- **Runs on:** Save mapping, and the "out of date" banner's Apply. Opening the screen writes nothing.
+- **Manual = protected:** a link pasted in the transcript dialog, **Use this**, **Mark no video / Clear link**. Each asks
+  for confirmation first. A remap that would change a manual row opens a per-participant approval dialog
+  (Keep manual / Use new; Cancel = keep all). **Back to auto** (confirmed) drops the manual choice.
+- Legacy links saved before `video_source` existed count as manual.
+- A non-Dropbox link is saved as is with `video_linkok: false` and flagged ⚠ in the cell (default, not contested).
+- **Filter "Video link":** Auto · Manual · Missing · Out of date (stale or conflicting). It replaces the earlier
+  "SE video" matched filter. The before/after-Rx badges are removed.

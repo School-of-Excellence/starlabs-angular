@@ -38,3 +38,18 @@ Commits `16ec0504` (Mapped videos column), `f94db760` (queue ↔ event map). Not
    `classify/sequeueeventmap`. The `sem-row-pv-*`, `sem-row-se-*`, `sem-em-*`, `sem-filter-sevideo` and
    `sem-open-event-map` hooks are not covered yet, so the gate blocks the push.
 3. graphify rebuild failed: the `graphify` module isn't installed for system python3.
+
+## Later the same day — the matched link is saved; manual links are protected
+Commit: see `git log` (feat "save matched SE video link"). Plan revision in the plan file.
+- **Why save on the episode doc:** the SE transcript doc is what downstream reads (`video_url` direct download). The
+  operator asked that a match by queue + mapped event be saved there, not only shown.
+- **Why `video_source`:** the remap must tell what it may overwrite. Auto rows follow the mapping. Manual rows (pasted,
+  Use this, Mark no video) are only changed after per-row approval, and every manual change is confirmed first.
+- **Why no Rx check:** operator. SE events can fall at or after a queue's end, so a date rule hid real videos. The
+  tie-break is now the latest recording.
+- **Unchanged links are not re-written by the transcript dialog.** Editing only the transcript keeps an auto link auto,
+  and a non-Dropbox auto link no longer blocks the Save button.
+- **Known gap:** "Remove" in the transcript dialog deletes the link and its source, so the next Apply may fill it again
+  from the mapping. Use "Mark no video" to keep it empty.
+- Verified: unit 66/66, `ng build` exit 0. Not yet run against real data; e2e hooks (`sem-vc-*`, `sem-va-*`,
+  `sem-sync-*`, `sem-row-saved*`, `sem-row-pv-use`, …) are not yet in the hub. Not pushed (operator: no push).

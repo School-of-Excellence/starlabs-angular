@@ -9,7 +9,8 @@ import {
   safeErrorMessage, UNKNOWN_SPECIALIST, unresolvedAuthorIds, productOptions, SET_LABEL,
   transcriptRemovalFields, TRANSCRIPT_FIELDS,
   checkEntry,
-  toParticipantVideo, groupVideosByProfile, videoTiming, videoEventIds,
+  toParticipantVideo, groupVideosByProfile, videoEventIds,
+  videoLinkFields, videoStatus, planVideoSync, readVideoSource,
   eventFitsQueue, eventAfterQueueEnd, eventsInRange, readQueueEventMap, prefillQueueEventMap, existingLinkKeys,
   matchSeVideos, QueueWindow, SeEvent, ParticipantVideo, EVENT_MARGIN_DAYS,
 } from './scope-enhancement-map';
@@ -114,7 +115,7 @@ describe('scope-enhancement-map (pure)', () => {
     it('metadata never contains transcript fields (re-import cannot clobber a transcript)', () => {
       const m = episodeMetadata(ep('A'), sourceFromMeta(meta()), 'NOW');
       ['transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat', 'updatedby', 'updatedat',
-       'video_url', 'video_url_shared', 'video_filename']
+       'video_url', 'video_url_shared', 'video_filename', 'video_source', 'video_pvid', 'video_linkok']
         .forEach((k) => expect(k in m).withContext(k).toBeFalse());
       expect((m['source'] as any).set).toBe('core');
     });
@@ -327,8 +328,10 @@ describe('scope-enhancement-map (pure)', () => {
       const without = rowOf(ep('W'));
       expect(withV.hasVideo).toBeTrue();
       expect(without.hasVideo).toBeFalse();
-      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'yes' }).map((r) => r.key)).toEqual(['V']);
-      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'no' }).map((r) => r.key)).toEqual(['W']);
+      // a link saved before video_source existed was pasted → manual
+      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'manual' }).map((r) => r.key)).toEqual(['V']);
+      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'auto' }).map((r) => r.key)).toEqual([]);
+      expect(filterRows([withV, without], { ...EMPTY_FILTER, video: 'missing' }).map((r) => r.key)).toEqual(['W']);
     });
   });
 
@@ -373,7 +376,7 @@ describe('scope-enhancement-map (pure)', () => {
       expect(removed['removedat']).toBe('T2');
       // episode metadata is never touched
       ['class', 'atcids', 'source', 'formgroup', 'participantname'].forEach((k) => expect(k in removed).toBeFalse());
-      expect(TRANSCRIPT_FIELDS.length).toBe(8);
+      expect(TRANSCRIPT_FIELDS.length).toBe(14);
     });
 
     it('after removal the row reads as "no transcript, no video"', () => {
@@ -450,14 +453,6 @@ describe('scope-enhancement-map (pure)', () => {
       expect(m.get('p3')).toBeUndefined();
     });
 
-    it('times a video against the first prescription by IST day (same day = before)', () => {
-      const rx = Date.parse('2025-04-27T21:11:00.000Z');            // IST 2025-04-28 02:41
-      expect(videoTiming(Date.parse('2025-04-27T20:00:00.000Z'), rx)).toBe('before');   // IST 04-28 01:30, same day
-      expect(videoTiming(Date.parse('2025-04-20T00:00:00.000Z'), rx)).toBe('before');
-      expect(videoTiming(Date.parse('2025-04-28T19:00:00.000Z'), rx)).toBe('after');    // IST 04-29
-      expect(videoTiming(null, rx)).toBe('nodate');
-    });
-
     it('lists unique event ids', () => {
       const vs = [doc(), doc(), doc({ eventref: { id: 'ev2' } }), doc({ eventref: null })]
         .map((d, i) => toParticipantVideo('v' + i, d)!);
@@ -511,21 +506,97 @@ describe('scope-enhancement-map (pure)', () => {
       expect([...existingLinkKeys([Q(), q2], evs)].sort()).toEqual(['q1|shared', 'q2|live', 'q2|shared']);
     });
 
-    it('matches only videos on mapped events; best = nearest to Rx, undated last', () => {
-      const rx = D('2025-04-01');
-      const vs = [V('far', 'e1', '2025-01-01'), V('near', 'e2', '2025-04-20'), V('nodate', 'e1', null), V('unmapped', 'e9', '2025-04-01'), V('noev', null, '2025-04-01')];
-      const m = matchSeVideos(vs, ['e1', 'e2'], rx);
+    it('matches only videos on mapped events; best = most recently recorded (no Rx check), undated last', () => {
+      const vs = [V('old', 'e1', '2025-01-01'), V('new', 'e2', '2025-09-20'), V('nodate', 'e1', null), V('unmapped', 'e9', '2026-01-01'), V('noev', null, '2026-01-01')];
+      const m = matchSeVideos(vs, ['e1', 'e2']);
       expect(m.count).toBe(3);
-      expect(m.best?.id).toBe('near');
-      expect(matchSeVideos(vs, undefined, rx)).toEqual({ best: null, count: 0 });
-      expect(matchSeVideos([V('nodate', 'e1', null)], ['e1'], rx).best?.id).toBe('nodate');
+      expect(m.best?.id).toBe('new');
+      expect(matchSeVideos(vs, undefined)).toEqual({ best: null, count: 0 });
+      expect(matchSeVideos([V('nodate', 'e1', null)], ['e1']).best?.id).toBe('nodate');
+      expect(matchSeVideos([V('b', 'e1', '2025-01-01'), V('a', 'e1', '2025-01-01')], ['e1']).best?.id).toBe('a');   // stable tie
+    });
+  });
+
+  describe('saved SE video link', () => {
+    const actor = { uid: 'u', pid: 'p', name: 'n' };
+    const DBX = 'https://www.dropbox.com/scl/fi/abc/se.mp4?rlkey=k&dl=0';
+    const PV = (id: string, url = DBX, ev: string | null = 'e1'): ParticipantVideo =>
+      ({ id, profileid: 'p1', title: 'SE ' + id, type: 'Event', recordedDate: Date.parse('2025-04-01T06:00:00Z'), eventId: ev, url });
+    const row = (over: any = {}) => ({ ...rowOf(ep('R'), meta(), {}), ...over });
+
+    it('reads the source: explicit, or a legacy pasted link → manual, or none', () => {
+      expect(readVideoSource({ video_source: 'auto', video_url: 'x' })).toBe('auto');
+      expect(readVideoSource({ video_url: 'x' })).toBe('manual');
+      expect(readVideoSource({ video_url: null })).toBeNull();
+      expect(readVideoSource({ video_source: 'weird' })).toBeNull();
     });
 
-    it('filters rows on the SE video match', () => {
-      const rows = [ep('A'), ep('B'), ep('C')].map((e) => docToRow(e.anchorAtcId, episodeMetadata(e, sourceFromMeta(meta()), null), undefined)!);
-      rows[0].seVideoMatches = 2; rows[1].seVideoMatches = 0; rows[2].seVideoMatches = null;
-      expect(filterRows(rows, { ...EMPTY_FILTER, sevideo: 'yes' }).map((r) => r.key)).toEqual(['A']);
-      expect(filterRows(rows, { ...EMPTY_FILTER, sevideo: 'no' }).map((r) => r.key)).toEqual(['B', 'C']);
+    it('saves a Dropbox video like a pasted one; any other link as is, flagged', () => {
+      const f = videoLinkFields(PV('v1'), 'auto', actor, 'T');
+      expect(String(f['video_url'])).toContain('dl.dropboxusercontent.com');
+      expect(f['video_url_shared']).toBe(DBX);
+      expect(f['video_filename']).toBe('se.mp4');
+      expect(f['video_linkok']).toBeTrue();
+      expect(f['video_source']).toBe('auto');
+      expect(f['video_pvid']).toBe('v1');
+      expect(f['video_eventid']).toBe('e1');
+      expect(f['video_setby']).toEqual(actor);
+      const yt = videoLinkFields(PV('v2', 'https://youtu.be/xyz'), 'manual', actor, 'T');
+      expect(yt['video_url']).toBe('https://youtu.be/xyz');
+      expect(yt['video_filename']).toBe('SE v2');
+      expect(yt['video_linkok']).toBeFalse();
+      const none = videoLinkFields(null, null, actor, 'T');
+      expect([none['video_url'], none['video_source'], none['video_pvid']]).toEqual([null, null, null]);
+    });
+
+    it('status: auto follows the match; manual differs = conflict; empty with a match = stale', () => {
+      const v = PV('v1');
+      expect(videoStatus({ videoSource: null, videoPvid: null }, null)).toBe('ok');
+      expect(videoStatus({ videoSource: null, videoPvid: null }, v)).toBe('stale');
+      expect(videoStatus({ videoSource: 'auto', videoPvid: 'v1' }, v)).toBe('ok');
+      expect(videoStatus({ videoSource: 'auto', videoPvid: 'v0' }, v)).toBe('stale');
+      expect(videoStatus({ videoSource: 'auto', videoPvid: 'v0' }, null)).toBe('stale');      // auto link with no match → clear
+      expect(videoStatus({ videoSource: 'manual', videoPvid: 'v0' }, v)).toBe('conflict');
+      expect(videoStatus({ videoSource: 'manual', videoPvid: 'v1' }, v)).toBe('ok');
+      expect(videoStatus({ videoSource: 'manual', videoPvid: null }, null)).toBe('ok');       // manual "no video" stays
+    });
+
+    it('plan: auto/empty rows are written, manual rows that differ need approval', () => {
+      const rows = [
+        row({ key: 'empty', videoSource: null, videoPvid: null }),
+        row({ key: 'autoOk', videoSource: 'auto', videoPvid: 'v1' }),
+        row({ key: 'autoGone', videoSource: 'auto', videoPvid: 'v0' }),
+        row({ key: 'manual', videoSource: 'manual', videoPvid: 'v0' }),
+        row({ key: 'manualSame', videoSource: 'manual', videoPvid: 'v1' }),
+      ];
+      const best: Record<string, ParticipantVideo | null> = { empty: PV('v1'), autoOk: PV('v1'), autoGone: null, manual: PV('v1'), manualSame: PV('v1') };
+      const plan = planVideoSync(rows, (r) => best[r.key]);
+      expect(plan.writes.map((w) => [w.key, w.video?.id ?? null])).toEqual([['empty', 'v1'], ['autoGone', null]]);
+      expect(plan.conflicts.map((c) => c.key)).toEqual(['manual']);
+    });
+
+    it('filters on the saved link source and on out-of-date rows', () => {
+      const rows = [
+        row({ key: 'A', hasVideo: true, videoSource: 'auto', videoStatus: 'ok' }),
+        row({ key: 'M', hasVideo: true, videoSource: 'manual', videoStatus: 'conflict' }),
+        row({ key: 'N', hasVideo: false, videoSource: 'manual', videoStatus: 'ok' }),
+        row({ key: 'S', hasVideo: false, videoSource: null, videoStatus: 'stale' }),
+      ];
+      const keys = (video: any) => filterRows(rows, { ...EMPTY_FILTER, video }).map((r) => r.key);
+      expect(keys('auto')).toEqual(['A']);
+      expect(keys('manual')).toEqual(['M']);
+      expect(keys('missing')).toEqual(['N', 'S']);
+      expect(keys('outofdate')).toEqual(['M', 'S']);
+    });
+
+    it('transcript save: an untouched link is not written; a changed one becomes manual', () => {
+      const keep = transcriptFields('x'.repeat(250), actor, 'T', false, null, 'DEL', false);
+      ['video_url', 'video_source', 'video_pvid'].forEach((k) => expect(k in keep).withContext(k).toBeFalse());
+      const changed = transcriptFields('x'.repeat(250), actor, 'T', false, checkVideoLink(DBX), 'DEL', true);
+      expect(changed['video_source']).toBe('manual');
+      expect(changed['video_pvid']).toBeNull();
+      const cleared = transcriptFields('x'.repeat(250), actor, 'T', false, null, 'DEL', true);
+      expect([cleared['video_url'], cleared['video_source']]).toEqual([null, 'manual']);
     });
   });
 });

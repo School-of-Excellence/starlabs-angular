@@ -18,6 +18,8 @@ import { MatSort, MatSortModule } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
+import { firstValueFrom } from 'rxjs';
+
 import { AuthguardService } from '../../authguard.service';
 import { AtcFirebaseService } from '../atc-firebase.service';
 import {
@@ -25,10 +27,14 @@ import {
   episodeMetadata, EpisodeSet, filterRows, productOptions, unresolvedAuthorIds, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
   safeErrorMessage, UNNAMED_PARTICIPANT,
   SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, TRANSCRIPT_FIELDS, transcriptRemovalFields, untaggedCount, VideoLinkCheck,
-  groupVideosByProfile, PARTICIPANT_VIDEOS, ParticipantVideo, toParticipantVideo, videoEventIds, videoTiming,
+  groupVideosByProfile, PARTICIPANT_VIDEOS, ParticipantVideo, toParticipantVideo, videoEventIds,
   EVENT_MARGIN_DAYS, existingLinkKeys, matchSeVideos, prefillQueueEventMap, QueueEventMap, QueueWindow,
   readQueueEventMap, SE_EVENT_MAP_DOC, SeEvent, SeVideoMatch,
+  planVideoSync, VideoSource, videoLinkFields, videoStatus,
 } from './scope-enhancement-map';
+import {
+  VideoChangeConfirmData, VideoChangeConfirmDialog, VideoConflictData, VideoConflictDialog,
+} from './se-video-dialogs';
 import { SeEventMapDialog, SeEventMapData } from './se-event-map.dialog';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
@@ -54,6 +60,10 @@ import { EpisodeImportDialog } from './episode-import.dialog';
  * SE video match: videos are saved against EVENTS, episodes know a QUEUE. The operator maps
  * queue ↔ event (many-to-many) in a dialog, saved to classify/sequeueeventmap (default DB); a row's
  * SE video = a video on one of its queue's events. Plan: specs/plans/2026-12-04-se-map-queue-event-mapping.md
+ *
+ * The matched link is SAVED on the episode doc (video_url…, video_source 'auto'). Saving the mapping (or
+ * the "out of date" banner's Apply) writes every auto/empty row; manual links (pasted, Use this, Clear link)
+ * are only replaced after per-row approval. Every manual change asks for confirmation first.
  *
  * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12)
  */
@@ -103,7 +113,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
   untagged = 0;
 
   // participant videos (read-only)
-  readonly videoTiming = videoTiming;
+  syncing = false;
   videosLoading = false;
   videosError: string | null = null;
   private videosByProfile = new Map<string, ParticipantVideo[]>();
@@ -310,17 +320,131 @@ export class ScopeEnhancementMapComponent implements OnInit {
   }
 
   private matchCount(map: QueueEventMap): number {
-    return this.rows.filter((r) => matchSeVideos(this.videosFor(r), map[r.queueId], r.rxStart).count > 0).length;
+    return this.rows.filter((r) => matchSeVideos(this.videosFor(r), map[r.queueId]).count > 0).length;
   }
 
   private recomputeMatches(): void {
     this.seMatches.clear();
     if (!this.videosLoaded) return;
     this.rows.forEach((r) => {
-      const m = matchSeVideos(this.videosFor(r), this.queueEventMap[r.queueId], r.rxStart);
+      const m = matchSeVideos(this.videosFor(r), this.queueEventMap[r.queueId]);
       this.seMatches.set(r.key, m);
       r.seVideoMatches = m.count;
+      r.videoStatus = videoStatus(r, m.best);
     });
+  }
+
+  get outOfDate(): { stale: number; conflict: number } {
+    let stale = 0, conflict = 0;
+    this.rows.forEach((r) => { if (r.videoStatus === 'stale') stale++; if (r.videoStatus === 'conflict') conflict++; });
+    return { stale, conflict };
+  }
+
+  // ── saved SE video link: sync + manual changes ───────────────────────────────────────────
+
+  private best(r: EpisodeRow): ParticipantVideo | null { return this.seMatches.get(r.key)?.best ?? null; }
+
+  videoLabel(v: ParticipantVideo | null): string {
+    if (!v) return 'no link';
+    const bits = [v.title || 'Untitled video', isoDay(v.recordedDate), this.eventName(v)].filter(Boolean);
+    return bits.join(' · ');
+  }
+
+  savedLabel(r: EpisodeRow): string {
+    const src = r.videoSource ? ` (${r.videoSource})` : '';
+    if (!r.hasVideo) return `no link${src}`;
+    const v = r.videoPvid ? this.videosFor(r).find((x) => x.id === r.videoPvid) : undefined;
+    return (v ? this.videoLabel(v) : (r.videoFileName || 'pasted link')) + src;
+  }
+
+  /**
+   * Write the current match to every auto/empty row that is out of date; manual rows whose match differs
+   * go to the approval dialog first (Cancel = keep them all). One batched write.
+   */
+  async syncVideos(): Promise<void> {
+    if (this.syncing || !this.videosLoaded) return;
+    const plan = planVideoSync(this.rows, (r) => this.best(r));
+    let approved: string[] = [];
+    if (plan.conflicts.length) {
+      const byKey = new Map(this.rows.map((r) => [r.key, r]));
+      const data: VideoConflictData = { items: plan.conflicts.map((c) => {
+        const r = byKey.get(c.key)!;
+        return { key: c.key, participant: r.participantName || UNNAMED_PARTICIPANT, manualNow: this.savedLabel(r), newMatch: this.videoLabel(c.video) };
+      }) };
+      approved = (await firstValueFrom(this.dialog.open(VideoConflictDialog, { data, width: '900px', maxWidth: '96vw', maxHeight: '90vh', autoFocus: false })
+        .afterClosed())) ?? [];
+    }
+    const items = [...plan.writes, ...plan.conflicts.filter((c) => approved.includes(c.key))];
+    if (!items.length) {
+      this.snackbar.open(plan.conflicts.length ? 'Manual links kept — nothing else to update' : 'SE video links are up to date', 'Close', { duration: 3000 });
+      return;
+    }
+    this.syncing = true;
+    try {
+      const actor = await this.getActor();
+      const byKey = new Map(this.rows.map((r) => [r.key, r]));
+      let added = 0, changed = 0, cleared = 0;
+      for (let i = 0; i < items.length; i += BATCH_LIMIT) {
+        const batch = writeBatch(this.atcSvc.atcDb);
+        items.slice(i, i + BATCH_LIMIT).forEach((it) =>
+          batch.set(doc(this.atcSvc.atcDb, COLLECTION, it.key), videoLinkFields(it.video, it.video ? 'auto' : null, actor, serverTimestamp()), { merge: true }));
+        await batch.commit();
+      }
+      items.forEach((it) => {
+        const r = byKey.get(it.key);
+        if (!it.video) cleared++; else if (r?.hasVideo) changed++; else added++;
+        this.patchLocal(it.key, videoLinkFields(it.video, it.video ? 'auto' : null, actor, Date.now()));
+      });
+      this.rebuildRows();
+      const kept = plan.conflicts.length - approved.length;
+      this.snackbar.open(`SE video links saved — ${added} added · ${changed} changed · ${cleared} cleared`
+        + (kept ? ` · ${kept} manual kept` : ''), 'Close', { duration: 5000 });
+    } catch (e) {
+      this.snackbar.open(`Saving SE video links failed: ${safeErrorMessage(e)}`, 'Close', { duration: 8000 });
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  private patchLocal(key: string, fields: Record<string, unknown>): void {
+    const d = this.docs.find((x) => x.id === key);
+    if (d) d.data = { ...d.data, ...fields };
+  }
+
+  private async confirmChange(r: EpisodeRow, to: string, manual: boolean): Promise<boolean> {
+    const data: VideoChangeConfirmData = { participant: r.participantName || UNNAMED_PARTICIPANT, from: this.savedLabel(r), to, manual };
+    return !!(await firstValueFrom(this.dialog.open(VideoChangeConfirmDialog, { data, autoFocus: false }).afterClosed()));
+  }
+
+  private async writeOne(r: EpisodeRow, v: ParticipantVideo | null, source: VideoSource | null, msg: string): Promise<void> {
+    try {
+      const actor = await this.getActor();
+      await setDoc(doc(this.atcSvc.atcDb, COLLECTION, r.key), videoLinkFields(v, source, actor, serverTimestamp()), { merge: true });
+      this.patchLocal(r.key, videoLinkFields(v, source, actor, Date.now()));
+      this.rebuildRows();
+      this.snackbar.open(`${msg} for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
+    } catch (e) {
+      this.snackbar.open(`Saving the video link failed: ${safeErrorMessage(e)}`, 'Close', { duration: 8000 });
+    }
+  }
+
+  /** Column: save another of the participant's videos — manual. */
+  async useVideo(r: EpisodeRow, v: ParticipantVideo): Promise<void> {
+    if (!(await this.confirmChange(r, `${this.videoLabel(v)} (manual)`, true))) return;
+    await this.writeOne(r, v, 'manual', 'Video link set (manual)');
+  }
+
+  /** Column: no video for this episode — manual, so re-mapping won't fill it without approval. */
+  async clearVideo(r: EpisodeRow): Promise<void> {
+    if (!(await this.confirmChange(r, 'no link (manual)', true))) return;
+    await this.writeOne(r, null, 'manual', 'Video link cleared (manual)');
+  }
+
+  /** Column: drop the manual choice and save the current match (or nothing) as auto. */
+  async backToAuto(r: EpisodeRow): Promise<void> {
+    const b = this.best(r);
+    if (!(await this.confirmChange(r, b ? `${this.videoLabel(b)} (auto)` : 'no link (auto)', false))) return;
+    await this.writeOne(r, b, b ? 'auto' : null, 'Video link back to auto');
   }
 
   async openEventMap(): Promise<void> {
@@ -352,8 +476,8 @@ export class ScopeEnhancementMapComponent implements OnInit {
     this.mapSaved = true;
     this.recomputeMatches();
     this.applyView();
-    const n = this.rows.filter((r) => r.seVideoMatches).length;
-    this.snackbar.open(`Event mapping saved — ${n} / ${this.rows.length} participants have an SE video`, 'Close', { duration: 4000 });
+    // after the dialog closes: save the new matches (manual rows go to the approval dialog)
+    setTimeout(() => void this.syncVideos());
   }
   eventName(v: ParticipantVideo): string { return v.eventId ? (this.eventNames.get(v.eventId) ?? v.eventId) : ''; }
 
@@ -444,16 +568,18 @@ export class ScopeEnhancementMapComponent implements OnInit {
           videoShared: d.video_url_shared ?? null, videoUrl: d.video_url ?? null, videoFileName: d.video_filename ?? null,
         };
       },
-      save: (text, video) => this.saveTranscript(r, text, video),
+      save: (text, video, videoChanged) => this.saveTranscript(r, text, video, videoChanged),
+      confirmVideo: (to) => this.confirmChange(r, to, true),
       remove: () => this.removeTranscript(r),
     };
     this.dialog.open(SeTranscriptDialog, { data, width: '760px', maxHeight: '90vh', autoFocus: false });
   }
 
   /** Merge the transcript into the episode's own doc, then update the row in place. */
-  private async saveTranscript(r: EpisodeRow, text: string, video: VideoLinkCheck | null): Promise<void> {
+  private async saveTranscript(r: EpisodeRow, text: string, video: VideoLinkCheck | null, videoChanged: boolean): Promise<void> {
     const isFirst = !r.hasTranscript && !r.hasVideo;
-    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), isFirst, video, deleteField());
+    // an unchanged link is not re-written, so an auto link stays auto; a changed one becomes manual
+    const fields = transcriptFields(text, await this.getActor(), serverTimestamp(), isFirst, video, deleteField(), videoChanged);
     const ref = doc(this.atcSvc.atcDb, COLLECTION, r.key);
     await setDoc(ref, fields, { merge: true });
     // re-read this one doc (the write may have deleted fields) so the row matches what is stored
@@ -461,7 +587,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
     const d = this.docs.find((x) => x.id === r.key);
     if (d && fresh.exists()) d.data = fresh.data();
     this.rebuildRows();
-    const what = text.trim() && video ? 'Transcript and video link' : text.trim() ? 'Transcript' : 'Video link';
+    const what = text.trim() && videoChanged ? 'Transcript and video link' : text.trim() ? 'Transcript' : 'Video link';
     this.snackbar.open(`${what} saved for ${r.participantName || UNNAMED_PARTICIPANT}`, 'Close', { duration: 3000 });
   }
 

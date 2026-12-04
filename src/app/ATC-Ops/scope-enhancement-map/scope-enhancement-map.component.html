@@ -149,17 +149,10 @@
         <mat-label>Video link</mat-label>
         <mat-select data-testid="sem-filter-video" [(ngModel)]="filter.video" (ngModelChange)="applyView()">
           <mat-option value="">All</mat-option>
-          <mat-option value="yes">✔ Saved</mat-option>
-          <mat-option value="no">✘ Missing</mat-option>
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="filter-field video-field">
-        <mat-label>SE video (mapped event)</mat-label>
-        <mat-select data-testid="sem-filter-sevideo" [(ngModel)]="filter.sevideo" (ngModelChange)="applyView()">
-          <mat-option value="">All</mat-option>
-          <mat-option value="yes">★ Matched</mat-option>
-          <mat-option value="no">✘ Not matched</mat-option>
+          <mat-option value="auto">★ Auto</mat-option>
+          <mat-option value="manual">✎ Manual</mat-option>
+          <mat-option value="missing">✘ Missing</mat-option>
+          <mat-option value="outofdate">⚠ Out of date</mat-option>
         </mat-select>
       </mat-form-field>
 
@@ -169,6 +162,20 @@
       <span class="result-count" data-testid="sem-count">
         Showing <strong>{{ dataSource.data.length }}</strong> / <strong>{{ rows.length }}</strong>
       </span>
+    </div>
+
+    <!-- Saved SE video links vs the current match -->
+    <div class="sync-banner" data-testid="sem-sync-banner" *ngIf="!syncing && (outOfDate.stale || outOfDate.conflict)">
+      <mat-icon>sync_problem</mat-icon>
+      <span>
+        <strong data-testid="sem-sync-stale">{{ outOfDate.stale }}</strong> row{{ outOfDate.stale === 1 ? '' : 's' }} to save from the event mapping
+        <ng-container *ngIf="outOfDate.conflict"> · <strong data-testid="sem-sync-conflict">{{ outOfDate.conflict }}</strong>
+          manual link{{ outOfDate.conflict === 1 ? '' : 's' }} differ (asks per participant)</ng-container>
+      </span>
+      <button mat-flat-button color="primary" data-testid="sem-sync-apply" (click)="syncVideos()">Apply</button>
+    </div>
+    <div class="sync-banner busy" data-testid="sem-sync-busy" *ngIf="syncing">
+      <mat-spinner diameter="16"></mat-spinner> Saving SE video links…
     </div>
 
     <!-- Table -->
@@ -230,27 +237,39 @@
             <span *ngIf="videosLoading" class="sub" data-testid="sem-row-pv-loading">loading…</span>
             <span *ngIf="!videosLoading && videosError" class="sub pv-error" data-testid="sem-row-pv-error">couldn't load</span>
             <ng-container *ngIf="!videosLoading && !videosError">
+              <div class="saved-line" data-testid="sem-row-saved">
+                <span class="lbl">Saved:</span>
+                <span data-testid="sem-row-saved-label">{{ savedLabel(r) }}</span>
+                <span *ngIf="r.hasVideo && !r.videoLinkOk" class="warn" data-testid="sem-row-saved-notdropbox"
+                      matTooltip="Not a Dropbox video file link — a downloader may not fetch it">⚠ not a Dropbox file link</span>
+                <span *ngIf="r.videoStatus === 'stale'" class="stale" data-testid="sem-row-stale" matTooltip="The current match differs — Apply in the banner">⚠ out of date</span>
+                <span *ngIf="r.videoStatus === 'conflict'" class="stale" data-testid="sem-row-conflict" matTooltip="Manual link; the mapping now matches another video">⚠ match differs</span>
+              </div>
               <div *ngIf="seMatch(r)?.count" class="se-match" data-testid="sem-row-se-match">
-                ★ SE video<span *ngIf="seMatch(r)!.count > 1" data-testid="sem-row-se-multi"> · {{ seMatch(r)!.count }} matches</span>
+                ★ SE match<span *ngIf="seMatch(r)!.count > 1" data-testid="sem-row-se-multi"> · {{ seMatch(r)!.count }} matches (latest used)</span>
               </div>
               <div *ngIf="!seMatch(r)?.count && queueMapped(r)" class="se-none" data-testid="sem-row-se-none">no SE video on mapped events</div>
               <div *ngIf="!queueMapped(r) && !mapLoading" class="sub" data-testid="sem-row-se-unmapped">queue has no events mapped</div>
+              <div class="row-acts">
+                <button mat-button class="mini" data-testid="sem-row-clear-video" *ngIf="r.hasVideo || r.videoSource !== 'manual'"
+                        (click)="clearVideo(r)">{{ r.hasVideo ? 'Clear link' : 'Mark no video' }}</button>
+                <button mat-button class="mini" data-testid="sem-row-back-auto" *ngIf="r.videoSource === 'manual'"
+                        (click)="backToAuto(r)">Back to auto</button>
+              </div>
             </ng-container>
             <span *ngIf="!videosLoading && !videosError && !videosFor(r).length" class="sub" data-testid="sem-row-pv-none">none mapped</span>
             <div *ngFor="let v of orderedVideos(r)" class="pv-item" [class.pv-se]="isSeVideo(r, v)" data-testid="sem-row-pv-item">
               <div class="pv-line">
                 <span *ngIf="v === seMatch(r)?.best" class="pv-star" data-testid="sem-row-pv-se">★</span>
-                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'before'" class="pv-badge pv-before" data-testid="sem-row-pv-before"
-                      matTooltip="Recorded on or before the first prescription">before Rx</span>
-                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'after'" class="pv-badge pv-after" data-testid="sem-row-pv-after"
-                      matTooltip="Recorded after the first prescription">after Rx</span>
-                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'nodate'" class="pv-badge pv-nodate" data-testid="sem-row-pv-nodate">no date</span>
                 <span class="pv-date" data-testid="sem-row-pv-date">{{ isoDay(v.recordedDate) || '—' }}</span>
                 <span class="pv-type" data-testid="sem-row-pv-type">{{ v.type || '—' }}</span>
               </div>
               <a *ngIf="v.url" class="pv-title" data-testid="sem-row-pv-title" [href]="v.url" target="_blank" rel="noopener">{{ v.title || 'Untitled video' }}</a>
               <span *ngIf="!v.url" class="pv-title" data-testid="sem-row-pv-title-nolink">{{ v.title || 'Untitled video' }}</span>
               <div *ngIf="v.eventId" class="sub" data-testid="sem-row-pv-event">{{ eventName(v) }}</div>
+              <span *ngIf="r.hasVideo && v.id === r.videoPvid" class="saved-chip" data-testid="sem-row-pv-saved">saved</span>
+              <button *ngIf="!(r.hasVideo && v.id === r.videoPvid) && v.url" mat-button class="mini" data-testid="sem-row-pv-use"
+                      (click)="useVideo(r, v)">Use this</button>
             </div>
           </td>
         </ng-container>
