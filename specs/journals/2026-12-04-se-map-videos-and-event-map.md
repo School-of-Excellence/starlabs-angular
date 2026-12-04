@@ -1,0 +1,40 @@
+# 2026-12-04 — Scope Enhancement map: Mapped videos column + queue ↔ event map
+
+Screen `/scope-enhancement-atc-map`. Plan: `specs/plans/2026-12-04-se-map-queue-event-mapping.md`.
+Commits `16ec0504` (Mapped videos column), `f94db760` (queue ↔ event map). Not pushed.
+
+## What was found
+- The SE screen and `/participant_videos_mapping` were not linked. The mapping screen writes `participant videos`
+  (`profileid`, `eventref` → `event collection`, `recordeddate`, `type` ∈ Event/Interview/Testimonial, `videourl`,
+  `delete` soft flag). There is no queue field and no "Scope Enhancement" type.
+- All 399 episodes come from **4 form queues** (224 / 86 / 70 / 19), each 2–3 months long.
+- The episode "queue" is the **forms'** queue. In the uP!/LYL export it differs from the ATC docs' `queueid` in 209 of 378
+  episodes (84 match, 85 have no ATC queue id). LFL ATCs carry no queue id.
+- Queue creation (`queue-creation-v3`) already links queue → event: `queue generation.liveeventid` and
+  `event collection.mappedqueue[]`.
+
+## Why each constraint landed
+- **Read-only video column first.** The operator asked for recorded date, event, title and type for every video of the
+  participant, to check by eye. The before/after-Rx badge (IST day, same day = before) is information only.
+- **Many-to-many, set by hand.** Operator: a queue can't have one event, one event serves many queues, and events can
+  fall at or after the queue's end. So the dialog is an event × queue grid.
+- **60-day margin after queue end** (operator). A cell is enabled only inside [queue start, queue end + 60 d], so a
+  Feb-2025 event can't be ticked for a Nov-2025 queue by accident; "show all" lifts this.
+- **Stored in `classify/sequeueeventmap`** (operator), default DB, alongside other app-written classify docs. It is
+  never written into `queue generation` / `event collection`, because queue creation manages `mappedqueue` and
+  `liveeventid` (arrayUnion/arrayRemove) and other screens read them.
+- **Pre-fill from queue creation's links until the first save**, so the operator only adds the missing events.
+- **Match decides by event, not by date.** Because events can follow the queue's end, some real SE videos are after Rx.
+
+## Not verified
+- Real data: how many of the 4 queues already have links, and how many videos have no `eventref`. The read-only check
+  script (scratchpad `qe/check.js`) needs `pass`, and `pass` was locked in this session (gpg timeout).
+- The Firestore index for `participant videos` where `profileid in` + `delete ==`. `/evolution-prep-participants` runs
+  the same query, so it probably exists.
+
+## Pending
+1. Operator: open the screen, map the 4 queues' events, save, spot-check matches.
+2. e2e in the hub `atc` suite: seed `participant videos`, `event collection`, `queue generation` and
+   `classify/sequeueeventmap`. The `sem-row-pv-*`, `sem-row-se-*`, `sem-em-*`, `sem-filter-sevideo` and
+   `sem-open-event-map` hooks are not covered yet, so the gate blocks the push.
+3. graphify rebuild failed: the `graphify` module isn't installed for system python3.
