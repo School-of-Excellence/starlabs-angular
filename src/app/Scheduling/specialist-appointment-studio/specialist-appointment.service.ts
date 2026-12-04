@@ -1,10 +1,13 @@
 import { Injectable } from '@angular/core';
 import {
   Firestore, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, QueryConstraint, DocumentReference,
-  QueryDocumentSnapshot,
+  QueryDocumentSnapshot, runTransaction, getCountFromServer,
 } from '@angular/fire/firestore';
 import { AuthguardService } from '../../authguard.service';
-import { AvailWindow, Appt, JointType, CW_KEYS, MENTOR_KEYS, ViewRole, resolveViewRole, availableViews, Interval } from './sas-logic';
+import {
+  AvailWindow, Appt, JointType, CW_KEYS, MENTOR_KEYS, ViewRole, resolveViewRole, availableViews, Interval,
+  CancelKind, keepsTimeClosed, reopensTime, isLateCancel, releaseSlots, RawSlot,
+} from './sas-logic';
 
 export interface ApptRow { appt: Appt; raw: any; }
 export interface Specialist { profileId: string; name: string; role: 'mentor' | 'cw'; productowner: string[]; }
@@ -12,7 +15,9 @@ export interface TypeOption { path: string; id: string; name: string; duration: 
 export interface Team { productIds: string[]; memberIds: string[]; }
 /* A queue planner reservation on an availability slot (queue availability, slottype 'appointment'). booked =
    a participant has already booked it (appointmentref set); then the availability slot itself is booked too. */
-export interface QueueHold { docid: string; availabilityid: string; queueid: string; queueName: string; stage: string; start: Date; end: Date; booked: boolean; }
+export interface QueueHold { docid: string; availabilityid: string; queueid: string; queueName: string; stage: string; start: Date; end: Date; booked: boolean; appointmentId: string | null; }
+/* Cancel (design round 3): who cancelled is required; reason is optional. */
+export interface CancelRequest { kind: CancelKind; byId: string; reason: string; at?: Date; }
 export interface RoleEis { id: string; name: string; kind: 'required' | 'additional'; eisIds: string[]; }
 export interface TypeBreakdown { id: string; name: string; duration: number; roles: RoleEis[]; }
 export interface ProductBreakdown { id: string; name: string; atcmodel: string; types: TypeBreakdown[]; }
@@ -27,7 +32,7 @@ const chunk = <T>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length 
 
 /* Data access for the Specialist Appointment Studio. It reads the same collections the existing
    Scheduling screens use (availability, appointments, Roles-To-EIS, AppointmentType-To-Roles,
-   productToDeliverySequence, users_roles) and never writes anything except availability. */
+   productToDeliverySequence, users_roles). It writes availability, and appointments only through cancelSession. */
 /* Every specialist on a session: hosts plus anyone listed under hostRole (role path → profile refs).
    Collaborative sessions (e.g. EI Diagnostics + EI Implementation) must reach every host (operator, 2026-10-05). */
 export function hostIdsOf(d: any): string[] {
@@ -120,6 +125,7 @@ export class SpecialistAppointmentService {
       attended: d['attended'] === true, cancelled: d['cancelled'] === true, cancelledReason: d['cancelledreason'] ?? null,
       hostIds: hostIdsOf(d), participantId: d['bookedby']?.id ?? null,
       typeId: d['appointment']?.id ?? null, productId: d['productid'] ?? null, zoomUrl: d['zoomdata']?.['join_url'] ?? null,
+      cancelledBy: d['cancelledby']?.id ?? null, cancelledOn: toDate(d['cancelledon']), rescheduledTo: d['rescheduledto']?.id ?? null,
     };
   }
 
@@ -151,6 +157,7 @@ export class SpecialistAppointmentService {
       return {
         docid: x.id, availabilityid: d['availabilityid'] ?? '', queueid: d['queueid'] ?? '', queueName: '',
         stage: d['stagename'] ?? '', start: toDate(d['startdate'])!, end: toDate(d['enddate'])!, booked: !!d['appointmentref'],
+        appointmentId: d['appointmentref']?.id ?? null,
       };
     }).filter(h => h.availabilityid && h.start && h.end);
     const missing = [...new Set(holds.map(h => h.queueid))].filter(q => q && !this.queueNames.has(q));
@@ -218,6 +225,91 @@ export class SpecialistAppointmentService {
       byId.set(id, { profileId: id, name: this.name(id), role, productowner: d['productowner'] ?? [] });
     }));
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /* A&H team members (users_roles.ahmember) for "Cancelled by A&H team" — picked by hand, no default. */
+  private ahP: Promise<{ id: string; name: string }[]> | null = null;
+  ahMembers(): Promise<{ id: string; name: string }[]> {
+    return this.ahP ??= (async () => {
+      await this.init();
+      const s = await getDocs(query(collection(this.firestore, 'users_roles'), where('ahmember', '==', true)));
+      const ids = [...new Set(s.docs.map(x => x.data()['profile_ref']?.id).filter(Boolean))] as string[];
+      return ids.map(id => ({ id, name: this.name(id) })).sort((a, b) => a.name.localeCompare(b.name));
+    })();
+  }
+
+  /* ---------- Cancel (design round 3, operator 2026-12-04) ----------
+     The session is marked cancelled and its slots are released in ONE transaction, and the caller waits for it.
+     Today's cancel (authguard cancelAppointment) frees the slot in a separate, unawaited write whose errors are
+     only logged — about 1 cancel in 6 since June left its slot booked. Writes: appointments.cancelled,
+     cancelledon, cancelledby (profile ref), cancelledreason; the availability slot lists (booked / available
+     only, never adding or removing a slot). Returns false when someone cancelled it meanwhile. */
+  async cancelSession(row: ApptRow, req: CancelRequest): Promise<boolean> {
+    const fs = this.firestore, at = req.at ?? new Date(), raw = row.raw ?? {};
+    const apptRef = doc(fs, 'appointments/' + row.appt.id);
+    const typeRef = raw['appointment'] as DocumentReference | undefined;
+    const typeId = typeRef?.id ?? row.appt.typeId;
+    const slotdata: { id: string; index: number }[] = raw['slotdata'] ?? [];
+    // Late cancels keep every host's time closed; otherwise each host doc decides (see reopensTime).
+    const late = isLateCancel(row.appt.start, at);
+    // Group sessions: others may still be booked into the same slot (count before, the transaction can't query).
+    const typeData = typeRef ? (await getDoc(typeRef)).data() : null;
+    const others: Record<string, number> = {};
+    if (typeData?.['groupappointment'] === true && typeRef) {
+      await Promise.all(slotdata.map(async sd => {
+        const c = await getCountFromServer(query(collection(fs, 'appointments'), where('slotdata', 'array-contains', { id: sd.id, index: sd.index }),
+          where('appointment', '==', typeRef), where('cancelled', '==', false)));
+        others[sd.id + '|' + sd.index] = Math.max(0, c.data().count - 1);      // minus this session
+      }));
+    }
+    // Times a nearby reopen must leave closed: sessions in the same window that the specialist (or a late cancel) took out.
+    const blockers = new Map<string, Interval[]>();
+    if (!late) {
+      await Promise.all(slotdata.map(async sd => {
+        const a = await getDoc(doc(fs, 'availability/' + sd.id));
+        const w = a.data();
+        if (!w) return;
+        const s = await getDocs(query(collection(fs, 'appointments'), where('hosts', 'array-contains', w['profileref']),
+          where('starttime', '>=', toDate(w['starttime'])), where('starttime', '<', toDate(w['endtime']))));
+        blockers.set(sd.id, s.docs.filter(x => x.id !== row.appt.id).map(x => this.parseAppt(x.id, x.data()))
+          .filter(x => keepsTimeClosed(x, w['profileref']?.id)).map(x => ({ start: x.start, end: x.end })));
+      }));
+    }
+    return runTransaction(fs, async tx => {
+      const cur = await tx.get(apptRef);
+      if (!cur.exists() || cur.data()['cancelled'] === true) return false;
+      const avail = await Promise.all(slotdata.map(sd => tx.get(doc(fs, 'availability/' + sd.id))));
+      avail.forEach((snap, i) => {
+        const sd = slotdata[i], d = snap.data();
+        if (!d || !typeId || !Array.isArray(d[typeId])) return;
+        const lists: Record<string, RawSlot[]> = {};
+        (d['appointments'] ?? []).forEach((r: any) => { if (Array.isArray(d[r.id])) lists[r.id] = d[r.id]; });
+        lists[typeId] ??= d[typeId];
+        const reopen = reopensTime(req.kind, row.appt.start, at, d['profileref']?.id, req.byId);
+        const next = releaseSlots(lists, { typeId, index: sd.index }, {
+          reopen, stillBooked: (others[sd.id + '|' + sd.index] ?? 0) > 0, blockers: blockers.get(sd.id) ?? [],
+        });
+        tx.update(snap.ref, next);
+      });
+      tx.update(apptRef, {
+        cancelled: true, cancelledon: at, cancelledby: doc(fs, 'profile_data/' + req.byId),
+        cancelledreason: req.reason.trim() || null,
+      });
+      return true;
+    });
+  }
+
+  /* The queue a session was booked through (queue availability.appointmentref), or null. */
+  async queueTaken(apptId: string): Promise<string | null> {
+    const s = await getDocs(query(collection(this.firestore, 'queue availability'),
+      where('appointmentref', '==', doc(this.firestore, 'appointments/' + apptId)), limit(1)));
+    if (s.empty) return null;
+    const q = s.docs[0].data()['queueid'];
+    if (q && !this.queueNames.has(q)) {
+      const g = await getDoc(doc(this.firestore, 'queue generation/' + q)).catch(() => null);
+      this.queueNames.set(q, (g?.exists() && g.data()['queuename']) || 'a queue');
+    }
+    return (q && this.queueNames.get(q)) || 'a queue';
   }
 
   mentors(): Promise<Specialist[]> {

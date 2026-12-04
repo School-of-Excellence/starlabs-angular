@@ -1,3 +1,4 @@
+import * as L from "./sas-logic";
 import {
   resolveViewRole, unionMinutes, bookedMinutes, hoursSummary, previewSlots, apptStatus,
   windowState, periodOf, shiftPeriod, overlapsAny, AvailWindow, Appt, NO_SHOW_REASON,
@@ -388,5 +389,107 @@ describe('sas-logic', () => {
     it('lists every status once, in legend order', () => {
       expect(CAL_STATUSES.map(s => s.key)).toEqual(['open', 'booked', 'live', 'done', 'pending', 'cancel', 'unused']);
     });
+  });
+});
+
+/* ---------- Design round 3: cancel and the time it frees (operator, 2026-12-04) ---------- */
+describe('cancel rules (design round 3)', () => {
+  const base = { hostIds: ['s1'], participantId: 'p1' };
+  const t = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const A = (over: any = {}): any => ({ id: 'a', start: t(10), end: t(11), attended: false, cancelled: true, cancelledReason: null,
+    typeId: 'c', productId: null, zoomUrl: null, ...base, ...over });
+
+  it('labels who cancelled from the stored id', () => {
+    expect(L.cancelKind({ ...base, cancelledBy: 'p1' })).toBe('participant');
+    expect(L.cancelKind({ ...base, cancelledBy: 's1' })).toBe('specialist');
+    expect(L.cancelKind({ ...base, cancelledBy: 'x' })).toBe('ah');
+    expect(L.cancelKind({ ...base, cancelledBy: null })).toBeNull();
+    expect(L.cancelLabel(A({ cancelledBy: 'x' }))).toBe('Cancelled by A&H team');
+    expect(L.cancelLabel(A({ cancelledBy: 'p1' }))).toBe('Cancelled by participant');
+    expect(L.cancelLabel(A())).toBe('Cancelled');
+    expect(L.cancelLabel(A({ cancelledBy: 'p1', rescheduledTo: 'b' }))).toBe('Rescheduled');
+    expect(L.cancelLabel(A({ cancelledBy: 'p1', cancelledReason: L.NO_SHOW_REASON }))).toBe('Cancelled · no-show');
+  });
+
+  it('participant and A&H reopen the time; specialist and late cancels keep it closed', () => {
+    expect(L.reopensTime('participant', t(10), t(9))).toBeTrue();
+    expect(L.reopensTime('ah', t(10), t(9))).toBeTrue();
+    expect(L.reopensTime('specialist', t(10), t(9))).toBeFalse();
+    expect(L.reopensTime('participant', t(10), t(9, 31))).toBeFalse();     // within 30 minutes
+    expect(L.keepsTimeClosed(A({ cancelledBy: 's1', cancelledOn: t(8) }))).toBeTrue();
+    expect(L.keepsTimeClosed(A({ cancelledBy: 'p1', cancelledOn: t(8) }))).toBeFalse();
+    expect(L.keepsTimeClosed(A({ cancelledBy: 'p1', cancelledOn: t(9, 45) }))).toBeTrue();
+    expect(L.keepsTimeClosed(A({ cancelledBy: null }))).toBeFalse();       // old cancels have no record
+  });
+
+  it('joint session: a specialist cancel keeps only their own time closed; the partner gets it back (round-3 test run)', () => {
+    expect(L.reopensTime('specialist', t(10), t(9), 's2', 's1')).toBeTrue();     // s2's availability, s1 cancelled
+    expect(L.reopensTime('specialist', t(10), t(9), 's1', 's1')).toBeFalse();
+    expect(L.reopensTime('specialist', t(10), t(9, 45), 's2', 's1')).toBeFalse(); // late: closed for everyone
+    const joint = A({ hostIds: ['s1', 's2'], cancelledBy: 's1', cancelledOn: t(8) });
+    expect(L.keepsTimeClosed(joint, 's1')).toBeTrue();
+    expect(L.keepsTimeClosed(joint, 's2')).toBeFalse();
+  });
+
+  it('the label names who cancelled when a name is known', () => {
+    const name = (id: string) => ({ s1: 'Saravanan A', p1: 'Srinivasan N' } as any)[id] ?? '—';
+    expect(L.cancelLabel(A({ cancelledBy: 's1' }), name)).toBe('Cancelled by Saravanan A (specialist)');
+    expect(L.cancelLabel(A({ cancelledBy: 'p1' }), name)).toBe('Cancelled by Srinivasan N (participant)');
+    expect(L.cancelLabel(A({ cancelledBy: 'x' }), name)).toBe('Cancelled by A&H team');      // unknown name
+  });
+
+  it('slot views can list cancelled sessions at their time (only with Booked / Not booked off)', () => {
+    const c = A({ cancelledBy: 'p1' });
+    expect(L.dayColumns([], [c], t(8))).toEqual([]);
+    expect(L.dayColumns([], [c], t(8), 'all', true)[0].entries.map(e => e.appt!.id)).toEqual(['a']);
+    expect(L.dayColumns([], [c], t(8), 'booked', true)).toEqual([]);
+  });
+
+  // Disha 10:00–13:00: EI 30 min and Consultation 1 hr, both cut every 30 minutes.
+  const slot = (s: Date, e: Date, booked = false, available = true) => ({ slotstart: s, slotend: e, booked, available });
+  const lists = () => ({
+    ei: [slot(t(10), t(10, 30), false, false), slot(t(10, 30), t(11), false, false), slot(t(11), t(11, 30), true, false), slot(t(11, 30), t(12))],
+    c: [slot(t(10), t(11), true, false), slot(t(10, 30), t(11, 30), false, false), slot(t(11), t(12), false, false)],
+  });
+
+  it('participant cancel reopens the overlapping slots, but never one another booking still covers (no double booking)', () => {
+    // Consultation 10:00–11:00 cancelled; EI 11:00–11:30 is still booked.
+    const out = L.releaseSlots(lists(), { typeId: 'c', index: 0 }, { reopen: true, stillBooked: false, blockers: [] });
+    expect(out['c'][0]).toEqual(jasmine.objectContaining({ booked: false, available: true }));
+    expect(out['ei'][0].available).toBeTrue();
+    expect(out['ei'][1].available).toBeTrue();
+    expect(out['c'][1].available).toBeFalse();     // 10:30–11:30 overlaps the EI 11:00 booking: stays closed
+    expect(out['ei'][2]).toEqual(jasmine.objectContaining({ booked: true, available: false }));
+  });
+
+  it('specialist cancel frees the booking but keeps the time closed', () => {
+    const out = L.releaseSlots(lists(), { typeId: 'c', index: 0 }, { reopen: false, stillBooked: false, blockers: [] });
+    expect(out['c'][0]).toEqual(jasmine.objectContaining({ booked: false, available: false }));
+    expect(out['ei'][0].available).toBeFalse();
+    expect(out['ei'][1].available).toBeFalse();
+  });
+
+  it('a time a specialist took out earlier stays closed when a nearby session is cancelled', () => {
+    const out = L.releaseSlots(lists(), { typeId: 'c', index: 0 }, { reopen: true, stillBooked: false, blockers: [{ start: t(10, 30), end: t(11) }] });
+    expect(out['ei'][0].available).toBeTrue();
+    expect(out['ei'][1].available).toBeFalse();
+  });
+
+  it('a group session with others still in it stays booked and keeps its neighbours closed', () => {
+    const out = L.releaseSlots(lists(), { typeId: 'c', index: 0 }, { reopen: true, stillBooked: true, blockers: [] });
+    expect(out['c'][0]).toEqual(jasmine.objectContaining({ booked: true, available: true }));
+    expect(out['ei'][0].available).toBeFalse();
+  });
+
+  it('never adds or removes a slot (bookings point at them by index)', () => {
+    const before = lists(), out = L.releaseSlots(before, { typeId: 'c', index: 0 }, { reopen: true, stillBooked: false, blockers: [] });
+    expect(out['ei'].length).toBe(before['ei'].length);
+    expect(out['c'].length).toBe(before['c'].length);
+  });
+
+  it('No-show hours are part of cancelled hours', () => {
+    const h = L.hoursSummary([], [A({ cancelledReason: L.NO_SHOW_REASON }), A({ id: 'b' })]);
+    expect(h.cancelledMin).toBe(120);
+    expect(h.noShowMin).toBe(60);
   });
 });

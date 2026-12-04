@@ -149,12 +149,21 @@ export class AppointmentBookingService {
       }
     };
     walk(0, []);
-    return out.sort((a, b) => a.start.getTime() - b.start.getTime());
+    // Two specialists who each hold every role give the same pair twice in swapped order; book() rebuilds
+    // hostRole from the host set, so both are the same booking — keep one (round-3 test run).
+    const seen = new Set<string>();
+    return out.filter(b => {
+      const key = b.start.getTime() + '|' + b.end.getTime() + '|' + [...b.eisprofiles].sort().join(',');
+      return seen.has(key) ? false : (seen.add(key), true);
+    }).sort((a, b) => a.start.getTime() - b.start.getTime());
   }
 
   /* book-appointment confirmSlot + createJourneyRecord. Re-reads every availability doc first and stops
      with 'unavailable' if any picked slot was taken meanwhile. */
-  async book(p: { slot: BookSlot; typeId: string; plan: RolePlan; participantId: string; target: BookTarget; loggedinPID: string }):
+  /* rescheduleFrom (studio's Reschedule, design round 3): the cancelled session this one replaces; both are
+     linked in the same batch — rescheduledfrom on the new session, rescheduledto on the old one. */
+  async book(p: { slot: BookSlot; typeId: string; plan: RolePlan; participantId: string; target: BookTarget; loggedinPID: string;
+      rescheduleFrom?: string | null }):
       Promise<'booked' | 'unavailable'> {
     const { slot, typeId, plan, participantId, target } = p;
     const batch = writeBatch(this.firestore);
@@ -233,9 +242,14 @@ export class AppointmentBookingService {
       created: serverTimestamp(),
       loggedid: p.loggedinPID,
       productid: target.productid,
+      ...(p.rescheduleFrom ? { rescheduledfrom: doc(this.firestore, 'appointments/' + p.rescheduleFrom) } : {}),
     });
+    if (p.rescheduleFrom) batch.update(doc(this.firestore, 'appointments/' + p.rescheduleFrom), { rescheduledto: appointmentDoc });
     await batch.commit();
-    await this.createJourneyRecord(target, appointmentDoc.path);
+    // The session is booked once the batch commits. A failure updating the journey after that is logged,
+    // not reported as "could not book" — that made A&H retry a booking that had gone through (round-3 test run).
+    try { await this.createJourneyRecord(target, appointmentDoc.path); }
+    catch (e) { console.error('Booked ' + appointmentDoc.id + ' but the journey record was not updated', e); }
     return 'booked';
   }
 
@@ -246,7 +260,7 @@ export class AppointmentBookingService {
     const deliverySequence = [];
     for (const product of products) {
       for (const delivery of product.delivery) {
-        if (delivery.sequenceref.path === target.deliverypath) {
+        if (delivery.sequenceref?.path === target.deliverypath) {
           delivery.status = 'ongoing';
           await updateDoc(doc(this.firestore, 'participantsproduct/' + product['participantproductid']), { status: product.status ?? 'ongoing' });
         }

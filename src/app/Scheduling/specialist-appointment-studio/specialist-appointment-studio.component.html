@@ -51,23 +51,30 @@
 <ng-template #homeTpl let-h>
   <div class="sas-phead">
     <div>
-      <h1 data-testid="sas-home-title">{{ h.mode === 'all' ? 'Overview' : h.greeting }}</h1>
+      <h1 data-testid="sas-home-title">{{ h.mode === 'all' ? 'Overview' : h.mode === 'one' ? 'Specialist Availability' : h.greeting }}</h1>
       <p>{{ h.subtitle }}</p>
     </div>
     <div class="sas-acts">
       @if (h.picker) { <ng-container *ngTemplateOutlet="personTpl; context: { $implicit: h.picker }" /> }
+      <!-- Remove availability for a date range (design round 3, operator 2026-12-04) -->
+      <button class="sas-btn is-secondary" data-testid="sas-home-remove-availability" (click)="h.removeAvailability()"><mat-icon>remove_circle_outline</mat-icon>Remove availability</button>
       <button class="sas-btn" data-testid="sas-home-add-availability" (click)="h.addAvailability()"><mat-icon>add</mat-icon>Add availability</button>
     </div>
   </div>
+
+  @if (h.needsPick) {
+    <section class="sas-card"><div class="sas-empty" data-testid="sas-avail-pick"><b>Choose a specialist</b>Pick a specialist at the top to see and manage their availability.</div></section>
+  } @else {
 
   <div class="sas-stack">
     <div class="sas-toolbar">
       <ng-container *ngTemplateOutlet="filterBarTpl; context: { $implicit: h.filterBar }" />
       <ng-container *ngTemplateOutlet="periodBarTpl; context: { $implicit: h.bar }" />
     </div>
-    <ng-container *ngTemplateOutlet="lookupTpl; context: { $implicit: h.lookup, mode: h.period.mode }" />
+    @if (h.mode !== 'one') { <ng-container *ngTemplateOutlet="lookupTpl; context: { $implicit: h.lookup, mode: h.period.mode }" /> }
 
-    @if (h.loading) {
+    @if (h.mode === 'one') {
+    } @else if (h.loading) {
       <section class="sas-card"><ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Loading hours…' }" /></section>
     } @else if (h.summary) {
       <!-- Summary (operator, 2026-11-24): Total available = Booked + Not booked + Delivered + Cancelled; Utilisation
@@ -101,17 +108,28 @@
     <section class="sas-card" data-testid="sas-home-calendar">
       <div class="sas-ch">
         <h2>{{ h.mode === 'all' ? 'Calendar' : 'My calendar' }}</h2>
-        @if (h.period.mode === 'day' || h.slotMode) {
+        @if (h.period.mode === 'day' || (h.slotMode && h.period.mode !== 'week')) {
           <div class="sas-ca">
             <div class="sas-seg" role="group" aria-label="Slot order">
               <button data-testid="sas-home-group-type" [class.is-on]="h.groupBy === 'type'" [attr.aria-pressed]="h.groupBy === 'type'" (click)="h.setGroup('type')">Group by type</button>
               <button data-testid="sas-home-group-time" [class.is-on]="h.groupBy === 'time'" [attr.aria-pressed]="h.groupBy === 'time'" (click)="h.setGroup('time')">Sort by time</button>
             </div>
           </div>
+        } @else if (h.period.mode === 'week') {
+          <!-- Week "Show by" (design round 3, operator 2026-12-04) -->
+          <div class="sas-ca">
+            <span class="sas-muted sas-showby-l">Show by</span>
+            <div class="sas-seg" role="group" aria-label="Show by" data-testid="sas-home-showby">
+              <button data-testid="sas-home-showby-time" [class.is-on]="h.isShowBy('time')" [attr.aria-pressed]="h.isShowBy('time')" (click)="h.setShowBy('time')">Time slots</button>
+              <button data-testid="sas-home-showby-type" [class.is-on]="h.isShowBy('type')" [attr.aria-pressed]="h.isShowBy('type')" (click)="h.setShowBy('type')">Delivery activities</button>
+              <button data-testid="sas-home-showby-avail" [class.is-on]="h.isShowBy('avail')" [attr.aria-pressed]="h.isShowBy('avail')" [disabled]="h.filterActive"
+                [matTooltip]="h.filterActive ? 'Clear the product and delivery type filter to see availability windows' : ''" (click)="h.setShowBy('avail')">Availability</button>
+            </div>
+          </div>
         }
         <div class="sas-chs">
           @if (h.allMode) { Every specialist's availability and sessions · {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Pick a specialist above to see only theirs. }
-          @else { {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Start times come from each delivery type's length. }
+          @else { {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Slots come from each delivery type's length. }
           @if (h.calFiltered) { Select a status to show only those. }
         </div>
       </div>
@@ -177,7 +195,9 @@
             <div class="sas-wk-col" [class.is-today]="h.isToday(d.date)">
               <button class="sas-wk-h is-btn" data-testid="sas-home-day-open" (click)="h.gotoDay(d.date)" [attr.aria-label]="'Open ' + (d.date | date: 'fullDate')">{{ DAYS[i] }}<b>{{ d.date | date: 'd MMM' }}</b></button>
               @if (!h.dayHasCards(d)) { <div class="sas-wk-none">{{ h.calOn ? '—' : d.windows.length ? 'Nothing to show' : 'No availability' }}</div> }
-              @for (x of d.windows; track x.w.id) {
+              <!-- Windows and window-less sessions in one time order (round-3 test run) -->
+              @for (it of d.items ?? []; track it.key) {
+              @if (it.x; as x) {
                 @if (x.shown) {
                 <div class="sas-slot is-click" [class]="'sas-slot is-click s-' + x.state" data-testid="sas-home-window" role="button" tabindex="0"
                   [matTooltip]="typeNames(x.w) + (x.joint ? ' — ' + x.joint : '')" (click)="h.openWindow(x.w)" (keydown.enter)="h.openWindow(x.w)">
@@ -201,13 +221,13 @@
                     @if (h.hostLine(r, x.w.profileId); as hl) { <small class="sas-joint" data-testid="sas-home-joint"><mat-icon>group</mat-icon>{{ hl }}</small> }
                   </button>
                 }
-              }
-              @for (r of d.loose; track r.appt.id) {
+              } @else { @if (it.r; as r) {
                 <button class="sas-slot is-sess is-solo" [class]="'sas-slot is-sess is-solo ' + h.chipClass(r)" data-testid="sas-home-session" (click)="h.openDetail(r)">
                   @if (h.allMode) { <small class="sas-slot-who">{{ h.hostNames(r) }}</small> }
                   <b>{{ t(r.appt.start) }} – {{ t(r.appt.end) }}</b><small class="sas-sess-st" data-testid="sas-home-session-status">{{ h.cardStatus(r) }}</small>
                   <small class="w" data-testid="sas-home-session-who">{{ svc.name(r.appt.participantId) }}</small><small class="w">{{ typeName(r) }}</small>
                 </button>
+              } }
               }
               @if (h.isFutureDay(d.date)) {
                 <button class="sas-add-slot" data-testid="sas-home-day-add" (click)="h.addAvailability(d.date)">+ Add</button>
@@ -291,10 +311,11 @@
       }
     </section>
 
+    @if (h.mode !== 'one') {
     <section class="sas-card" data-testid="sas-home-upcoming">
       <div class="sas-ch"><h2>Upcoming sessions</h2></div>
       @if (h.loading) { <ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Loading upcoming sessions…' }" /> }
-      @else if (!h.upcoming.length) { <div class="sas-empty"><b>No upcoming sessions</b>They appear here once someone books one of the start times.</div> }
+      @else if (!h.upcoming.length) { <div class="sas-empty"><b>No upcoming sessions</b>They appear here once someone books one of the slots.</div> }
       @else {
         <div class="sas-tw is-capped"><table class="sas-tbl">
           <thead><tr><th>Date &amp; time</th><th>Session</th><th>Participant</th>@if (h.allMode) {<th>Specialist</th>}<th>Status</th><th>Join</th><th class="r"><span class="sas-muted" style="font-size:0">Actions</span></th></tr></thead>
@@ -305,13 +326,17 @@
                 <td>{{ typeName(r) }}@if (h.hostLine(r, svc.profileId); as hl) { <small>{{ hl }}</small> }</td>
                 <td><b>{{ svc.name(r.appt.participantId) }}</b></td>
                 @if (h.allMode) { <td>{{ h.hostNames(r) }}</td> }
-                <td><span class="sas-pill" [class]="'sas-pill ' + h.pillClass(r)">{{ h.status(r) }}</span></td>
+                <td><span class="sas-pill" [class]="'sas-pill ' + h.pillClass(r)">{{ h.status(r) }}</span>
+                  @if (h.queueNote(r); as qn) { <small class="sas-queue" data-testid="sas-home-upcoming-queue"><mat-icon>lock</mat-icon>{{ qn }}</small> }</td>
                 <td><span [matTooltip]="joinTip(r)"><button class="sas-btn sas-join" data-testid="sas-home-join" [disabled]="!canJoin(r)" (click)="join(r)"><mat-icon>videocam</mat-icon>Join</button></span></td>
                 <td class="r">
                   <button class="sas-icon-btn" data-testid="sas-home-upcoming-menu" [matMenuTriggerFor]="upMenu" aria-label="Actions"><mat-icon>more_horiz</mat-icon></button>
                   <mat-menu #upMenu="matMenu">
                     <button mat-menu-item data-testid="sas-home-menu-details" (click)="h.openDetail(r)"><mat-icon>info</mat-icon>View details</button>
                     <button mat-menu-item data-testid="sas-home-menu-copy" (click)="copyZoom(r)"><mat-icon>content_copy</mat-icon>Copy Zoom link</button>
+                    <!-- A&H, not started, not booked through the Queue Planner (design round 3, operator 2026-12-04) -->
+                    @if (h.canReschedule(r)) { <button mat-menu-item data-testid="sas-home-menu-reschedule" (click)="h.reschedule(r)"><mat-icon>event_repeat</mat-icon>Reschedule</button> }
+                    @if (h.canAct(r)) { <button mat-menu-item class="sas-menu-danger" style="--mat-menu-item-label-text-color:#B3261E; --mat-menu-item-icon-color:#B3261E; color:#B3261E" data-testid="sas-home-menu-cancel" (click)="h.cancel(r)"><mat-icon>event_busy</mat-icon>Cancel session</button> }
                   </mat-menu>
                 </td>
               </tr>
@@ -371,7 +396,9 @@
         </div>
       }
     </section>
+    }
   </div>
+  }
 </ng-template>
 
 <!-- One calendar status filter button's inside: colour swatch, label, the period's count -->
@@ -654,7 +681,33 @@
         <mat-option value="">All products</mat-option>
         @for (p of u.products; track p) { @if (hit('uprod', p)) { <mat-option [value]="p">{{ p }}</mat-option> } }
       </mat-select>
+      <!-- Choose specialists, grouped Mentors / CW specialists (design round 3, operator 2026-12-04) -->
+      <mat-select class="sas-mselect sas-fsel" data-testid="sas-util-specialists" panelClass="sas-mselect-panel" aria-label="Specialists" multiple
+        [placeholder]="'All specialists'" [ngModel]="u.specialistIds" (ngModelChange)="u.setSpecialists($event)">
+        <mat-select-trigger>{{ u.specialistLabel }}</mat-select-trigger>
+        <mat-option><ngx-mat-select-search [(ngModel)]="u.qs" placeholderLabel="Search specialist" noEntriesFoundLabel="No matches" ngDefaultControl /></mat-option>
+        @if (u.mentorOptions.length) {
+          <mat-optgroup label="Mentors">@for (sp of u.mentorOptions; track sp.profileId) { <mat-option [value]="sp.profileId">{{ sp.name }}</mat-option> }</mat-optgroup>
+        }
+        @if (u.cwOptions.length) {
+          <mat-optgroup label="CW specialists">@for (sp of u.cwOptions; track sp.profileId) { <mat-option [value]="sp.profileId">{{ sp.name }}</mat-option> }</mat-optgroup>
+        }
+      </mat-select>
+      @if (u.specialistIds.length) { <button class="sas-link" data-testid="sas-util-specialists-clear" (click)="u.clearSpecialists()">Clear specialists</button> }
       <input class="sas-search" type="search" data-testid="sas-util-search" placeholder="Search specialist" aria-label="Search specialist" [(ngModel)]="u.q">
+    </div>
+    <!-- Saved filters: this browser only (operator, 2026-12-04). Own row, so the filter row doesn't wrap; the
+         applied one is highlighted (round-3 test run). -->
+    <div class="sas-saved">
+      @if (u.saved.length) {
+        <span class="sas-saved-l">Saved filters</span>
+        <div class="sas-saved-list" data-testid="sas-util-saved">
+          @for (f of u.saved; track f.name) {
+            <span class="sas-sf" [class.is-on]="u.isApplied(f)"><button class="sas-sf-b" data-testid="sas-util-saved-apply" [attr.aria-pressed]="u.isApplied(f)" (click)="u.applySaved(f)">{{ f.name }}</button><button class="sas-sf-x" data-testid="sas-util-saved-delete" [attr.aria-label]="'Delete saved filter ' + f.name" (click)="u.deleteSaved(f)"><mat-icon>close</mat-icon></button></span>
+          }
+        </div>
+      }
+      <button class="sas-btn is-secondary sas-saved-btn" data-testid="sas-util-save-filter" [disabled]="!u.canSave" (click)="u.saveFilter()"><mat-icon>bookmark_add</mat-icon>Save filter</button>
     </div>
     @if (!u.loading && !u.productLoading) {
       <div class="sas-stats" data-testid="sas-util-stats">
@@ -669,14 +722,14 @@
       @else if (!u.shown.length) { <div class="sas-empty"><b>No specialists match</b>Change the filters or the search.</div> }
       @else {
         <div class="sas-tw"><table class="sas-tbl" data-testid="sas-util-table">
-          <thead><tr><th>Specialist</th><th class="num">Available</th><th class="num">Booked</th><th class="num">Delivered</th><th class="num">Unutilised</th><th class="num">Cancelled</th><th class="num">Utilisation</th></tr></thead>
+          <thead><tr><th>Specialist</th><th class="num">Available</th><th class="num">Booked</th><th class="num">Delivered</th><th class="num">Unutilised</th><th class="num">Cancelled</th><th class="num">No-show</th><th class="num">Utilisation</th></tr></thead>
           <tbody>
             @for (r of u.shown; track r.s.profileId) {
               <tr data-testid="sas-util-row">
                 <td><b>{{ r.s.name }}</b><small>{{ r.s.role === 'mentor' ? 'Mentor' : 'CW Specialist' }}</small></td>
                 <td class="num">{{ fmtHours(r.h.availMin) }}</td><td class="num">{{ fmtHours(r.h.bookedMin) }}</td>
                 <td class="num">{{ fmtHours(r.h.deliveredMin) }}</td><td class="num">{{ fmtHours(r.h.unutilisedMin) }}</td>
-                <td class="num">{{ fmtHours(r.h.cancelledMin) }}</td>
+                <td class="num">{{ fmtHours(r.h.cancelledMin) }}</td><td class="num" data-testid="sas-util-noshow">{{ fmtHours(r.h.noShowMin) }}</td>
                 <td class="num"><div class="sas-util"><span class="sas-bar"><i [style.width.%]="pct(r.h.pct)"></i></span><b>{{ r.h.pct | number: '1.0-0' }}%</b></div></td>
               </tr>
             }
@@ -684,7 +737,7 @@
           <tfoot><tr>
             <td>{{ u.shown.length }} specialists</td><td class="num">{{ fmtHours(u.total.availMin) }}</td><td class="num">{{ fmtHours(u.total.bookedMin) }}</td>
             <td class="num">{{ fmtHours(u.total.deliveredMin) }}</td><td class="num">{{ fmtHours(u.total.unutilisedMin) }}</td>
-            <td class="num">{{ fmtHours(u.total.cancelledMin) }}</td><td class="num">{{ u.total.pct | number: '1.0-0' }}%</td>
+            <td class="num">{{ fmtHours(u.total.cancelledMin) }}</td><td class="num">{{ fmtHours(u.total.noShowMin) }}</td><td class="num">{{ u.total.pct | number: '1.0-0' }}%</td>
           </tr></tfoot>
         </table></div>
       }
@@ -765,7 +818,9 @@
     </section>
   } @else {
     <section class="sas-card sas-book-card" data-testid="sas-book">
-      <app-book-appointment [filterProductId]="b.filter.productId" [filterTypeIds]="b.filter.typeIds" [participantId]="b.participantId" />
+      @if (b.rescheduleNote) { <div class="sas-queue-box sas-resched" data-testid="sas-book-reschedule"><b><mat-icon>event_repeat</mat-icon>Reschedule</b><small>{{ b.rescheduleNote }}</small></div> }
+      <app-book-appointment [filterProductId]="b.filter.productId" [filterTypeIds]="b.filter.typeIds" [participantId]="b.participantId"
+        [rescheduleFrom]="b.rescheduleFrom" (booked)="b.rescheduleFrom = null; b.rescheduleNote = ''" />
     </section>
   }
 </ng-template>
@@ -776,7 +831,7 @@
 <ng-template #settingsTpl let-st>
   <div class="sas-phead"><div>
     <h1 data-testid="sas-settings-title">Delivery Type Details</h1>
-    <p>Delivery types and their length. Start times are cut from these lengths. This page is view only.</p>
+    <p>Delivery types and their length. Slots are cut from these lengths. This page is view only.</p>
   </div></div>
   <section class="sas-card">
     <div class="sas-ch">
@@ -964,7 +1019,7 @@
         <div class="sas-mode" role="group" aria-label="How to add availability">
           <button type="button" data-testid="sas-add-mode-auto" [class.is-on]="a.mode === 'auto'" [attr.aria-pressed]="a.mode === 'auto'" (click)="a.mode = 'auto'">
             <b>Auto configuration</b>
-            <small>Give a time range. Start times are created automatically every 30 minutes for each delivery type, each as long as that type's duration, and only where the whole session fits.</small>
+            <small>Give a time range. Slots are created automatically every 30 minutes for each delivery type, each as long as that type's duration, and only where the whole session fits.</small>
           </button>
           <button type="button" data-testid="sas-add-mode-static" [class.is-on]="a.mode === 'static'" [attr.aria-pressed]="a.mode === 'static'" (click)="a.mode = 'static'">
             <b>Static</b>
@@ -1062,10 +1117,10 @@
         }
 
         @if (a.mode === 'auto' && a.picked.size && a.windowMin() > 0) {
-          <span class="sas-lbl">Start times each day</span>
+          <span class="sas-lbl">Slots each day</span>
           @for (p of a.preview(); track p.t.path) {
             <div class="sas-prev" [class.is-bad]="!p.fits" data-testid="sas-add-preview">
-              <b>{{ p.t.name }} · {{ fmtHours(p.t.duration) }}{{ p.fits ? ' · ' + p.starts.length + ' start time' + (p.starts.length === 1 ? '' : 's') : '' }}</b>
+              <b>{{ p.t.name }} · {{ fmtHours(p.t.duration) }}{{ p.fits ? ' · ' + p.starts.length + ' slot' + (p.starts.length === 1 ? '' : 's') : '' }}</b>
               @if (p.fits) {
                 <div class="sas-opts">@for (s of p.starts; track s.getTime()) { <span>{{ s | date: 'shortTime' }}</span> }</div>
               } @else {
@@ -1073,7 +1128,7 @@
               }
             </div>
           }
-          <p class="sas-fine">Once a start time is booked, the start times that overlap it close automatically.</p>
+          <p class="sas-fine">Once a slot is booked, the slots that overlap it close automatically.</p>
         }
       }
 
@@ -1158,6 +1213,86 @@
         @if (bs.saving) { <ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Booking…', sm: true }" /> }
         <button class="sas-btn is-secondary" data-testid="sas-bookslot-cancel" [disabled]="bs.saving" (click)="bs.ref?.close(false)">Cancel</button>
         <button class="sas-btn" data-testid="sas-bookslot-book" [disabled]="bs.saving || !bs.participantId" (click)="bs.book()">Book</button>
+      </div>
+    </div>
+  }
+</ng-template>
+
+
+<!-- Remove availability for a date range (design round 3, operator 2026-12-04) -->
+<ng-template #removeTpl>
+  @if (remove; as rm) {
+    <div class="sas-dialog" data-testid="sas-remove-dialog">
+      <h2>Remove availability</h2>
+      <p class="sas-dsub">{{ rm.name || 'Choose a specialist' }}. Only windows with nothing booked are removed; booked sessions are not touched.</p>
+      @if (rm.picker) { <span class="sas-lbl">Specialist</span><ng-container *ngTemplateOutlet="personTpl; context: { $implicit: rm.picker }" /> }
+      <div class="sas-rm-dates">
+        <label><span class="sas-lbl">From</span><input class="sas-sel" type="date" data-testid="sas-remove-from" [(ngModel)]="rm.from" (ngModelChange)="rm.load()"></label>
+        <label><span class="sas-lbl">To</span><input class="sas-sel" type="date" data-testid="sas-remove-to" [(ngModel)]="rm.to" (ngModelChange)="rm.load()"></label>
+      </div>
+      <span class="sas-lbl">Delivery activities to remove</span>
+      <mat-select class="sas-mselect" data-testid="sas-remove-types" panelClass="sas-mselect-panel" aria-label="Delivery activities" multiple
+        placeholder="All delivery activities" [ngModel]="rm.typeIds" (ngModelChange)="rm.setTypes($event)" [disabled]="!rm.types.length">
+        @for (ty of rm.types; track ty.id) { <mat-option [value]="ty.id">{{ ty.name }}</mat-option> }
+      </mat-select>
+      @if (rm.loading) { <ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Finding availability…', sm: true }" /> }
+      @else if (rm.profileId) {
+        <div class="sas-rm-sum" data-testid="sas-remove-summary">
+          @if (rm.removable.length) {
+            <b>{{ rm.removable.length }} window{{ rm.removable.length === 1 ? '' : 's' }} on {{ rm.removeDays }} day{{ rm.removeDays === 1 ? '' : 's' }} will be removed ({{ fmtHours(rm.removeMin) }}).</b>
+          } @else { <b>Nothing to remove in these dates.</b> }
+          @if (rm.kept.length) { <small>{{ rm.kept.length }} window{{ rm.kept.length === 1 ? '' : 's' }} stay{{ rm.kept.length === 1 ? 's' : '' }}{{ rm.keptSessions ? ', with ' + rm.keptSessions + ' booked session' + (rm.keptSessions === 1 ? '' : 's') : '' }}:</small> }
+        </div>
+        @if (rm.kept.length) {
+          <div class="sas-tw sas-rm-kept"><table class="sas-tbl" data-testid="sas-remove-kept">
+            <tbody>
+              @for (k of rm.kept; track k.w.id) {
+                <tr data-testid="sas-remove-kept-row">
+                  <td><b class="nw">{{ k.w.start | date: 'EEE d MMM' }}</b><small>{{ t(k.w.start) }} – {{ t(k.w.end) }}</small></td>
+                  <td>{{ rm.keptNote(k) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        }
+      }
+      @if (rm.error) { <p class="sas-err" data-testid="sas-remove-error">{{ rm.error }}</p> }
+      <div class="sas-dfoot">
+        <button class="sas-btn is-secondary" data-testid="sas-remove-keep" [disabled]="rm.saving" (click)="rm.close()">Keep it</button>
+        <button class="sas-btn is-danger" data-testid="sas-remove-confirm" [disabled]="rm.saving || rm.loading || !rm.removable.length" (click)="rm.remove()">
+          <mat-icon>remove_circle_outline</mat-icon>{{ rm.saving ? 'Removing…' : 'Remove availability' }}</button>
+      </div>
+    </div>
+  }
+</ng-template>
+
+<!-- Cancel session / Reschedule: who cancelled is required and nothing is pre-selected (operator, 2026-12-04) -->
+<ng-template #cancelTpl>
+  @if (cancelDlg; as cd) {
+    <div class="sas-dialog" data-testid="sas-cancel-dialog">
+      <h2>{{ cd.mode === 'reschedule' ? 'Reschedule session' : 'Cancel this session?' }}</h2>
+      <p class="sas-dsub" data-testid="sas-cancel-when">{{ typeName(cd.r) }} · {{ svc.name(cd.r.appt.participantId) }} with {{ cd.hostNames }} · {{ cd.when }}</p>
+      <span class="sas-lbl">{{ cd.mode === 'reschedule' ? 'Asked for by' : 'Who cancelled' }} (required)</span>
+      <div class="sas-seg sas-who" role="radiogroup" aria-label="Who cancelled">
+        <button data-testid="sas-cancel-by-participant" role="radio" [class.is-on]="cd.kind === 'participant'" [attr.aria-checked]="cd.kind === 'participant'"
+          [disabled]="!cd.r.appt.participantId" (click)="cd.setKind('participant')">Participant</button>
+        <button data-testid="sas-cancel-by-specialist" role="radio" [class.is-on]="cd.kind === 'specialist'" [attr.aria-checked]="cd.kind === 'specialist'"
+          [disabled]="!cd.hosts.length" (click)="cd.setKind('specialist')">Specialist</button>
+        <button data-testid="sas-cancel-by-ah" role="radio" [class.is-on]="cd.kind === 'ah'" [attr.aria-checked]="cd.kind === 'ah'" (click)="cd.setKind('ah')">A&amp;H team</button>
+      </div>
+      @if (cd.kind === 'participant') { <p class="sas-fine" data-testid="sas-cancel-by-name">{{ svc.name(cd.byId) }}</p> }
+      @if (cd.kind === 'specialist' && !cd.hostPicker) { <p class="sas-fine" data-testid="sas-cancel-by-name">{{ svc.name(cd.byId) }}</p> }
+      @if (cd.hostPicker) { <ng-container *ngTemplateOutlet="personTpl; context: { $implicit: cd.hostPicker }" /> }
+      @if (cd.ahLoading) { <ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Loading the A&H team…', sm: true }" /> }
+      @if (cd.ahPicker) { <ng-container *ngTemplateOutlet="personTpl; context: { $implicit: cd.ahPicker }" /> }
+      <span class="sas-lbl">Reason</span>
+      <input class="sas-search sas-reason" type="text" data-testid="sas-cancel-reason" placeholder="For example: travel" aria-label="Reason" [(ngModel)]="cd.reason">
+      @if (cd.outcome) { <p class="sas-rm-sum" data-testid="sas-cancel-outcome">{{ cd.outcome }}</p> }
+      @if (cd.mode === 'reschedule') { <p class="sas-fine">Next, Book Session opens on this participant and activity to pick the new time.</p> }
+      <div class="sas-dfoot">
+        <button class="sas-btn is-secondary" data-testid="sas-cancel-keep" (click)="cd.close()">Keep session</button>
+        <button class="sas-btn is-danger" data-testid="sas-cancel-confirm" [disabled]="!cd.valid" (click)="cd.confirm()">
+          {{ cd.mode === 'reschedule' ? 'Cancel and pick a new time' : 'Cancel session' }}</button>
       </div>
     </div>
   }

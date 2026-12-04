@@ -7,7 +7,7 @@ import { AuthguardService } from '../../authguard.service';
 import { AppointmentBookingService, Bookable, TypeRoles } from '../book-appointment/appointment-booking.service';
 import {
   SpecialistAppointmentStudioComponent, NAV, HomeTab, TeamTable, AddDialog, WindowDialog, FilterBar, PersonPicker,
-  PeriodBar, BookTab, BookSlotDialog, SettingsTab, ParticipantLookup,
+  PeriodBar, BookTab, BookSlotDialog, SettingsTab, ParticipantLookup, RemoveDialog, CancelDialog, UtilTab,
 } from './specialist-appointment-studio.component';
 import { SpecialistAppointmentService, ApptRow, hostIdsOf } from './specialist-appointment.service';
 import { Appt, AvailWindow, NO_SHOW_REASON, Period, availableViews, periodOf, resolveViewRole } from './sas-logic';
@@ -58,14 +58,14 @@ describe('SpecialistAppointmentStudioComponent · shell', () => {
   it('gives each role its own nav', () => {
     expect(NAV.cw.map(n => n.tab)).toEqual(['home']);
     expect(NAV.mentor.map(n => n.tab)).toEqual(['home', 'team']);
-    expect(NAV.ah.map(n => n.tab)).toEqual(['overview', 'mentors', 'util', 'book', 'settings']);
+    expect(NAV.ah.map(n => n.tab)).toEqual(['overview', 'avail', 'mentors', 'util', 'book', 'settings']);
   });
 
   it('opens A&H on Overview', async () => {
     const { c } = await make(fakeSvc({ roles: { scheduler: true } }), { template: '' });
     expect(c.tab).toBe('overview');
     expect(c.home?.mode).toBe('all');
-    expect(c.nav.length).toBe(5);
+    expect(c.nav.length).toBe(6);
   });
 
   it('opens a mentor with a product on Home', async () => {
@@ -105,7 +105,7 @@ describe('SpecialistAppointmentStudioComponent · shell', () => {
   it('renders every A&H tab from the one template', async () => {
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true } }));
     for (const [tab, id] of [['mentors', 'sas-mentors-title'], ['util', 'sas-util-title'], ['book', 'sas-book-title'],
-      ['settings', 'sas-settings-title'], ['overview', 'sas-home-title']] as const) {
+      ['settings', 'sas-settings-title'], ['overview', 'sas-home-title'], ['avail', 'sas-avail-pick']] as const) {
       c.go(tab);
       await settle(fixture);
       expect(fixture.nativeElement.querySelector(`[data-testid="${id}"]`)).withContext(tab).toBeTruthy();
@@ -1083,5 +1083,219 @@ describe('SettingsTab', () => {
     expect(s.shown.length).toBe(0);
     s.q = 'w!sh';
     expect(s.shown.length).toBe(1);
+  });
+});
+
+/* ================================================================ Design round 3 (operator, 2026-12-04) */
+describe('Design round 3', () => {
+  const monday = (() => { const m = new Date(); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - ((m.getDay() + 6) % 7) + 7); return m; })();
+  const at = (day: number, hr: number, min = 0) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day, hr, min);
+  const appt = (id: string, over: Partial<Appt> = {}): ApptRow => ({
+    appt: { id, start: at(0, 10), end: at(0, 11), attended: false, cancelled: false, cancelledReason: null, hostIds: ['s1'],
+      participantId: 'p1', typeId: 't', productId: 'prod', zoomUrl: null, ...over }, raw: {},
+  });
+  const win = (id: string, booked = false, typeIds = ['t']): any => ({ id, profileId: 's1', start: at(0, 9), end: at(0, 12), typeIds,
+    slots: [{ typeId: 't', start: at(0, 10), end: at(0, 11), booked, available: !booked }] });
+
+  it('Specialist Availability reads nothing until a specialist is picked, then shows only the calendar', async () => {
+    const windows = jasmine.createSpy('windows').and.returnValue(Promise.resolve([]));
+    const pastBetween = jasmine.createSpy('past').and.returnValue(Promise.resolve({ rows: [], capped: false }));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, windows, pastBetween,
+      specialists: () => Promise.resolve([{ profileId: 's1', name: 'Disha', role: 'cw', productowner: [] }]) }));
+    await settle(fixture);
+    windows.calls.reset(); pastBetween.calls.reset();     // A&H opens on Overview first
+    c.go('avail');
+    await settle(fixture);
+    expect(c.home!.mode).toBe('one');
+    expect(c.home!.needsPick).toBeTrue();
+    expect(windows).not.toHaveBeenCalled();
+    expect(pastBetween).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[data-testid="sas-avail-pick"]')).toBeTruthy();
+    expect(c.home!.picker!.allLabel).toBeNull();          // one specialist at a time, no "All specialists"
+    c.home!.picker!.pick('s1');
+    await settle(fixture);
+    expect(windows.calls.mostRecent().args[0]).toEqual(['s1']);
+    const el = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="sas-home-calendar"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="sas-home-avail"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="sas-home-upcoming"]')).toBeNull();
+    expect(el.querySelector('[data-testid="sas-home-past"]')).toBeNull();
+    expect(el.querySelector('[data-testid="sas-home-remove-availability"]')).toBeTruthy();
+  });
+
+  it('Show by: Time slots and Delivery activities list slots, Availability goes back to windows (not while filtered)', async () => {
+    const { fixture, c } = await make(fakeSvc({ roles: { eis: true }, windows: () => Promise.resolve([win('w1')]) }));
+    const h = c.home!;
+    h.bar.emit({ mode: 'week', from: monday, to: new Date(monday.getTime() + 7 * 86400000) });
+    await settle(fixture);
+    expect(h.isShowBy('avail')).toBeTrue();
+    h.setShowBy('time');
+    expect(h.slotMode).toBeTrue();
+    expect(h.groupBy).toBe('time');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="sas-home-slot-week"]')).toBeTruthy();
+    h.setShowBy('type');
+    expect(h.isShowBy('type')).toBeTrue();
+    h.setShowBy('avail');
+    expect(h.slotMode).toBeFalse();
+    h.onFilter({ productId: null, typeIds: ['t'], booked: 'all' });
+    h.setShowBy('avail');
+    expect(h.slotMode).toBeTrue();                         // a type filter always shows slots
+  });
+
+  it('Cancel and Reschedule: A&H only, not started, never a session booked through the Queue Planner', async () => {
+    const rows = [appt('a1'), appt('q1'), appt('past', { start: new Date(Date.now() - 7200000), end: new Date(Date.now() - 3600000) })];
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true },
+      appointments: () => Promise.resolve(rows),
+      queueHolds: () => Promise.resolve([{ docid: 'h', availabilityid: 'w', queueid: 'q', queueName: 'BIG Dec', stage: 'S1',
+        start: at(0, 10), end: at(0, 11), booked: true, appointmentId: 'q1' }]) }), { template: '' });
+    await settle(fixture);
+    const h = c.home!;
+    await h.load();
+    expect(h.canAct(rows[0])).toBeTrue();
+    expect(h.canReschedule(rows[0])).toBeTrue();
+    expect(h.canAct(rows[1])).toBeFalse();
+    expect(h.queueNote(rows[1])).toBe('Booked through the Queue Planner (BIG Dec · S1)');
+    expect(h.canAct(rows[2])).toBeFalse();
+    expect(h.canReschedule({ ...rows[0], raw: { journeycoach: true } })).toBeFalse();
+  });
+
+  it('a CW never gets Cancel or Reschedule', async () => {
+    const { c } = await make(fakeSvc({ roles: { eis: true } }), { template: '' });
+    expect(c.home!.canAct(appt('a1'))).toBeFalse();
+  });
+
+  it('Cancel dialog: who cancelled starts empty and is required; one specialist is stored directly', async () => {
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }]) }), { template: '' });
+    const d = new CancelDialog(c, appt('a1'), 'cancel');
+    expect(d.kind).toBeNull();
+    expect(d.valid).toBeFalse();
+    await d.setKind('specialist');
+    expect(d.byId).toBe('s1');
+    expect(d.outcome).toContain("is taken out of s1's availability");
+    await d.setKind('participant');
+    expect(d.byId).toBe('p1');
+    expect(d.outcome).toContain("goes back to s1's open slots");
+    await d.setKind('ah');
+    expect(d.byId).toBeNull();                              // the A&H member is picked by hand
+    expect(d.valid).toBeFalse();
+    d.ahPicker!.pick('ah1');
+    expect(d.valid).toBeTrue();
+  });
+
+  it('Cancel dialog: A&H team pre-fills the signed-in member; a joint specialist cancel says the partner gets the time back', async () => {
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }, { id: 'me', name: 'me' }]) }), { template: '' });
+    const d = new CancelDialog(c, appt('a1', { hostIds: ['s1', 's2'] }), 'cancel');
+    expect(d.kind).toBeNull();                              // the kind is still never pre-selected
+    await d.setKind('ah');
+    expect(d.byId).toBe('me');
+    expect(d.ahPicker!.value).toBe('me');
+    await d.setKind('specialist');
+    d.hostPicker!.pick('s1');
+    expect(d.outcome).toContain("taken out of s1's availability and goes back to s2's open slots");
+  });
+
+  it('Cancel dialog: the session\'s own specialists are not offered (or pre-filled) as A&H team', async () => {
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }, { id: 'me', name: 'me' }]) }), { template: '' });
+    const d = new CancelDialog(c, appt('a1', { hostIds: ['me'] }), 'cancel');
+    await d.setKind('ah');
+    expect(d.ahPicker!.people.map(p => p.id)).toEqual(['ah1']);
+    expect(d.byId).toBeNull();
+  });
+
+  it('Cancel dialog: with two specialists the specialist is picked from the hosts', async () => {
+    const { c } = await make(fakeSvc({ roles: { scheduler: true } }), { template: '' });
+    const d = new CancelDialog(c, appt('a1', { hostIds: ['s1', 's2'] }), 'cancel');
+    await d.setKind('specialist');
+    expect(d.byId).toBeNull();
+    expect(d.hostPicker!.people.map(p => p.id)).toEqual(['s1', 's2']);
+  });
+
+  it('Cancel from the menu writes through the one-transaction cancel, then reschedule opens Book Session', async () => {
+    const cancelSession = jasmine.createSpy('cancel').and.returnValue(Promise.resolve(true));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve(null) }));
+    await settle(fixture);
+    const guard: any = TestBed.inject(AuthguardService);
+    guard.updateDeliveryStatus = jasmine.createSpy('ready').and.returnValue(Promise.resolve());
+    const row = appt('a1');
+    const step = spyOn(c, 'bookStep').and.returnValue(Promise.resolve());
+    const p = c.cancelFlow(row, 'reschedule', () => {});
+    await new Promise(r => setTimeout(r));
+    expect(c.cancelDlg!.mode).toBe('reschedule');
+    await c.cancelDlg!.setKind('participant');
+    c.cancelDlg!.reason = 'Work';
+    c.cancelDlg!.confirm();
+    await p;
+    expect(cancelSession).toHaveBeenCalledWith(row, { kind: 'participant', byId: 'p1', reason: 'Work' });
+    expect(guard.updateDeliveryStatus).toHaveBeenCalledWith('appointments/a1', 'ready');
+    expect(step).toHaveBeenCalledWith('prod', 't', 'p1', row);
+  });
+
+  it('Cancel is refused for a session booked through the Queue Planner', async () => {
+    const cancelSession = jasmine.createSpy('cancel');
+    const { c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve('BIG Dec') }), { template: '' });
+    const alert = spyOn(window, 'alert');
+    await c.cancelFlow(appt('a1'), 'cancel', () => {});
+    expect(alert.calls.mostRecent().args[0]).toContain('Queue Planner (BIG Dec)');
+    expect(c.cancelDlg).toBeNull();
+    expect(cancelSession).not.toHaveBeenCalled();
+  });
+
+  it('Remove availability removes only windows with nothing booked, and lists what stays and why', async () => {
+    const w = (id: string, typeIds = ['t']) => ({ ...win(id, false, typeIds), slots: [{ typeId: 't', start: at(0, 10), end: at(0, 11), booked: id === 'booked', available: true }] });
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      windows: () => Promise.resolve([w('free'), w('booked'), w('held'), w('mixed', ['t', 'u'])]),
+      appointments: () => Promise.resolve([appt('a1', { start: at(0, 10) })]),
+      queueHolds: () => Promise.resolve([{ docid: 'h', availabilityid: 'held', queueid: 'q', queueName: 'BIG Dec', stage: '', start: at(0, 10), end: at(0, 11), booked: false, appointmentId: null }]),
+      mapAppointment: { t: 'EI Diagnostics', u: 'Consultation' } }), { template: '' });
+    const d = new RemoveDialog(c, { profileId: 's1', specialists: [] });
+    d.from = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+    d.to = d.from;
+    await d.load();
+    // appointment a1 sits in every window (same times), so with no activity picked every window has a session
+    expect(d.removable.length).toBe(0);
+    expect(d.kept.every(k => k.why === 'booked')).toBeTrue();
+  });
+
+  it('Remove availability: with one activity picked, a window that also offers another stays', async () => {
+    const w = (id: string, typeIds: string[]) => ({ ...win(id, false, typeIds) });
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      windows: () => Promise.resolve([w('only', ['t']), w('mixed', ['t', 'u']), w('other', ['u'])]),
+      mapAppointment: { t: 'EI Diagnostics', u: 'Consultation' } }), { template: '' });
+    const d = new RemoveDialog(c, { profileId: 's1', specialists: [] });
+    d.from = d.to = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+    d.typeIds = ['t'];
+    await d.load();
+    expect(d.removable.map(r => r.w.id)).toEqual(['only']);
+    expect(d.kept.map(r => r.w.id)).toEqual(['mixed']);    // 'other' doesn't offer the picked activity: not listed
+    expect(d.keptNote(d.kept[0])).toBe('Also offers Consultation');
+  });
+
+  it('Utilisation: choose specialists, saved filters in local storage, No-show hours', async () => {
+    localStorage.removeItem('sas-util-saved-filters');
+    const sp = (profileId: string, role: 'mentor' | 'cw') => ({ profileId, name: profileId, role, productowner: [] });
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      specialists: () => Promise.resolve([sp('m1', 'mentor'), sp('c1', 'cw'), sp('c2', 'cw')]),
+      appointments: () => Promise.resolve([appt('ns', { hostIds: ['c1'], cancelled: true, cancelledReason: NO_SHOW_REASON })]) }), { template: '' });
+    const u = new UtilTab(c);
+    await u.init();
+    expect(u.mentorOptions.map(s => s.profileId)).toEqual(['m1']);
+    expect(u.cwOptions.map(s => s.profileId)).toEqual(['c1', 'c2']);
+    u.setSpecialists(['c1']);
+    expect(u.shown.map(r => r.s.profileId)).toEqual(['c1']);
+    expect(u.total.noShowMin).toBe(60);
+    spyOn(window, 'prompt').and.returnValue('EI team');
+    u.saveFilter();
+    expect(JSON.parse(localStorage.getItem('sas-util-saved-filters')!)[0].specialistIds).toEqual(['c1']);
+    u.clearSpecialists();
+    expect(u.isApplied(u.saved[0])).toBeFalse();
+    u.applySaved(u.saved[0]);
+    expect(u.specialistIds).toEqual(['c1']);
+    expect(u.isApplied(u.saved[0])).toBeTrue();
+    u.deleteSaved(u.saved[0]);
+    expect(UtilTab.readSaved()).toEqual([]);
   });
 });

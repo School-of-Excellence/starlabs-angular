@@ -1,6 +1,6 @@
 import { CommonModule, DatePipe, Location } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { collection, doc, Firestore, getDoc, getDocs, query, where } from '@angular/fire/firestore';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -48,10 +48,19 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
   /* Optional participant to open on, set by the studio's participant lookup → Book (operator, 2026-11-24).
      Picked the same way as /bookappointment?pid=…: A&H roles only, once the roles have loaded. */
   @Input() participantId: string | null = null
+  /* Optional, set by the studio's Reschedule (design round 3): the cancelled session the next booking replaces.
+     Used only while booking that same participant; booked fires once it is written. */
+  @Input() rescheduleFrom: string | null = null
+  @Output() booked = new EventEmitter<void>()
   private rolesLoaded = false
 
+  /* With a type filter on, an enrolment with nothing matching is dropped when another entry of the
+     list still shows something, so a participant enrolled twice in one product sees it once (round 3). */
   shownProducts(products: any[]) {
-    return (products ?? []).filter(p => !this.filterProductId || p.productid == this.filterProductId)
+    const byProduct = (products ?? []).filter(p => !this.filterProductId || p.productid == this.filterProductId)
+    if (!this.filterTypeIds) return byProduct
+    const matching = byProduct.filter(p => this.shownAppointments(p).length)
+    return matching.length ? matching : byProduct
   }
 
   shownAppointments(product: any) {
@@ -224,7 +233,10 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
             }
             for (let k = 0; k < deliveryActivity.length; k++) {
               const activity = deliveryActivity[k];
-              var deliverable = mapDeliverables[activity.sequenceref.path]
+              // Delivery entries without a sequenceref (or whose deliverable is not ready) are skipped,
+              // not crashed on (round-3 test run).
+              var deliverable = mapDeliverables[activity.sequenceref?.path]
+              if (!deliverable) continue
               deliverySequence.push({
                 id: deliverable.data()["deliveryref"].id,
                 deliverypath: deliverable.ref.path,
@@ -383,6 +395,7 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
           participantId: this.selectedUser,
           target: this.selectedAppointment,
           loggedinPID: this.loggedinPID,
+          rescheduleFrom: this.rescheduleFrom && this.selectedUser == this.participantId ? this.rescheduleFrom : null,
         })
         this.matDialog.closeAll()
         if(result == "unavailable"){
@@ -392,6 +405,7 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
         this.selectedAppointment = null
         this.selectedDate = null
         this.userAvailableSlots = []
+        this.booked.emit()
         alert("Appointment Booked Successfully")
         if(this.goback){
           this.location.back()

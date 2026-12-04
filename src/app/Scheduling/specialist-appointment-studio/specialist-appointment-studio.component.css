@@ -54,6 +54,11 @@
 .sas-phead h1 { margin:0; font-size:26px; font-weight:800; letter-spacing:-.8px; line-height:1.15; }
 .sas-phead p { margin:6px 0 0; font-size:14px; line-height:1.55; color:var(--bt-ink-70); max-width:720px; }
 .sas-phead .sas-acts { margin-left:auto; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+/* Round-3 test run: the title gives way first, so the picker + Remove + Add stay on one line on desktop
+   (they still wrap under the title, and among themselves, on narrow screens). */
+.sas-phead > div:first-child { flex:1 1 280px; min-width:0; }
+.sas-phead .sas-acts { flex-shrink:0; max-width:100%; }
+@media (min-width: 900px) { .sas-phead .sas-acts { flex-wrap:nowrap; } }   /* the select's intrinsic width is under-measured */
 .sas-stack { display:grid; gap:18px; }
 .sas-card { background:var(--bt-card); border-radius:var(--bt-r-lg); box-shadow:var(--bt-sh-card); padding:16px 18px 18px; min-width:0; }
 .sas-ch { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:12px; }
@@ -329,3 +334,33 @@
 .sas-queue-box { display:grid; gap:3px; margin:12px 0; padding:10px 12px; border-radius:var(--bt-r-sm); background:var(--bt-warning-tint); color:var(--bt-warning-deep); font-size:12.5px; }
 .sas-queue-box b { display:flex; align-items:center; gap:6px; }
 .sas-queue-box mat-icon { width:16px; height:16px; font-size:16px; }
+
+/* ---------- Design round 3 (operator, 2026-12-04) ---------- */
+/* Week "Show by" */
+.sas-showby-l { font-size:12.5px; font-weight:700; margin-right:6px; }
+.sas-seg button:disabled { opacity:.45; cursor:not-allowed; }
+/* Upcoming ⋯ menu: Cancel session in red — set inline on the item (the menu renders in an overlay, outside this
+   component's styles and --bt tokens). */
+/* Utilisation saved filters (own class: .sas-chip is the Add availability type chip) */
+.sas-saved { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.sas-saved-l { font-size:12px; font-weight:700; color:var(--bt-ink-70); }
+.sas-saved-list { display:flex; flex-wrap:wrap; gap:8px; }
+.sas-saved-btn { margin-left:auto; }
+.sas-sf { display:inline-flex; align-items:center; border-radius:var(--bt-r-pill); background:var(--bt-primary-tint, var(--bt-fill)); }
+.sas-sf button { border:0; background:none; color:var(--bt-primary-deep); font-weight:700; font-size:12.5px; cursor:pointer; }
+.sas-sf.is-on { background:var(--bt-grad); }
+.sas-sf.is-on button { color:#fff; }
+.sas-sf-b { padding:6px 4px 6px 12px; }
+.sas-sf-x { display:inline-flex; padding:4px 8px 4px 2px; }
+.sas-sf-x mat-icon { width:15px; height:15px; font-size:15px; }
+/* Remove availability dialog */
+.sas-rm-dates { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; }
+.sas-rm-dates label { display:grid; gap:2px; }
+.sas-rm-dates input { min-height:38px; padding:0 10px; border:1px solid var(--bt-line); border-radius:var(--bt-r-sm); background:var(--bt-card); color:var(--bt-ink); }
+.sas-rm-sum { display:grid; gap:4px; margin:14px 0 6px; padding:10px 12px; border-radius:var(--bt-r-sm); background:var(--bt-fill); font-size:13px; color:var(--bt-ink-70); }
+.sas-rm-sum b { color:var(--bt-ink); }
+.sas-rm-kept { max-height:240px; overflow:auto; }
+/* Cancel dialog */
+.sas-who { margin-top:4px; flex-wrap:wrap; }
+.sas-reason { width:100%; border:1px solid var(--bt-line); border-radius:var(--bt-r-sm); padding:0 12px; }
+.sas-resched { margin:0 0 14px; background:var(--bt-primary-tint, var(--bt-fill)); color:var(--bt-primary-deep); }
