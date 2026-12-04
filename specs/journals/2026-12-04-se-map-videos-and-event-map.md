@@ -74,3 +74,17 @@ blank link. 923 / 960 videos have no recorded date, so "latest recorded" can't r
   mapping's match really changes.
 - Effect on existing rows: auto rows with one match stay ok. Rows with two different files become out of date, and
   Apply adds the second link. Verified: unit 70/70, build exit 0. Not pushed.
+
+## e2e coverage + ship prep (2026-12-04, later)
+- Hub `starlabs-e2e-tests` branch `test/sem-video-map` (`a3e2fee`): SEM-13..19 cover the 65 new hooks (videos column,
+  `sem-em-*`, `sem-vc-*`, `sem-va-*`, `sem-tx-video-unchanged`). Plan `specs/plans/2026-12-04-sem-video-map.md` (hub).
+- **Found while writing them:** the transcript dialog now opens the confirm-video-change dialog whenever the link
+  changes, so the already-merged SEM-06/07/12 would have hung on the next CI run. Updated in the same hub commit.
+  The gate can't see this kind of break (it compares hook ids, not flows) — re-run the old cases after any flow change.
+- **Why the video world is per case and not in seed-atc:** `classify/sequeueeventmap` is a single shared doc, and each
+  case needs a different map (none / saved / a queue with no events). The seed only owns the teardown: `participant
+  videos` + `event collection` (tagged) and the map doc (deleted outright — emulator only, written without a tag).
+- Local emulator: SEM-01..19 green twice; with `emulator-wiring` + `prescribe-atc` 29/29. Gate ✅ MATCHED.
+- App branch merged with `origin/development` (28 commits, no conflicts); build exit 0; unit 70/70.
+- Operator: prod transcript-write check done (and the test transcript removed). The "Remove re-fills from the mapping
+  on next Apply" gap is accepted as is ("Mark no video" is the way to keep a row empty).
