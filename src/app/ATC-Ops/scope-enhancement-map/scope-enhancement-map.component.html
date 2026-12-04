@@ -13,6 +13,13 @@
       </div>
     </div>
     <div class="header-actions">
+      <button data-testid="sem-open-event-map" mat-stroked-button [disabled]="loading || importing || mapLoading || !rows.length"
+              (click)="openEventMap()"
+              matTooltip="Map Scope Enhancement events (event collection) to queues — videos are saved against events">
+        <mat-icon>event</mat-icon> Map SE events
+        <span class="unsaved-dot" *ngIf="loaded && !mapLoading && !mapSaved" data-testid="sem-event-map-unsaved"
+              matTooltip="Not saved yet — showing links from queue creation">•</span>
+      </button>
       <button data-testid="sem-import" mat-stroked-button [disabled]="importing || loading" (click)="openImport()"
               matTooltip="Import episodes_export.json from the reference project — metadata only; saved transcripts are never overwritten">
         <mat-icon>upload_file</mat-icon> {{ rows.length ? 'Re-import' : 'Import episodes' }}
@@ -147,6 +154,15 @@
         </mat-select>
       </mat-form-field>
 
+      <mat-form-field appearance="outline" class="filter-field video-field">
+        <mat-label>SE video (mapped event)</mat-label>
+        <mat-select data-testid="sem-filter-sevideo" [(ngModel)]="filter.sevideo" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option value="yes">★ Matched</mat-option>
+          <mat-option value="no">✘ Not matched</mat-option>
+        </mat-select>
+      </mat-form-field>
+
       <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="resetAll()">
         <mat-icon>filter_alt_off</mat-icon> Clear
       </button>
@@ -213,9 +229,17 @@
           <td mat-cell *matCellDef="let r" data-testid="sem-row-pv">
             <span *ngIf="videosLoading" class="sub" data-testid="sem-row-pv-loading">loading…</span>
             <span *ngIf="!videosLoading && videosError" class="sub pv-error" data-testid="sem-row-pv-error">couldn't load</span>
+            <ng-container *ngIf="!videosLoading && !videosError">
+              <div *ngIf="seMatch(r)?.count" class="se-match" data-testid="sem-row-se-match">
+                ★ SE video<span *ngIf="seMatch(r)!.count > 1" data-testid="sem-row-se-multi"> · {{ seMatch(r)!.count }} matches</span>
+              </div>
+              <div *ngIf="!seMatch(r)?.count && queueMapped(r)" class="se-none" data-testid="sem-row-se-none">no SE video on mapped events</div>
+              <div *ngIf="!queueMapped(r) && !mapLoading" class="sub" data-testid="sem-row-se-unmapped">queue has no events mapped</div>
+            </ng-container>
             <span *ngIf="!videosLoading && !videosError && !videosFor(r).length" class="sub" data-testid="sem-row-pv-none">none mapped</span>
-            <div *ngFor="let v of videosFor(r)" class="pv-item" data-testid="sem-row-pv-item">
+            <div *ngFor="let v of orderedVideos(r)" class="pv-item" [class.pv-se]="isSeVideo(r, v)" data-testid="sem-row-pv-item">
               <div class="pv-line">
+                <span *ngIf="v === seMatch(r)?.best" class="pv-star" data-testid="sem-row-pv-se">★</span>
                 <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'before'" class="pv-badge pv-before" data-testid="sem-row-pv-before"
                       matTooltip="Recorded on or before the first prescription">before Rx</span>
                 <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'after'" class="pv-badge pv-after" data-testid="sem-row-pv-after"

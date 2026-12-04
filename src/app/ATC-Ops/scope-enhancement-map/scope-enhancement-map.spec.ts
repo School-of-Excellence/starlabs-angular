@@ -10,6 +10,8 @@ import {
   transcriptRemovalFields, TRANSCRIPT_FIELDS,
   checkEntry,
   toParticipantVideo, groupVideosByProfile, videoTiming, videoEventIds,
+  eventFitsQueue, eventAfterQueueEnd, eventsInRange, readQueueEventMap, prefillQueueEventMap, existingLinkKeys,
+  matchSeVideos, QueueWindow, SeEvent, ParticipantVideo, EVENT_MARGIN_DAYS,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -460,6 +462,70 @@ describe('scope-enhancement-map (pure)', () => {
       const vs = [doc(), doc(), doc({ eventref: { id: 'ev2' } }), doc({ eventref: null })]
         .map((d, i) => toParticipantVideo('v' + i, d)!);
       expect(videoEventIds(vs)).toEqual(['ev1', 'ev2']);
+    });
+  });
+
+  describe('queue ↔ event map', () => {
+    const D = (s: string) => Date.parse(s + 'T06:00:00.000Z');
+    const Q = (over: Partial<QueueWindow> = {}): QueueWindow =>
+      ({ id: 'q1', name: 'Evolution Prep', start: D('2025-02-05'), end: D('2025-05-10'), liveEventId: null, ...over });
+    const E = (id: string, day: string | null, over: Partial<SeEvent> = {}): SeEvent =>
+      ({ id, name: 'SE ' + id, start: day ? D(day) : null, mappedQueueIds: [], ...over });
+    const V = (id: string, ev: string | null, day: string | null): ParticipantVideo =>
+      ({ id, profileid: 'p1', title: id, type: 'Event', recordedDate: day ? D(day) : null, eventId: ev, url: '' });
+
+    it('margin is 60 days (operator, 2026-12-04)', () => expect(EVENT_MARGIN_DAYS).toBe(60));
+
+    it('fits: queue start … queue end + 60 d, inclusive; before start / undated / no window = out', () => {
+      const q = Q();
+      expect(eventFitsQueue(E('a', '2025-02-05'), q)).toBeTrue();
+      expect(eventFitsQueue(E('b', '2025-07-09'), q)).toBeTrue();    // end + 60 d
+      expect(eventFitsQueue(E('c', '2025-07-10'), q)).toBeFalse();   // end + 61 d
+      expect(eventFitsQueue(E('d', '2025-02-04'), q)).toBeFalse();
+      expect(eventFitsQueue(E('e', null), q)).toBeFalse();
+      expect(eventFitsQueue(E('f', '2025-03-01'), Q({ end: null }))).toBeFalse();
+    });
+
+    it('flags events after the queue end', () => {
+      expect(eventAfterQueueEnd(E('a', '2025-05-11'), Q())).toBeTrue();
+      expect(eventAfterQueueEnd(E('b', '2025-05-10'), Q())).toBeFalse();
+    });
+
+    it('lists events fitting any queue plus already-ticked ones, newest first', () => {
+      const q2 = Q({ id: 'q2', start: D('2025-10-12'), end: D('2026-01-22') });
+      const evs = [E('old', '2024-01-01'), E('feb', '2025-03-08'), E('nov', '2025-11-22'), E('far', '2027-01-01')];
+      expect(eventsInRange(evs, [Q(), q2], {}).map((e) => e.id)).toEqual(['nov', 'feb']);
+      expect(eventsInRange(evs, [Q(), q2], { q1: ['old'] }).map((e) => e.id)).toEqual(['nov', 'feb', 'old']);
+    });
+
+    it('reads a stored map defensively', () => {
+      expect(readQueueEventMap(undefined)).toBeNull();
+      expect(readQueueEventMap({ queues: [] })).toBeNull();
+      expect(readQueueEventMap({ queues: { q1: ['a', 'a', '', 7, 'b'], q2: 'x' } })).toEqual({ q1: ['a', 'b'] });
+    });
+
+    it('pre-fills from liveeventid and mappedqueue[]; one event can serve several queues', () => {
+      const q2 = Q({ id: 'q2', liveEventId: 'live' });
+      const evs = [E('shared', '2025-03-01', { mappedQueueIds: ['q1', 'q2'] }), E('other', '2025-03-01', { mappedQueueIds: ['q9'] })];
+      expect(prefillQueueEventMap([Q(), q2], evs)).toEqual({ q1: ['shared'], q2: ['live', 'shared'] });
+      expect([...existingLinkKeys([Q(), q2], evs)].sort()).toEqual(['q1|shared', 'q2|live', 'q2|shared']);
+    });
+
+    it('matches only videos on mapped events; best = nearest to Rx, undated last', () => {
+      const rx = D('2025-04-01');
+      const vs = [V('far', 'e1', '2025-01-01'), V('near', 'e2', '2025-04-20'), V('nodate', 'e1', null), V('unmapped', 'e9', '2025-04-01'), V('noev', null, '2025-04-01')];
+      const m = matchSeVideos(vs, ['e1', 'e2'], rx);
+      expect(m.count).toBe(3);
+      expect(m.best?.id).toBe('near');
+      expect(matchSeVideos(vs, undefined, rx)).toEqual({ best: null, count: 0 });
+      expect(matchSeVideos([V('nodate', 'e1', null)], ['e1'], rx).best?.id).toBe('nodate');
+    });
+
+    it('filters rows on the SE video match', () => {
+      const rows = [ep('A'), ep('B'), ep('C')].map((e) => docToRow(e.anchorAtcId, episodeMetadata(e, sourceFromMeta(meta()), null), undefined)!);
+      rows[0].seVideoMatches = 2; rows[1].seVideoMatches = 0; rows[2].seVideoMatches = null;
+      expect(filterRows(rows, { ...EMPTY_FILTER, sevideo: 'yes' }).map((r) => r.key)).toEqual(['A']);
+      expect(filterRows(rows, { ...EMPTY_FILTER, sevideo: 'no' }).map((r) => r.key)).toEqual(['B', 'C']);
     });
   });
 });

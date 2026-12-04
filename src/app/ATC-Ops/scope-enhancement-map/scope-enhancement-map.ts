@@ -256,6 +256,8 @@ export interface EpisodeRow {
   videoUrl: string | null;
   videoFileName: string | null;
   updatedAt: number | null;
+  /** Videos on an event mapped to this row's queue; null until videos + mapping are loaded. */
+  seVideoMatches: number | null;
 }
 
 export function formSummary(formIds: string[], formNames: string[]): string {
@@ -333,6 +335,7 @@ export function docToRow(id: string, d: any, resolved?: Map<string, string>): Ep
     videoUrl: typeof d.video_url === 'string' && d.video_url ? d.video_url : null,
     videoFileName: typeof d.video_filename === 'string' && d.video_filename ? d.video_filename : null,
     updatedAt: toMs(d.updatedat),
+    seVideoMatches: null,
   };
 }
 
@@ -373,8 +376,9 @@ export interface RowFilter {
   queue: string;               // queueId or ''
   transcript: '' | 'yes' | 'no';
   video: '' | 'yes' | 'no';
+  sevideo: '' | 'yes' | 'no';  // SE video matched via the queue ↔ event map
 }
-export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
+export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '', sevideo: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
   const term = f.search.trim().toLowerCase();
@@ -387,6 +391,8 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.transcript === 'no' && r.hasTranscript) return false;
     if (f.video === 'yes' && !r.hasVideo) return false;
     if (f.video === 'no' && r.hasVideo) return false;
+    if (f.sevideo === 'yes' && !r.seVideoMatches) return false;
+    if (f.sevideo === 'no' && !!r.seVideoMatches) return false;
     if (term && !r.participantName.toLowerCase().includes(term)) return false;
     return true;
   });
@@ -633,4 +639,91 @@ export function videoTiming(recordedDate: number | null, rxStart: number): Video
 /** Unique non-empty event ids across the videos (for one name lookup). */
 export function videoEventIds(videos: ParticipantVideo[]): string[] {
   return [...new Set(videos.map((v) => v.eventId).filter((x): x is string => !!x))];
+}
+
+// ── queue ↔ event map (classify/sequeueeventmap, default DB) ─────────────────────────────
+
+/** Operator-maintained many-to-many map: which `event collection` events are a queue's SE events. */
+export const SE_EVENT_MAP_DOC = { collection: 'classify', id: 'sequeueeventmap' } as const;
+/** An event may fall up to this many days after its queue ends (operator, 2026-12-04). */
+export const EVENT_MARGIN_DAYS = 60;
+const DAY_MS = 86_400_000;
+
+export type QueueEventMap = Record<string, string[]>;
+
+export interface QueueWindow {
+  id: string;
+  name: string;
+  start: number | null;
+  end: number | null;
+  liveEventId: string | null;   // queue generation.liveeventid (set by queue creation)
+}
+
+export interface SeEvent {
+  id: string;
+  name: string;
+  start: number | null;
+  mappedQueueIds: string[];     // event collection.mappedqueue[] ids (set by queue creation)
+}
+
+/** Event start inside [queue start, queue end + margin], compared as IST days. */
+export function eventFitsQueue(ev: SeEvent, q: QueueWindow, marginDays = EVENT_MARGIN_DAYS): boolean {
+  if (ev.start === null || q.start === null || q.end === null) return false;
+  const d = isoDay(ev.start);
+  return d >= isoDay(q.start) && d <= isoDay(q.end + marginDays * DAY_MS);
+}
+
+/** Inside the margin but after the queue's own end date (shown as ⚑). */
+export function eventAfterQueueEnd(ev: SeEvent, q: QueueWindow): boolean {
+  return ev.start !== null && q.end !== null && isoDay(ev.start) > isoDay(q.end);
+}
+
+/** Events that fit at least one queue, plus every event already ticked; newest first. */
+export function eventsInRange(events: SeEvent[], queues: QueueWindow[], map: QueueEventMap, marginDays = EVENT_MARGIN_DAYS): SeEvent[] {
+  const ticked = new Set(Object.values(map).flat());
+  return events
+    .filter((e) => ticked.has(e.id) || queues.some((q) => eventFitsQueue(e, q, marginDays)))
+    .sort((a, b) => (b.start ?? -Infinity) - (a.start ?? -Infinity));
+}
+
+/** Stored doc → map; drops non-string ids and duplicates. null when the doc has no usable map. */
+export function readQueueEventMap(d: any): QueueEventMap | null {
+  const raw = d?.queues;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: QueueEventMap = {};
+  Object.entries(raw).forEach(([qid, ids]) => {
+    if (!qid || !Array.isArray(ids)) return;
+    out[qid] = [...new Set(ids.filter((x): x is string => typeof x === 'string' && x.length > 0))];
+  });
+  return out;
+}
+
+/** Before anything is saved: the links queue creation already made (liveeventid, mappedqueue[]). */
+export function prefillQueueEventMap(queues: QueueWindow[], events: SeEvent[]): QueueEventMap {
+  const out: QueueEventMap = {};
+  queues.forEach((q) => {
+    const ids = new Set<string>();
+    if (q.liveEventId) ids.add(q.liveEventId);
+    events.forEach((e) => e.mappedQueueIds.includes(q.id) && ids.add(e.id));
+    out[q.id] = [...ids];
+  });
+  return out;
+}
+
+/** "queueId|eventId" keys of the links queue creation made — marked in the dialog. */
+export function existingLinkKeys(queues: QueueWindow[], events: SeEvent[]): Set<string> {
+  const keys = new Set<string>();
+  Object.entries(prefillQueueEventMap(queues, events)).forEach(([qid, ids]) => ids.forEach((e) => keys.add(`${qid}|${e}`)));
+  return keys;
+}
+
+export interface SeVideoMatch { best: ParticipantVideo | null; count: number; }
+
+/** The participant's videos on one of the queue's mapped events; best = nearest to the first Rx (undated last). */
+export function matchSeVideos(videos: ParticipantVideo[], eventIds: string[] | undefined, rxStart: number): SeVideoMatch {
+  const set = new Set(eventIds ?? []);
+  const hits = videos.filter((v) => v.eventId && set.has(v.eventId));
+  const dist = (v: ParticipantVideo) => (v.recordedDate === null ? Infinity : Math.abs(v.recordedDate - rxStart));
+  const best = hits.length ? [...hits].sort((a, b) => dist(a) - dist(b))[0] : null;
+  return { best, count: hits.length };
 }

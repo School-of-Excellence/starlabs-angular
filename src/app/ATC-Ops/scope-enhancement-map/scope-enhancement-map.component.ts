@@ -26,7 +26,10 @@ import {
   safeErrorMessage, UNNAMED_PARTICIPANT,
   SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, TRANSCRIPT_FIELDS, transcriptRemovalFields, untaggedCount, VideoLinkCheck,
   groupVideosByProfile, PARTICIPANT_VIDEOS, ParticipantVideo, toParticipantVideo, videoEventIds, videoTiming,
+  EVENT_MARGIN_DAYS, existingLinkKeys, matchSeVideos, prefillQueueEventMap, QueueEventMap, QueueWindow,
+  readQueueEventMap, SE_EVENT_MAP_DOC, SeEvent, SeVideoMatch,
 } from './scope-enhancement-map';
+import { SeEventMapDialog, SeEventMapData } from './se-event-map.dialog';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
 import { EpisodeImportDialog } from './episode-import.dialog';
@@ -47,6 +50,10 @@ import { EpisodeImportDialog } from './episode-import.dialog';
  * doc (default DB, written by /participant_videos_mapping) for the episode's participant, with its
  * recorded date against the first prescription. Loaded after the table renders — `profileid in`
  * batches of 30, then one event-name lookup. Never written from here.
+ *
+ * SE video match: videos are saved against EVENTS, episodes know a QUEUE. The operator maps
+ * queue ↔ event (many-to-many) in a dialog, saved to classify/sequeueeventmap (default DB); a row's
+ * SE video = a video on one of its queue's events. Plan: specs/plans/2026-12-04-se-map-queue-event-mapping.md
  *
  * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12)
  */
@@ -101,6 +108,15 @@ export class ScopeEnhancementMapComponent implements OnInit {
   videosError: string | null = null;
   private videosByProfile = new Map<string, ParticipantVideo[]>();
   private eventNames = new Map<string, string>();
+  private videosLoaded = false;
+
+  // queue ↔ event map (classify/sequeueeventmap)
+  queueEventMap: QueueEventMap = {};
+  mapSaved = false;
+  mapLoading = false;
+  private queueWindows: QueueWindow[] = [];
+  private allEvents: SeEvent[] | null = null;
+  private seMatches = new Map<string, SeVideoMatch>();
 
   private actor: Actor | null = null;
 
@@ -144,7 +160,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
       await this.resolveMissingNames();
       this.rebuildRows();
       this.loaded = true;
-      void this.loadParticipantVideos();
+      void this.loadParticipantVideos().then(() => this.loadQueueEventMap());
     } catch (e: any) {
       this.loadError = safeErrorMessage(e);
       console.error('load failed:', this.loadError);
@@ -182,6 +198,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
     this.productOpts = productOptions(this.rows);
     this.sources = sourceSummaries(this.rows);
     this.untagged = untaggedCount(this.rows);
+    this.recomputeMatches();
     this.applyView();
   }
 
@@ -200,8 +217,10 @@ export class ScopeEnhancementMapComponent implements OnInit {
       const videos = snaps.flatMap((s) => s.docs.map((d) => toParticipantVideo(d.id, d.data())))
         .filter((v): v is ParticipantVideo => !!v);
       this.videosByProfile = groupVideosByProfile(videos);
+      this.videosLoaded = true;
       await this.loadEventNames(videoEventIds(videos));
-      this.dataSource.data = [...this.dataSource.data];   // re-render the cells
+      this.recomputeMatches();
+      this.applyView();
     } catch (e) {
       this.videosError = safeErrorMessage(e);
       console.error('participant videos load failed:', this.videosError);
@@ -224,6 +243,118 @@ export class ScopeEnhancementMapComponent implements OnInit {
   }
 
   videosFor(r: EpisodeRow): ParticipantVideo[] { return this.videosByProfile.get(r.profileid) ?? []; }
+
+  /** SE match first, then the other videos on mapped events, then the rest (each newest first). */
+  orderedVideos(r: EpisodeRow): ParticipantVideo[] {
+    const m = this.seMatches.get(r.key);
+    const ids = new Set(this.queueEventMap[r.queueId] ?? []);
+    const vs = this.videosFor(r);
+    const rank = (v: ParticipantVideo) => (v === m?.best ? 0 : v.eventId && ids.has(v.eventId) ? 1 : 2);
+    return [...vs].sort((a, b) => rank(a) - rank(b));
+  }
+  seMatch(r: EpisodeRow): SeVideoMatch | null { return this.seMatches.get(r.key) ?? null; }
+  isSeVideo(r: EpisodeRow, v: ParticipantVideo): boolean { return !!v.eventId && (this.queueEventMap[r.queueId] ?? []).includes(v.eventId); }
+  queueMapped(r: EpisodeRow): boolean { return (this.queueEventMap[r.queueId] ?? []).length > 0; }
+
+  // ── queue ↔ event map ─────────────────────────────────────────────────────────────────────
+
+  /** classify/sequeueeventmap + the rows' queue docs; no saved doc → pre-fill from queue creation's links. */
+  private async loadQueueEventMap(): Promise<void> {
+    this.mapLoading = true;
+    try {
+      await this.loadQueueWindows();
+      const s = await getDoc(doc(this.firestore, SE_EVENT_MAP_DOC.collection, SE_EVENT_MAP_DOC.id));
+      const saved = s.exists() ? readQueueEventMap(s.data()) : null;
+      this.mapSaved = !!saved;
+      this.queueEventMap = saved ?? prefillQueueEventMap(this.queueWindows, await this.loadAllEvents());
+      await this.loadEventNames(Object.values(this.queueEventMap).flat());
+      this.recomputeMatches();
+      this.applyView();
+    } catch (e) {
+      console.error('queue ↔ event map load failed:', safeErrorMessage(e));
+    } finally {
+      this.mapLoading = false;
+    }
+  }
+
+  /** The (few) distinct queues the rows use: window + liveeventid. */
+  private async loadQueueWindows(): Promise<void> {
+    const ids = [...new Set(this.rows.map((r) => r.queueId).filter(Boolean))];
+    const out: QueueWindow[] = [];
+    for (let i = 0; i < ids.length; i += 30) {
+      const s = await getDocs(query(collection(this.firestore, 'queue generation'), where(documentId(), 'in', ids.slice(i, i + 30))));
+      s.docs.forEach((d) => {
+        const q: any = d.data();
+        out.push({ id: d.id, name: String(q?.queuename ?? ''), start: toMs(q?.queuestartdate), end: toMs(q?.queueenddate),
+          liveEventId: typeof q?.liveeventid === 'string' && q.liveeventid ? q.liveeventid : null });
+      });
+    }
+    // a queue doc that no longer exists still gets a column (no window → only "show all" can tick it)
+    ids.filter((id) => !out.some((q) => q.id === id)).forEach((id) =>
+      out.push({ id, name: this.queueOptions.find((o) => o.id === id)?.name ?? id, start: null, end: null, liveEventId: null }));
+    this.queueWindows = out.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+  }
+
+  /** Every event in `event collection` (one query, cached); names feed the video cells too. */
+  private async loadAllEvents(): Promise<SeEvent[]> {
+    if (this.allEvents) return this.allEvents;
+    const s = await getDocs(collection(this.firestore, 'event collection'));
+    this.allEvents = s.docs.map((d) => {
+      const e: any = d.data();
+      const name = typeof e?.name === 'string' && e.name.trim() ? e.name.trim() : 'Unnamed event';
+      this.eventNames.set(d.id, name);
+      return { id: d.id, name, start: toMs(e?.start_date),
+        mappedQueueIds: Array.isArray(e?.mappedqueue) ? e.mappedqueue.map((r: any) => r?.id).filter((x: any) => typeof x === 'string') : [] };
+    });
+    return this.allEvents;
+  }
+
+  private matchCount(map: QueueEventMap): number {
+    return this.rows.filter((r) => matchSeVideos(this.videosFor(r), map[r.queueId], r.rxStart).count > 0).length;
+  }
+
+  private recomputeMatches(): void {
+    this.seMatches.clear();
+    if (!this.videosLoaded) return;
+    this.rows.forEach((r) => {
+      const m = matchSeVideos(this.videosFor(r), this.queueEventMap[r.queueId], r.rxStart);
+      this.seMatches.set(r.key, m);
+      r.seVideoMatches = m.count;
+    });
+  }
+
+  async openEventMap(): Promise<void> {
+    try {
+      this.mapLoading = true;
+      if (!this.queueWindows.length) await this.loadQueueWindows();
+      const events = await this.loadAllEvents();
+      const data: SeEventMapData = {
+        queues: this.queueWindows, events, map: this.queueEventMap, existing: existingLinkKeys(this.queueWindows, events),
+        prefilled: !this.mapSaved, marginDays: EVENT_MARGIN_DAYS, totalRows: this.rows.length,
+        countMatched: (m) => this.matchCount(m),
+        save: (m) => this.saveEventMap(m),
+      };
+      this.dialog.open(SeEventMapDialog, { data, width: '1000px', maxWidth: '96vw', maxHeight: '92vh', autoFocus: false });
+    } catch (e) {
+      this.snackbar.open(`Couldn't open the event map: ${safeErrorMessage(e)}`, 'Close', { duration: 6000 });
+    } finally {
+      this.mapLoading = false;
+    }
+  }
+
+  /** Whole-doc write; queues not on screen keep their saved events. */
+  private async saveEventMap(map: QueueEventMap): Promise<void> {
+    const next = { ...this.queueEventMap, ...map };
+    await setDoc(doc(this.firestore, SE_EVENT_MAP_DOC.collection, SE_EVENT_MAP_DOC.id), {
+      queues: next, margindays: EVENT_MARGIN_DAYS, updatedat: serverTimestamp(), updatedby: await this.getActor(),
+    });
+    this.queueEventMap = next;
+    this.mapSaved = true;
+    this.recomputeMatches();
+    this.applyView();
+    const n = this.rows.filter((r) => r.seVideoMatches).length;
+    this.snackbar.open(`Event mapping saved — ${n} / ${this.rows.length} participants have an SE video`, 'Close', { duration: 4000 });
+  }
   eventName(v: ParticipantVideo): string { return v.eventId ? (this.eventNames.get(v.eventId) ?? v.eventId) : ''; }
 
   // ── import (one-time, from episodes_export.json) ───────────────────────────────────────────

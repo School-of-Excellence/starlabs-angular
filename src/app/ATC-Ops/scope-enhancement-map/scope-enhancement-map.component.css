@@ -137,3 +137,10 @@ td.mat-mdc-cell { font-size: 13px; color: #2b3140; padding: 10px 12px; vertical-
 .pv-type { color: #6b7280; }
 .pv-title { display: block; font-size: 12.5px; word-break: break-word; }
 .pv-error { color: #b91c1c; }
+
+/* SE video match (queue ↔ event map) */
+.se-match { font-size: 12px; font-weight: 600; color: #166534; }
+.se-none { font-size: 11.5px; color: #b45309; }
+.pv-se { background: #f0fdf4; border-radius: 4px; padding-left: 4px; }
+.pv-star { color: #ca8a04; font-weight: 700; }
+.unsaved-dot { color: #d97706; font-size: 20px; line-height: 0; margin-left: 4px; }
