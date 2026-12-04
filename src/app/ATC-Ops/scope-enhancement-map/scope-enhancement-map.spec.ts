@@ -9,6 +9,7 @@ import {
   safeErrorMessage, UNKNOWN_SPECIALIST, unresolvedAuthorIds, productOptions, SET_LABEL,
   transcriptRemovalFields, TRANSCRIPT_FIELDS,
   checkEntry,
+  toParticipantVideo, groupVideosByProfile, videoTiming, videoEventIds,
 } from './scope-enhancement-map';
 
 const PRE = 'pSvB62jcyrgSSUI1WqtC';
@@ -408,6 +409,57 @@ describe('scope-enhancement-map (pure)', () => {
         { q: 'Pick', a: '-a\n-b' },
         { q: 'Goal', a: 'grow' },
       ]);
+    });
+  });
+
+  describe('participant videos (read-only column)', () => {
+    const ts = (iso: string) => ({ toMillis: () => Date.parse(iso) });
+    const doc = (over: any = {}) => ({
+      profileid: 'p1', title: ' SE call ', type: 'Event', recordeddate: ts('2025-04-01T10:00:00Z'),
+      eventref: { id: 'ev1', path: 'event collection/ev1' }, videourl: 'https://x/v.mp4', delete: false, ...over,
+    });
+
+    it('maps a doc and drops deleted / profile-less docs', () => {
+      expect(toParticipantVideo('v1', doc())).toEqual({
+        id: 'v1', profileid: 'p1', title: 'SE call', type: 'Event', recordedDate: Date.parse('2025-04-01T10:00:00Z'),
+        eventId: 'ev1', url: 'https://x/v.mp4',
+      });
+      expect(toParticipantVideo('v2', doc({ delete: true }))).toBeNull();
+      expect(toParticipantVideo('v3', doc({ profileid: '  ' }))).toBeNull();
+      expect(toParticipantVideo('v4', doc({ profileid: null }))).toBeNull();
+    });
+
+    it('keeps missing event / date / url as empty', () => {
+      const v = toParticipantVideo('v5', doc({ eventref: null, recordeddate: null, videourl: undefined, type: undefined }))!;
+      expect(v.eventId).toBeNull();
+      expect(v.recordedDate).toBeNull();
+      expect(v.url).toBe('');
+      expect(v.type).toBe('');
+    });
+
+    it('groups by profile, newest first, undated last', () => {
+      const a = toParticipantVideo('a', doc({ recordeddate: ts('2025-01-01T00:00:00Z') }))!;
+      const b = toParticipantVideo('b', doc({ recordeddate: ts('2025-06-01T00:00:00Z') }))!;
+      const c = toParticipantVideo('c', doc({ recordeddate: null }))!;
+      const d = toParticipantVideo('d', doc({ profileid: 'p2' }))!;
+      const m = groupVideosByProfile([a, c, b, d]);
+      expect(m.get('p1')!.map((v) => v.id)).toEqual(['b', 'a', 'c']);
+      expect(m.get('p2')!.map((v) => v.id)).toEqual(['d']);
+      expect(m.get('p3')).toBeUndefined();
+    });
+
+    it('times a video against the first prescription by IST day (same day = before)', () => {
+      const rx = Date.parse('2025-04-27T21:11:00.000Z');            // IST 2025-04-28 02:41
+      expect(videoTiming(Date.parse('2025-04-27T20:00:00.000Z'), rx)).toBe('before');   // IST 04-28 01:30, same day
+      expect(videoTiming(Date.parse('2025-04-20T00:00:00.000Z'), rx)).toBe('before');
+      expect(videoTiming(Date.parse('2025-04-28T19:00:00.000Z'), rx)).toBe('after');    // IST 04-29
+      expect(videoTiming(null, rx)).toBe('nodate');
+    });
+
+    it('lists unique event ids', () => {
+      const vs = [doc(), doc(), doc({ eventref: { id: 'ev2' } }), doc({ eventref: null })]
+        .map((d, i) => toParticipantVideo('v' + i, d)!);
+      expect(videoEventIds(vs)).toEqual(['ev1', 'ev2']);
     });
   });
 });

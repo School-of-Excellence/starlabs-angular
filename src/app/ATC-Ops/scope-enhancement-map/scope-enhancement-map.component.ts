@@ -25,6 +25,7 @@ import {
   episodeMetadata, EpisodeSet, filterRows, productOptions, unresolvedAuthorIds, GROUP_DATE_LABEL, isoDay, lastRxDay, ParsedImport, RowFilter, SET_LABEL,
   safeErrorMessage, UNNAMED_PARTICIPANT,
   SETS, sourceSummaries, SourceSummary, specialistOptions, tileCounts, Tiles, toMs, transcriptFields, TRANSCRIPT_FIELDS, transcriptRemovalFields, untaggedCount, VideoLinkCheck,
+  groupVideosByProfile, PARTICIPANT_VIDEOS, ParticipantVideo, toParticipantVideo, videoEventIds, videoTiming,
 } from './scope-enhancement-map';
 import { FormsViewDialog, FormsViewData } from './forms-view.dialog';
 import { SeTranscriptDialog, SeTranscriptData } from './se-transcript.dialog';
@@ -41,6 +42,11 @@ import { EpisodeImportDialog } from './episode-import.dialog';
  * Specialist names missing from the export are looked up in profile_data — only those ids. Each doc's `source` map carries its export's rules for the rules strip.
  *
  * Load = 1 query. Writes happen only on explicit operator actions: import, transcript save.
+ *
+ * Mapped videos column (read-only, for local validation): every non-deleted `participant videos`
+ * doc (default DB, written by /participant_videos_mapping) for the episode's participant, with its
+ * recorded date against the first prescription. Loaded after the table renders — `profileid in`
+ * batches of 30, then one event-name lookup. Never written from here.
  *
  * Plan: specs/plans/2026-11-26-scope-enhancement-atc-transcript-map.md (§11, §12)
  */
@@ -80,7 +86,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
   tiles: Tiles = tileCounts([]);
   filter: RowFilter = { ...EMPTY_FILTER };
   dataSource = new MatTableDataSource<EpisodeRow>([]);
-  displayedColumns = ['participant', 'specialist', 'prescription', 'queue', 'forms', 'transcript', 'action'];
+  displayedColumns = ['participant', 'specialist', 'prescription', 'queue', 'forms', 'videos', 'transcript', 'action'];
   queueOptions: Array<{ id: string; name: string }> = [];
   specialistOpts: Array<{ id: string; name: string }> = [];
   productOpts: string[] = [];
@@ -88,6 +94,13 @@ export class ScopeEnhancementMapComponent implements OnInit {
   private resolvedNames = new Map<string, string>();
   sources: SourceSummary[] = [];
   untagged = 0;
+
+  // participant videos (read-only)
+  readonly videoTiming = videoTiming;
+  videosLoading = false;
+  videosError: string | null = null;
+  private videosByProfile = new Map<string, ParticipantVideo[]>();
+  private eventNames = new Map<string, string>();
 
   private actor: Actor | null = null;
 
@@ -106,6 +119,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
         case 'prescription': return r.rxStart;
         case 'queue': return r.queueName.toLowerCase();
         case 'forms': return r.cls;
+        case 'videos': return this.videosFor(r).length;
         case 'transcript': return r.hasTranscript ? r.chars : -1;
         default: return '';
       }
@@ -130,6 +144,7 @@ export class ScopeEnhancementMapComponent implements OnInit {
       await this.resolveMissingNames();
       this.rebuildRows();
       this.loaded = true;
+      void this.loadParticipantVideos();
     } catch (e: any) {
       this.loadError = safeErrorMessage(e);
       console.error('load failed:', this.loadError);
@@ -169,6 +184,47 @@ export class ScopeEnhancementMapComponent implements OnInit {
     this.untagged = untaggedCount(this.rows);
     this.applyView();
   }
+
+  // ── participant videos (read-only, after the table) ──────────────────────────────────────────
+
+  private async loadParticipantVideos(): Promise<void> {
+    if (this.videosLoading) return;
+    this.videosLoading = true;
+    this.videosError = null;
+    try {
+      const pids = [...new Set(this.rows.map((r) => r.profileid).filter(Boolean))];
+      const chunks: string[][] = [];
+      for (let i = 0; i < pids.length; i += 30) chunks.push(pids.slice(i, i + 30));
+      const snaps = await Promise.all(chunks.map((c) => getDocs(query(collection(this.firestore, PARTICIPANT_VIDEOS),
+        where('profileid', 'in', c), where('delete', '==', false)))));
+      const videos = snaps.flatMap((s) => s.docs.map((d) => toParticipantVideo(d.id, d.data())))
+        .filter((v): v is ParticipantVideo => !!v);
+      this.videosByProfile = groupVideosByProfile(videos);
+      await this.loadEventNames(videoEventIds(videos));
+      this.dataSource.data = [...this.dataSource.data];   // re-render the cells
+    } catch (e) {
+      this.videosError = safeErrorMessage(e);
+      console.error('participant videos load failed:', this.videosError);
+    } finally {
+      this.videosLoading = false;
+    }
+  }
+
+  /** `event collection` names for ONLY the events the videos point to; a failed chunk shows the id. */
+  private async loadEventNames(ids: string[]): Promise<void> {
+    const todo = ids.filter((id) => !this.eventNames.has(id));
+    for (let i = 0; i < todo.length; i += 30) {
+      try {
+        const s = await getDocs(query(collection(this.firestore, 'event collection'), where(documentId(), 'in', todo.slice(i, i + 30))));
+        s.docs.forEach((e) => { const n = (e.data() as any)?.name; this.eventNames.set(e.id, typeof n === 'string' && n.trim() ? n.trim() : 'Unnamed event'); });
+      } catch (e) {
+        console.error('event name lookup failed:', safeErrorMessage(e));
+      }
+    }
+  }
+
+  videosFor(r: EpisodeRow): ParticipantVideo[] { return this.videosByProfile.get(r.profileid) ?? []; }
+  eventName(v: ParticipantVideo): string { return v.eventId ? (this.eventNames.get(v.eventId) ?? v.eventId) : ''; }
 
   // ── import (one-time, from episodes_export.json) ───────────────────────────────────────────
 

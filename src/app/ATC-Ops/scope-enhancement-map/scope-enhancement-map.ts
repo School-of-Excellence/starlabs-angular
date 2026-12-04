@@ -586,3 +586,51 @@ export function transcriptFields(text: string, actor: Actor, now: unknown, isFir
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
 }
+
+// ── participant videos (default DB, written by /participant_videos_mapping) — read-only ─────
+
+/** The mapping screen's collection: one doc per video, `delete: true` = soft-deleted. */
+export const PARTICIPANT_VIDEOS = 'participant videos';
+
+/** Where a video's recorded date falls against the episode's first prescription (IST days). */
+export type VideoTiming = 'before' | 'after' | 'nodate';
+
+export interface ParticipantVideo {
+  id: string;
+  profileid: string;
+  title: string;
+  type: string;
+  recordedDate: number | null;
+  eventId: string | null;
+  url: string;
+}
+
+/** A `participant videos` doc → entry; null for deleted docs or docs without a profileid. */
+export function toParticipantVideo(id: string, d: any): ParticipantVideo | null {
+  if (!d || d.delete === true) return null;
+  const pid = typeof d.profileid === 'string' ? d.profileid.trim() : '';
+  if (!pid) return null;
+  const ref = d.eventref;
+  const eventId = ref && typeof ref.id === 'string' && ref.id ? ref.id : null;
+  const str = (v: any) => (typeof v === 'string' ? v.trim() : '');
+  return { id, profileid: pid, title: str(d.title), type: str(d.type), recordedDate: toMs(d.recordeddate), eventId, url: str(d.videourl) };
+}
+
+/** profileid → that participant's videos, newest recorded first (undated last). */
+export function groupVideosByProfile(videos: ParticipantVideo[]): Map<string, ParticipantVideo[]> {
+  const m = new Map<string, ParticipantVideo[]>();
+  videos.forEach((v) => m.set(v.profileid, [...(m.get(v.profileid) ?? []), v]));
+  m.forEach((list) => list.sort((a, b) => (b.recordedDate ?? -Infinity) - (a.recordedDate ?? -Infinity)));
+  return m;
+}
+
+/** Same IST day as the first prescription counts as before. */
+export function videoTiming(recordedDate: number | null, rxStart: number): VideoTiming {
+  if (recordedDate === null) return 'nodate';
+  return isoDay(recordedDate) <= isoDay(rxStart) ? 'before' : 'after';
+}
+
+/** Unique non-empty event ids across the videos (for one name lookup). */
+export function videoEventIds(videos: ParticipantVideo[]): string[] {
+  return [...new Set(videos.map((v) => v.eventId).filter((x): x is string => !!x))];
+}

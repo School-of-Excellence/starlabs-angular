@@ -124,3 +124,16 @@ td.mat-mdc-cell { font-size: 13px; color: #2b3140; padding: 10px 12px; vertical-
 .novideo-badge { color: #9aa0ac; }
 .video-badge mat-icon, .novideo-badge mat-icon { font-size: 15px; width: 15px; height: 15px; }
 .video-field { width: 130px; }
+
+/* Mapped videos (participant videos, read-only) */
+.pv-item { padding: 4px 0; border-bottom: 1px dashed #e5e7eb; min-width: 180px; max-width: 260px; }
+.pv-item:last-child { border-bottom: none; }
+.pv-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+.pv-badge { padding: 1px 6px; border-radius: 8px; font-size: 10.5px; font-weight: 600; }
+.pv-before { background: #dcfce7; color: #166534; }
+.pv-after { background: #fee2e2; color: #991b1b; }
+.pv-nodate { background: #f3f4f6; color: #6b7280; }
+.pv-date { color: #374151; }
+.pv-type { color: #6b7280; }
+.pv-title { display: block; font-size: 12.5px; word-break: break-word; }
+.pv-error { color: #b91c1c; }

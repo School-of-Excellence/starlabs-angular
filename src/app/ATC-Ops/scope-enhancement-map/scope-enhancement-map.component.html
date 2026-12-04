@@ -207,6 +207,30 @@
           </td>
         </ng-container>
 
+        <ng-container matColumnDef="videos">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header
+              matTooltip="All non-deleted videos for this participant in /participant_videos_mapping (read-only)">Mapped videos</th>
+          <td mat-cell *matCellDef="let r" data-testid="sem-row-pv">
+            <span *ngIf="videosLoading" class="sub" data-testid="sem-row-pv-loading">loading…</span>
+            <span *ngIf="!videosLoading && videosError" class="sub pv-error" data-testid="sem-row-pv-error">couldn't load</span>
+            <span *ngIf="!videosLoading && !videosError && !videosFor(r).length" class="sub" data-testid="sem-row-pv-none">none mapped</span>
+            <div *ngFor="let v of videosFor(r)" class="pv-item" data-testid="sem-row-pv-item">
+              <div class="pv-line">
+                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'before'" class="pv-badge pv-before" data-testid="sem-row-pv-before"
+                      matTooltip="Recorded on or before the first prescription">before Rx</span>
+                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'after'" class="pv-badge pv-after" data-testid="sem-row-pv-after"
+                      matTooltip="Recorded after the first prescription">after Rx</span>
+                <span *ngIf="videoTiming(v.recordedDate, r.rxStart) === 'nodate'" class="pv-badge pv-nodate" data-testid="sem-row-pv-nodate">no date</span>
+                <span class="pv-date" data-testid="sem-row-pv-date">{{ isoDay(v.recordedDate) || '—' }}</span>
+                <span class="pv-type" data-testid="sem-row-pv-type">{{ v.type || '—' }}</span>
+              </div>
+              <a *ngIf="v.url" class="pv-title" data-testid="sem-row-pv-title" [href]="v.url" target="_blank" rel="noopener">{{ v.title || 'Untitled video' }}</a>
+              <span *ngIf="!v.url" class="pv-title" data-testid="sem-row-pv-title-nolink">{{ v.title || 'Untitled video' }}</span>
+              <div *ngIf="v.eventId" class="sub" data-testid="sem-row-pv-event">{{ eventName(v) }}</div>
+            </div>
+          </td>
+        </ng-container>
+
         <ng-container matColumnDef="transcript">
           <th mat-header-cell *matHeaderCellDef mat-sort-header>SE transcript</th>
           <td mat-cell *matCellDef="let r">
