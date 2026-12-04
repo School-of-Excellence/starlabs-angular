@@ -16,8 +16,10 @@ import { WorkshopCategoryComponent } from '../../workshop-category/workshop-cate
 import { WorkshopAccessService, WorkshopPerson } from '../../workshop-access/workshop-access.service';
 import {
   EMPTY_ADMIN_LISTS,
-  WORKSHOP_ACCESS_KEYS,
+  GRANTABLE_ACCESS_KEYS,
+  OPEN_DASHBOARD_KEYS,
   WorkshopAccessGrants,
+  accessLabel,
   WorkshopAccessKey,
   WorkshopAdminLists,
   readGrants,
@@ -927,7 +929,10 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
   //    workshop under the workshop's own id, so one workshop has exactly one.
   // The section saves itself — it writes different documents from the rest of
   // Settings, and it must stay usable on a workshop that has not been saved yet.
-  readonly accessKeys = WORKSHOP_ACCESS_KEYS;
+  /** Only the actions that change something are ticked (2026-12-02); reading and export are open to everyone. */
+  readonly accessKeys = GRANTABLE_ACCESS_KEYS;
+  /** "Export, Participant progress, …" — what everyone who opens a dashboard gets without a tick. */
+  readonly accessOpenLabels = OPEN_DASHBOARD_KEYS.map(k => accessLabel(k)).join(', ');
   readonly accessListDefs: { key: AdminListKey; title: string; hint: string }[] = [
     { key: 'dashboardAdmins', title: 'Full dashboard access', hint: 'Everything on every workshop dashboard except Clear. People here are not given actions one by one.' },
     { key: 'editAccess', title: 'Workshop editing', hint: 'Create, edit and duplicate a workshop, and change its Active, Web Active and Completed switches.' },
@@ -1099,13 +1104,13 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     this.accessError = '';
   }
 
-  /** Nothing is open by default: somebody has to be picked before anyone gets in. */
+  /** Somebody has more than the open actions: on the full list, or picked under This workshop. */
   get accessAnyone(): boolean {
     return this.adminLists.dashboardAdmins.length > 0 || this.accessRowsShown.length > 0;
   }
   get accessSummary(): string {
     if (!this.accessLoaded) return '';
-    if (!this.accessAnyone) return 'Nobody yet';
+    if (!this.accessAnyone) return 'Nobody picked';
     const n = this.accessRowsShown.length;
     return `${this.adminLists.dashboardAdmins.length} full · ${n} ${n === 1 ? 'person' : 'people'}`;
   }
