@@ -466,8 +466,8 @@ describe('scope-enhancement-map (pure)', () => {
       ({ id: 'q1', name: 'Evolution Prep', start: D('2025-02-05'), end: D('2025-05-10'), liveEventId: null, ...over });
     const E = (id: string, day: string | null, over: Partial<SeEvent> = {}): SeEvent =>
       ({ id, name: 'SE ' + id, start: day ? D(day) : null, mappedQueueIds: [], ...over });
-    const V = (id: string, ev: string | null, day: string | null): ParticipantVideo =>
-      ({ id, profileid: 'p1', title: id, type: 'Event', recordedDate: day ? D(day) : null, eventId: ev, url: '' });
+    const V = (id: string, ev: string | null, day: string | null, url = 'https://x/' + id + '.mp4'): ParticipantVideo =>
+      ({ id, profileid: 'p1', title: id, type: 'Event', recordedDate: day ? D(day) : null, eventId: ev, url });
 
     it('margin is 60 days (operator, 2026-12-04)', () => expect(EVENT_MARGIN_DAYS).toBe(60));
 
@@ -511,9 +511,19 @@ describe('scope-enhancement-map (pure)', () => {
       const m = matchSeVideos(vs, ['e1', 'e2']);
       expect(m.count).toBe(3);
       expect(m.best?.id).toBe('new');
-      expect(matchSeVideos(vs, undefined)).toEqual({ best: null, count: 0 });
+      expect(matchSeVideos(vs, undefined)).toEqual({ best: null, count: 0, noLink: 0 });
       expect(matchSeVideos([V('nodate', 'e1', null)], ['e1']).best?.id).toBe('nodate');
       expect(matchSeVideos([V('b', 'e1', '2025-01-01'), V('a', 'e1', '2025-01-01')], ['e1']).best?.id).toBe('a');   // stable tie
+    });
+
+    it('a video on a mapped event with no link is reported, not matched (real case 2026-12-04)', () => {
+      const linked = { ...V('ok', 'e2', '2025-01-01'), url: 'https://x/v.mp4' };
+      const m = matchSeVideos([V('blank', 'e1', null, ''), linked], ['e1', 'e2']);
+      expect(m.best?.id).toBe('ok');
+      expect([m.count, m.noLink]).toEqual([1, 1]);
+      expect(matchSeVideos([V('blank', 'e1', null, '')], ['e1'])).toEqual({ best: null, count: 0, noLink: 1 });
+      // a row already saved as auto from that blank video becomes out of date → Apply clears it
+      expect(videoStatus({ videoSource: 'auto', videoPvid: 'blank' }, null)).toBe('stale');
     });
   });
 

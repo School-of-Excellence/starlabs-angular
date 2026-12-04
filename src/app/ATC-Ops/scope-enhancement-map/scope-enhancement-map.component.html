@@ -249,6 +249,10 @@
                 ★ SE match<span *ngIf="seMatch(r)!.count > 1" data-testid="sem-row-se-multi"> · {{ seMatch(r)!.count }} matches (latest used)</span>
               </div>
               <div *ngIf="!seMatch(r)?.count && queueMapped(r)" class="se-none" data-testid="sem-row-se-none">no SE video on mapped events</div>
+              <div *ngIf="seMatch(r)?.noLink" class="se-none" data-testid="sem-row-se-nolink"
+                   matTooltip="Add the video link on /participant_videos_mapping, then Apply">
+                ⚠ {{ seMatch(r)!.noLink }} video{{ seMatch(r)!.noLink === 1 ? '' : 's' }} on a mapped event {{ seMatch(r)!.noLink === 1 ? 'has' : 'have' }} no link
+              </div>
               <div *ngIf="!queueMapped(r) && !mapLoading" class="sub" data-testid="sem-row-se-unmapped">queue has no events mapped</div>
               <div class="row-acts">
                 <button mat-button class="mini" data-testid="sem-row-clear-video" *ngIf="r.hasVideo || r.videoSource !== 'manual'"

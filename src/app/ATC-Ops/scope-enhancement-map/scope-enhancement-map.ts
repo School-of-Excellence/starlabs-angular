@@ -734,7 +734,12 @@ export function existingLinkKeys(queues: QueueWindow[], events: SeEvent[]): Set<
   return keys;
 }
 
-export interface SeVideoMatch { best: ParticipantVideo | null; count: number; }
+export interface SeVideoMatch {
+  best: ParticipantVideo | null;
+  count: number;
+  /** Videos on a mapped event whose `videourl` is empty — nothing to save; fix on /participant_videos_mapping. */
+  noLink: number;
+}
 
 /**
  * The participant's videos on one of the queue's mapped events. No prescription-date check (operator,
@@ -742,11 +747,13 @@ export interface SeVideoMatch { best: ParticipantVideo | null; count: number; }
  */
 export function matchSeVideos(videos: ParticipantVideo[], eventIds: string[] | undefined): SeVideoMatch {
   const set = new Set(eventIds ?? []);
-  const hits = videos.filter((v) => v.eventId && set.has(v.eventId));
+  const onEvent = videos.filter((v) => v.eventId && set.has(v.eventId));
+  // a video record without a link can't be saved as the SE video — it is reported, not matched
+  const hits = onEvent.filter((v) => !!v.url);
   const best = hits.length
     ? [...hits].sort((a, b) => (b.recordedDate ?? -Infinity) - (a.recordedDate ?? -Infinity) || a.id.localeCompare(b.id))[0]
     : null;
-  return { best, count: hits.length };
+  return { best, count: hits.length, noLink: onEvent.length - hits.length };
 }
 
 // ── saved SE video link (on the episode doc) ─────────────────────────────────────────────

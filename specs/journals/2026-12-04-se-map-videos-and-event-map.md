@@ -53,3 +53,11 @@ Commit: see `git log` (feat "save matched SE video link"). Plan revision in the 
   from the mapping. Use "Mark no video" to keep it empty.
 - Verified: unit 66/66, `ng build` exit 0. Not yet run against real data; e2e hooks (`sem-vc-*`, `sem-va-*`,
   `sem-sync-*`, `sem-row-saved*`, `sem-row-pv-use`, …) are not yet in the hub. Not pushed (operator: no push).
+
+## Real case: matched video with an empty link (Prasad Srinivasan)
+Read-only production check: his queue (Evolution Prep - Feb 2025) has one mapped event (uP! Arena Apr-May 2025).
+His `participant videos` doc on that event has a blank `videourl`, so Apply saved `video_source: auto` with no link,
+and the row sat under Missing with no hint. **Fix:** a video without a link is no longer a match. It is counted as
+`noLink` and the row shows "⚠ 1 video on a mapped event has no link". Rows already saved from such a video become
+out of date, so the next Apply clears them. Also seen: every one of his 14 videos has `recordeddate` null, so the
+"latest recorded" pick falls back to the doc id. Dates are often not filled in on the mapping screen.
