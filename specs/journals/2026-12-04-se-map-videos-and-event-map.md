@@ -61,3 +61,16 @@ and the row sat under Missing with no hint. **Fix:** a video without a link is n
 `noLink` and the row shows "⚠ 1 video on a mapped event has no link". Rows already saved from such a video become
 out of date, so the next Apply clears them. Also seen: every one of his 14 videos has `recordeddate` null, so the
 "latest recorded" pick falls back to the doc id. Dates are often not filled in on the mapping screen.
+
+## Several videos on the mapped event → save all, team trims
+Read-only count (production): 283 / 399 episodes matched. 4 have two linked videos on the same mapped event: 2 are
+the same file twice (Lavanya, Meghha) and 2 are different files (Sarika Kulkarni, Urmi Shah). 2 episodes have only a
+blank link. 923 / 960 videos have no recorded date, so "latest recorded" can't really choose.
+- **Why save all instead of picking one:** the operator wants to keep or trim them, not have the screen guess. Dates are
+  almost never filled in, so any automatic pick would be arbitrary.
+- **Why mirror the first link in `video_url`:** anything that reads one link keeps working (operator choice a).
+- **Why `video_matchkey`:** after a manual trim (2 → 1), comparing the saved links with the match would flag a conflict
+  forever. Storing the match the decision was taken against means a manual row is only asked about again when the
+  mapping's match really changes.
+- Effect on existing rows: auto rows with one match stay ok. Rows with two different files become out of date, and
+  Apply adds the second link. Verified: unit 70/70, build exit 0. Not pushed.

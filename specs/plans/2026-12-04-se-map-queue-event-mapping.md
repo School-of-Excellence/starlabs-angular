@@ -65,3 +65,12 @@ Unit spec for every pure function; `ng build`; operator run on real data; e2e in
 - A non-Dropbox link is saved as is with `video_linkok: false` and flagged ⚠ in the cell (default, not contested).
 - **Filter "Video link":** Auto · Manual · Missing · Out of date (stale or conflicting). It replaces the earlier
   "SE video" matched filter. The before/after-Rx badges are removed.
+
+## Revision 2026-12-04 (operator-approved, choice a): several links per episode
+- All distinct files on the queue's mapped events are saved (`video_links: [{pvid, url, shared, filename, eventid, linkok}]`).
+  The same Dropbox file twice (link without its query string) counts once.
+- `video_url` / `_shared` / `_filename` / `video_pvid` mirror the **first** link (choice a). Removing it moves the next one up.
+- Cell: one line per saved link with ✕ remove; other videos get "+ add". Both confirm first and make the row manual.
+  Clear all / Mark no video / Back to auto as before. Filter adds **⧉ Multiple links**.
+- `video_matchkey` = the sorted participant-video ids of the match a decision was taken against. A manual row is only
+  re-asked when the match changes, and "Keep manual" in the approval dialog stores the new key, so it isn't asked again.
