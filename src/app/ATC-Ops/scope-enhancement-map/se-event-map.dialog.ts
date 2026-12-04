@@ -30,8 +30,8 @@ export interface SeEventMapData {
 
 /**
  * Event × queue grid. One event can belong to many queues, one queue to many events.
- * A cell is enabled only when the event starts inside [queue start, queue end + margin];
- * "Show all events" lists and enables everything. Saved by the component to classify/sequeueeventmap.
+ * Listed by default: events starting inside [queue start, queue end + margin]. Search and
+ * "Show all events" look through every event; any cell can be ticked, ⚠ when outside the window. Saved by the component to classify/sequeueeventmap.
  */
 @Component({
   selector: 'app-sem-event-map',
@@ -46,6 +46,7 @@ export interface SeEventMapData {
       <p class="hint">
         Tick every event that served a queue. An event can belong to several queues. Events are listed from each
         queue's start to <strong>{{ data.marginDays }} days after its end</strong>; ⚑ = after the queue's end date.
+        <strong>Search looks through every event</strong> (e.g. a uP! live event); ⚠ = outside that queue's window, still allowed.
         Saved to <code>classify/sequeueeventmap</code> — queue and event docs are not changed.
       </p>
       <p class="hint prefill" *ngIf="data.prefilled" data-testid="sem-em-prefilled">
@@ -54,7 +55,7 @@ export interface SeEventMapData {
 
       <div class="tools">
         <mat-form-field appearance="outline" class="search">
-          <mat-label>Search event</mat-label>
+          <mat-label>Search all events</mat-label>
           <input matInput data-testid="sem-em-search" [(ngModel)]="search">
         </mat-form-field>
         <mat-checkbox data-testid="sem-em-show-all" [(ngModel)]="showAll">Show all events</mat-checkbox>
@@ -80,13 +81,12 @@ export interface SeEventMapData {
               <td class="ev-col" data-testid="sem-em-event-name">{{ e.name }}</td>
               <td class="date-col">{{ isoDay(e.start) || '—' }}</td>
               <td *ngFor="let q of data.queues" class="q-col">
-                <ng-container *ngIf="showAll || fits(e, q) || isTicked(q, e); else outCell">
-                  <mat-checkbox data-testid="sem-em-cell" [checked]="isTicked(q, e)" (change)="toggle(q, e, $event.checked)"></mat-checkbox>
-                  <span *ngIf="late(e, q)" class="flag" data-testid="sem-em-late" matTooltip="After this queue's end date">⚑</span>
-                  <mat-icon *ngIf="isExisting(q, e)" class="link-ic" data-testid="sem-em-existing"
-                            matTooltip="Already linked by queue creation">link</mat-icon>
-                </ng-container>
-                <ng-template #outCell><span class="out">·</span></ng-template>
+                <mat-checkbox data-testid="sem-em-cell" [checked]="isTicked(q, e)" (change)="toggle(q, e, $event.checked)"></mat-checkbox>
+                <span *ngIf="fits(e, q) && late(e, q)" class="flag" data-testid="sem-em-late" matTooltip="After this queue's end date">⚑</span>
+                <span *ngIf="!fits(e, q)" class="warn" data-testid="sem-em-outside"
+                      matTooltip="Outside this queue's window (start → end + {{ data.marginDays }} d) — tick only if you're sure">⚠</span>
+                <mat-icon *ngIf="isExisting(q, e)" class="link-ic" data-testid="sem-em-existing"
+                          matTooltip="Already linked by queue creation">link</mat-icon>
               </td>
             </tr>
             <tr *ngIf="!visibleEvents.length">
@@ -121,7 +121,7 @@ export interface SeEventMapData {
     .date-col { white-space: nowrap; color: #374151; }
     .flag { color: #b45309; margin-left: 2px; }
     .link-ic { font-size: 15px; width: 15px; height: 15px; color: #2563eb; vertical-align: middle; }
-    .out { color: #cbd5e1; }
+    .warn { color: #dc2626; margin-left: 2px; }
     .none { text-align: center; color: #6b7280; padding: 16px; }
     .err { color: #b91c1c; margin-top: 8px; }
     mat-spinner { display: inline-block; margin-right: 6px; }
@@ -143,11 +143,12 @@ export class SeEventMapDialog {
   }
 
   get visibleEvents(): SeEvent[] {
-    const base = this.showAll
+    const term = this.search.trim().toLowerCase();
+    // searching looks through EVERY event — an SE event can sit outside the queue windows
+    const base = this.showAll || term
       ? [...this.data.events].sort((a, b) => (b.start ?? -Infinity) - (a.start ?? -Infinity))
       : eventsInRange(this.data.events, this.data.queues, this.map, this.data.marginDays);
-    const term = this.search.trim().toLowerCase();
-    return term ? base.filter((e) => e.name.toLowerCase().includes(term)) : base;
+    return term ? base.filter((e) => e.name.toLowerCase().includes(term) || isoDay(e.start).startsWith(term)) : base;
   }
 
   fits(e: SeEvent, q: QueueWindow): boolean { return eventFitsQueue(e, q, this.data.marginDays); }

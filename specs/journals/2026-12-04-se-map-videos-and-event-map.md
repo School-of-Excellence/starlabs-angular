@@ -18,7 +18,7 @@ Commits `16ec0504` (Mapped videos column), `f94db760` (queue ↔ event map). Not
   participant, to check by eye. The before/after-Rx badge (IST day, same day = before) is information only.
 - **Many-to-many, set by hand.** Operator: a queue can't have one event, one event serves many queues, and events can
   fall at or after the queue's end. So the dialog is an event × queue grid.
-- **60-day margin after queue end** (operator). A cell is enabled only inside [queue start, queue end + 60 d], so a
+- **60-day margin after queue end** (operator). It sets which events are listed by default. **Revised the same day:** the uP! live event (2025) that one queue needed was outside every window, so search now looks through all events (name or date, e.g. "2025") and any cell can be ticked, with ⚠ when outside the window. Original rule: a cell is enabled only inside [queue start, queue end + 60 d], so a
   Feb-2025 event can't be ticked for a Nov-2025 queue by accident; "show all" lifts this.
 - **Stored in `classify/sequeueeventmap`** (operator), default DB, alongside other app-written classify docs. It is
   never written into `queue generation` / `event collection`, because queue creation manages `mappedqueue` and
