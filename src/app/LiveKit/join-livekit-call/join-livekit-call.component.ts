@@ -9,6 +9,8 @@ import { doc, docData, getDoc, setDoc, updateDoc, deleteField, serverTimestamp, 
 import { ReadyCheckComponent } from '../ready-check/ready-check.component';
 import { CheckItem, PrecheckRecorder, ServerState } from '../ready-check/precheck-recorder';
 import { LatestVersion, fetchLatestVersion, isOlderVersion, oldVersionMessage, webVersion } from '../ready-check/web-release';
+import { CallFeedbackAnswers, earlierAnswers, feedbackEntry, shouldAskFeedback } from '../call-feedback/call-feedback';
+import { CallFeedbackDialogComponent } from '../call-feedback/call-feedback-dialog.component';
 import { environment } from '../../../environments/environment';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthguardService } from '../../authguard.service';
@@ -172,6 +174,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   private releases: Record<string, any> = {};
   private oldInCallKey = '';
   private oldInCallRows: { id: string; name: string }[] = [];
+  // Specialist call feedback (plan 2026-12-05-specialist-call-feedback): first connect on this page (kept
+  // through the automatic rejoin), asked once per page, and whether it was saved (thank-you line).
+  private firstConnectedAt = 0;
+  private feedbackAsked = false;
+  feedbackSaved = false;
   private leftOnPurpose = new Set<string>();
   private static readonly GHOST_SUFFIX = ' - Ghost';
 
@@ -383,7 +390,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
               if(this.provider === "do") this.onServerReady()
               else this.checkServer()
               this.startPrecheckRecord(id, data["hosts"] || [])
-              this.recordMyRelease(id, data["hosts"] || [], data["releases"] || {})
+              this.recordMyRelease(id, data["releases"] || {})
             }
 
             this.readNotJoined(data["precheck"])
@@ -408,6 +415,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
             this.precheck = null;
             this.leaveRoom(false).then(() =>{
               this.meetingRoomStatus = "ended"
+              // Another host ended the call (or this host's End call): ask for feedback once.
+              void this.askCallFeedback()
             })
           }
         })
@@ -888,6 +897,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // await ensures we wait until initial signaling is done
       await room.connect(response.url, response.token);
       this.meetingRoomStatus = "connected"
+      if (!this.firstConnectedAt) this.firstConnectedAt = Date.now();   // feedback: ≥ 1 min in the call
       this.reconnectingOverlay = false;
       this.rejoinStartedAt = 0;
       this.waitingSince = 0;
@@ -1273,13 +1283,41 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   }
 
   // ── Release check (plan 2026-12-02-participant-web-release) ──────────────────────────────
-  /** Participant: record the release this page runs (hosts are never recorded, like the Ready check). */
-  private recordMyRelease(roomId: string, hosts: string[], releases: Record<string, any>): void {
+  /** Record the release this page runs — participants AND hosts (operator 2026-12-05: the specialist's
+   *  version is kept too). The "old version" lines stay participant-only: they skip hosts where shown. */
+  private recordMyRelease(roomId: string, releases: Record<string, any>): void {
     const me = this.loggedinProfileid;
     const version = webVersion();   // "1.0.145" ("dev" for a local build)
-    if (!me || hosts.includes(me) || releases[me] === version) return;
+    if (!me || releases[me] === version) return;
     void updateDoc(doc(this.firestore, 'openviduroom', roomId), { [`releases.${me}`]: version })
       .catch(e => console.log('[release] write failed:', e));
+  }
+
+  // ── Specialist call feedback (plan 2026-12-05-specialist-call-feedback) ─────────────────────
+  /** After the host leaves (Leave / End call / another host ended it): rating, issues, comment → stored at
+   *  openviduroom/<roomId>.feedback.<hostId>. Room hosts only (not developer/tester roles), ≥ 1 min connected
+   *  on this page, once per page. A rejoin (page refresh) asks again with the earlier answer filled in;
+   *  Skip writes nothing, so an earlier answer stays. */
+  private async askCallFeedback(): Promise<void> {
+    const me = this.loggedinProfileid;
+    const roomId = this.roomDetail?.roomId;
+    const isRoomHost = !!me && !!this.roomDetail?.hosts?.includes(me);
+    if (this.feedbackAsked || !roomId || !shouldAskFeedback(isRoomHost, this.firstConnectedAt)) return;
+    this.feedbackAsked = true;
+    const earlier = earlierAnswers(this.lastRoomData?.["feedback"], me);
+    const ref = this.zone.run(() => this.dialog.open(CallFeedbackDialogComponent, {
+      data: { earlier }, disableClose: true, autoFocus: false, maxWidth: '95vw',
+    }));
+    const answers: CallFeedbackAnswers | null = await firstValueFrom(ref.afterClosed());
+    if (!answers) return;
+    try {
+      await updateDoc(doc(this.firestore, 'openviduroom', roomId), {
+        [`feedback.${me}`]: { ...feedbackEntry(answers, webVersion()), at: serverTimestamp() },
+      });
+      this.zone.run(() => this.feedbackSaved = true);
+    } catch (e) {
+      console.log('[feedback] write failed:', e);
+    }
   }
 
   /** Specialist: read the latest deployed release once per page. */
@@ -1605,6 +1643,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     if (wasConnected) await this.sendBye();
     await this.teardownRoom(false);
     this.meetingRoomStatus = "left"
+    // Leave button only (confirmLeave): a failed join, removal or closed room never asks.
+    if (confirmLeave) void this.askCallFeedback();
   }
 
   /** Everything leaving a call releases. `rejoin` keeps the blur choice for the automatic rejoin. */
@@ -1689,8 +1729,9 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
           precheck: deleteField(), waiting: deleteField(), admitted: deleteField(), denied: deleteField(),
         });
       } catch (e) { console.log('[precheck] cleanup failed:', e); }
-      this.leaveRoom(false);
+      await this.leaveRoom(false);
       progress.close()
+      void this.askCallFeedback();
     }
   }
 
