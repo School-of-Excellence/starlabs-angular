@@ -255,8 +255,26 @@ export interface EpisodeRow {
   hasVideo: boolean;
   videoUrl: string | null;
   videoFileName: string | null;
+  /** Who set the saved link: 'auto' (queue → mapped event match) or 'manual' (operator). null = never set. */
+  videoSource: VideoSource | null;
+  /** The `participant videos` doc the FIRST saved link came from (null for a pasted link). */
+  videoPvid: string | null;
+  /** Every saved link; video_url mirrors the first. */
+  videoLinks: SavedVideoLink[];
+  /** The match a manual choice was taken against (null = unknown / legacy). */
+  videoMatchKey: string | null;
+  /** false when the saved link is not a downloadable Dropbox video file link. */
+  videoLinkOk: boolean;
   updatedAt: number | null;
+  /** Videos on an event mapped to this row's queue; null until videos + mapping are loaded. */
+  seVideoMatches: number | null;
+  /** Saved link vs the current match; null until videos + mapping are loaded. */
+  videoStatus: VideoStatus | null;
 }
+
+export type VideoSource = 'auto' | 'manual';
+/** ok = nothing to do · stale = an auto/empty row the next Apply would write · conflict = manual row whose match differs. */
+export type VideoStatus = 'ok' | 'stale' | 'conflict';
 
 export function formSummary(formIds: string[], formNames: string[]): string {
   const short = formIds.map((id) => FORM_SHORT_NAME[id]).filter(Boolean);
@@ -332,7 +350,14 @@ export function docToRow(id: string, d: any, resolved?: Map<string, string>): Ep
     hasVideo: typeof d.video_url === 'string' && d.video_url.length > 0,
     videoUrl: typeof d.video_url === 'string' && d.video_url ? d.video_url : null,
     videoFileName: typeof d.video_filename === 'string' && d.video_filename ? d.video_filename : null,
+    videoSource: readVideoSource(d),
+    videoPvid: typeof d.video_pvid === 'string' && d.video_pvid ? d.video_pvid : null,
+    videoLinks: readVideoLinks(d),
+    videoMatchKey: typeof d.video_matchkey === 'string' ? d.video_matchkey : null,
+    videoLinkOk: d.video_linkok !== false,
     updatedAt: toMs(d.updatedat),
+    seVideoMatches: null,
+    videoStatus: null,
   };
 }
 
@@ -372,8 +397,10 @@ export interface RowFilter {
   cls: string;                 // EpisodeClass or ''
   queue: string;               // queueId or ''
   transcript: '' | 'yes' | 'no';
-  video: '' | 'yes' | 'no';
+  video: VideoFilter;
 }
+/** Saved link: auto · manual · missing · out of date (stale or conflict with the current match). */
+export type VideoFilter = '' | 'auto' | 'manual' | 'missing' | 'multiple' | 'outofdate';
 export const EMPTY_FILTER: RowFilter = { product: '', search: '', specialist: '', cls: '', queue: '', transcript: '', video: '' };
 
 export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
@@ -385,8 +412,11 @@ export function filterRows(rows: EpisodeRow[], f: RowFilter): EpisodeRow[] {
     if (f.queue && r.queueId !== f.queue) return false;
     if (f.transcript === 'yes' && !r.hasTranscript) return false;
     if (f.transcript === 'no' && r.hasTranscript) return false;
-    if (f.video === 'yes' && !r.hasVideo) return false;
-    if (f.video === 'no' && r.hasVideo) return false;
+    if (f.video === 'auto' && !(r.hasVideo && r.videoSource === 'auto')) return false;
+    if (f.video === 'manual' && !(r.hasVideo && r.videoSource === 'manual')) return false;
+    if (f.video === 'missing' && r.hasVideo) return false;
+    if (f.video === 'multiple' && r.videoLinks.length < 2) return false;
+    if (f.video === 'outofdate' && !(r.videoStatus === 'stale' || r.videoStatus === 'conflict')) return false;
     if (term && !r.participantName.toLowerCase().includes(term)) return false;
     return true;
   });
@@ -508,6 +538,8 @@ export function checkVideoLink(raw: string): VideoLinkCheck {
 export const TRANSCRIPT_FIELDS = [
   'transcript_text', 'chars', 'transcriptsource', 'savedby', 'savedat',
   'video_url', 'video_url_shared', 'video_filename',
+  'video_source', 'video_pvid', 'video_eventid', 'video_linkok', 'video_setat', 'video_setby',
+  'video_links', 'video_matchkey',
 ] as const;
 
 /**
@@ -571,18 +603,271 @@ export interface Actor { uid: string | null; pid: string | null; name: string | 
  * so a replace keeps who created it. Timestamps are passed in (serverTimestamp at the call site).
  */
 export function transcriptFields(text: string, actor: Actor, now: unknown, isFirst: boolean,
-                                 video: VideoLinkCheck | null = null, del: unknown = null): Record<string, unknown> {
+                                 video: VideoLinkCheck | null = null, del: unknown = null,
+                                 writeVideo = true, matchkey = ''): Record<string, unknown> {
   const t = (text ?? '').trim();
   const v = video?.ok ? video : null;
   // No transcript (a video-link-only save): the transcript fields are removed (`del` = deleteField()).
   const p: Record<string, unknown> = t
     ? { transcript_text: t, chars: t.length, transcriptsource: 'paste' }
     : { transcript_text: del, chars: del, transcriptsource: del };
-  Object.assign(p, {
-    updatedby: actor, updatedat: now,
-    // always written (null = no link) so clearing the input removes a previously saved link
-    video_url: v?.directUrl ?? null, video_url_shared: v?.sharedUrl ?? null, video_filename: v?.fileName ?? null,
-  });
+  p['updatedby'] = actor;
+  p['updatedat'] = now;
+  // writeVideo=false: the link was not touched in the dialog, so the saved (maybe auto) link stays as it is.
+  // Otherwise always written (null = no link) so clearing the input removes a saved link — a MANUAL change.
+  if (writeVideo) {
+    // a pasted link replaces every saved link (one manual link, or none)
+    Object.assign(p, videoLinksFields(v ? [pastedLink(v)] : [], 'manual', matchkey, actor, now));
+  }
   if (isFirst) { p['savedby'] = actor; p['savedat'] = now; }
   return p;
+}
+
+// ── participant videos (default DB, written by /participant_videos_mapping) — read-only ─────
+
+/** The mapping screen's collection: one doc per video, `delete: true` = soft-deleted. */
+export const PARTICIPANT_VIDEOS = 'participant videos';
+
+
+export interface ParticipantVideo {
+  id: string;
+  profileid: string;
+  title: string;
+  type: string;
+  recordedDate: number | null;
+  eventId: string | null;
+  url: string;
+}
+
+/** A `participant videos` doc → entry; null for deleted docs or docs without a profileid. */
+export function toParticipantVideo(id: string, d: any): ParticipantVideo | null {
+  if (!d || d.delete === true) return null;
+  const pid = typeof d.profileid === 'string' ? d.profileid.trim() : '';
+  if (!pid) return null;
+  const ref = d.eventref;
+  const eventId = ref && typeof ref.id === 'string' && ref.id ? ref.id : null;
+  const str = (v: any) => (typeof v === 'string' ? v.trim() : '');
+  return { id, profileid: pid, title: str(d.title), type: str(d.type), recordedDate: toMs(d.recordeddate), eventId, url: str(d.videourl) };
+}
+
+/** profileid → that participant's videos, newest recorded first (undated last). */
+export function groupVideosByProfile(videos: ParticipantVideo[]): Map<string, ParticipantVideo[]> {
+  const m = new Map<string, ParticipantVideo[]>();
+  videos.forEach((v) => m.set(v.profileid, [...(m.get(v.profileid) ?? []), v]));
+  m.forEach((list) => list.sort((a, b) => (b.recordedDate ?? -Infinity) - (a.recordedDate ?? -Infinity)));
+  return m;
+}
+
+
+/** Unique non-empty event ids across the videos (for one name lookup). */
+export function videoEventIds(videos: ParticipantVideo[]): string[] {
+  return [...new Set(videos.map((v) => v.eventId).filter((x): x is string => !!x))];
+}
+
+// ── queue ↔ event map (classify/sequeueeventmap, default DB) ─────────────────────────────
+
+/** Operator-maintained many-to-many map: which `event collection` events are a queue's SE events. */
+export const SE_EVENT_MAP_DOC = { collection: 'classify', id: 'sequeueeventmap' } as const;
+/** An event may fall up to this many days after its queue ends (operator, 2026-12-04). */
+export const EVENT_MARGIN_DAYS = 60;
+const DAY_MS = 86_400_000;
+
+export type QueueEventMap = Record<string, string[]>;
+
+export interface QueueWindow {
+  id: string;
+  name: string;
+  start: number | null;
+  end: number | null;
+  liveEventId: string | null;   // queue generation.liveeventid (set by queue creation)
+}
+
+export interface SeEvent {
+  id: string;
+  name: string;
+  start: number | null;
+  mappedQueueIds: string[];     // event collection.mappedqueue[] ids (set by queue creation)
+}
+
+/** Event start inside [queue start, queue end + margin], compared as IST days. */
+export function eventFitsQueue(ev: SeEvent, q: QueueWindow, marginDays = EVENT_MARGIN_DAYS): boolean {
+  if (ev.start === null || q.start === null || q.end === null) return false;
+  const d = isoDay(ev.start);
+  return d >= isoDay(q.start) && d <= isoDay(q.end + marginDays * DAY_MS);
+}
+
+/** Inside the margin but after the queue's own end date (shown as ⚑). */
+export function eventAfterQueueEnd(ev: SeEvent, q: QueueWindow): boolean {
+  return ev.start !== null && q.end !== null && isoDay(ev.start) > isoDay(q.end);
+}
+
+/** Events that fit at least one queue, plus every event already ticked; newest first. */
+export function eventsInRange(events: SeEvent[], queues: QueueWindow[], map: QueueEventMap, marginDays = EVENT_MARGIN_DAYS): SeEvent[] {
+  const ticked = new Set(Object.values(map).flat());
+  return events
+    .filter((e) => ticked.has(e.id) || queues.some((q) => eventFitsQueue(e, q, marginDays)))
+    .sort((a, b) => (b.start ?? -Infinity) - (a.start ?? -Infinity));
+}
+
+/** Stored doc → map; drops non-string ids and duplicates. null when the doc has no usable map. */
+export function readQueueEventMap(d: any): QueueEventMap | null {
+  const raw = d?.queues;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: QueueEventMap = {};
+  Object.entries(raw).forEach(([qid, ids]) => {
+    if (!qid || !Array.isArray(ids)) return;
+    out[qid] = [...new Set(ids.filter((x): x is string => typeof x === 'string' && x.length > 0))];
+  });
+  return out;
+}
+
+/** Before anything is saved: the links queue creation already made (liveeventid, mappedqueue[]). */
+export function prefillQueueEventMap(queues: QueueWindow[], events: SeEvent[]): QueueEventMap {
+  const out: QueueEventMap = {};
+  queues.forEach((q) => {
+    const ids = new Set<string>();
+    if (q.liveEventId) ids.add(q.liveEventId);
+    events.forEach((e) => e.mappedQueueIds.includes(q.id) && ids.add(e.id));
+    out[q.id] = [...ids];
+  });
+  return out;
+}
+
+/** "queueId|eventId" keys of the links queue creation made — marked in the dialog. */
+export function existingLinkKeys(queues: QueueWindow[], events: SeEvent[]): Set<string> {
+  const keys = new Set<string>();
+  Object.entries(prefillQueueEventMap(queues, events)).forEach(([qid, ids]) => ids.forEach((e) => keys.add(`${qid}|${e}`)));
+  return keys;
+}
+
+export interface SeVideoMatch {
+  /** Every distinct file on the queue's mapped events (same Dropbox file twice → once), saved in this order. */
+  all: ParticipantVideo[];
+  best: ParticipantVideo | null;
+  count: number;
+  /** Videos on a mapped event whose `videourl` is empty — nothing to save; fix on /participant_videos_mapping. */
+  noLink: number;
+}
+
+/** A link without its query string — two share links to the same Dropbox file compare equal. */
+export function fileKey(url: string): string { return (url ?? '').trim().split('?')[0].toLowerCase(); }
+
+/**
+ * The participant's videos on one of the queue's mapped events. No prescription-date check (operator,
+ * 2026-12-04). Order: most recently recorded first, undated last, ties → doc id (stable). Duplicates of
+ * the same file keep the first. Videos without a link are reported (noLink), not matched.
+ */
+export function matchSeVideos(videos: ParticipantVideo[], eventIds: string[] | undefined): SeVideoMatch {
+  const set = new Set(eventIds ?? []);
+  const onEvent = videos.filter((v) => v.eventId && set.has(v.eventId));
+  const linked = onEvent.filter((v) => !!v.url)
+    .sort((a, b) => (b.recordedDate ?? -Infinity) - (a.recordedDate ?? -Infinity) || a.id.localeCompare(b.id));
+  const seen = new Set<string>();
+  const all = linked.filter((v) => { const k = fileKey(v.url); if (seen.has(k)) return false; seen.add(k); return true; });
+  return { all, best: all[0] ?? null, count: all.length, noLink: onEvent.length - linked.length };
+}
+
+// ── saved SE video links (on the episode doc) ────────────────────────────────────────────
+
+/** One saved link. `pvid` null = pasted by hand. */
+export interface SavedVideoLink {
+  pvid: string | null;
+  url: string;          // direct download for a Dropbox file, else the link as is
+  shared: string;       // as pasted / as on /participant_videos_mapping
+  filename: string | null;
+  eventid: string | null;
+  linkok: boolean;      // a downloadable Dropbox video file link
+}
+
+/** A link saved before video_source existed was pasted by hand → manual. */
+export function readVideoSource(d: any): VideoSource | null {
+  if (d?.video_source === 'auto' || d?.video_source === 'manual') return d.video_source;
+  return typeof d?.video_url === 'string' && d.video_url ? 'manual' : null;
+}
+
+/** `video_links` when present; otherwise the single legacy link fields (or none). */
+export function readVideoLinks(d: any): SavedVideoLink[] {
+  const str = (v: any) => (typeof v === 'string' && v ? v : null);
+  if (Array.isArray(d?.video_links)) {
+    return d.video_links
+      .filter((l: any) => l && str(l.url))
+      .map((l: any) => ({ pvid: str(l.pvid), url: l.url, shared: str(l.shared) ?? l.url, filename: str(l.filename),
+        eventid: str(l.eventid), linkok: l.linkok !== false }));
+  }
+  const url = str(d?.video_url);
+  return url ? [{ pvid: str(d?.video_pvid), url, shared: str(d?.video_url_shared) ?? url, filename: str(d?.video_filename),
+    eventid: str(d?.video_eventid), linkok: d?.video_linkok !== false }] : [];
+}
+
+/** A participant video → saved link: a Dropbox video file like a paste (direct URL); anything else as is, flagged. */
+export function toSavedLink(v: ParticipantVideo): SavedVideoLink {
+  const c = checkVideoLink(v.url);
+  return { pvid: v.id, url: c.ok ? c.directUrl! : v.url, shared: v.url, filename: c.ok ? c.fileName : (v.title || null),
+    eventid: v.eventId, linkok: c.ok };
+}
+
+/** A checked pasted link → saved link. */
+export function pastedLink(c: VideoLinkCheck): SavedVideoLink {
+  return { pvid: null, url: c.directUrl!, shared: c.sharedUrl!, filename: c.fileName, eventid: null, linkok: true };
+}
+
+/** The match a decision was taken against — sorted participant-video ids. */
+export function matchKey(videos: ParticipantVideo[]): string { return videos.map((v) => v.id).sort().join(','); }
+
+/**
+ * Episode-doc fields that save `links` as the SE video links. `video_url`/`_shared`/`_filename` mirror the
+ * FIRST link (operator choice (a), 2026-12-04), so a reader of one link keeps working; removing the first
+ * moves the next one up. `matchkey` records the match the decision was taken against, so a manual choice
+ * only comes back for approval when the mapping's match actually changes. `source: null` clears everything.
+ */
+export function videoLinksFields(links: SavedVideoLink[], source: VideoSource | null, matchkey: string,
+                                 actor: Actor, now: unknown): Record<string, unknown> {
+  const f = links[0] ?? null;
+  return {
+    video_links: links.map((l) => ({ ...l })),
+    video_url: f?.url ?? null,
+    video_url_shared: f?.shared ?? null,
+    video_filename: f?.filename ?? null,
+    video_linkok: f ? f.linkok : null,
+    video_pvid: f?.pvid ?? null,
+    video_eventid: f?.eventid ?? null,
+    video_source: source,
+    video_matchkey: matchkey,
+    video_setat: now,
+    video_setby: actor,
+    updatedat: now,
+    updatedby: actor,
+  };
+}
+
+/** Saved links vs the current match. */
+export function videoStatus(r: Pick<EpisodeRow, 'videoSource' | 'videoLinks' | 'videoMatchKey'>, matches: ParticipantVideo[]): VideoStatus {
+  const key = matchKey(matches);
+  const savedKey = r.videoLinks.map((l) => l.pvid ?? '').sort().join(',');
+  if (r.videoSource === 'manual') {
+    if (!matches.length) return 'ok';                                    // nothing to offer instead
+    if (r.videoMatchKey !== null) return r.videoMatchKey === key ? 'ok' : 'conflict';   // decided against this match?
+    return savedKey === key ? 'ok' : 'conflict';                         // legacy paste: differs from the match
+  }
+  if (r.videoSource === 'auto') return savedKey === key ? 'ok' : 'stale';
+  return matches.length ? 'stale' : 'ok';
+}
+
+export interface VideoSyncItem { key: string; videos: ParticipantVideo[]; }
+export interface VideoSyncPlan {
+  /** auto / empty rows: write the new match (videos [] = clear an auto link). */
+  writes: VideoSyncItem[];
+  /** manual rows whose match changed — overwritten only when the operator approves. */
+  conflicts: VideoSyncItem[];
+}
+
+export function planVideoSync(rows: EpisodeRow[], matches: (r: EpisodeRow) => ParticipantVideo[]): VideoSyncPlan {
+  const plan: VideoSyncPlan = { writes: [], conflicts: [] };
+  rows.forEach((r) => {
+    const m = matches(r);
+    const s = videoStatus(r, m);
+    if (s === 'stale') plan.writes.push({ key: r.key, videos: m });
+    if (s === 'conflict') plan.conflicts.push({ key: r.key, videos: m });
+  });
+  return plan;
 }

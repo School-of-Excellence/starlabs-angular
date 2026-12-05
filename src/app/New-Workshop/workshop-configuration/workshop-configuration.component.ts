@@ -1849,7 +1849,12 @@ dropChallengeOuter(event: CdkDragDrop<AbstractControl[]>) {
     this.loading = true;
     this.isSaving = true;
     try {
-      const detailPageData = this.buildDetailPageData();
+      const detailPageData: any = this.buildDetailPageData();
+      // HTML page (2026-12-03) is edited only in the v2 editor. This save replaces the whole detailpage map, so carry
+      // those two fields over exactly as stored instead of deleting them.
+      const storedDetailpage: any = (this.workshopData as any)?.detailpage || {};
+      if ('htmlpage' in storedDetailpage) detailPageData.htmlpage = storedDetailpage.htmlpage;
+      if ('pagelink' in storedDetailpage) detailPageData.pagelink = storedDetailpage.pagelink;
       const ref = doc(this.firestore, `workshopconfiguration/${this.workshopId}`);
       await updateDoc(ref, { detailpage: detailPageData });
 
