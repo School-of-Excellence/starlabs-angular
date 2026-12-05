@@ -26,6 +26,8 @@
 
 | Participant notes saved permanently (Participants tab: Stuck / Awaiting / Ready / Not consuming) | uncommitted | `/delivery-dashboard` → Participants → Notes / Resolution column + add-note dialog | `delivery-dashboard-clone.component.ts` | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/delivery-dashboard-clone.component.ts"` while uncommitted; afterwards `git revert <hash>`. Notes already written stay in participant metadata (append-only) |
 
+| CTD Pre / Post Video Ask placement from the delivery sequence | uncommitted | `/delivery-dashboard` → Stages → CTD D&I (Appointment) | `delivery-dashboard-clone.component.ts` | `git checkout -- "src/app/Journey Onboarding/delivery-dashboard-clone/delivery-dashboard-clone.component.ts"` while uncommitted; afterwards `git revert <hash>` — or swap `ctdVaProgress` back to `ctdVideoAnswersFor` at the two `ctdFurthestStep` calls |
+
 Self-contained: no other screen depends on it. The `ctdStageType()` alias fold sits in shared stage helpers, but it only rewrites two CTD type names, so other products are unaffected and reverting it alone is safe.
 
 ## What changed
@@ -179,6 +181,13 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - **Load:** Stuck, Awaiting Initiation, Ready to Start and Not consuming rows take `generalnotes` from `mapMetaData` (loaded once per page load — another user's new note shows after a reload). After a save, every row of that participant updates in place; snackbar "Note saved", or "Couldn't save the note" on failure (e.g. Firestore rules) instead of silently keeping it in memory.
 - **Verified (Chrome, prod):** existing notes now appear — Stuck 7 of 52, Awaiting 95 of 548, Ready 42 of 164, Not consuming 1 of 7. **Save tested with the operator's OK (2026-12-03):** test note "TEST — notes save check (Delivery Dashboard), please ignore" added to Mohammed Asif (profile `hhxCMUCe1nRxTy6K0TTR`, Stuck, WiSH) through the dialog; after a full reload it is in participant metadata and on his Stuck and All rows. Removed the same day on the operator's OK: `arrayRemove` of that exact entry (matched on note text + `source`; it was his only note), re-read afterwards — 0 notes, profile fields intact.
 - **Section tag:** tab-specific rows carry no `status` (only the All tab adds one), so the test note saved `section: ""`; now derived from `bottleneck` / `issuetype` (Stuck) / `initiatedtime` (Not consuming).
+
+## CTD VideoAsk columns follow the delivery sequence (operator, 2026-12-05)
+
+- **Prakash Reddy** (CTD 1st Cycle): 4 forms, CTD Diagnostics 4 Dec and CTD Review 5 Dec attended, no Implementation; his sequence has Post VideoAsk 01 "ready". He sat in **Review**, where an attended appointment only adds to the Completed count, not a card — and Post Video Ask needed an answer — so he showed nowhere.
+- **Rule now:** a VideoAsk column is reached when any of its steps is ready / ongoing / completed in the participant's delivery sequence, or one is answered (`ctdVaProgress` = answers ∪ reached steps; used only for placement — card ticks still mean answered). Same order as before: forms → Pre Video Ask → Diagnostics → Implementation ×2 → Review → Post Video Ask.
+- **Load order:** `loadCtdVideoAskStatus(productId)` now runs before the build for every ongoing CTD enrolment (both cycles), not after it for three columns; `computeCtdReadyForDiagnostics()` runs after the build (unchanged rule).
+- **Effect (prod, 5 Dec, 1st Cycle):** Post Video Ask = Prakash (0/4, 01 Ready); Pre Video Ask = 8 (Divya Sekaran, Sourabh Agrawal now there with 01 "ready"; Nitish Nischal and Varadharaja Ranga have since answered all 3); Impact Valuation empty; Diagnostics Waiting = Tanya Tiwari, Sameena Shaikh, Varadharaja Ranga, Vipul Mahendra Bhugaonkar, Nitish Nischal. Pre / Post tooltips say "reached".
 
 ## Pending
 
