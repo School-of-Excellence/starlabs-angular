@@ -1,0 +1,30 @@
+.vad { display: flex; flex-direction: column; gap: 12px; min-width: min(620px, 80vw); }
+.vad-lede { margin: 0; color: rgba(0, 0, 0, .64); font-size: 14px; }
+.vad-search { width: 100%; }
+.vad-state { display: flex; gap: 10px; align-items: center; color: rgba(0, 0, 0, .6); margin: 8px 0; }
+.vad-err { color: #b42318; font-size: 13px; margin: 0; }
+
+.vad-list { list-style: none; margin: 0; padding: 0; border: 1px solid rgba(0, 0, 0, .12); border-radius: 10px; max-height: 46vh; overflow: auto; }
+.vad-list li + li { border-top: 1px solid rgba(0, 0, 0, .08); }
+.vad-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer; }
+.vad-row:hover:not([disabled]), .vad-row:focus-visible { background: rgba(10, 111, 176, .06); }
+.vad-row:focus-visible { outline: 2px solid #0a6fb0; outline-offset: -2px; }
+.vad-row[disabled] { cursor: default; opacity: .55; }
+.vad-avatar { flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #e8f1f8; color: #0a6fb0; font-weight: 600; font-size: 13px; }
+.vad-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vad-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vad-email { font-size: 12px; color: rgba(0, 0, 0, .55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vad-tag { font-size: 12px; color: rgba(0, 0, 0, .55); white-space: nowrap; }
+.vad-go { color: rgba(0, 0, 0, .4); }
+.vad-more { margin: 0; font-size: 12px; color: rgba(0, 0, 0, .55); }
+
+.vad-picked { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.vad-qr-box { flex: 0 0 240px; height: 240px; display: grid; place-items: center; border: 1px solid rgba(0, 0, 0, .12); border-radius: 12px; background: #fff; }
+.vad-qr-box img { display: block; border-radius: 8px; }
+.vad-steps { flex: 1 1 260px; min-width: 0; }
+.vad-viewing { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+.vad-steps ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+.vad-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vad-link code { flex: 1 1 200px; min-width: 0; font-size: 12px; background: rgba(0, 0, 0, .05); border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
+.vad-link mat-icon { margin-right: 4px; }
+.vad-note { margin: 10px 0 0; font-size: 12px; color: rgba(0, 0, 0, .55); }

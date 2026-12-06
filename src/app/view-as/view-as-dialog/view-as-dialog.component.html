@@ -1,0 +1,60 @@
+<h2 mat-dialog-title data-testid="vad-title">View as a participant</h2>
+<mat-dialog-content class="vad">
+
+  <ng-container *ngIf="!picked">
+    <p class="vad-lede">Pick a participant to open their real Breakthroughs app on your phone, <b>read-only</b>. You see what they see; nothing you do there is saved.</p>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="vad-search">
+      <mat-label>Search by name or email</mat-label>
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput [(ngModel)]="search" data-testid="vad-search" autocomplete="off" cdkFocusInitial>
+    </mat-form-field>
+
+    <div class="vad-state" *ngIf="loading && !loadError"><mat-spinner diameter="28"></mat-spinner><span>Loading participants…</span></div>
+    <p class="vad-err" *ngIf="loadError" role="alert" data-testid="vad-load-error">{{ loadError }}</p>
+    <p class="vad-state" *ngIf="!loading && !loadError && !matches.length" data-testid="vad-empty">No one matches “{{ search }}”.</p>
+
+    <ul class="vad-list" *ngIf="!loading && shown.length" data-testid="vad-list">
+      <li *ngFor="let p of shown">
+        <button type="button" class="vad-row" [disabled]="!p.hasLogin" (click)="pick(p)" [attr.data-testid]="'vad-person-' + p.profileid"
+                [title]="p.hasLogin ? 'View the app as ' + p.name : 'No app login yet, so there is nothing to view'">
+          <span class="vad-avatar" aria-hidden="true">{{ initials(p.name) }}</span>
+          <span class="vad-who">
+            <span class="vad-name">{{ p.name }}</span>
+            <span class="vad-email">{{ p.email || 'No email' }}</span>
+          </span>
+          <span class="vad-tag" *ngIf="!p.hasLogin">No app login</span>
+          <mat-icon class="vad-go" *ngIf="p.hasLogin" aria-hidden="true">chevron_right</mat-icon>
+        </button>
+      </li>
+    </ul>
+    <p class="vad-more" *ngIf="matches.length > shown.length">Showing {{ shown.length }} of {{ matches.length }}. Type more of the name to narrow it down.</p>
+  </ng-container>
+
+  <div class="vad-picked" *ngIf="picked" data-testid="vad-picked">
+    <div class="vad-qr-box">
+      <img *ngIf="qr" [src]="qr" width="240" height="240" [alt]="'QR code that opens the app as ' + picked.name" data-testid="vad-qr">
+      <mat-spinner *ngIf="!qr" diameter="32"></mat-spinner>
+    </div>
+    <div class="vad-steps">
+      <p class="vad-viewing">Viewing as <b data-testid="vad-picked-name">{{ picked.name }}</b><span *ngIf="picked.email"> · {{ picked.email }}</span></p>
+      <ol>
+        <li>On your phone, sign in to the Breakthroughs app with <b>your own admin account</b> (email and password).</li>
+        <li>Scan this code with the phone camera and open it in the app.</li>
+        <li>The app shows a red “read only” bar. Tap <b>Exit</b> on it to go back to your account.</li>
+      </ol>
+      <div class="vad-link">
+        <code data-testid="vad-link">{{ link }}</code>
+        <button mat-stroked-button type="button" (click)="copy()" data-testid="vad-copy">
+          <mat-icon>{{ copied ? 'check' : 'content_copy' }}</mat-icon>{{ copied ? 'Copied' : 'Copy link' }}
+        </button>
+      </div>
+      <p class="vad-note">Test build: if the code opens the browser instead of the app, turn on <i>Settings → Apps → Breakthroughs → Open by default → breakthroughs.app</i> once.</p>
+    </div>
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" *ngIf="picked" (click)="back()" data-testid="vad-back">Pick someone else</button>
+  <button mat-button mat-dialog-close type="button" data-testid="vad-close">Close</button>
+</mat-dialog-actions>

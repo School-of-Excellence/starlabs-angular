@@ -43,6 +43,8 @@ export interface SegmentBoardStore {
   // approved `event participation request` docs for these events: eventId -> profile ids (confirmed, not yet attended)
   loadConfirmed(eventIds: string[]): Promise<Record<string, string[]>>;
   isDeveloper?(): boolean;
+  // shows the admin-only "View as" button (opens a participant's real app, read-only); starlabs-test only for now
+  canViewAs?(): boolean;
   // app widgets for the segment's Home widgets picker (appwidgets, delete != true): {id, widget (app name), displayname}
   loadAppWidgets?(): Promise<{ id: string; widget: string; displayname: string }[]>;                                  // shows the developer-only "App widgets" button (app Home widgets)
   loadCatalog(): Promise<{ journeys: { id: string; name: string }[]; products: { id: string; name: string }[]; modes?: { id: string; name: string }[];
@@ -462,6 +464,7 @@ const LOCK='<svg class="lock" width="12" height="12" viewBox="0 0 16 16" aria-la
 const ico=d=>`<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC={
   search:ico('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  eye:ico('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   filter:ico('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
   edit:ico('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
   chev:ico('<path d="m6 9 6 6 6-6"/>'),
@@ -669,6 +672,7 @@ function renderMain(){
         ${set.type==='master'?`<button class="btn quiet" data-act="history" title="Change history">${IC.history}<span>Change history</span></button>`:''}
         <button class="btn quiet" data-testid="sgb-show-archived" data-act="show-archived" aria-pressed="${S.showArchived}" title="Archived segments">${IC.archive}<span>${S.showArchived?'Back to segments':`Archived (${fmt(ARCHIVED.length)})`}</span></button>
       </div>
+      ${store.canViewAs?.()?`<button class="btn" data-testid="sgb-view-as" data-viewas="1" title="See a participant's real app, read-only (admin only)">${IC.eye}<span>View as</span></button>`:''}
       ${set.type==='master'&&store.isDeveloper?.()?`<button class="btn" data-testid="sgb-app-widgets" data-appwidgets="1" title="The app's Home widgets (developer only)">${IC.grip}<span>App widgets</span></button>`:''}
       ${set.type==='master'?`<button class="btn" data-testid="sgb-import-move" data-act="import-move" ${!edit||S.arranging||!imvTargets().length?'disabled':''} title="${imvTargets().length?'Import a list of participants and move them into a manual segment, after a review':'Create an active manual segment first'}">${IC.upload}<span>Import &amp; move</span></button>`:''}
       <button class="btn ${S.refreshing&&S.refreshing.size>1?'is-busy':''}" data-testid="sgb-refresh-all" data-act="refresh-all" ${!edit||S.arranging||S.refreshing||!set._auto.length?'disabled':''} title="Rebuild every active automated list from its conditions">${IC.refresh}<span>${S.refreshing&&S.refreshing.size>1?'Refreshing…':'Refresh all lists'}</span></button>

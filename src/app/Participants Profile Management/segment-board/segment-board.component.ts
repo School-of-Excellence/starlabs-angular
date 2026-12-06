@@ -16,6 +16,7 @@ import { GroupHistoryEntry, HistoryEntry, MigrationResult, MigrationRow, OrderUp
 import { toParticipant } from './segment-board.facts';
 import { AppWidgetsDialogComponent } from '../../app-widgets/app-widgets-dialog/app-widgets-dialog.component';
 import { AppWidgetsService } from '../../app-widgets/app-widgets.service';
+import { ViewAsDialogComponent } from '../../view-as/view-as-dialog/view-as-dialog.component';
 
 // Same drag-and-drop library and version the standalone prototype uses (Arrange + sequence list).
 const SORTABLE_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js';
@@ -78,7 +79,20 @@ export class SegmentBoardComponent implements AfterViewInit, OnDestroy {
     if (el?.closest?.('[data-appwidgets]') && this.isDeveloper()) {
       this.dialog.open(AppWidgetsDialogComponent, { width: '640px', maxWidth: '95vw', autoFocus: false });
     }
+    // "View as" (admin only): pick a participant, get a QR code that opens their real app read-only
+    if (el?.closest?.('[data-viewas]') && this.canViewAs()) {
+      this.dialog.open(ViewAsDialogComponent, { width: '720px', maxWidth: '95vw' });
+    }
   };
+
+  /**
+   * View as: admins only (same `admin` role flag the viewAsToken function checks), and only on starlabs-test
+   * for now (the function and the read-only rules exist there only; production is a separate plan).
+   */
+  private canViewAs(): boolean {
+    const admin = !!(this.authguard.loggedinRoles as Record<string, unknown>)?.['admin'];
+    return admin && this.firestore.app.options.projectId === 'starlabs-test';
+  }
 
   private isDeveloper(): boolean {
     return !!(this.authguard.loggedinRoles as Record<string, unknown>)?.['developer'];
@@ -87,6 +101,7 @@ export class SegmentBoardComponent implements AfterViewInit, OnDestroy {
   /** Reads and writes segmentboardconfig for the board. */
   private store: SegmentBoardStore = {
     isDeveloper: () => this.isDeveloper(),
+    canViewAs: () => this.canViewAs(),
     loadAppWidgets: () => this.appWidgets.listWidgets(),
     load: async () => {
       const snap = await getDocs(collection(this.firestore, CONFIG_COLLECTION));
