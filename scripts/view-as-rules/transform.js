@@ -9,7 +9,9 @@
  * separate "deny viewers" block cannot work. Instead this script:
  *   1. adds   function isViewer()   right inside the service's top match block, and
  *   2. rewrites every allow statement that grants a write method (write, create, update, delete):
- *        allow read, write: if C;   →   allow read: if C; allow write: if (C) && !isViewer();
+ *        allow read, write: if C;   →   allow read: if C;
+ *                                         allow write: if (C) && !isViewer();
+ *      (the write goes on its own line, at the same indent, so the console shows one rule per line)
  *      Read methods (read, get, list) keep their condition exactly. `if false` writes are left alone.
  * Comments and every other line are kept byte for byte, so a diff against the live rules shows only
  * these changes.
@@ -41,7 +43,8 @@ function splitComment(line) {
 const ALLOW_RE = /allow\s+([a-z,\s]+?)\s*:\s*if\s+([^;]+?)\s*;/g;
 
 function rewriteCode(code, stats) {
-  return code.replace(ALLOW_RE, (whole, methodList, cond) => {
+  const lead = (code.match(/^\s*/) || [""])[0];
+  return code.replace(ALLOW_RE, (whole, methodList, cond, offset) => {
     const methods = methodList.split(",").map((m) => m.trim()).filter(Boolean);
     for (const m of methods) {
       if (!READS.has(m) && !WRITES.has(m)) throw new Error(`Unknown rules method "${m}" in: ${whole}`);
@@ -53,7 +56,10 @@ function rewriteCode(code, stats) {
     if (cond.trim() === "false") return whole;
     stats.rewritten++;
     const w = `allow ${writes.join(", ")}: if (${cond.trim()}) && !isViewer();`;
-    return reads.length ? `allow ${reads.join(", ")}: if ${cond.trim()}; ${w}` : w;
+    if (!reads.length) return w;
+    // same indent as this allow when it starts the line, one step deeper when it follows other code
+    const indent = code.slice(0, offset).trim() === "" ? lead : lead + "  ";
+    return `allow ${reads.join(", ")}: if ${cond.trim()};\n${indent}${w}`;
   });
 }
 

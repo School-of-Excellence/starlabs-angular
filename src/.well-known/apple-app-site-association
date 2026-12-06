@@ -18,7 +18,8 @@
           "/tv-auth",
           "/tv-auth/*",
           "/tv-auth/*/*",
-          "/workshop/*"
+          "/workshop/*",
+          "/viewas/*"
         ]
       }
     ]

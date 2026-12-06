@@ -2,7 +2,7 @@
 <mat-dialog-content class="vad">
 
   <ng-container *ngIf="!picked">
-    <p class="vad-lede">Pick a participant to open their real Breakthroughs app, <b>read-only</b>, here in the browser or on your phone. You see what they see; nothing you do there is saved.</p>
+    <p class="vad-lede">Pick a participant to open their real Breakthroughs app here in the browser or on your phone. You see what they see, and <b>anything you change there is saved to their account</b>.</p>
 
     <mat-form-field appearance="outline" subscriptSizing="dynamic" class="vad-search">
       <mat-label>Search by name or email</mat-label>
@@ -32,24 +32,69 @@
   </ng-container>
 
   <div class="vad-picked" *ngIf="picked" data-testid="vad-picked">
-    <!-- In the browser: the real app, read-only, in a phone-sized frame -->
-    <div class="vad-phone">
-      <iframe #viewer *ngIf="viewerSrc && viewerState !== 'ended'" [src]="viewerSrc" title="Read-only app view" data-testid="vad-viewer"
-              allow="autoplay; fullscreen; clipboard-write"></iframe>
-      <div class="vad-phone-msg" *ngIf="viewerState === 'loading'"><mat-spinner diameter="28"></mat-spinner><span>Opening the app…</span></div>
-      <div class="vad-phone-msg is-error" *ngIf="viewerState === 'error'" role="alert" data-testid="vad-viewer-error">
-        <span>{{ viewerError }}</span>
-        <button mat-stroked-button type="button" (click)="openViewer()">Try again</button>
+    <!-- In the browser: the real app as the participant, on a phone at true device size (scaled to fit) -->
+    <div class="vad-viewer">
+      <div class="vad-toolbar">
+        <div class="vad-seg" role="group" aria-label="Phone size">
+          <button type="button" *ngFor="let d of devices" [class.is-on]="d.id === device.id" (click)="setDevice(d)"
+                  [attr.aria-pressed]="d.id === device.id" [title]="d.label + ' · ' + d.w + ' × ' + d.h" [attr.data-testid]="'vad-device-' + d.id">{{ d.label }}</button>
+        </div>
+        <button type="button" class="vad-tool" (click)="toggleFit()" [title]="fit ? 'Show at real size' : 'Fit to the window'" data-testid="vad-fit">
+          <mat-icon>{{ fit ? 'fit_screen' : 'crop_free' }}</mat-icon><span>{{ fit ? 'Fit' : '100%' }}</span>
+        </button>
+        <button type="button" class="vad-tool" (click)="openViewer()" title="Start again" data-testid="vad-reload" [disabled]="viewerState === 'loading'">
+          <mat-icon>refresh</mat-icon><span>Reload</span>
+        </button>
+        <span class="vad-chip" [ngClass]="'is-' + viewerState" data-testid="vad-status"><i></i>{{ statusLabel }}</span>
       </div>
-      <div class="vad-phone-msg" *ngIf="viewerState === 'ended'" data-testid="vad-viewer-ended">
-        <span>View as ended.</span>
-        <button mat-stroked-button type="button" (click)="openViewer()" data-testid="vad-open-again">Open again</button>
+
+      <div class="vad-stage" [style.width.px]="bodyW * scale" [style.height.px]="bodyH * scale">
+        <div class="vad-device" [class.is-android]="device.platform === 'android'" [style.width.px]="bodyW" [style.height.px]="bodyH" [style.transform]="'scale(' + scale + ')'">
+          <span class="vad-btn vad-btn-power" aria-hidden="true"></span>
+          <span class="vad-btn vad-btn-vol1" aria-hidden="true"></span>
+          <span class="vad-btn vad-btn-vol2" aria-hidden="true"></span>
+          <!-- Android: power + one volume rocker on the right; iPhone: power right, volume left -->
+          <div class="vad-screen" [style.width.px]="device.w">
+            <div class="vad-statusbar" [class.is-live]="viewerState === 'live'" aria-hidden="true">
+              <span class="vad-time">{{ clock }}</span>
+              <span class="vad-island" [class.is-punch]="device.platform === 'android'"></span>
+              <span class="vad-sys">
+                <svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+                <svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.5 6.9a6.4 6.4 0 0 1 9 0l-1.4 1.4a4.4 4.4 0 0 0-6.2 0zM1.2 4.6a9.6 9.6 0 0 1 13.6 0l-1.4 1.4a7.6 7.6 0 0 0-10.8 0z"/></svg>
+                <span class="vad-batt"><i></i></span>
+              </span>
+            </div>
+            <div class="vad-app" [style.height.px]="device.h">
+              <iframe #viewer *ngIf="viewerSrc && viewerState !== 'ended'" [src]="viewerSrc" title="Participant app view" data-testid="vad-viewer"
+                      allow="autoplay; fullscreen; clipboard-write"></iframe>
+              <div class="vad-overlay" *ngIf="viewerState === 'loading'">
+                <span class="vad-ov-icon is-busy"><mat-spinner diameter="30"></mat-spinner></span>
+                <b>Opening {{ picked.name }}’s app</b>
+                <span>Signing in as them…</span>
+              </div>
+              <div class="vad-overlay is-error" *ngIf="viewerState === 'error'" role="alert" data-testid="vad-viewer-error">
+                <span class="vad-ov-icon"><mat-icon>error_outline</mat-icon></span>
+                <b>Couldn’t open the app</b>
+                <span>{{ viewerError }}</span>
+                <button mat-flat-button color="primary" type="button" (click)="openViewer()">Try again</button>
+              </div>
+              <div class="vad-overlay" *ngIf="viewerState === 'ended'" data-testid="vad-viewer-ended">
+                <span class="vad-ov-icon"><mat-icon>visibility_off</mat-icon></span>
+                <b>View as ended</b>
+                <span>You are back in your own account. Anything you changed stays in {{ picked.name }}’s account.</span>
+                <button mat-flat-button color="primary" type="button" (click)="openViewer()" data-testid="vad-open-again">Open again</button>
+              </div>
+            </div>
+            <div class="vad-homebar" aria-hidden="true"><i></i></div>
+          </div>
+        </div>
       </div>
+      <p class="vad-caption">{{ device.label }} · {{ device.platform === 'android' ? 'Android look' : 'iOS look' }} · {{ device.w }} × {{ device.h }}<span *ngIf="scale < 1"> · shown at {{ (scale * 100) | number:'1.0-0' }}%</span></p>
     </div>
 
     <div class="vad-steps">
       <p class="vad-viewing">Viewing as <b data-testid="vad-picked-name">{{ picked.name }}</b><span *ngIf="picked.email"> · {{ picked.email }}</span></p>
-      <p class="vad-sub">On the left is their real app, read-only: tap around as they would. Nothing is saved.</p>
+      <p class="vad-sub">On the left is their real app: tap around as they would. <b>Changes you make are saved to their account.</b></p>
 
       <h3 class="vad-h">On your phone instead</h3>
       <div class="vad-phone-qr">

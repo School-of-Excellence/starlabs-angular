@@ -12,7 +12,8 @@ service firebase.storage {
       return request.auth != null && request.auth.token.get('viewer', false) == true;
     }
     match /{allPaths=**} {
-      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+      allow read: if request.auth.uid != null;
+      allow write: if (request.auth.uid != null) && !isViewer();
     }
   }
 }

@@ -1,6 +1,7 @@
 .vad { display: flex; flex-direction: column; gap: 12px; min-width: min(620px, 80vw); }
 /* Material caps dialog content at 65vh; the app frame needs the full dialog height */
 .vad.mat-mdc-dialog-content { max-height: calc(96vh - 130px); }
+/* real-size mode: the phone may be taller than the window, so the content scrolls */
 .vad-lede { margin: 0; color: rgba(0, 0, 0, .64); font-size: 14px; }
 .vad-search { width: 100%; }
 .vad-state { display: flex; gap: 10px; align-items: center; color: rgba(0, 0, 0, .6); margin: 8px 0; }
@@ -20,11 +21,69 @@
 .vad-go { color: rgba(0, 0, 0, .4); }
 .vad-more { margin: 0; font-size: 12px; color: rgba(0, 0, 0, .55); }
 
-.vad-picked { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.vad-phone { position: relative; flex: 0 0 390px; width: 390px; height: min(780px, calc(96vh - 200px)); border-radius: 28px; border: 8px solid #1d1d1f; background: #fff; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
-.vad-phone iframe { width: 100%; height: 100%; border: 0; display: block; }
-.vad-phone-msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; text-align: center; padding: 24px; background: #fff; color: rgba(0, 0, 0, .7); font-size: 14px; }
-.vad-phone-msg.is-error { color: #b42318; }
+.vad-picked { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+
+/* ---- browser viewer: toolbar + phone ---- */
+.vad-viewer { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vad-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.vad-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .06); }
+.vad-seg button { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 600; color: rgba(0, 0, 0, .6); }
+.vad-seg button.is-on { background: #fff; color: #0a6fb0; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+.vad-seg button:focus-visible, .vad-tool:focus-visible { outline: 2px solid #0a6fb0; outline-offset: 1px; }
+.vad-tool { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; color: rgba(0, 0, 0, .65); }
+.vad-tool:hover:not([disabled]) { background: rgba(0, 0, 0, .06); }
+.vad-tool[disabled] { opacity: .4; cursor: default; }
+.vad-tool mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.vad-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, .06); color: rgba(0, 0, 0, .6); }
+.vad-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.vad-chip.is-live { background: #e7f6ec; color: #1a7f45; }
+.vad-chip.is-live i { animation: vad-pulse 1.6s ease-in-out infinite; }
+.vad-chip.is-loading { background: #e8f1f8; color: #0a6fb0; }
+.vad-chip.is-error { background: #fdecea; color: #b42318; }
+.vad-chip.is-off { display: none; }
+@keyframes vad-pulse { 50% { opacity: .35; } }
+
+.vad-stage { position: relative; flex: none; }
+.vad-device { position: absolute; top: 0; left: 0; transform-origin: top left; box-sizing: border-box; padding: 12px; border-radius: 54px;
+  background: linear-gradient(145deg, #2b2b2e, #111113); box-shadow: 0 0 0 1.5px #3a3a3d inset, 0 24px 48px rgba(0, 0, 0, .28), 0 4px 12px rgba(0, 0, 0, .18); }
+.vad-btn { position: absolute; width: 4px; border-radius: 2px; background: #2a2a2d; }
+.vad-btn-power { right: -4px; top: 190px; height: 84px; border-radius: 0 2px 2px 0; }
+.vad-btn-vol1 { left: -4px; top: 160px; height: 56px; border-radius: 2px 0 0 2px; }
+.vad-btn-vol2 { left: -4px; top: 228px; height: 56px; border-radius: 2px 0 0 2px; }
+.vad-screen { position: relative; border-radius: 42px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.vad-statusbar { flex: none; height: 34px; padding: 0 22px 0 30px; display: flex; align-items: center; justify-content: space-between; background: #f6f9fc; color: #111; transition: background .25s, color .25s; font: 600 14px/1 -apple-system, "SF Pro Text", Roboto, sans-serif; position: relative; }
+.vad-statusbar.is-live { background: #e10f2f; color: #fff; }  /* same red as the app's "Viewing as" bar below it */
+.vad-time { letter-spacing: .2px; }
+.vad-island { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); width: 96px; height: 24px; border-radius: 14px; background: #000; }
+.vad-sys { display: inline-flex; align-items: center; gap: 5px; }
+.vad-sys svg { fill: currentColor; }
+.vad-batt { position: relative; width: 23px; height: 11px; border: 1.5px solid currentColor; opacity: .9; border-radius: 3.5px; box-sizing: border-box; padding: 1px; }
+.vad-batt::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; border-radius: 0 1px 1px 0; background: currentColor; }
+.vad-batt i { display: block; height: 100%; width: 80%; border-radius: 1.5px; background: currentColor; }
+.vad-app { position: relative; flex: none; background: #fff; }
+.vad-app iframe { width: 100%; height: 100%; border: 0; display: block; }
+.vad-homebar { flex: none; height: 22px; display: grid; place-items: center; background: #fff; }
+.vad-homebar i { width: 128px; height: 5px; border-radius: 3px; background: #111; opacity: .85; }
+/* Android phone: squarer corners, punch-hole camera, buttons on the right, thin gesture bar */
+.vad-device.is-android { border-radius: 38px; background: linear-gradient(145deg, #26282c, #0e0f11); }
+.vad-device.is-android .vad-screen { border-radius: 28px; }
+.vad-device.is-android .vad-btn-power { top: 170px; height: 64px; }
+.vad-device.is-android .vad-btn-vol1 { left: auto; right: -4px; top: 250px; height: 96px; border-radius: 0 2px 2px 0; }
+.vad-device.is-android .vad-btn-vol2 { display: none; }
+.vad-device.is-android .vad-statusbar { padding: 0 18px 0 20px; font: 500 13px/1 Roboto, "Google Sans", sans-serif; }
+.vad-island.is-punch { top: 9px; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .06); }
+.vad-device.is-android .vad-batt { border-radius: 2px; }
+.vad-device.is-android .vad-batt::after { display: none; }
+.vad-device.is-android .vad-homebar i { width: 96px; height: 4px; opacity: .6; }
+.vad-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; text-align: center;
+  background: linear-gradient(180deg, #f6f9fc, #fff); color: rgba(0, 0, 0, .6); font-size: 14px; line-height: 1.45; }
+.vad-overlay b { color: rgba(0, 0, 0, .85); font-size: 17px; }
+.vad-ov-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #e8f1f8; color: #0a6fb0; margin-bottom: 4px; }
+.vad-ov-icon mat-icon { font-size: 30px; width: 30px; height: 30px; }
+.vad-overlay.is-error .vad-ov-icon { background: #fdecea; color: #b42318; }
+.vad-overlay button { margin-top: 6px; }
+.vad-caption { margin: 0; font-size: 12px; color: rgba(0, 0, 0, .5); }
+
 .vad-steps { flex: 1 1 280px; min-width: 0; }
 .vad-viewing { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
 .vad-sub { margin: 0 0 16px; font-size: 13px; color: rgba(0, 0, 0, .6); }

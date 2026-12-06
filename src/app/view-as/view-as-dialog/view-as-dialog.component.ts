@@ -1,4 +1,4 @@
-import { Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -46,10 +46,28 @@ export function viewerUrl(): string {
 type ViewerState = 'off' | 'loading' | 'live' | 'error' | 'ended';
 
 /**
+ * Phones the app is shown as: screen size in CSS px (like the real devices) and platform. The platform is sent to
+ * the viewer, which switches Flutter to it, so the app uses its iOS or Android look (dialogs, pickers, page
+ * transitions, scrolling, fonts) the way it does on that phone.
+ */
+export type ViewerPlatform = 'android' | 'ios';
+export interface ViewerDevice { id: string; label: string; w: number; h: number; platform: ViewerPlatform; }
+export const VIEWER_DEVICES: ViewerDevice[] = [
+  { id: 'android', label: 'Android', w: 360, h: 780, platform: 'android' },
+  { id: 'iphone', label: 'iPhone', w: 390, h: 844, platform: 'ios' },
+  { id: 'large', label: 'iPhone Max', w: 430, h: 932, platform: 'ios' },
+];
+/** Phone body around the screen: bezel on each side, status bar above the app, home bar below it. */
+const BEZEL = 12, STATUS_BAR = 34, HOME_BAR = 22;
+/** Dialog chrome above/below the phone (title, toolbar, actions, padding) when fitting it to the window. */
+const DIALOG_CHROME = 244;
+
+/**
  * Segment Board → "View as" (admin only, starlabs-test only for now). Pick any participant; the dialog shows a
- * QR code and link that open the installed Breakthroughs app as that participant, read-only. The app asks the
- * viewAsToken Cloud Function for the sign-in (it checks the admin role again), and the Firestore/Storage rules
- * refuse every write made in that session. Reads only here: nothing is written or logged.
+ * QR code and link that open the installed Breakthroughs app as that participant, and the same app in the
+ * browser. The app asks the viewAsToken Cloud Function for the sign-in (it checks the admin role again).
+ * Full access: changes made in that session are saved to the participant's account. (The earlier read-only
+ * version is described in breakthroughs-flutter docs/view-as-read-only-journal.md.) This dialog only reads.
  */
 @Component({
   selector: 'app-view-as-dialog',
@@ -67,12 +85,20 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     getFunctions(this.app, 'us-central1'), 'viewAsToken');
 
   @ViewChild('viewer') viewerFrame?: ElementRef<HTMLIFrameElement>;
-  /** The browser viewer panel: a phone-sized frame running the real app read-only. */
+  /** The browser viewer panel: a phone-sized frame running the real app as the participant. */
   viewerState: ViewerState = 'off';
   viewerError = '';
   viewerSrc: SafeResourceUrl | null = null;
   private viewerOrigin = new URL(viewerUrl()).origin;
   private tokenSent = false;
+
+  devices = VIEWER_DEVICES;
+  device: ViewerDevice = VIEWER_DEVICES[1];
+  /** true = scale the phone down to fit the window; false = real size (the dialog scrolls). */
+  fit = true;
+  scale = 1;
+  clock = '';
+  private clockTimer?: ReturnType<typeof setInterval>;
 
   loading = true;
   loadError = '';
@@ -86,6 +112,9 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     window.addEventListener('message', this.onViewerMessage);
+    this.tickClock();
+    this.clockTimer = setInterval(() => this.tickClock(), 20_000);
+    this.updateScale();
     try {
       // every app profile (all participants, not only the ones in a segment)
       const snap = await getDocs(collection(this.firestore, 'profile_data'));
@@ -130,6 +159,48 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     window.removeEventListener('message', this.onViewerMessage);
+    if (this.clockTimer) clearInterval(this.clockTimer);
+  }
+
+  /** Outer size of the phone body at real scale. */
+  get bodyW(): number { return this.device.w + BEZEL * 2; }
+  get bodyH(): number { return this.device.h + STATUS_BAR + HOME_BAR + BEZEL * 2; }
+
+  @HostListener('window:resize')
+  updateScale(): void {
+    const room = window.innerHeight * 0.96 - DIALOG_CHROME;
+    this.scale = this.fit ? Math.max(0.45, Math.min(1, room / this.bodyH)) : 1;
+  }
+
+  setDevice(d: ViewerDevice): void {
+    if (d.id === this.device.id) return;
+    const platformChanged = d.platform !== this.device.platform;
+    this.device = d;
+    this.updateScale();   // the app re-lays itself out at the new width; no reload needed
+    // Android ⇄ iPhone: the running app switches its look in place (same screen, same session)
+    const frame = this.viewerFrame?.nativeElement?.contentWindow;
+    if (platformChanged && frame && this.viewerState === 'live') {
+      frame.postMessage({ type: 'viewas-platform', platform: d.platform }, this.viewerOrigin);
+    }
+  }
+
+  toggleFit(): void {
+    this.fit = !this.fit;
+    this.updateScale();
+  }
+
+  private tickClock(): void {
+    this.clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
+  }
+
+  get statusLabel(): string {
+    switch (this.viewerState) {
+      case 'loading': return 'Opening…';
+      case 'live': return 'Live · changes are saved';
+      case 'error': return 'Could not open';
+      case 'ended': return 'Ended';
+      default: return '';
+    }
   }
 
   /** (Re)loads the frame; it says "viewas-ready" when it can take the token. */
@@ -161,7 +232,7 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   };
 
   /**
-   * Asks viewAsToken (it checks this admin's role again) for a read-only sign-in for the picked person and
+   * Asks viewAsToken (it checks this admin's role again) for a sign-in as the picked person and
    * hands it to the frame by postMessage, addressed to the viewer's origin only. Never put in a URL.
    */
   private async sendToken(frame: Window): Promise<void> {
@@ -169,7 +240,10 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     this.tokenSent = true;
     try {
       const { data } = await this.getToken({ profileid: this.picked.profileid });
-      frame.postMessage({ type: 'viewas-token', token: data.token, profileid: data.profileid, name: data.name || this.picked.name }, this.viewerOrigin);
+      frame.postMessage({
+        type: 'viewas-token', token: data.token, profileid: data.profileid, name: data.name || this.picked.name,
+        platform: this.device.platform,
+      }, this.viewerOrigin);
     } catch (err) {
       this.viewerState = 'error';
       this.viewerError = (err as Error)?.message || 'View as was refused.';

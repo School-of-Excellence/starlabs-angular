@@ -18,7 +18,8 @@ service cloud.firestore {
     // all client requests to your Firestore database will be denied until you Update
     // your rules
     match /{document=**} {
-      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+      allow read: if request.auth.uid != null;
+      allow write: if (request.auth.uid != null) && !isViewer();
     }
   }
 }
