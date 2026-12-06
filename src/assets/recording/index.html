@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STARLABS recording</title>
+  <!-- Call recording layout (plan 2026-12-06-recording-names). The recorder (LiveKit egress) opens this page
+       as <page>?url=<server>&token=<hidden recorder token>&layout=… and records what it draws: one tile per
+       person with their name. No login, no Angular — it must load fast inside the recorder.
+       ?demo=N draws N fake tiles (no server) to check the look. -->
+  <link rel="stylesheet" href="recording.css">
+</head>
+<body>
+  <main id="stage" class="rec-stage"></main>
+  <div id="audio" hidden></div>
+  <script src="livekit-client-2.19.1.umd.js"></script>
+  <script src="recording.js"></script>
+</body>
+</html>
