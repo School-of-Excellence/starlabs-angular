@@ -21,7 +21,7 @@
     </header>
 
     <div class="rw-body">
-      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)"></app-ready-check>
+      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)" (joinPrefsChange)="joinPrefs = $event"></app-ready-check>
     </div>
 
     <footer class="rw-foot">

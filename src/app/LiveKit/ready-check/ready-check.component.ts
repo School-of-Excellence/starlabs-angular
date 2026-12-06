@@ -23,6 +23,9 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   @Output() readyChange = new EventEmitter<boolean>();
   /** Every change of any check (for the specialist's "not joined yet" record). */
   @Output() checksChange = new EventEmitter<{ checks: CheckItem[]; retries: number }>();
+  /** Join with the mic / camera on or off (plan 2026-12-06-precheck-mic-cam-toggles). Both on by default;
+   *  emitted on every change. The checks themselves are unchanged — this only decides the state on Join. */
+  @Output() joinPrefsChange = new EventEmitter<{ mic: boolean; cam: boolean }>();
 
   @ViewChild('preview') previewEl?: ElementRef<HTMLVideoElement>;
 
@@ -52,6 +55,8 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   selectedSpeakerId = '';
   canPickSpeaker = false;
 
+  joinMicOn = true;           // join with the mic on (toggle on the preview)
+  joinCamOn = true;           // join with the camera on
   micLevel = 0;               // 0..1, drives the meter
   meterNeedsClick = false;    // AudioContext suspended until a click (autoplay rule)
   speakerTest: 'idle' | 'asked' = 'idle';
@@ -505,6 +510,21 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
 
   private emit(): void {
     this.checksChange.emit({ checks: Object.values(this.checks).map(c => ({ ...c })), retries: this.retries });
+  }
+
+  /** The mic / camera buttons on the preview appear once both of those checks have passed. */
+  showJoinToggles(): boolean {
+    return this.hasStream && this.checks.camera.state === 'ok' && this.checks.mic.state === 'ok';
+  }
+
+  toggleJoinMic(): void {
+    this.joinMicOn = !this.joinMicOn;
+    this.joinPrefsChange.emit({ mic: this.joinMicOn, cam: this.joinCamOn });
+  }
+
+  toggleJoinCam(): void {
+    this.joinCamOn = !this.joinCamOn;
+    this.joinPrefsChange.emit({ mic: this.joinMicOn, cam: this.joinCamOn });
   }
 
   /** How many of the three Join-required checks (camera, mic, speaker) are ticked. */

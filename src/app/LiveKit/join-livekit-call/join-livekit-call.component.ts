@@ -140,6 +140,9 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   reconnectingOverlay = false;
   rejoinStartedAt = 0;
   private rejoinCamOn = true;
+  /** Mic / camera on or off for the FIRST join, chosen on the Ready check preview
+   *  (plan 2026-12-06-precheck-mic-cam-toggles). The automatic rejoin uses rejoinCamOn / rejoinMicOn instead. */
+  joinPrefs: { mic: boolean; cam: boolean } = { mic: true, cam: true };
   private rejoinMicOn = true;
   // Phase 4: waiting room.
   private lastRoomData: any = null;
@@ -913,7 +916,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // getCameraConstraints() → capture resolution/fps; getPublishOptions() → VP8 simulcast layers.
       const cameraConstraints = this.adaptiveQuality.getCameraConstraints(initialTier);
       const publishOptions    = this.adaptiveQuality.getPublishOptions(initialTier);
-      await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+      // Camera chosen OFF on the Ready check (first join only): don't start it at all, so nobody sees even a
+      // moment of video. toggleCamera() starts it later and sets the local tile. A rejoin always starts it and
+      // then restoreAfterRejoin() puts back whatever the person had.
+      if (rejoin || this.joinPrefs.cam) {
+        await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+      }
 
       const videoTrack = room.localParticipant.videoTrackPublications.values().next().value?.track;
       this.localParticipant.set(videoTrack);
@@ -946,6 +954,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       this.watchMicTrack();
       this.logMicProcessingState('initial mic set');
       this.startDfnBroadcast();
+      // Mic chosen OFF on the Ready check (first join only): set up as usual (noise filter included), then
+      // mute — the same way restoreAfterRejoin() restores a muted mic — so unmuting in the call just works.
+      if (!rejoin && !this.joinPrefs.mic) {
+        try { await this.getLocalTrackPublication(Track.Source.Microphone)?.mute(); }
+        catch (e: any) { console.warn('[join] mute on join failed:', e?.message || e); }
+      }
 
       // Expose this component so the audio A/B test can be driven from the console:
       //   await __lk.audioDiag()
@@ -2020,6 +2034,10 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
         const cameraConstraints = this.adaptiveQuality.getCameraConstraints(this.adaptiveQuality.currentTier());
         const publishOptions    = this.adaptiveQuality.getPublishOptions(this.adaptiveQuality.currentTier());
         await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+        // Joined with the camera off (Ready check): this is its first start, so give the local tile its track.
+        if (!this.localParticipant()) {
+          this.localParticipant.set(this.getLocalTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined);
+        }
 
         if (this.blurLevel !== 'none') {
           await this.applyBlur(this.blurLevel);

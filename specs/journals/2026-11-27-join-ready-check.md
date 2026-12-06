@@ -112,3 +112,25 @@ drop the "Stamp version" step in `deploy_19.yml`; in join-livekit-call
 remove `recordMyRelease`, `askLatestRelease`, `oldRelease`, `oldReleaseText`, `oldInCall` and their calls/fields,
 the three `*-old-release` blocks in the HTML and the `.nj-old/.wr-old/.nj-sub` CSS; `getAppVersion()` back to
 `"1.0.0"`. (Versions already written to room docs / FCM_token stay; they are harmless strings.)
+
+## 2026-12-06 — Choose mic / camera on or off in the Ready check (operator; plan `specs/plans/2026-12-06-precheck-mic-cam-toggles.md`)
+Operator: after the mic and camera pass the check, let people choose to join muted or with video off, instead of
+always joining with both on and fixing it inside the call.
+| Decision | Why |
+|---|---|
+| Two round buttons on the preview (`rck-join-mic-toggle`, `rck-join-cam-toggle`), shown only once the camera AND mic checks are `ok` | Before that there's nothing to choose: the device may not even work. Default both on = same as before. |
+| Mic off → still published (noise filter set up), then `mute()` after joining | Same path the automatic rejoin uses to restore a muted mic, so unmuting in the call works unchanged and the DFN pipeline is already built. |
+| Camera off → `setCameraEnabled(true)` is skipped | Muting after publishing would show a frame of video first. Not starting it means nobody sees anything. `toggleCamera()` now fills `localParticipant` when the camera is first turned on in the call, because the join no longer did it. |
+| Only the first join uses the choice | The automatic rejoin (`rejoin=true`) keeps restoring the state the person had in the call. |
+| Camera-off preview = "Camera off — you'll join with video off"; muted = red button, grey level bar, "You'll join muted" | The person can see what they'll join with. The camera-off card got bottom padding so its text doesn't sit under the buttons (found in the preview). |
+| Checks themselves unchanged | "Join Call" still needs camera, mic and speaker to pass, as before. |
+Verified: `ng build --configuration development`; ready-check + call-feedback unit specs 11/11; the three states
+(both on / mic off / both off) rendered from the real component CSS in a static harness. **Not run in a live call**:
+first real check is joining on starlabs-test with mic off, camera off, both off, then turning each back on.
+Hooks registered in the hub's `queue/livekit-controls-addressable.spec.ts` RCK-ADDR1 (fixme, needs media devices):
+`rck-join-mic-toggle`, `rck-join-cam-toggle`, `rck-join-cam-off`, `rck-join-muted-note`.
+Revert: in ready-check remove `joinPrefsChange`, `joinMicOn/joinCamOn`, `showJoinToggles`, `toggleJoinMic/Cam`, the
+`.rck-join-toggles` block, the `rck-join-cam-off` card, the `!joinCamOn` part of the video's hidden class, the
+`rck-muted` overlay class + note, and the `.rck-join-*` / `.rck-muted*` CSS; in join-livekit-call remove
+`joinPrefs`, the `(joinPrefsChange)` binding, the `joinPrefs.cam` condition (camera always enabled again), the
+`!joinPrefs.mic` mute after `startDfnBroadcast()`, and the `localParticipant` fill in `toggleCamera()`.
