@@ -1,0 +1,36 @@
+{
+  "project": "starlabs-test",
+  "pulledAt": "2026-12-06T14:30:03.945Z",
+  "releases": {
+    "cloud.firestore": {
+      "file": "default.firestore.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/1fcf9faa-9b73-4381-92c0-107fd87855ab",
+      "sourceFileName": "firestore.rules"
+    },
+    "cloud.firestore/firestore-atc": {
+      "file": "firestore-atc.firestore.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/5d393d5f-22d5-460d-af3c-e796c38b831d",
+      "sourceFileName": "firestore.rules"
+    },
+    "cloud.firestore/firestore-customer-support": {
+      "file": "firestore-customer-support.firestore.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/5a9384a2-c64f-4954-8e46-58bef4077a30",
+      "sourceFileName": "firestore.rules"
+    },
+    "cloud.firestore/firestore-exception": {
+      "file": "firestore-exception.firestore.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/a683a65a-c0b9-469b-b339-441b7bb1b0a2",
+      "sourceFileName": "firestore.rules"
+    },
+    "cloud.firestore/firestore-forms": {
+      "file": "firestore-forms.firestore.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/8f2c3b82-7709-4e56-8c6c-a8a587b272a6",
+      "sourceFileName": "firestore.rules"
+    },
+    "firebase.storage/starlabs-test.firebasestorage.app": {
+      "file": "storage.storage.rules",
+      "rulesetName": "projects/starlabs-test/rulesets/37d150c1-6c50-428c-96bf-2a6468498611",
+      "sourceFileName": "storage.rules"
+    }
+  }
+}

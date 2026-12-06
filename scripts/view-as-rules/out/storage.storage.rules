@@ -1,0 +1,18 @@
+
+rules_version = '2';
+
+// Craft rules based on data in your Firestore database
+// allow write: if firestore.get(
+//    /databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin;
+service firebase.storage {
+  match /b/{bucket}/o {
+    // View as participant (read-only): passes from the viewAsToken function carry viewer:true.
+    // Added by scripts/view-as-rules/transform.js; every write rule below ends in !isViewer().
+    function isViewer() {
+      return request.auth != null && request.auth.token.get('viewer', false) == true;
+    }
+    match /{allPaths=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+  }
+}

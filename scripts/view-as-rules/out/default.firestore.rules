@@ -1,0 +1,1213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // View as participant (read-only): passes from the viewAsToken function carry viewer:true.
+    // Added by scripts/view-as-rules/transform.js; every write rule below ends in !isViewer().
+    function isViewer() {
+      return request.auth != null && request.auth.token.get('viewer', false) == true;
+    }
+    // basic security
+    // enhance by allowing only admin, or the authorized users to read data including the participant 
+    // whose data it is 
+    // Next step - ATC Readability
+    // match /{document=**} {
+    //   allow write, read: if request.auth.uid != null;
+    // }
+    // secure this at sometime -  low risk, easy fix
+    match /profile_data/{profileid} {
+        allow read: if true;
+        allow write: if (true) && !isViewer();
+    }
+    match/dashboard/{doc}{
+    	allow read: if true;
+      allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match /users_roles/{roleid} {
+    	allow read: if true;
+      allow write: if (request.auth.uid != null) && !isViewer();
+        // allow get: if true;
+        // allow read: if request.auth.uid != null;
+        // allow update: if request.auth.uid in['pdFNNHTgZ4cdzAaqIfuweFleu273','XRaBam1TiHdqls35AVTMgA16hva2'];
+    }
+    match /generated_OTP/{otp} {
+        allow get, read: if true; allow write: if (true) && !isViewer();
+    }
+    // match/atc_alpha/{atc}/{document=**} {
+    //    allow delete:if false;  
+    //    allow read, create, update: if request.auth.uid != null;
+    //    // allow update: if request.auth.uid in resource.data.authoruid || request.auth.uid in ['2OgWzhcPlCfi8JfLQ8B9CySZM6i2', 'pdFNNHTgZ4cdzAaqIfuweFleu273','KJynYPx9kNYSs9OOAGvyWnhX5hq1','dnwezEjM1KWBdqr14fM1k45nRvL2','XRaBam1TiHdqls35AVTMgA16hva2'];
+    // }
+            
+    match/0%20atcinvolved%20issue/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/A&H%20journey/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/A&H%20products/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/A&H%20updates/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Achievements/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Add%20Path/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Add%20Role/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Add%20Team/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/App%20Version/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/AppointmentType-To-Roles/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/EISzoomcontact/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/EIT_levels/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/EIT_levels_history/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/ExperienceLevel/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/FCM_token/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Journey-To-AppointmentTypes/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Prescribers/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Product-To-AppointmentTypes/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Roles-To-EIS/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Surprise%20Content/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/WiSH_journey/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/action_group_profiles/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/action_to_be_taken/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/ads/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/adsplaylist/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/aggregate_EITParticipant/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/aggregate_ReviewParticipant/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/app_version/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/appointment%20session/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/appointments/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/appointmenttype/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arena%20participant/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/atc%20assignment/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/atc_initiated/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/atc_notes/{doc}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    // match/atc_to_validate/{doc}/{document=**} {
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    match/authorisation_key_code/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/availability/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/buffermix%20archive/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/bulk%20invitation/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/category/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/classify/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/clientissue/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/clientissuelog/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/community%20category/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/community%20post/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/community%20post%20tags/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/segments/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20list/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/content%20analytics/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+      // if request.auth.uid != null;
+    }
+    match/content_urls/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/customer_eismapping/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/databuffer/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/deliverables/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/delivery%20events/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/delivery%20forms/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/delivery%20queue/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/delivery%20report/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/deliverytime/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/demovideos/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/drafts/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eisroles/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eit%20education/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/email%20archive/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/email%20validators/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/episodes/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/event%20collection/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/event%20location/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/event%20participation%20request/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/event%20rsvp/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/event%20users/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/event_token_user/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/events_hosts/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/events_profiles/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/formsByClient/{doc}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    match/genesis_review/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/health%20stories/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/heroTrailer/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/issue%20status/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/issue_tracker/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journey/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journey%20records/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journey-to-product/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journeylog/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journeyproductpurchase/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journeysales/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/layout/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/levels_of_users/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/live%20assignment/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/modes/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/notifications/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/notificationrecord/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/offtime/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/package/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/package%20design/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20messages/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantJourneySequence/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantdashboard/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantdeliverysequence/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantjourneyproduct/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantpackage/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participants%20message%20archive/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantsproduct/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/pick_for_mentoring/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/post_categories/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/procedure_recommend/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/procedurecode/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/procedures/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/{document=**}/procedures/{id} {
+    //   allow write, read: if request.auth.uid != null;
+    // }
+    // match/{document=**}/corrections/{id} {
+    //   allow write, read: if request.auth.uid != null;
+    // }
+    match/{document=**}/revision/{id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/adjustment/{id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/product%20mode%20playlist/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/productRoadtime/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/productToDeliverySequence/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/productaddontype/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/productconsumptionlog/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/products/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/questiontemplate/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20generation/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20planning/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+  	match/queue%20planning%20draft/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20stage%20log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20variation/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue_token/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/recommended%20mix%20playlist/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/roadtime/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/salesleads/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/searchquery/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/series/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/solar%20voice%20audios/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/solar%20voice%20playlist/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/starlabs%20roles/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/studioinvitation/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/supportchat/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/supportdesk/{doc}/{document=**}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/messages/{messageId} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/logs/{logid} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/tagsystem/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/temporary_ATC/{doc}/{document=**} {
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    // match/temporary_ATC_transcribe/{doc}/{document=**} {
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    // match/temporary_edit_ATC/{doc}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    // match/temporary_tripleatc/{doc}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    match/tier/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/to_transcript/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/transcribed_atc/{doc}/{document=**}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/transcribed_atc_alpha/{doc}/{document=**}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/transcribed_atc_to_validate/{doc}/{document=**} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/triple%20atc/{doc}/{document=**}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    match/upload%20atc/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/user/{doc}/{document=**}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/user_data/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/user_relevant_timeline/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/validatemember/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/versioned_atc/{doc}/{document=**}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/watson_user/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/zoomaccount/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match/bigactivity/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/biglevel/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/atcmodel%20level%20config/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/activitylog/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arena%20events/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/biginvitation/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/delivery%20fieldwork/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20avtest/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20studio%20pairing/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/studio%20activity%20log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20activity%20log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20aggregate%20level/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/activesnippet/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/queue%20participant%20transfer/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arena%20e-ticket/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/arena%20e-ticket%20log/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/arenavideoask/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arenaspace/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantvideoask/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arena%20highlights/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/arenalayers/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/profiledb/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/breakthroughsnew/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/atc%20taxonomy/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/tier%20access%20config/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/usertiertest/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/screen_cast_devices/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/eiflix%20workshop/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eiflix%20enrolment/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eiflix%20workshop%20challenges/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eiflix%20participant%20enrolled/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/eiflix%20participant%20workshop/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/workshop%20images/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/enrollment%20section%20config/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/workshop%20reward%20claimed/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/studio%20checkin%20log/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/app%20exception%20log/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/accelerated%20evolution%20level/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/atc%20model/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20AEL/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20mode%20checklist/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/product%20mode%20config/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/studio%20conversation/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+  	// match/formsByClient%20log/{doc}{
+  	// allow write, read:if request.auth.uid != null;
+  	// }
+  	// match/temporary_forms/{doc}{
+  	// allow write, read:if request.auth.uid != null;
+  	// }
+    match/interim%20crossover/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/interimreport%20log/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/ask%20AH/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/love%20letter/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/static%20meta%20data/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+  	}
+    match/big%20aggregate%20event%20level/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/big%20aggregate%20event%20level%20archives/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/big%20aggregate%20level%20archives/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/bigassist/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/bigassist_data/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/appactionpending/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/chat%20config/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/userRegister/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/A&H-Space/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/A&H_Space_Name/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/A&H_Space_Type/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/userAccessCounts/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant_reports/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/evolution%20wishlist/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/timeline%20log/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/aggregate_participant_timeline/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20marathon/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20cohorts/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20cohorts%20log/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/loginlog/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/filteredtimeline%20profile/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/chatgpt%20response/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/uP%20Life%20Report%20Summary/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/uP%20Life%20Report%20Summary/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Big%20Interview%20Summary/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/Evolution%20Mapping%20Summary/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20tags/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20participants%20tags/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20assignment/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantdashboard%20exception/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20metadata/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participantmetadata%20exception/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20participants%20notes/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20participants%20assignments/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/journeyonboardingdetail/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/did%20you%20know/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/survey/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/quiz%20of%20the%20day/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/negligencemeter/{doc}/{document=**}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20assignment_temporary_tripleatc/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big_temporary_forms/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match/big%20assignment_triple_atc/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match/big%20assignment_pick_for_mentoring/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match/big%20assignment_atc_notes/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20temporary_ATC/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20atc%20assignment/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match/big%20assignment%20atc_alpha/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/bigformassignment/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /counters/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+		match /email%20templates/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /email%20logs/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /myoperator%20calls/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /wati%20templates/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /wati%20archive/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /wati%20logs/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /notification%20templates/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /inapp%20templates/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /liveevolutionmapping/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /evolutionmappingvideo/{doc} {
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/evolutionwishlistlog/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/evolutionwishlistquestions/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/youtube%20stream/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/queue%20opportunity/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/error_logs_queueActivity/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20assignment%20manual/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/stage%20opportunity%20count/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // match/temporary_edit_tripleATC/{doc}{
+    // 	allow read,write: if request.auth.uid != null;
+    // }
+    match/bigchat/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/bigchatmessages/{messageId} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/review%20participants/{messageId} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/queue%20tags/{Id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/{document=**}/applivestreaming/{Id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/participant%20big%20initial%20levelv2/{Id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/big%20aggregate%20levelv2/{Id} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+     match/big%20aggregate%20level%20archivesv2/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+     match/updashboard_logs/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+     match/temporary%20function%20access/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/evolution%20progress%20draft/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/tv_devices/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/tv_sessions/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/tv_auth_sessions/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/participant%20touchpoint/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/softwares/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/ticket_statuses/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/ticket_categories/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/tickets/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/ticketLogs/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }   
+    match/workshopconfiguration/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/workshop%20participant%20enrolled/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant%20workshop/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/quiz/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/quizbyclients/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/workshopQA/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/workshopcategory/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant%20tags/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant%20tag%20logs/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/new_user_data/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/cohorts%20queue%20planner/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/appflowbreaks/{doc}{
+    	allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/productenquirylog/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/3minuteshpc/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/adsinvestment/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/engagement_snapshots/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}		
+    match/expenseplanning/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/openviduroom/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/openvidu%20event/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/dashboarduseraccess/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/bigeventmentor/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/bigeventparticipantsplan/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/savednotifications/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/livechangework/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/AHCRM_FCM_token/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/event%20zones/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/event%20participant%20zones/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/event%20participant%20zones%20logs/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+  	// match/ai_generated_atc_summary/{doc}{
+  	// allow write, read:if request.auth.uid != null;
+  	// }
+  	// match/ai_generated_atc_summary_backup/{doc}{
+  	// allow write, read:if request.auth.uid != null;
+  	// }
+    match/learning-materials/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/queuereminder/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/selfinstallation/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/teams/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/eiflix_usage_metrics/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/AWS_System/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant%20videos/{doc}{
+    	allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+  	}
+    match/participant%20content%20analytics/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/participantplanning/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/openviduCallQuality/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/solarvoice%20newuser/{doc}{
+      allow read: if true;
+      allow write: if (true) && !isViewer();
+    }
+    // match/queue_atc_generation/{doc}{
+    //   allow write, read:if request.auth.uid != null;
+    // }
+    match/eiflixbanner/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/workshopreferral/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/workshoporder/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /workshopsecrets/{workshopId} {
+      allow read, write: if false;
+    }
+    match/workshoppaymentlog/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/newusertags/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/eiflixhomeseries/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/eiflixhomewidgets/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/upcomingworkshopsresponse/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match/pendingAuth/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match/telemetry_logs/{doc}{
+      allow read: if true; allow write: if (true) && !isViewer();
+    }
+    match /participant_list_log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /healthtracker_touchpoint/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /healthtracker_healthstate/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /healthtracker_flag/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /healthtracker_activity/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /sales_teams/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /planning_phases/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /studio_chat/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /e-ticket%20eligibility/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /slack%20webhookurls/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /scope_enhancement_atc_usage_dropoffs/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /scope_enhancement_atc_usage_dropoffs/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /scope_enhancement_atc_usage_daily/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    } 
+    match /scope_enhancement_atc_usage_lifetime/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /live%20assignment%20log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /OCI_System/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /openvidu%20server/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /channeltemplates/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /channelarchive/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /queue_token_counter/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /queue_slot_log/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /face_detection/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /zoom%20recordings%20backup/{recordingId}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /communication%20planner/{docId}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /interim%20evolutionprogress/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    } 
+    match /bulkProductJobs/{doc}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    } 
+    match /queue%20availability/{doc}{
+      allow read: if request.auth.uid !=null; allow write: if (request.auth.uid !=null) && !isViewer();
+    } 
+    match /segmentboardconfig/{doc}{
+      allow read: if request.auth.uid !=null; allow write: if (request.auth.uid !=null) && !isViewer();
+    }
+    match /segmentboardlist/{doc}{
+      allow read: if request.auth.uid !=null; allow write: if (request.auth.uid !=null) && !isViewer();
+    }
+    match /queue%20slot%20combination/{doc}{
+      allow read: if request.auth.uid !=null; allow write: if (request.auth.uid !=null) && !isViewer();
+    }
+    match /segmentboardconfig/{segId}/segmenthistory/{entryId} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer(); 
+    }
+    match /{path=**}/segmenthistory/{entryId} {
+      allow read: if request.auth.uid != null;
+    }
+    match /segmentboardgroups/{doc}{
+      allow read: if request.auth.uid !=null; allow write: if (request.auth.uid !=null) && !isViewer();
+    }
+    match /segmentboardgroups/{gid}/grouphistory/{eid} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer(); 
+    }
+    match /{path=**}/grouphistory/{eid} {
+      allow read: if request.auth.uid != null;
+    }
+    match /event%20checklist/{docId}{
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /evolution%20prep%20variation/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /evolution%20prep/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /signed_url_test/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    match /appwidgets/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // Tester APK review mode (2026-11-30): notes from testers / content writer on the new Home + My Journey.
+    match /appreviewnotes/{doc} {
+      allow read: if request.auth.uid != null; allow write: if (request.auth.uid != null) && !isViewer();
+    }
+    // Tester APK review mode (2026-11-30): history of every note change. Added only, never changed or deleted.
+    match /appreviewlogs/{doc} {
+      allow read: if request.auth.uid != null; allow create: if (request.auth.uid != null) && !isViewer();
+    }
+  }
+}
