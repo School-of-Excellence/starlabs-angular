@@ -2,7 +2,7 @@
 <mat-dialog-content class="vad">
 
   <ng-container *ngIf="!picked">
-    <p class="vad-lede">Pick a participant to open their real Breakthroughs app on your phone, <b>read-only</b>. You see what they see; nothing you do there is saved.</p>
+    <p class="vad-lede">Pick a participant to open their real Breakthroughs app, <b>read-only</b>, here in the browser or on your phone. You see what they see; nothing you do there is saved.</p>
 
     <mat-form-field appearance="outline" subscriptSizing="dynamic" class="vad-search">
       <mat-label>Search by name or email</mat-label>
@@ -32,17 +32,37 @@
   </ng-container>
 
   <div class="vad-picked" *ngIf="picked" data-testid="vad-picked">
-    <div class="vad-qr-box">
-      <img *ngIf="qr" [src]="qr" width="240" height="240" [alt]="'QR code that opens the app as ' + picked.name" data-testid="vad-qr">
-      <mat-spinner *ngIf="!qr" diameter="32"></mat-spinner>
+    <!-- In the browser: the real app, read-only, in a phone-sized frame -->
+    <div class="vad-phone">
+      <iframe #viewer *ngIf="viewerSrc && viewerState !== 'ended'" [src]="viewerSrc" title="Read-only app view" data-testid="vad-viewer"
+              allow="autoplay; fullscreen; clipboard-write"></iframe>
+      <div class="vad-phone-msg" *ngIf="viewerState === 'loading'"><mat-spinner diameter="28"></mat-spinner><span>Opening the app…</span></div>
+      <div class="vad-phone-msg is-error" *ngIf="viewerState === 'error'" role="alert" data-testid="vad-viewer-error">
+        <span>{{ viewerError }}</span>
+        <button mat-stroked-button type="button" (click)="openViewer()">Try again</button>
+      </div>
+      <div class="vad-phone-msg" *ngIf="viewerState === 'ended'" data-testid="vad-viewer-ended">
+        <span>View as ended.</span>
+        <button mat-stroked-button type="button" (click)="openViewer()" data-testid="vad-open-again">Open again</button>
+      </div>
     </div>
+
     <div class="vad-steps">
       <p class="vad-viewing">Viewing as <b data-testid="vad-picked-name">{{ picked.name }}</b><span *ngIf="picked.email"> · {{ picked.email }}</span></p>
-      <ol>
-        <li>On your phone, sign in to the Breakthroughs app with <b>your own admin account</b> (email and password).</li>
-        <li>Scan this code with the phone camera and open it in the app.</li>
-        <li>The app shows a red “read only” bar. Tap <b>Exit</b> on it to go back to your account.</li>
-      </ol>
+      <p class="vad-sub">On the left is their real app, read-only: tap around as they would. Nothing is saved.</p>
+
+      <h3 class="vad-h">On your phone instead</h3>
+      <div class="vad-phone-qr">
+        <div class="vad-qr-box">
+          <img *ngIf="qr" [src]="qr" width="150" height="150" [alt]="'QR code that opens the app as ' + picked.name" data-testid="vad-qr">
+          <mat-spinner *ngIf="!qr" diameter="28"></mat-spinner>
+        </div>
+        <ol>
+          <li>Sign in to the Breakthroughs app with <b>your own admin account</b> (email and password).</li>
+          <li>Scan this code with the phone camera.</li>
+          <li>Tap <b>Exit</b> on the red bar to go back to your account.</li>
+        </ol>
+      </div>
       <div class="vad-link">
         <code data-testid="vad-link">{{ link }}</code>
         <button mat-stroked-button type="button" (click)="copy()" data-testid="vad-copy">

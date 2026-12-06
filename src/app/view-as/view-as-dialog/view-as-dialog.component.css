@@ -1,4 +1,6 @@
 .vad { display: flex; flex-direction: column; gap: 12px; min-width: min(620px, 80vw); }
+/* Material caps dialog content at 65vh; the app frame needs the full dialog height */
+.vad.mat-mdc-dialog-content { max-height: calc(96vh - 130px); }
 .vad-lede { margin: 0; color: rgba(0, 0, 0, .64); font-size: 14px; }
 .vad-search { width: 100%; }
 .vad-state { display: flex; gap: 10px; align-items: center; color: rgba(0, 0, 0, .6); margin: 8px 0; }
@@ -18,12 +20,19 @@
 .vad-go { color: rgba(0, 0, 0, .4); }
 .vad-more { margin: 0; font-size: 12px; color: rgba(0, 0, 0, .55); }
 
-.vad-picked { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.vad-qr-box { flex: 0 0 240px; height: 240px; display: grid; place-items: center; border: 1px solid rgba(0, 0, 0, .12); border-radius: 12px; background: #fff; }
-.vad-qr-box img { display: block; border-radius: 8px; }
-.vad-steps { flex: 1 1 260px; min-width: 0; }
-.vad-viewing { margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
-.vad-steps ol { margin: 0 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+.vad-picked { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.vad-phone { position: relative; flex: 0 0 390px; width: 390px; height: min(780px, calc(96vh - 200px)); border-radius: 28px; border: 8px solid #1d1d1f; background: #fff; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.vad-phone iframe { width: 100%; height: 100%; border: 0; display: block; }
+.vad-phone-msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; text-align: center; padding: 24px; background: #fff; color: rgba(0, 0, 0, .7); font-size: 14px; }
+.vad-phone-msg.is-error { color: #b42318; }
+.vad-steps { flex: 1 1 280px; min-width: 0; }
+.vad-viewing { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+.vad-sub { margin: 0 0 16px; font-size: 13px; color: rgba(0, 0, 0, .6); }
+.vad-h { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.vad-phone-qr { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 12px; }
+.vad-qr-box { flex: 0 0 150px; height: 150px; display: grid; place-items: center; border: 1px solid rgba(0, 0, 0, .12); border-radius: 10px; background: #fff; }
+.vad-qr-box img { display: block; border-radius: 6px; }
+.vad-phone-qr ol { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
 .vad-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .vad-link code { flex: 1 1 200px; min-width: 0; font-size: 12px; background: rgba(0, 0, 0, .05); border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
 .vad-link mat-icon { margin-right: 4px; }

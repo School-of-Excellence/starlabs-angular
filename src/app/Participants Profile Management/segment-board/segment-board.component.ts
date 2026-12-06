@@ -81,7 +81,7 @@ export class SegmentBoardComponent implements AfterViewInit, OnDestroy {
     }
     // "View as" (admin only): pick a participant, get a QR code that opens their real app read-only
     if (el?.closest?.('[data-viewas]') && this.canViewAs()) {
-      this.dialog.open(ViewAsDialogComponent, { width: '720px', maxWidth: '95vw' });
+      this.dialog.open(ViewAsDialogComponent, { width: '980px', maxWidth: '96vw', maxHeight: '96vh' });
     }
   };
 
