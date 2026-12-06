@@ -221,6 +221,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   private lastChecks: { checks: CheckItem[]; retries: number } = { checks: [], retries: 0 };
   // Devices picked on the Ready check, applied once the call connects.
   private prejoinMicId = '';
+  /** Camera shown on the Ready check (or in use before a rejoin); the call opens the same one. */
+  private prejoinCameraId = '';
   private prejoinSpeakerId = '';
   // Specialist's "Not joined yet" panel (call screen only).
   notJoined: { id: string; name: string; message: string; state: string; at: number; leftAt: number }[] = [];
@@ -684,6 +686,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       if (this.readyCheck) {
         this.prejoinMicId = this.readyCheck.micPicked ? this.readyCheck.selectedMicId : '';
         this.prejoinSpeakerId = this.readyCheck.selectedSpeakerId || '';
+        this.prejoinCameraId = this.readyCheck.selectedCameraId || '';
         this.readyCheck.release();
       }
       this.joinError = null;
@@ -920,7 +923,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // moment of video. toggleCamera() starts it later and sets the local tile. A rejoin always starts it and
       // then restoreAfterRejoin() puts back whatever the person had.
       if (rejoin || this.joinPrefs.cam) {
-        await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+        await room.localParticipant.setCameraEnabled(true, this.withPrejoinCamera(cameraConstraints), publishOptions);
       }
 
       const videoTrack = room.localParticipant.videoTrackPublications.values().next().value?.track;
@@ -1218,6 +1221,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     }
     if (this.selectedMicId) this.prejoinMicId = this.selectedMicId;
     if (this.selectedSpeakerId) this.prejoinSpeakerId = this.selectedSpeakerId;
+    if (this.selectedCameraId) this.prejoinCameraId = this.selectedCameraId;
     this.meetingRoomStatus = 'reconnecting';
     this.rejoinStartedAt = Date.now();
     this.markReconnectingForHost();
@@ -2033,7 +2037,9 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       } else {
         const cameraConstraints = this.adaptiveQuality.getCameraConstraints(this.adaptiveQuality.currentTier());
         const publishOptions    = this.adaptiveQuality.getPublishOptions(this.adaptiveQuality.currentTier());
-        await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+        // First start after joining with the camera off: open the camera picked on the Ready check.
+        const firstStart = !this.localParticipant();
+        await room.localParticipant.setCameraEnabled(true, firstStart ? this.withPrejoinCamera(cameraConstraints) : cameraConstraints, publishOptions);
         // Joined with the camera off (Ready check): this is its first start, so give the local tile its track.
         if (!this.localParticipant()) {
           this.localParticipant.set(this.getLocalTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined);
@@ -2658,6 +2664,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     const results = await Promise.allSettled(els.map(el => el.play()));
     this.resumeMicAudio();
     this.audioBlocked = results.some(r => r.status === 'rejected') || (!!room && !room.canPlaybackAudio);
+  }
+
+  /** Adds the Ready check's camera as an `ideal` device: a camera unplugged since then falls back to the
+   *  default instead of failing. */
+  private withPrejoinCamera<T extends object>(constraints: T): T {
+    return this.prejoinCameraId ? { ...constraints, deviceId: { ideal: this.prejoinCameraId } } : constraints;
   }
 
   async selectCamera(deviceId: string): Promise<void> {

@@ -215,21 +215,26 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   private async requestDevices(): Promise<boolean> {
     if (this.requesting) return this.ready;
     this.requesting = true;
+    // Camera already tested and switched off on the preview: re-request the mic only, so the camera light
+    // stays off (plan 2026-12-06-precheck-mic-cam-toggles).
+    const keepCamOff = !this.joinCamOn && this.checks.camera.state === 'ok';
+    // The mic is always checked again here, and a muted mic can't be heard, so it comes back on.
+    if (!this.joinMicOn) { this.joinMicOn = true; this.emitJoinPrefs(); }
     this.release();
     this.cameraProblem = this.micProblem = null;
-    this.set('camera', 'pending', '', 'Checking…');
+    if (!keepCamOff) this.set('camera', 'pending', '', 'Checking…');
     this.set('mic', 'pending', '', 'Checking…');
     this.emit();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: this.selectedCameraId ? { deviceId: { exact: this.selectedCameraId } } : true,
+        video: keepCamOff ? false : this.cameraConstraint(),
         audio: this.selectedMicId ? { deviceId: { exact: this.selectedMicId } } : true,
       });
       if (this.destroyed) { stream.getTracks().forEach(t => t.stop()); return false; }
       this.stream = stream;
       this.hasStream = true;
-      this.set('camera', 'ok', 'ok', 'Working');
+      if (!keepCamOff) this.set('camera', 'ok', 'ok', 'Working');
       this.set('mic', 'pending', 'listening', 'Say something — the bar should move');
       this.help.camera = this.help.mic = undefined;
       setTimeout(() => this.attachPreview());
@@ -475,8 +480,21 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
 
   /** True once the person chose a mic here — the call then uses it instead of its own default. */
   micPicked = false;
-  pickMic(id: string): void { this.selectedMicId = id; this.micPicked = true; void this.requestDevices(); }
-  pickCamera(id: string): void { this.selectedCameraId = id; void this.requestDevices(); }
+  /** A newly picked mic must be heard again, so picking one also switches the mic back on. */
+  pickMic(id: string): void {
+    this.selectedMicId = id;
+    this.micPicked = true;
+    if (!this.joinMicOn) { this.joinMicOn = true; this.emitJoinPrefs(); }
+    void this.requestDevices();
+  }
+
+  /** Picking a camera shows it: swaps only the camera (the mic check is kept) and switches the camera on. */
+  async pickCamera(id: string): Promise<void> {
+    this.selectedCameraId = id;
+    if (!this.stream || this.checks.camera.state !== 'ok') { void this.requestDevices(); return; }
+    if (!this.joinCamOn) { this.joinCamOn = true; this.emitJoinPrefs(); }
+    await this.startPreviewCamera();
+  }
   /** A different speaker must be tested again before Join. */
   pickSpeaker(id: string): void {
     this.selectedSpeakerId = id;
@@ -517,14 +535,54 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     return this.hasStream && this.checks.camera.state === 'ok' && this.checks.mic.state === 'ok';
   }
 
+  /** Mic off = really off here too: the track is disabled (sends silence) and the level bar drops to 0. */
   toggleJoinMic(): void {
     this.joinMicOn = !this.joinMicOn;
+    this.stream?.getAudioTracks().forEach(t => t.enabled = this.joinMicOn);
+    if (!this.joinMicOn) this.micLevel = 0;
+    this.emitJoinPrefs();
+  }
+
+  /** Camera off = the camera is stopped (its light goes off); on = it is opened again for the preview. */
+  async toggleJoinCam(): Promise<void> {
+    this.joinCamOn = !this.joinCamOn;
+    this.emitJoinPrefs();
+    if (this.joinCamOn) await this.startPreviewCamera();
+    else this.stopPreviewCamera();
+  }
+
+  private emitJoinPrefs(): void {
     this.joinPrefsChange.emit({ mic: this.joinMicOn, cam: this.joinCamOn });
   }
 
-  toggleJoinCam(): void {
-    this.joinCamOn = !this.joinCamOn;
-    this.joinPrefsChange.emit({ mic: this.joinMicOn, cam: this.joinCamOn });
+  private cameraConstraint(): MediaTrackConstraints | boolean {
+    return this.selectedCameraId ? { deviceId: { exact: this.selectedCameraId } } : true;
+  }
+
+  private stopPreviewCamera(): void {
+    this.stream?.getVideoTracks().forEach(t => { t.stop(); this.stream!.removeTrack(t); });
+    const el = this.previewEl?.nativeElement;
+    if (el) el.srcObject = null;
+  }
+
+  /** Open (or switch) the preview camera without touching the mic. */
+  private async startPreviewCamera(): Promise<void> {
+    if (!this.stream) return;
+    this.stopPreviewCamera();
+    try {
+      const cam = await navigator.mediaDevices.getUserMedia({ video: this.cameraConstraint() });
+      const track = cam.getVideoTracks()[0];
+      if (this.destroyed || !this.stream || !this.joinCamOn) { cam.getTracks().forEach(t => t.stop()); return; }
+      this.stream.addTrack(track);
+      this.help.camera = undefined;
+      setTimeout(() => this.attachPreview());
+      await this.refreshDevices();
+    } catch (err: any) {
+      console.warn('[ready-check] camera restart failed:', err?.name, err?.message);
+      this.joinCamOn = false;
+      this.emitJoinPrefs();
+      this.help.camera = "Couldn't start this camera. Pick another one, or join with the camera off.";
+    }
   }
 
   /** How many of the three Join-required checks (camera, mic, speaker) are ticked. */

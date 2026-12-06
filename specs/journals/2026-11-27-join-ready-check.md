@@ -134,3 +134,20 @@ Revert: in ready-check remove `joinPrefsChange`, `joinMicOn/joinCamOn`, `showJoi
 `rck-muted` overlay class + note, and the `.rck-join-*` / `.rck-muted*` CSS; in join-livekit-call remove
 `joinPrefs`, the `(joinPrefsChange)` binding, the `joinPrefs.cam` condition (camera always enabled again), the
 `!joinPrefs.mic` mute after `startDfnBroadcast()`, and the `localParticipant` fill in `toggleCamera()`.
+
+### 2026-12-06 (later) — toggles really switch the devices off; camera picker; call opens the picked camera
+Operator, after trying it: "when i click the mic and video off it should be off in precheck also", and "for camera
+also i need option to select which camera".
+| Decision | Why |
+|---|---|
+| Camera off stops the preview camera track (light goes off); on opens it again (video only) | The first version only hid the preview, so the camera stayed on while the person believed it was off. |
+| Mic off disables the audio track (silence, level bar 0) | Same reason; disabling instead of stopping keeps the mic check's result. |
+| Camera picker shown once the camera check passes, even with one camera | So the person sees which camera they'll join with. Picking swaps only the camera (mic check kept) and switches the camera on. |
+| Picking a mic, or any re-check, switches the mic back on | A re-checked mic must be heard; a muted one never could be, which would hide the toggles and leave Join blocked. |
+| Re-check while the camera is off asks for the mic only | Keeps the camera light off. |
+| The call opens the Ready check's camera (`prejoinCameraId`, as `ideal`) on join, on the first camera start after joining camera-off, and keeps it across a rejoin | Before this, the call ignored the camera picked on the Ready check (only the mic and speaker were carried over). `ideal` = an unplugged camera falls back to the default instead of failing. |
+Verified: dev build, unit specs 11/11. **Not tried with real devices** (needs a signed-in call page on starlabs-test).
+Revert (this part): in ready-check restore `toggleJoinMic/Cam` to only flip the flags, `pickMic/pickCamera` to
+call `requestDevices()`, drop `keepCamOff`, the mic-back-on line, `cameraConstraint`, `startPreviewCamera`,
+`stopPreviewCamera`, `emitJoinPrefs`, and the camera picker back to `cameras.length > 1`; in join-livekit-call drop
+`prejoinCameraId` and `withPrejoinCamera`.

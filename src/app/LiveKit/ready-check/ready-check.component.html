@@ -56,7 +56,7 @@
       <div class="rck-body">
         <div class="rck-label">Camera</div>
         <div class="rck-msg">{{ checks.camera.message }}</div>
-        <label class="rck-device" *ngIf="hasStream && cameras.length > 1">
+        <label class="rck-device" *ngIf="hasStream && cameras.length > 0 && checks.camera.state === 'ok'">
           <span class="material-icons">videocam</span>
           <select [value]="selectedCameraId" (change)="pickCamera($any($event.target).value)" data-testid="rck-camera-select" aria-label="Camera">
             <option *ngFor="let c of cameras" [value]="c.deviceId">{{ c.label || 'Camera' }}</option>
