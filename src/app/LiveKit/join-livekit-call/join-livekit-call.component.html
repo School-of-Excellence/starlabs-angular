@@ -21,7 +21,7 @@
     </header>
 
     <div class="rw-body">
-      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)"></app-ready-check>
+      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)" (joinPrefsChange)="joinPrefs = $event"></app-ready-check>
     </div>
 
     <footer class="rw-foot">
@@ -716,6 +716,7 @@
     You left the Meeting.
     <br>
     Refresh to Join the Call again.
+    <div *ngIf="feedbackSaved" class="lkj-feedback-saved" data-testid="lkj-feedback-saved">Thanks — feedback saved</div>
   </ng-container>
   <ng-template #joinFailed>
     <div data-testid="lkj-join-error">{{ joinError }}</div>
@@ -725,6 +726,7 @@
 <div *ngIf="!loading && meetingRoomStatus == 'ended'" class="text-center w-100 p-5 fw-700 fs-4">
   <div *ngIf="roomDetail.hosts.includes(loggedinProfileid); else nonHostTest">
     The Meeting is Ended. Close and Join Meeting to start again.
+    <div *ngIf="feedbackSaved" class="lkj-feedback-saved" data-testid="lkj-feedback-saved-ended">Thanks — feedback saved</div>
   </div>
   <ng-template #nonHostTest>
     The Meeting is Closed or not Started yet. Only Host can Start the Meeting.

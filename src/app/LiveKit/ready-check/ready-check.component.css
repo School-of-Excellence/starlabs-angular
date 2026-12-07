@@ -112,3 +112,23 @@
 @media (max-width: 420px) {
   .rck-row { padding: 10px 12px; }
 }
+
+/* Join with mic / camera on or off (plan 2026-12-06-precheck-mic-cam-toggles): two round buttons
+   centred above the mic meter, Google-Meet style. Red = it will be off when you join. */
+.rck-join-toggles {
+  position: absolute; left: 0; right: 0; bottom: 52px;
+  display: flex; justify-content: center; gap: 12px;
+}
+.rck-join-btn {
+  width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.6); color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.rck-join-btn .material-icons { font-size: 22px; }
+.rck-join-btn.off { background: #dc2626; border-color: #dc2626; }
+.rck-join-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.rck-overlay.rck-muted .rck-meter { opacity: 0.35; }
+.rck-overlay.rck-muted .rck-overlay-mic { color: #fca5a5; }
+.rck-muted-note { color: #fecaca; font-size: 12px; white-space: nowrap; }
+/* Camera-off message sits above the buttons and the meter, not under them. */
+.rck-video-off.rck-join-cam-off { padding-bottom: 104px; box-sizing: border-box; }
