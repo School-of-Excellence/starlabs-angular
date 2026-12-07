@@ -22,3 +22,30 @@ Build green (`ng build --configuration development`).
 - Before commit: `git restore --staged --worktree` the files above (new files: `git rm --cached` + delete).
 - After commit: `git revert <sha>` — the pieces import each other (call screen and entry points use `ready-check/*`),
   so revert them together; reverting only the CI step leaves the version at the checked-in `build-info.ts` value.
+
+## 2026-12-07 — second pull: specialist call feedback + Ready-check mic/camera toggles
+
+**Operator:** "from feature/join-ready-check, pull the feedback feature", then "get this also — mic and camera on/off
+toggles in the Ready check".
+
+Taken with `cherry-pick -n` (commit hunks only, not the branch tip):
+
+| Commit | What |
+|---|---|
+| `386a31bc` | Specialist feedback after every OpenVidu call: new `src/app/LiveKit/call-feedback/`, hooks in `join-livekit-call`, plan + journal `2026-12-05-specialist-call-feedback.md`. |
+| `6e2c85eb` | Ready check: choose mic / camera on or off before joining. |
+| `9f71bb26` | Mic / camera off really switch off; camera picker. |
+
+Left out: `c9b02acf` (names on the recording page, `src/assets/recording/`).
+
+**Why it was clean:** `join-livekit-call` and `ready-check` on `charan-release` were byte-identical to each commit's
+parent, so after the three picks both match the branch tip exactly.
+
+**Checked:** `tsc` clean; LiveKit unit specs 41/41 (call-feedback CFB-01..05 included).
+
+## Revert guide (per screen)
+- **Before commit:** `git restore --staged --worktree src/app/LiveKit/join-livekit-call/ src/app/LiveKit/ready-check/ specs/journals/2026-11-27-join-ready-check.md`,
+  then delete `src/app/LiveKit/call-feedback/` and the two new plans and the new journal.
+- **After commit:** `git revert <sha>`.
+- **Feedback only:** follow the revert guide in `2026-12-05-specialist-call-feedback.md`.
+- **Toggles only:** revert `6e2c85eb` and `9f71bb26`'s hunks in `ready-check` and `join-livekit-call`.
