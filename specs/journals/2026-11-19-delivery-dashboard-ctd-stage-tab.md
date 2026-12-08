@@ -189,6 +189,14 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - **Load order:** `loadCtdVideoAskStatus(productId)` now runs before the build for every ongoing CTD enrolment (both cycles), not after it for three columns; `computeCtdReadyForDiagnostics()` runs after the build (unchanged rule).
 - **Effect (prod, 5 Dec, 1st Cycle):** Post Video Ask = Prakash (0/4, 01 Ready); Pre Video Ask = 8 (Divya Sekaran, Sourabh Agrawal now there with 01 "ready"; Nitish Nischal and Varadharaja Ranga have since answered all 3); Impact Valuation empty; Diagnostics Waiting = Tanya Tiwari, Sameena Shaikh, Varadharaja Ranga, Vipul Mahendra Bhugaonkar, Nitish Nischal. Pre / Post tooltips say "reached".
 
+## Data fix: Khushbu Agarwal CTD Pre VideoAsk 02 uploaded by hand (operator, 2026-12-08, production)
+
+- Why: the app (breakthroughs-flutter `arenaVideoAsk.dart`) marks a VideoAsk step completed and writes a placeholder before the background upload; her uploads for Pre 02 / 03 never finished (placeholders 29 Nov and again 6 Dec). The operator supplied the recording from Slack (`ata_videos_4a5a9665-866f-4378-a3f6-b7086e43d938.mp4`, 122 s, 576×1024 H.264).
+- Done (operator: "only upload the video" — delivery step / deliverable not touched): `gcloud storage cp` to `gs://fir-sample-aae4a.appspot.com/videoask/videoask/2026-12-08 09:54:22.777029_<file>` (same path pattern as the app), then PATCH `participantvideoask/WQCP7mCrruJUL9fVPMcS` (her latest Pre 02 placeholder, 6 Dec, last in the deliverable's `fileref`) with exactly the app's success fields — filename, filetype, fileurl (Storage path), mediatype, docid, profileid `IRHjn7b7sLtln5mGh5qA`, videoaskid `g0H4WVABgGWbgc5QM5yT`, created `12/8/2026`, uploaded, addtohighlights false — `updateMask` limited to those, `currentDocument.exists=true`.
+- Result: `videoAskHLS` converted it in ~25 s (`hls.id` `mTJ0pg1p`, 122.46 s 270×480); the viewer plays it.
+- **Pre 03, same day, same way:** operator's second Slack file `ata_videos_dbe61684-7edf-4ad8-bb7c-f0f6a4800b39.mp4` (73.2 s) → `videoask/videoask/2026-12-08 09:58:36.341461_<file>` → PATCH her latest Pre 03 placeholder `participantvideoask/fiCPGYJe6UVZmjgPHMbE` (6 Dec), videoaskid `XIfy57RKtEmsdmHPw6lK`; converted to `jdwaaPoT` (73.2 s). Delivery step / deliverable not touched.
+- **Empty placeholders deleted (operator: "Delete both"):** `participantvideoask/6Q5aPcEUIKkyc5AEfMQG` (Pre 02, 29 Nov) and `participantvideoask/jYoCoNpGWbowAnHZZPmf` (Pre 03, 29 Nov) — each re-checked as still empty (no videoaskid / fileurl / uploaded) and deleted in one commit with `removeAllFromArray` of its reference from the deliverable's `fileref` (`ECgN…` → [`WQCP…`], `c5Ab…` → [`fiCP…`]). Not recoverable. Card now "VideoAsks 3 / 3 answered", dialog lists exactly 01 / 02 / 03, all ✓.
+
 ## Pending
 
 - UI check while signed in (the code compiles on the dev server; the page is auth-gated).
