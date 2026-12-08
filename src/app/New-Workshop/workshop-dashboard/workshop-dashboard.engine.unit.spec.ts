@@ -58,6 +58,7 @@ import {
   isReadyForChallenge,
   isReadyForSubChallenge,
   moveButtonText,
+  completedSubChallengeFrom,
   personMenuNoDataNote,
   panelEntryFill,
   missingProfileIds, newUserDocsById,
@@ -78,6 +79,7 @@ import {
   filterParticipantsByName, filterParticipantsByText,
   daysRemaining,
   daysRemainingLabel,
+  zoomRecordingWatchers,
 } from './workshop-dashboard.engine';
 
 // ---------------------------------------------------------------------------------------------
@@ -498,11 +500,53 @@ describe('workshop-dashboard.engine', () => {
 
     it('DEFECT (pinned): a zoom-call challenge produces NO statistics at all', () => {
       // A zoom call has no `challenges` array, so there are no sub-stats — and the component's
-      // calculateZoomCallStats() is an EMPTY method, so nothing fills the gap either. Every zoom-call
+      // calculateZoomCallStats() fills only "who watched the recording" (2026-12-08, when a recording is
+      // attached — zoomRecordingWatchers below), never attendance. Every zoom-call
       // row on the statistics table is permanently blank: a facilitator cannot see who attended from
       // this screen, even though the attendance list exists on the doc.
       const b = challengeStatusBuckets(participants, { type: 'zoomcall' }, 0, [{ type: 'zoomcall', status: 'pending' }]);
       expect(b.subChallengeStats).toEqual([]);
+    });
+  });
+
+  // Zoom call recording (operator 2026-12-08): the component counts this only when the call has a `zoomvideoref`.
+  describe('zoomRecordingWatchers — who watched a zoom call recording', () => {
+    const call = { type: 'zoomcall', challengeid: 'call1', heading: 'Live Call' };
+    const set = (extra: any = {}) => ({ type: 'zoomcall', challengeid: 'call1', status: 'pending', ...extra });
+    const intro = { type: 'challenge', challengeid: 'mod1', challenges: [] };
+
+    it('lists the people whose OWN zoom set says zoomvideowatch "completed"', () => {
+      const people = [
+        { profileid: 'watched', challenges: [intro, set({ zoomvideowatch: 'completed', zoomvideowatchedat: new Date() })] },
+        { profileid: 'none', challenges: [intro, set()] },
+        { profileid: 'other-value', challenges: [intro, set({ zoomvideowatch: 'started' })] },   // only the app's value counts
+        { profileid: 'true-flag', challenges: [intro, set({ zoomvideowatch: true })] },
+      ];
+      expect(zoomRecordingWatchers(people as any, call, 1)).toEqual(['watched']);
+    });
+
+    it('finds the set by challengeid, as the app does — not by position', () => {
+      const people = [
+        // a curriculum insert shifted this person's copy: the call is at position 2, not 1
+        { profileid: 'shifted', challenges: [intro, intro, set({ zoomvideowatch: 'completed' })] },
+        // [NEGATIVE CONTROL] the set at the call's position is ANOTHER call (other id) marked completed
+        { profileid: 'other-call', challenges: [intro, set({ challengeid: 'call0', zoomvideowatch: 'completed' })] },
+        // [NEGATIVE CONTROL] same id but not a zoom set
+        { profileid: 'not-zoom', challenges: [intro, { type: 'challenge', challengeid: 'call1', zoomvideowatch: 'completed' }] },
+      ];
+      expect(zoomRecordingWatchers(people as any, call, 1)).toEqual(['shifted']);
+    });
+
+    it('a workshop set without a challengeid falls back to the same position; nothing breaks on missing data', () => {
+      const noId = { type: 'zoomcall', heading: 'Old Call' };
+      const people = [
+        { profileid: 'here', challenges: [intro, { type: 'zoomcall', zoomvideowatch: 'completed' }] },
+        { profileid: 'elsewhere', challenges: [{ type: 'zoomcall', zoomvideowatch: 'completed' }, intro] },
+        { profileid: 'no-challenges', challenges: undefined },
+        { profileid: 'short', challenges: [intro] },
+      ];
+      expect(zoomRecordingWatchers(people as any, noId, 1)).toEqual(['here']);
+      expect(zoomRecordingWatchers([], call, 1)).toEqual([]);
     });
   });
 
@@ -944,6 +988,66 @@ describe('workshop-dashboard.engine', () => {
     it('offers Move Next otherwise, including when the challenge is unknown', () => {
       expect(moveButtonText({ progressPercentage: 10 }, wch())).toBe('Move Next');
       expect(moveButtonText({ progressPercentage: 10 }, undefined)).toBe('Move Next');
+    });
+
+    // Move to next rewrites the person's step from the workshop copy (operator 2026-12-08): `claimed: true` — written
+    // only by claimWorkshopCallPopup (offer "Enable send message") — must survive, or the next tap re-sends.
+    // e2e twin: starlabs-e2e-tests workshops/workshop-dashboard-move-next-claimed.spec.ts (WMC-01/02).
+    describe('completedSubChallengeFrom — Move to next keeps claimed', () => {
+      const now = { seconds: 1765000000, nanoseconds: 0 };   // stands in for Timestamp.now(): passed through untouched
+      const workshopSub = { type: 'offer', challengeid: 'off1', heading: 'Workshop heading', sendmessage: true, status: '' };
+
+      it('keeps claimed: true from the person\'s step, on top of the completed workshop copy', () => {
+        const r = completedSubChallengeFrom(workshopSub, { ...workshopSub, status: 'inprogress', claimed: true }, now);
+        expect(r).toEqual({ ...workshopSub, status: 'completed', completed: now, manualcompletion: true, claimed: true });
+      });
+
+      it('[NEGATIVE CONTROL] the person\'s step without claimed → no claimed key at all', () => {
+        const r = completedSubChallengeFrom(workshopSub, { ...workshopSub, status: 'inprogress' }, now);
+        expect('claimed' in r).toBe(false);
+        expect(r).toEqual({ ...workshopSub, status: 'completed', completed: now, manualcompletion: true });
+      });
+
+      it('[NEGATIVE CONTROL] claimed false, or any value other than the boolean true → no claimed key', () => {
+        for (const claimed of [false, 'true', 1, null, undefined, {}]) {
+          const r = completedSubChallengeFrom(workshopSub, { ...workshopSub, claimed }, now);
+          expect('claimed' in r).withContext(`claimed=${JSON.stringify(claimed)}`).toBe(false);
+          expect(r.status).toBe('completed');
+        }
+      });
+
+      it('no person step yet (the padding {} / undefined / null) → the completed workshop copy, no claimed', () => {
+        for (const personSub of [{}, undefined, null]) {
+          const r = completedSubChallengeFrom(workshopSub, personSub, now);
+          expect('claimed' in r).withContext(`personSub=${JSON.stringify(personSub)}`).toBe(false);
+          expect(r).toEqual({ ...workshopSub, status: 'completed', completed: now, manualcompletion: true });
+        }
+      });
+
+      it('the workshop copy\'s fields win otherwise: the person\'s other keys are dropped, the completion triple is set', () => {
+        const person = {
+          type: 'video', challengeid: 'stale', heading: 'Person heading', sendmessage: false, status: 'inreview',
+          platform_name: 'eiflixapp', manualcompletion: false, completed: 'person-time', claimed: true,
+        };
+        const r = completedSubChallengeFrom({ ...workshopSub, status: 'notstarted', manualcompletion: false }, person, now);
+        expect(r.type).toBe('offer');
+        expect(r.challengeid).toBe('off1');
+        expect(r.heading).toBe('Workshop heading');
+        expect(r.sendmessage).toBe(true);
+        expect('platform_name' in r).toBe(false);
+        expect(r.status).toBe('completed');
+        expect(r.completed).toBe(now);
+        expect(r.manualcompletion).toBe(true);
+        expect(r.claimed).toBe(true);
+      });
+
+      it('does not mutate either input', () => {
+        const w = { ...workshopSub };
+        const p = { ...workshopSub, claimed: true };
+        completedSubChallengeFrom(w, p, now);
+        expect(w).toEqual(workshopSub);
+        expect(p).toEqual({ ...workshopSub, claimed: true });
+      });
     });
 
     it('offers a review only for an assignment that is in review AND flagged reviewable', () => {

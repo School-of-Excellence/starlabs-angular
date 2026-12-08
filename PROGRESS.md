@@ -35,6 +35,16 @@
   `detailpage.pagelink { link, showenrollbutton, showtop }`). It also stops the Enrollment save deleting those fields.
   Journal `2026-12-03-workshop-config-html-page`. Hub `846bd52` (WHP-01..03) is local and not pushed.
 
+- **New (2026-12-07), uncommitted:** marketing's **EiFlix KPI dashboard** at `/eiflixkpidashboard`
+  (`src/app/New-Workshop/eiflix-kpi-dashboard/`). Plan `specs/plans/2026-12-07-eiflix-kpi-dashboard.md`, journal
+  `2026-12-07-eiflix-kpi-dashboard`. Route unguarded for testing (operator). Hub `4615a22` (EKD-01..05) is local and
+  not pushed. Pull `development` before pushing (the readiness gate needs its newer ATC hooks).
+
+- **New (2026-12-08):** e2e specs for the EiFlix Web handoff: WCP-01..06 (zoom popup / offer send message), WS-78..79
+  (Daily Question), WMC-01..02 (Move next keeps `claimed`), plus `completedSubChallengeFrom` and its unit tests.
+  Written, not run (the operator runs CI). Hub `a1e722f` is local and not pushed. Journal
+  `2026-12-08-handoff-e2e-specs` lists the security finding (WATI key read in the browser).
+
 ## Last session changes (2026-12-01 → 02) — journal `2026-12-01-dashboard-enroll-and-table-filters`
 - **Enroll dialog rebuilt:**
   - a searchable list (name or email) with a New user tag, in the dashboard theme;
