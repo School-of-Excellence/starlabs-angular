@@ -573,9 +573,13 @@
                 <span class="wdx-st wdx-st--ready cpo-chip" *ngIf="(challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0) > 0"><b>{{ challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0 }}</b> Ready to Start</span>
                 <span class="wdx-st wdx-st--idle cpo-chip"><b>{{ challengeStat.participantsByStatus.get('notstarted')?.length || 0 }}</b> Not Started</span>
               </span>
-              <!-- Static note on a collapsed zoom row. Kept outside .cpo-hd-chips and without .cpo-chip:
-                   WDC-13 expects no status chip on a zoom row. -->
-              <span class="wdx-ch-zoomnote" *ngIf="!isChallengeExpanded(i) && workshopData?.challenges?.[i]?.type === 'zoomcall'">Zoom call · no per-person status</span>
+              <!-- A zoom row WITH a recording (zoomvideoref, operator 2026-12-08): who watched it, as a Completed chip. -->
+              <span class="wdx-ch-chips cpo-hd-chips" *ngIf="!isChallengeExpanded(i) && challengeStat.zoomRecording">
+                <span data-testid="wdash-zoom-watched-chip" class="wdx-st wdx-st--done cpo-chip"><b>{{ challengeStat.participantsByStatus.get('completed')?.length || 0 }}</b> Completed</span>
+              </span>
+              <!-- Static note on a collapsed zoom row without a recording. Kept outside .cpo-hd-chips and without
+                   .cpo-chip: WDC-13 expects no status chip on such a zoom row. -->
+              <span class="wdx-ch-zoomnote" *ngIf="!isChallengeExpanded(i) && workshopData?.challenges?.[i]?.type === 'zoomcall' && !challengeStat.zoomRecording">Zoom call · no per-person status</span>
               <span class="wdx-ch-caret" aria-hidden="true"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></span>
             </button>
 
@@ -592,6 +596,13 @@
                         (click)="onChallengeMainStatusClick('notstartedcurrent', i, challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0 }}</b> Ready to Start</button>
                 <button data-testid="wd-on-challenge-main-status-click-31" type="button" class="wdx-stbtn wdx-st--idle cpo-chip"
                         (click)="onChallengeMainStatusClick('notstarted', i, challengeStat.participantsByStatus.get('notstarted')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('notstarted')?.length || 0 }}</b> Not Started</button>
+              </div>
+
+              <!-- Zoom row with a recording: the people who watched it, in the side panel (operator 2026-12-08). -->
+              <div class="wdx-mainst cpo-actions" *ngIf="challengeStat.zoomRecording">
+                <span class="wdx-eyebrow">Recording watched</span>
+                <button data-testid="wdash-zoom-watched-btn" type="button" class="wdx-stbtn wdx-st--done cpo-chip"
+                        (click)="onZoomRecordingClick(i, challengeStat.participantsByStatus.get('completed')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('completed')?.length || 0 }}</b> Completed</button>
               </div>
 
               <!-- Zoom attendance (Zoom Attendees button, the parked Zoom Call Action and its marking dialog) removed

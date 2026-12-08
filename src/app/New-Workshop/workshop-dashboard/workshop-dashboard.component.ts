@@ -55,10 +55,11 @@ import {
   evergreenWorkshopDays, filterTableParticipants, filteredProgressListForChallenge, formatDate, formatDateTime,
   groupProgressStat, hasAccessToChallenge, headlineMetrics, isChallengeVisibleForCategory,
   moveButtonText, moveButtonTooltip, neverStartedIds, normalizeSubChallengeStatus, oldResultTooltip,
+  completedSubChallengeFrom,
   personMenuNoDataNote,
   overallProgressLabel, participantTypeClass, participantTypeLabel,
   filterParticipantsByName, filterParticipantsByText, panelEntryFill, retryRead, missingProfileIds, newUserDocsById,
-  SegmentTag, segmentTagList, personTagIds, tagTogglePlan, applyTagToggle,
+  SegmentTag, segmentTagList, personTagIds, tagTogglePlan, applyTagToggle, zoomRecordingWatchers,
 } from './workshop-dashboard.engine';
 // At a glance additions (2026-11-17): timeline, Completed, Joined recently, Needs attention, Top tags.
 import {
@@ -2286,9 +2287,27 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     challengeStats.participantsByStatus = buckets.participantsByStatus;
   }
 
-  // Zoom-call challenges produce NO statistics at all. Left exactly as found — see the pinned
-  // defect in workshop-dashboard.engine.unit.spec.ts.
+  // A zoom call has no per-person status. Once a recording is attached (`zoomvideoref`, operator 2026-12-08) it has
+  // one: who watched the recording (engine zoomRecordingWatchers) — listed under 'completed', so the row gets a
+  // Completed chip that opens the side panel like the other rows. No recording → no statistics, as before.
   calculateZoomCallStats(challenge: any, challengeIndex: number, challengeStats: any, progressList?: any[]) {
+    if (!challenge?.zoomvideoref) return;
+    const participants = progressList || this.participantProgressList;
+    challengeStats.zoomRecording = true;
+    challengeStats.participantsByStatus = new Map<string, string[]>([
+      ['completed', zoomRecordingWatchers(participants, challenge, challengeIndex)],
+    ]);
+  }
+
+  /** A zoom row's Completed chip (recording watched): the people behind it in the side panel. */
+  onZoomRecordingClick(challengeIndex: number, count: number) {
+    if (this.progressPending()) return;
+    const challengeStats = this.challengeStatistics[challengeIndex];
+    this.showParticipantList(challengeStats?.participantsByStatus.get('completed') || [], {
+      status: 'completed', challengeIndex, subChallengeIndex: -1,
+      challengeName: challengeStats?.challengeName || 'Unknown Challenge',
+      subChallengeName: 'Recording watched', count
+    });
   }
 
   /**
@@ -3374,9 +3393,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     while (subChallenges.length <= participant.currentSubChallengeIndex) subChallenges.push({});
 
     const workshopSubChallenge = workshopChallenge.challenges![participant.currentSubChallengeIndex];
-    subChallenges[participant.currentSubChallengeIndex] = {
-      ...workshopSubChallenge, status: 'completed', completed: now, manualcompletion: true
-    };
+    // Keeps the person's `claimed: true` (offer "Enable send message"), or their next tap re-sends — see the engine.
+    subChallenges[participant.currentSubChallengeIndex] =
+      completedSubChallengeFrom(workshopSubChallenge, subChallenges[participant.currentSubChallengeIndex], now);
     currentChallenge.challenges = subChallenges;
 
     const totalSubChallenges = workshopChallenge.challenges!.length;
