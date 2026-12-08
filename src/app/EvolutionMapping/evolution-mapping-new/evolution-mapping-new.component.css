@@ -2254,3 +2254,76 @@ mat-paginator {
   height: 32px;
   flex-shrink: 0;
 }
+/* ── Scope Enhancement videos waiting for a Live Event ───────────────── */
+.se-waiting-card {
+  background: #fff7ed;
+  cursor: pointer;
+  font: inherit;
+}
+.se-waiting-card .summary-count { color: #c2410c; }
+.se-waiting-card-ready { background: #ffedd5; outline: 2px solid #fdba74; }
+.se-waiting-card:hover { background: #ffedd5; }
+
+.se-waiting-panel {
+  background: #fff;
+  border-radius: 12px;
+  width: 860px;
+  max-width: 95vw;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  overflow: hidden;
+}
+.se-waiting-help {
+  margin: 0;
+  padding: 12px 24px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.5;
+}
+.se-waiting-loading { display: flex; justify-content: center; padding: 24px; }
+.se-waiting-empty { padding: 24px; text-align: center; color: #64748b; font-size: 14px; }
+.se-waiting-table {
+  width: calc(100% - 48px);
+  margin: 0 24px 12px;
+  border-collapse: collapse;
+  font-size: 13px;
+  display: block;
+  overflow-y: auto;
+}
+.se-waiting-table th {
+  text-align: left;
+  font-weight: 600;
+  color: #64748b;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+.se-waiting-table td { padding: 10px; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
+.se-waiting-table .se-num { text-align: center; color: #94a3b8; }
+.se-waiting-table .se-num-ready { color: #15803d; font-weight: 700; }
+.se-live-set { color: #15803d; font-weight: 600; }
+.se-live-missing { color: #c2410c; font-weight: 600; }
+.se-waiting-result {
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 13px;
+}
+.se-waiting-footer { align-items: center; }
+.se-confirm-text { margin-right: auto; font-size: 13px; color: #1e293b; }
+.se-cancel-btn {
+  background: #fff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.save-video-btn:disabled, .se-cancel-btn:disabled { opacity: 0.5; cursor: not-allowed; }
