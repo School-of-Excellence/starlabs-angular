@@ -1,104 +1,61 @@
 # PROGRESS
 
-## Current state (2026-12-02)
-- **Production is live with `nanda-development` @ `93c7a0eb`**, unchanged since 2026-11-26 (PR #436 → development,
-  PR #437 → production).
-- **starlabs-e2e-tests `main`** has been pushed through `32df557` (2026-12-02: the dashboard access rework specs —
-  WDA/WCA/WSQ; WPA deleted). Nothing local.
-- **Committed on `nanda-development` as `ef499f2c` ("release workshop dashboard"), not pushed yet.** The operator is
-  merging `development` (PR #448 charan-release) into it:
-  - the 11-26 All Assignments export, and New Sign-ups limited to enrolled users;
-  - the 12-01 dashboard work: Enroll dialog, side-panel email, table filters, early paint, light reads;
-  - the Zoom attendance removal, including the deleted `zoom-call/` folder;
-  - the new `wc1-save-scope` hook;
-  - the Affiliate module removal;
-  - the **dashboard access rework** (12-02, journal `2026-12-02-dashboard-access-open-reads`, plan approved):
-    - Export / Participant progress / All Assignments / All Forms / All VideoAsk are open to everyone the route
-      config lets in;
-    - "This workshop" ticks Send communication, Q&A, Diagnose, Enroll, **Move to next step** (new) and Extend;
-    - Clear comes only from the Clear list;
-    - Partial dashboard access (11-26 → 12-01, never committed) is removed.
-  - Readiness: MATCHED, 1,849 selectors. Unit 414/414.
-- **Production data changed this session** (one-off scripts, backups kept in `Development/`):
-  - `zoomattend` / `zoomattended` removed from the 2 workshops that had them. About 1,150 docs; nothing else changed;
-    `triggerFunction` is OFF on both.
-  - The 3 Affiliate docs were deleted.
-- **`starlabs-test` Hosting:** the live channel keeps 10 releases; about 6.9 GB used of the 10 GB cap.
-- **Arrived with the `development` merge (another developer's work):** the scope-enhancement ATC map
-  (`/scope-enhancement-atc-map`, `src/app/ATC-Ops/scope-enhancement-map/`; journal
-  `2026-11-26-scope-enhancement-atc-map`). Per its own PROGRESS (2026-11-30):
-  - production `firestore-atc/atc_se_transcript` holds 399 loaded docs;
-  - unit 41/41;
-  - its hub branch `test/scope-enhancement-atc-map` (`e76c2c0`, SEM-01..11) still needs its push and PR.
+## Current state
+- **Scope-enhancement ATC map (the other developer's):**
+  - **Production:** `/scope-enhancement-atc-map` v1 (transcripts, Dropbox video link, video-only save, Remove), via
+    PR #444/#446 and the releases. The production write was checked by the operator (test transcript removed). 399
+    episodes are in `atc_se_transcript`.
+  - **`feature/scope-enhancement-atc-map`** (pushed 2026-12-04, not yet in development): Mapped videos column, the
+    queue ↔ event map (`classify/sequeueeventmap`), and matched SE video links saved on the episode (auto/manual,
+    multi-link, approval).
+  - Hub `starlabs-e2e-tests` `test/sem-video-map`: SEM-13..19 and the fixed SEM-06/07/12. The PR into `main` is open,
+    not merged.
+- **`nanda-development` @ `27adf01e` ("release ci questions"), merging `development` now, not pushed yet:**
+  - the dashboard access rework (journal `2026-12-02-dashboard-access-open-reads`);
+  - the workshop editor's HTML page section (`detailpage.htmlpage` + `pagelink`);
+  - marketing's **EiFlix KPI dashboard** `/eiflixkpidashboard`. The route is **unguarded for testing** (operator);
+    before production, add the route-config entry, then `authGuard`;
+  - the EiFlix Web session's handoff: the zoom popup / offer send message, Daily Question, Move next keeps `claimed`
+    (`completedSubChallengeFrom`), and the dashboard zoom recording "N Completed" chip.
+- **Hub `starlabs-e2e-tests` `main`:** pushed through `6f49dde` (2026-12-08). It includes EKD-01..07,
+  WCP-01..06, WS-78..79, WMC-01..02 and WDC-17. Nothing local.
 
-- **New (2026-12-03), uncommitted:** the HTML page section in the workshop editor (`detailpage.htmlpage` +
-  `detailpage.pagelink { link, showenrollbutton, showtop }`). It also stops the Enrollment save deleting those fields.
-  Journal `2026-12-03-workshop-config-html-page`. Hub `846bd52` (WHP-01..03) is local and not pushed.
-
-- **New (2026-12-07), uncommitted:** marketing's **EiFlix KPI dashboard** at `/eiflixkpidashboard`
-  (`src/app/New-Workshop/eiflix-kpi-dashboard/`). Plan `specs/plans/2026-12-07-eiflix-kpi-dashboard.md`, journal
-  `2026-12-07-eiflix-kpi-dashboard`. Route unguarded for testing (operator). Hub `4615a22` (EKD-01..05) is local and
-  not pushed. Pull `development` before pushing (the readiness gate needs its newer ATC hooks).
-
-- **New (2026-12-08):** e2e specs for the EiFlix Web handoff: WCP-01..06 (zoom popup / offer send message), WS-78..79
-  (Daily Question), WMC-01..02 (Move next keeps `claimed`), plus `completedSubChallengeFrom` and its unit tests.
-  Written, not run (the operator runs CI). Hub `a1e722f` is local and not pushed. Journal
-  `2026-12-08-handoff-e2e-specs` lists the security finding (WATI key read in the browser).
-
-## Last session changes (2026-12-01 → 02) — journal `2026-12-01-dashboard-enroll-and-table-filters`
-- **Enroll dialog rebuilt:**
-  - a searchable list (name or email) with a New user tag, in the dashboard theme;
-  - lists shown 100 at a time;
-  - the save is locked while running and skips people already enrolled, so no duplicates and no stuck dialog;
-  - a light directory read.
-- **Side panel:** shows the email and searches by it.
-- **Participant Progress Details:** filters for new/existing, status, journey, stage, customer status and tag. The
-  filter menus wrap long names.
-- **Dashboard load:** the page now shows at about 5 s instead of 23 s. Progress parts show "Loading progress…" and
-  refuse clicks until the data arrives, and a failed read says so.
-  - Why progress is slow: each record is about 81 KB (73 KB is its copy of the challenges), about 92 MB for 1,175
-    people. A field mask would save only about 9%.
-  - The Cloud Function summary plan was drafted and declined by the operator.
-- **Zoom attendance:**
-  - The dashboard Zoom dialog and attendees view were removed.
-  - The editor no longer writes `zoomattend`.
-  - Production was cleaned in the 2 workshops and checked afterwards: 0 keys left.
-- **Affiliate module removed:** the code, the route, the production docs (backed up), the journal and the notes.
-- **Hub e2e:**
-  - specs WEF-01..05, WEX-01..08, WAX-01..02 and WZA-01, plus a dependency-free `.xlsx` reader;
-  - 62 passed;
-  - rebased onto 10 new remote commits and pushed.
-- **Failures:**
-  - The local functions emulator fails ("functions.config() … v7"). The dashboard specs don't need it.
-  - Stopping the emulator from a task left the CF `main` as `index.emulator.js` twice; both times it was restored
-    with `git checkout`.
+## Last session changes
+- **Ours (2026-12-02 → 08):**
+  - dashboard access: the reading actions are open to everyone; ticks for Communication / Q&A / Diagnose / Enroll /
+    Move to next step / Extend; Clear comes only from the Clear list; Partial removed;
+  - the HTML page section (it also stopped the Enrollment save deleting `htmlpage`/`pagelink`);
+  - the EiFlix KPI dashboard: Website | Android | iPhone | TV, opens on Last 7 days, DM Sans figures;
+  - e2e specs for the handoff, written but not run (the operator runs CI). Journals `2026-12-03-…`, `2026-12-07-…`,
+    `2026-12-08-handoff-e2e-specs`.
+- **Theirs (2026-12-04)** — journal `2026-12-04-se-map-videos-and-event-map`:
+  - e2e for the new batch (65 hooks); the new confirm dialog would have broken the merged SEM-06/07/12, fixed in the
+    same hub commit;
+  - feature branch merged with `origin/development`: build exit 0, unit 70/70, e2e 19/19 twice locally, gate MATCHED;
+  - "Remove" re-filling from the mapping on the next Apply: accepted as is (operator).
 
 ## Pending
-0. **Operator: finish the `development` merge** (PROGRESS.md conflict resolved), **then push `nanda-development`.**
-   The hub (`32df557`) is already pushed, as the order requires.
-0c. **Move next:** 16 production person-workshop entries hold the old Participant progress tick and lose the Move
-   next button after the rework. The operator chose to leave it (2026-12-02): admins re-tick "Move to next step"
-   where needed.
-1. **Console fix (hub `console/functions` `approveRollout`):** reuse an already-open PR instead of failing with
-   "already exists". Needs a console functions deploy.
-2. **Hosting storage headroom:** preview channels keep 10 releases × about 78 MB each across about 9 branches. Lower
-   the per-channel retention in the branch-channels workflow if the 429 returns.
-3. **Verify in production** (from 2026-11-20):
-   - the `/workshoplive` route-config entry;
-   - `static meta data/Workshop Admin.clearworkshop`;
-   - the rules for `newusertags` / `new_user_data` / `tags`, and now `workshopsettings` `q&a`.
-4. **Open decisions:**
-   - the Manage tag for clear-list members without participant progress;
-   - whether delivery honours Delivery on hold;
-   - the 390px header overflow.
-5. **Carried over (see `specs/journals/2026-11-04-storage-signed-urls.md`):**
-   - ⚠️ never deploy functions while `functions/package.json` has `"main": "index.emulator.js"` (check after every
-     emulator stop);
-   - ⚠️ `starlabs-test` Storage is publicly listable;
-   - `getMediaUrls` waits on the `serviceAccountTokenCreator` grant;
-   - the slider 1-based migration;
-   - the ATC suite has not been run locally.
-6. **Scope-enhancement ATC map (the other developer's items):**
-   - push the hub branch `test/scope-enhancement-atc-map` and open its PR;
-   - deploy;
-   - on production, paste one transcript to prove the Firestore rules allow the write.
+0. **Ours, push order:**
+   - finish this merge and push `nanda-development`. The hub specs are already pushed (`6f49dde`);
+   - WS-78/79 and WMC-01 have no new hooks, so they fail on other branches until this app change reaches
+     `development`.
+1. **Ours, security (decide):** the editor's WATI picker reads the production WATI key into the browser. Move the
+   template list behind a cloud function.
+2. **Ours, before production:** the route-config entry + `authGuard` for `/eiflixkpidashboard` (and
+   `/eiflixoperationsdashboard`).
+3. **Theirs:** merge the hub PR into `main`, then re-run the app branch check:
+   `gh workflow run branch-channels.yml -R School-of-Excellence/starlabs-angular --ref feature/scope-enhancement-atc-map -f ref=feature/scope-enhancement-atc-map`
+4. **Theirs:** Console (cicdconsole.web.app): deploy preview → tester OK → Create PR → dev → merge → release to
+   production.
+5. **Theirs, on production the first time:**
+   - open **Map SE events**, check the pre-ticks, Save → Apply;
+   - expect about 283/399 matched, 4 two-link rows (2 same-file duplicates collapse to 1), and 2 blank-link rows
+     flagged;
+   - mapping dates are mostly empty (923/960 videos undated).
+6. **Carried over:**
+   - the console `approveRollout` should reuse an open PR;
+   - Hosting storage headroom;
+   - the verify-in-production list from 2026-11-20;
+   - ⚠️ never deploy functions while `functions/package.json` main is `index.emulator.js`;
+   - `starlabs-test` Storage is publicly listable;
+   - `graphify` is missing on this machine, so the graph is not rebuilt.
