@@ -59,3 +59,5 @@
    - ⚠️ never deploy functions while `functions/package.json` main is `index.emulator.js`;
    - `starlabs-test` Storage is publicly listable;
    - `graphify` is missing on this machine, so the graph is not rebuilt.
+7. **Ours, EiFlix Daily Question screen (2026-12-08, UNCOMMITTED):** `/eiflixdailyquestion` (`src/app/New-Workshop/eiflix-daily-question/`, mockup B) is finished and review-fixed: unit 73/73, dev build green; journal `specs/journals/2026-12-08-eiflix-daily-question-config.md`.
+   Hub e2e `workshops/eiflix-daily-question.spec.ts` EDQ-01..10 green on the emulator 2026-12-09 + visual check done (hub changes uncommitted). Operator by hand: the PROPOSED Firestore rules and the `dashboard` doc (both in the journal). Keep "Show in app" OFF until the apps are released and the homeconfig entry exists.
