@@ -95,3 +95,53 @@ describe('EiFlix KPI reads — installs', () => {
     expect(rows.slice(2).map(toInstallDay)).toEqual([null, null]);
   });
 });
+
+// ─────────────────────────── older days for a custom range (2026-12-09) ───────────────────────────
+import { Chunk, OPEN_END, coverageState, missingSpans } from './eiflix-kpi.data';
+
+describe('EiFlix KPI reads — older days, read once', () => {
+  const d = (day: string) => new Date(`${day}T00:00:00Z`);
+  const BASE: Chunk = { from: d('2026-11-10'), to: OPEN_END, state: 'ready' };
+  const span = (a: string, b: string) => ({ from: d(a), to: d(b) });
+
+  it('an installs read for older days is bounded on both sides; the open-time read is unchanged', () => {
+    const q = installsQuery('2026-09-01', '2026-10-30').structuredQuery;
+    expect(q.where.compositeFilter.filters).toEqual([
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: '2026-09-01' } } },
+      { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN', value: { stringValue: '2026-10-30' } } },
+    ]);
+    expect(installsQuery('2026-10-28').structuredQuery.where.fieldFilter.op).toBe('GREATER_THAN_OR_EQUAL');
+  });
+
+  it('reads only what is missing, and nothing when it is in memory or already being read', () => {
+    expect(missingSpans(span('2026-11-20', '2026-12-01'), [BASE])).toEqual([]);
+    expect(missingSpans({ from: BASE.from, to: OPEN_END }, [BASE])).toEqual([]);
+    expect(missingSpans(span('2026-10-01', '2026-12-01'), [BASE])).toEqual([span('2026-10-01', '2026-11-10')]);
+    const chunks: Chunk[] = [BASE, { ...span('2026-10-01', '2026-11-10'), state: 'loading' }];
+    expect(missingSpans(span('2026-10-15', '2026-12-01'), chunks)).toEqual([]);                                  // being read
+    expect(missingSpans(span('2026-09-09', '2026-12-01'), chunks)).toEqual([span('2026-09-09', '2026-10-01')]);   // only the gap
+  });
+
+  it('an old, short range reads only its own days, not the days between it and memory (review fix)', () => {
+    expect(missingSpans(span('2026-09-09', '2026-09-22'), [BASE])).toEqual([span('2026-09-09', '2026-09-22')]);
+    // later, a range across both: only the hole between the two is read
+    const chunks: Chunk[] = [BASE, { ...span('2026-09-09', '2026-09-22'), state: 'ready' }];
+    expect(missingSpans(span('2026-09-01', '2026-12-01'), chunks)).toEqual([span('2026-09-01', '2026-09-09'), span('2026-09-22', '2026-11-10')]);
+    // a failed chunk is not read again by itself (Try again does that)
+    chunks[1].state = 'failed';
+    expect(missingSpans(span('2026-09-09', '2026-09-22'), chunks)).toEqual([]);
+  });
+
+  it('a card waiting for older days is loading, or failed when that read failed; days in memory are ready', () => {
+    const a: Chunk = { ...span('2026-10-01', '2026-11-10'), state: 'loading' };
+    expect(coverageState(span('2026-11-15', '2026-12-01'), [BASE, a])).toBe('ready');
+    expect(coverageState(span('2026-10-05', '2026-12-01'), [BASE, a])).toBe('loading');
+    a.state = 'failed';
+    expect(coverageState(span('2026-10-05', '2026-12-01'), [BASE, a])).toBe('failed');
+    expect(coverageState(span('2026-11-15', '2026-12-01'), [BASE, a])).toBe('ready');   // a preset never waits for an older read
+    a.state = 'ready';
+    expect(coverageState(span('2026-10-05', '2026-12-01'), [BASE, a])).toBe('ready');
+    // a gap nobody reads yet (the request goes out first) counts as loading
+    expect(coverageState(span('2026-09-01', '2026-10-05'), [BASE, a])).toBe('loading');
+  });
+});

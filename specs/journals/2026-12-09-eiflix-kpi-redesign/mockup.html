@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EiFlix KPIs — redesign mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
+<style>
+  /* Redesign mockup (2026-12-09) — static HTML + CSS, no scripts. Sample numbers for layout only.
+     Idea: each card says ONE thing (the number + one line of context); every Website / Android / iPhone / TV split
+     moves into one "By platform" table where the columns line up. Top cities is removed (later). */
+  :root {
+    --primary:#1a3c5e; --primary-tint:#eef3f9; --primary-line:#b8c7d9;
+    --accent:#c8a96e; --accent-ink:#7d5f26; --accent-tint:#fbf7ee; --accent-line:#e6d6b2;
+    --bg:#f4f6f9; --surface:#fff; --head:#fafbfc;
+    --border:#dde3ec; --border-light:#edf0f5;
+    --t1:#1a2535; --t2:#56647b; --t3:#7a8699;
+    --c-web:#1a3c5e; --c-android:#2e7d52; --c-ios:#c8a96e; --c-tv:#5b3fa8;
+    --warn:#a8630f; --warn-bg:#fff7ea;
+    --shadow:0 1px 2px rgba(26,37,53,.04),0 12px 32px -24px rgba(26,37,53,.28);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--t1); font:400 14px/1.5 'DM Sans',system-ui,sans-serif; font-variant-numeric:lining-nums tabular-nums; }
+  .k-page { max-width:1200px; margin:0 auto; padding:32px 28px 64px; }
+  .k-mocknote { background:var(--warn-bg); color:var(--warn); border:1px solid #f0d7ab; border-radius:8px; padding:8px 12px; font-size:12.5px; margin-bottom:22px; }
+
+  /* ── header ── */
+  .k-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; flex-wrap:wrap; margin-bottom:28px; }
+  .k-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); }
+  .k-title { margin:6px 0 4px; font:600 30px/1.15 'Playfair Display',Georgia,serif; color:var(--primary); }
+  .k-range { font-size:13.5px; color:var(--t2); }
+  .k-range b { color:var(--t1); font-weight:600; }
+  .k-controls { display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+  .k-seg { display:inline-flex; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:3px; box-shadow:var(--shadow); }
+  .k-seg span { padding:8px 14px; border-radius:7px; font-weight:600; font-size:13px; color:var(--t2); white-space:nowrap; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+  .k-seg span.on { background:var(--primary); color:#fff; }
+  .k-seg .cal { width:14px; height:14px; }
+  .k-meta { font-size:12px; color:var(--t3); display:flex; gap:12px; align-items:center; }
+  .k-link { color:var(--primary); font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+
+  /* ── KPI tiles ── */
+  .k-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:18px; margin-bottom:28px; }
+  @media (max-width:980px) { .k-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+  @media (max-width:620px) { .k-grid { grid-template-columns:minmax(0,1fr); } }
+  .k-tile { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px 22px 18px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:6px; min-height:168px; }
+  .k-label { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; color:var(--t2); }
+  .k-i { width:18px; height:18px; border-radius:50%; border:1px solid var(--border); color:var(--t3); font-size:11px; display:inline-grid; place-items:center; }
+  .k-num { display:flex; align-items:baseline; gap:6px; margin-top:6px; font:600 38px/1.05 'DM Sans',sans-serif; letter-spacing:-.02em; color:var(--t1); }
+  .k-num small { font-size:.45em; font-weight:600; letter-spacing:0; color:var(--t2); }
+  .k-ctx { font-size:13px; color:var(--t3); }
+  .k-ctx b { color:var(--t2); font-weight:600; }
+  .k-bar { display:flex; height:6px; border-radius:3px; overflow:hidden; background:var(--border-light); margin-top:auto; }
+  .k-bar i { display:block; height:100%; }
+  .k-spacer { margin-top:auto; }
+
+  /* ── by platform ── */
+  .k-sheet { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow); overflow:hidden; margin-bottom:28px; }
+  .k-sheet-head { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding:18px 22px; border-bottom:1px solid var(--border-light); }
+  .k-h2 { margin:0; font:600 19px/1.2 'Playfair Display',Georgia,serif; color:var(--primary); }
+  .k-sub { font-size:12.5px; color:var(--t3); margin-top:3px; }
+  .k-legend { display:flex; gap:14px; font-size:12px; color:var(--t2); flex-wrap:wrap; }
+  .k-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+  .web { background:var(--c-web); } .android { background:var(--c-android); } .ios { background:var(--c-ios); } .tv { background:var(--c-tv); }
+  .k-scroll { overflow-x:auto; }
+  table.k-table { width:100%; border-collapse:collapse; min-width:720px; }
+  .k-table th { text-align:right; font-size:11.5px; font-weight:700; color:var(--t3); text-transform:uppercase; letter-spacing:.06em; padding:11px 18px; background:var(--head); border-bottom:1px solid var(--border-light); white-space:nowrap; }
+  .k-table th:first-child { text-align:left; }
+  .k-table th .k-dot { width:7px; height:7px; }
+  .k-table td { padding:13px 18px; border-bottom:1px solid var(--border-light); text-align:right; vertical-align:top; white-space:nowrap; }
+  .k-table td:first-child { text-align:left; font-weight:600; color:var(--t1); white-space:normal; }
+  .k-table tr:last-child td { border-bottom:0; }
+  .k-table .total { font-weight:700; background:#fbfcfd; }
+  .k-table .v { font-size:15px; font-weight:600; color:var(--t1); display:block; }
+  .k-table .s { font-size:11.5px; color:var(--t3); display:block; margin-top:1px; }
+  .k-table .na { color:#c4cdd9; }
+  .k-foot { padding:12px 22px; border-top:1px solid var(--border-light); background:var(--head); font-size:12px; color:var(--t3); display:flex; gap:18px; flex-wrap:wrap; }
+  .k-foot .w { color:var(--warn); }
+
+  /* ── top videos ── */
+  .k-seg.sm span { padding:6px 12px; font-size:12.5px; }
+  table.k-vids { width:100%; border-collapse:collapse; min-width:720px; }
+  .k-vids th { text-align:left; font-size:11.5px; font-weight:700; color:var(--t3); text-transform:uppercase; letter-spacing:.06em; padding:11px 18px; background:var(--head); border-bottom:1px solid var(--border-light); white-space:nowrap; }
+  .k-vids th.r, .k-vids td.r { text-align:right; }
+  .k-vids td { padding:12px 18px; border-bottom:1px solid var(--border-light); vertical-align:middle; }
+  .k-vids tr:last-child td { border-bottom:0; }
+  .k-rank { width:26px; height:26px; border-radius:50%; display:inline-grid; place-items:center; font-weight:700; font-size:12.5px; background:var(--primary-tint); color:var(--primary); }
+  .k-rank.top { background:var(--accent-tint); color:var(--accent-ink); border:1px solid var(--accent-line); }
+  .k-vname { font-weight:600; }
+  .k-watch { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+  .k-watch .k-bar { width:120px; margin-top:0; }
+  .k-meter { display:inline-flex; align-items:center; gap:8px; justify-content:flex-end; }
+  .k-meter i { display:block; width:56px; height:6px; border-radius:3px; background:var(--border-light); position:relative; overflow:hidden; }
+  .k-meter i b { position:absolute; inset:0 auto 0 0; background:#2e7d52; }
+
+  /* ── notes ── */
+  details.k-notes { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 22px; box-shadow:var(--shadow); }
+  details.k-notes summary { cursor:pointer; font-weight:600; color:var(--t1); }
+  details.k-notes ul { margin:10px 0 2px; padding-left:18px; color:var(--t2); font-size:12.5px; display:grid; gap:4px; }
+
+  /* ── custom range popover (shown open, for sign-off) ── */
+  .k-mock-label { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--t3); margin:40px 0 12px; }
+  .k-pop-demo { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+  .k-pop { width:340px; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 24px 48px -20px rgba(26,37,53,.34),0 2px 6px rgba(26,37,53,.06); padding:18px; }
+  .k-pop h3 { margin:0 0 4px; font-size:14px; font-weight:700; }
+  .k-pop .hint { font-size:12px; color:var(--t3); margin-bottom:14px; }
+  .k-quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+  .k-quick span { font-size:12px; font-weight:600; color:var(--primary); border:1px solid var(--primary-line); border-radius:999px; padding:4px 10px; }
+  .k-quick span.on { background:var(--primary-tint); }
+  .k-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
+  .k-field label { display:block; font-size:11.5px; font-weight:600; color:var(--t3); margin-bottom:4px; }
+  .k-field div { border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-weight:600; font-size:13.5px; display:flex; justify-content:space-between; }
+  .k-field div.err { border-color:#e0a8a0; background:#fdf3f1; }
+  .k-err { font-size:12px; color:#b4442e; margin-bottom:10px; }
+  .k-pop-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:6px; }
+  .k-btn { font:600 13px 'DM Sans',sans-serif; border-radius:8px; padding:8px 14px; border:1px solid var(--border); background:var(--surface); color:var(--t2); }
+  .k-btn.pri { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .k-btn.dis { opacity:.45; }
+  .k-chip-demo { display:flex; flex-direction:column; gap:10px; }
+  .k-chip-demo p { margin:0; font-size:12.5px; color:var(--t2); max-width:420px; }
+</style>
+</head>
+<body>
+<div class="k-page">
+
+  <div class="k-mocknote">Redesign mockup for sign-off. Sample numbers (Last 7 days) for layout only. Top cities is removed for now.</div>
+
+  <!-- ═════ header: what period you are looking at, in words, and the period control ═════ -->
+  <div class="k-head">
+    <div>
+      <div class="k-eyebrow">EiFlix · Marketing</div>
+      <h1 class="k-title">EiFlix KPIs</h1>
+      <div class="k-range"><b>3 Dec – 9 Dec 2026</b> · India time · website and apps</div>
+    </div>
+    <div class="k-controls">
+      <div class="k-seg">
+        <span>Today</span><span class="on">Last 7 days</span><span>Last 30 days</span>
+        <span><svg class="cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Custom</span>
+      </div>
+      <div class="k-meta">Updated 10:42 <span class="k-link">Refresh</span></div>
+    </div>
+  </div>
+
+  <!-- ═════ six tiles: one number + one line each ═════ -->
+  <div class="k-grid">
+    <div class="k-tile">
+      <div class="k-label">Sign-ups <span class="k-i">i</span></div>
+      <div class="k-num">84</div>
+      <div class="k-ctx">new accounts</div>
+      <div class="k-bar"><i class="web" style="width:92.9%"></i><i class="android" style="width:7.1%"></i></div>
+    </div>
+    <div class="k-tile">
+      <div class="k-label">Installs <span class="k-i">i</span></div>
+      <div class="k-num">96</div>
+      <div class="k-ctx">Play Store + App Store · to <b>7 Dec</b>, the latest day both reported</div>
+      <div class="k-bar"><i class="android" style="width:84.4%"></i><i class="ios" style="width:15.6%"></i></div>
+    </div>
+    <div class="k-tile">
+      <div class="k-label">First video within 24 h <span class="k-i">i</span></div>
+      <div class="k-num">11.9<small>%</small></div>
+      <div class="k-ctx"><b>10 of 84</b> sign-ups watched within a day</div>
+      <div class="k-spacer"></div>
+    </div>
+    <div class="k-tile">
+      <div class="k-label">Avg watch time per user <span class="k-i">i</span></div>
+      <div class="k-num">58<small>min</small></div>
+      <div class="k-ctx">across <b>612 active users</b> (watched at least one video)</div>
+      <div class="k-spacer"></div>
+    </div>
+    <div class="k-tile">
+      <div class="k-label">Video completion <span class="k-i">i</span></div>
+      <div class="k-num">38<small>%</small></div>
+      <div class="k-ctx">of <b>2,140 plays</b> reached 90% · median 61%</div>
+      <div class="k-spacer"></div>
+    </div>
+    <div class="k-tile">
+      <div class="k-label">Day-7 retention <span class="k-i">i</span></div>
+      <div class="k-num">13<small>%</small></div>
+      <div class="k-ctx"><b>11 of 86</b> who joined 26 Nov – 2 Dec came back on days 7–13</div>
+      <div class="k-spacer"></div>
+    </div>
+  </div>
+
+  <!-- ═════ by platform: every split in one place, columns line up ═════ -->
+  <div class="k-sheet">
+    <div class="k-sheet-head">
+      <div>
+        <h2 class="k-h2">By platform</h2>
+        <div class="k-sub">The same numbers, split by where it happened</div>
+      </div>
+      <div class="k-legend"><span><i class="k-dot web"></i>Website</span><span><i class="k-dot android"></i>Android</span><span><i class="k-dot ios"></i>iPhone</span><span><i class="k-dot tv"></i>TV</span></div>
+    </div>
+    <div class="k-scroll">
+      <table class="k-table">
+        <thead><tr>
+          <th>Measure</th><th>Total</th>
+          <th><i class="k-dot web"></i>Website</th><th><i class="k-dot android"></i>Android</th><th><i class="k-dot ios"></i>iPhone</th><th><i class="k-dot tv"></i>TV</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>Sign-ups</td><td class="total"><span class="v">84</span></td><td><span class="v">78</span></td><td><span class="v">6</span></td><td><span class="v">0</span></td><td><span class="v na">—</span></td></tr>
+          <tr><td>Installs</td><td class="total"><span class="v">96</span><span class="s">+ 2 on TV</span></td><td><span class="v na">—</span><span class="s">no installs</span></td><td><span class="v">81</span></td><td><span class="v">15</span></td><td><span class="v">2</span></td></tr>
+          <tr><td>First video within 24 h</td><td class="total"><span class="v">11.9%</span><span class="s">10 of 84</span></td><td><span class="v">10.3%</span><span class="s">8 of 78</span></td><td><span class="v">33.3%</span><span class="s">2 of 6</span></td><td><span class="v na">—</span></td><td><span class="v na">—</span></td></tr>
+          <tr><td>Avg watch time per user</td><td class="total"><span class="v">58 min</span><span class="s">612 users</span></td><td><span class="v">52 min</span><span class="s">498 users</span></td><td><span class="v">81 min</span><span class="s">74 users</span></td><td><span class="v">69 min</span><span class="s">31 users</span></td><td><span class="v">44 min</span><span class="s">6 users</span></td></tr>
+          <tr><td>Video completion</td><td class="total"><span class="v">38%</span><span class="s">2,140 plays</span></td><td><span class="v">35%</span><span class="s">1,612 plays</span></td><td><span class="v">47%</span><span class="s">318 plays</span></td><td><span class="v">44%</span><span class="s">171 plays</span></td><td><span class="v">29%</span><span class="s">39 plays</span></td></tr>
+          <tr><td>Day-7 retention</td><td class="total"><span class="v">13%</span><span class="s">11 of 86</span></td><td><span class="v">12%</span><span class="s">10 of 81</span></td><td><span class="v">20%</span><span class="s">1 of 5</span></td><td><span class="v na">—</span></td><td><span class="v na">—</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="k-foot">
+      <span>Sign-up rows split by where the account was made; watch rows by where the video was played.</span>
+      <span class="w">3 app watchers: phone not known (no app sign-in on record)</span>
+    </div>
+  </div>
+
+  <!-- ═════ top videos ═════ -->
+  <div class="k-sheet">
+    <div class="k-sheet-head">
+      <div>
+        <h2 class="k-h2">Top videos</h2>
+        <div class="k-sub">3 Dec – 9 Dec · top 10</div>
+      </div>
+      <div class="k-seg sm"><span class="on">By watch time</span><span>By completion</span></div>
+    </div>
+    <div class="k-scroll">
+      <table class="k-vids">
+        <thead><tr><th style="width:56px">#</th><th>Video</th><th class="r">Watch time</th><th class="r">Viewers</th><th class="r">Plays</th><th class="r">Completion</th></tr></thead>
+        <tbody>
+          <tr><td><span class="k-rank top">1</span></td><td><span class="k-vname">The Breakthrough Morning Ritual</span></td>
+            <td class="r"><div class="k-watch"><span>52 h</span><span class="k-bar"><i class="web" style="width:80%"></i><i class="android" style="width:12%"></i><i class="ios" style="width:6%"></i><i class="tv" style="width:2%"></i></span></div></td>
+            <td class="r">118</td><td class="r">264</td><td class="r"><span class="k-meter">48%<i><b style="width:48%"></b></i></span></td></tr>
+          <tr><td><span class="k-rank top">2</span></td><td><span class="k-vname">Rewiring Fear into Fuel</span></td>
+            <td class="r"><div class="k-watch"><span>41 h</span><span class="k-bar"><i class="web" style="width:86%"></i><i class="android" style="width:9%"></i><i class="ios" style="width:5%"></i></span></div></td>
+            <td class="r">96</td><td class="r">203</td><td class="r"><span class="k-meter">41%<i><b style="width:41%"></b></i></span></td></tr>
+          <tr><td><span class="k-rank top">3</span></td><td><span class="k-vname">Legendary Leadership — Session 2</span></td>
+            <td class="r"><div class="k-watch"><span>33 h</span><span class="k-bar"><i class="web" style="width:70%"></i><i class="android" style="width:20%"></i><i class="ios" style="width:10%"></i></span></div></td>
+            <td class="r">61</td><td class="r">128</td><td class="r"><span class="k-meter">63%<i><b style="width:63%"></b></i></span></td></tr>
+          <tr><td><span class="k-rank">4</span></td><td><span class="k-vname">Metabolism Reset: Day One</span></td>
+            <td class="r"><div class="k-watch"><span>24 h</span><span class="k-bar"><i class="web" style="width:94%"></i><i class="android" style="width:6%"></i></span></div></td>
+            <td class="r">52</td><td class="r">88</td><td class="r"><span class="k-meter">35%<i><b style="width:35%"></b></i></span></td></tr>
+          <tr><td colspan="6" style="text-align:center;color:var(--t3);font-size:12.5px;padding:10px">… 6 more rows · hover a bar for the exact Website / Android / iPhone / TV hours</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <details class="k-notes">
+    <summary>How these are counted</summary>
+    <ul>
+      <li><b>Active user</b>: watched at least one video in the period (Library, Home and workshop videos all count).</li>
+      <li><b>Android or iPhone</b> for watching comes from the person's latest EiFlix app sign-in; with none it shows as "phone not known".</li>
+      <li><b>Completion</b>: a play that reached 90% of the video. <b>Retention</b>: people who joined the week before the period, back on days 7–13.</li>
+      <li><b>Installs</b> come from the Play Store and App Store reports, which arrive 1–4 days late.</li>
+    </ul>
+  </details>
+
+  <!-- ═════ the custom range (open), for sign-off ═════ -->
+  <div class="k-mock-label">Custom range — opened from "Custom"</div>
+  <div class="k-pop-demo">
+    <div class="k-pop">
+      <h3>Custom range</h3>
+      <div class="hint">Any range in the last 3 months · earliest 9 Sep 2026</div>
+      <div class="k-quick"><span>Last 14 days</span><span>This month</span><span class="on">Last month</span><span>Last 3 months</span></div>
+      <div class="k-fields">
+        <div class="k-field"><label>From</label><div>1 Nov 2026 <span>📅</span></div></div>
+        <div class="k-field"><label>To</label><div>30 Nov 2026 <span>📅</span></div></div>
+      </div>
+      <div class="k-pop-actions"><span class="k-btn">Cancel</span><span class="k-btn pri">Apply</span></div>
+    </div>
+    <div class="k-pop">
+      <h3>Custom range</h3>
+      <div class="hint">Any range in the last 3 months · earliest 9 Sep 2026</div>
+      <div class="k-fields">
+        <div class="k-field"><label>From</label><div class="err">2 Aug 2026 <span>📅</span></div></div>
+        <div class="k-field"><label>To</label><div>30 Nov 2026 <span>📅</span></div></div>
+      </div>
+      <div class="k-err">Pick a start on or after 9 Sep 2026 — up to 3 months back.</div>
+      <div class="k-pop-actions"><span class="k-btn">Cancel</span><span class="k-btn pri dis">Apply</span></div>
+    </div>
+    <div class="k-chip-demo">
+      <div class="k-seg"><span>Today</span><span>Last 7 days</span><span>Last 30 days</span><span class="on"><svg class="cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>1 Nov – 30 Nov</span></div>
+      <p>Once applied, the Custom button shows the range and the page title line reads the same dates. Days in the calendar
+        before 9 Sep and after today can't be picked. A range older than 30 days loads a little more data the first time —
+        only the cards waiting for it show "Loading"; the rest stay as they are.</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
