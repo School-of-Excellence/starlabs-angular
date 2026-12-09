@@ -227,3 +227,136 @@ describe('EiFlix KPI engine — installs (store reports)', () => {
     expect(formatDayRange('2026-12-29', '2027-01-04')).toBe('29 Dec 2026 – 4 Jan 2027');
   });
 });
+
+// ─────────────────────────── custom range (2026-12-09, Round 8) ───────────────────────────
+import {
+  addDays, daysBetween, formatDayLong, formatRangeTitle, installsDaily, installsWindow, istDayStart, periodDays, readNeeds,
+  readSpans,
+} from './eiflix-kpi.engine';
+
+describe('EiFlix KPI engine — custom ranges', () => {
+  // 9 Dec 2026, 10:00 IST = 04:30 UTC.
+  const N = new Date(Date.UTC(2026, 11, 9, 4, 30));
+  const istAt = (m: number, d: number, hh: number, mm = 0, ss = 0, ms = 0) => new Date(Date.UTC(2026, m - 1, d, hh, mm, ss, ms) - 330 * 60_000);
+  const NOV = { from: '2026-11-01', to: '2026-11-30' };
+
+  it('a past range covers its India days exactly; one ending today runs to the read moment', () => {
+    const r = periodRange(NOV, N);
+    expect(r.start.toISOString()).toBe('2026-10-31T18:30:00.000Z');   // 1 Nov 00:00 IST
+    expect(r.end.toISOString()).toBe('2026-11-30T18:29:59.999Z');     // 30 Nov 23:59:59.999 IST
+    expect(periodRange({ from: '2026-11-26', to: '2026-12-09' }, N).end).toBe(N);
+    expect(istDayStart('2026-12-09').toISOString()).toBe('2026-12-08T18:30:00.000Z');
+    expect(periodDays('7d', N)).toEqual({ from: '2026-12-03', to: '2026-12-09' });
+    expect(periodDays('today', N)).toEqual({ from: '2026-12-09', to: '2026-12-09' });
+    expect(periodDays(NOV, N)).toEqual(NOV);
+    expect(daysBetween('2026-11-01', '2026-11-30')).toBe(29);
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  it('India day boundaries decide what is in the range', () => {
+    const rows: SignupRow[] = [
+      { id: 'a', created: istAt(11, 1, 0, 0), surface: 'web' },               // first instant: in
+      { id: 'b', created: istAt(10, 31, 23, 59, 59, 999), surface: 'web' },   // the instant before: out
+      { id: 'c', created: istAt(11, 30, 23, 59, 59, 999), surface: 'ios' },   // last instant: in
+      { id: 'd', created: istAt(12, 1, 0, 0), surface: 'ios' },               // next day: out
+    ];
+    const k = signupsKpi(rows, periodRange(NOV, N));
+    expect(k.total).toBe(2);
+    expect(k.by.web).toBe(1);
+    expect(k.by.ios).toBe(1);
+  });
+
+  it('a custom range equal to a preset gives the same numbers (presets are unchanged)', () => {
+    const custom = { from: '2026-12-03', to: '2026-12-09' };
+    expect(periodRange(custom, N)).toEqual(periodRange('7d', N));
+    expect(periodRange({ from: '2026-12-09', to: '2026-12-09' }, N)).toEqual(periodRange('today', N));
+    expect(periodRange({ from: '2026-11-10', to: '2026-12-09' }, N)).toEqual(periodRange('30d', N));
+  });
+
+  it('reads: the presets need only the open-time window; an older range needs its first day (sign-ups 7 days more)', () => {
+    const base = readWindow(N);
+    for (const p of ['today', '7d', '30d'] as const) {
+      expect(readNeeds(p, N)).withContext(p).toEqual({ signups: base.signupFrom, watches: base.watchFrom, logins: base.watchFrom });
+    }
+    expect(readNeeds({ from: '2026-11-26', to: '2026-12-09' }, N).watches).toEqual(base.watchFrom);   // inside 30 days
+    const old = readNeeds({ from: '2026-09-09', to: '2026-10-15' }, N);
+    expect(old.watches.toISOString()).toBe('2026-09-08T18:30:00.000Z');
+    expect(old.logins).toEqual(old.watches);
+    expect(old.signups.toISOString()).toBe('2026-09-01T18:30:00.000Z');   // the retention cohort: 7 days before
+  });
+
+  it('reads: an old range needs only its own span (review fix): sign-ups to its end, watches 7 days past it, logins to now', () => {
+    const OPEN = new Date(8.64e15);
+    const s = readSpans({ from: '2026-09-09', to: '2026-09-15' }, N, OPEN);
+    expect(s.signups.from.toISOString()).toBe('2026-09-01T18:30:00.000Z');   // 2 Sep: the cohort's first day
+    expect(s.signups.to.toISOString()).toBe('2026-09-15T18:30:00.000Z');     // up to the end of 15 Sep
+    expect(s.watches.from.toISOString()).toBe('2026-09-08T18:30:00.000Z');   // 9 Sep
+    expect(s.watches.to.toISOString()).toBe('2026-09-22T18:30:00.000Z');     // + 7 days: the cohort's last comeback day
+    expect(s.logins).toEqual({ from: s.watches.from, to: OPEN });
+    // a range ending today reaches up to the read moment
+    expect(readSpans('7d', N, OPEN).signups.to.getTime()).toBe(N.getTime() + 1);
+  });
+
+  it('Day-7 retention for a custom range: the cohort is the range shifted back a week', () => {
+    const signups: SignupRow[] = [
+      { id: 'out-early', created: istAt(10, 24, 23), surface: 'web' },   // 24 Oct: before the cohort
+      { id: 'first', created: istAt(10, 25, 0, 30), surface: 'web' },    // 25 Oct: first cohort day; back on day 9
+      { id: 'last', created: istAt(11, 23, 22), surface: 'android' },    // 23 Nov: last cohort day; watched on day 2 only
+      { id: 'out-late', created: istAt(11, 24, 1), surface: 'web' },     // 24 Nov: after the cohort
+    ];
+    const watches: WatchRow[] = [
+      watch({ profileid: 'first', at: istAt(11, 3, 12) }),
+      watch({ profileid: 'last', at: istAt(11, 25, 12) }),
+      watch({ profileid: 'out-late', at: istAt(12, 2, 12) }),
+    ];
+    const k = retentionKpi(signups, watches, periodRange(NOV, N));
+    expect(istDay(k.cohort.start)).toBe('2026-10-25');
+    expect(istDay(k.cohort.end)).toBe('2026-11-23');
+    expect(k.den).toBe(2);
+    expect(k.num).toBe(1);
+    expect(k.by.web).toEqual({ num: 1, den: 1, pct: 100 });
+    expect(k.by.android).toEqual({ num: 0, den: 1, pct: 0 });
+  });
+
+  it('formats the header line and the earliest day', () => {
+    expect(formatRangeTitle('2026-12-03', '2026-12-09')).toBe('3 Dec – 9 Dec 2026');
+    expect(formatRangeTitle('2026-12-09', '2026-12-09')).toBe('9 Dec 2026');
+    expect(formatRangeTitle('2026-12-29', '2027-01-04')).toBe('29 Dec 2026 – 4 Jan 2027');
+    expect(formatDayLong('2026-09-09')).toBe('9 Sep 2026');
+  });
+});
+
+describe('EiFlix KPI engine — installs for a custom range', () => {
+  // NOW = 7 Dec 2026 10:00 IST; both stores reported up to 3 Dec (the DAYS of the installs block above).
+  const day = (date: string, android: number | null, ios: number | null, tv: number | null = 0): InstallDay => ({ date, android, ios, tv });
+  const DAYS: InstallDay[] = [
+    day('2026-11-27', 8, 7), day('2026-11-28', 5, 6, 1), day('2026-11-29', 9, 8), day('2026-11-30', 9, 8),
+    day('2026-12-01', 4, 4, 2), day('2026-12-02', 6, 4), day('2026-12-03', 9, 2),
+    day('2026-12-04', null, 2, null), day('2026-12-05', null, 2, null), day('2026-12-06', null, 4, null),
+  ];
+
+  it('a fully reported past range uses exactly its days', () => {
+    const p = { from: '2026-11-28', to: '2026-12-01' };
+    expect(installsWindow(DAYS, p, NOW)).toEqual({ from: '2026-11-28', through: '2026-12-01' });
+    expect(installsKpi(DAYS, p, NOW)).toEqual({ from: '2026-11-28', through: '2026-12-01', android: 27, ios: 26, total: 53, tv: 3 });
+    expect(installsWindow(DAYS, { from: '2026-12-03', to: '2026-12-03' }, NOW)).toEqual({ from: '2026-12-03', through: '2026-12-03' });
+  });
+
+  it('a range ending after the latest reported day: the same number of days, ending on that day', () => {
+    expect(installsWindow(DAYS, { from: '2026-11-28', to: '2026-12-07' }, NOW)).toEqual({ from: '2026-11-24', through: '2026-12-03' });
+    expect(installsWindow(DAYS, { from: '2026-12-01', to: '2026-12-05' }, NOW)).toEqual({ from: '2026-11-29', through: '2026-12-03' });
+    // the presets are unchanged
+    expect(installsWindow(DAYS, '7d', NOW)).toEqual({ from: '2026-11-27', through: '2026-12-03' });
+    expect(installsWindow(DAYS, 'today', NOW)).toEqual({ from: '2026-12-03', through: '2026-12-03' });
+  });
+
+  it('one bar per day of the window; the bars add up to the card', () => {
+    const w = installsWindow(DAYS, '7d', NOW)!;
+    const daily = installsDaily(DAYS, w);
+    expect(daily.length).toBe(7);
+    expect(daily[0]).toEqual({ date: '2026-11-27', android: 8, ios: 7 });
+    const k = installsKpi(DAYS, '7d', NOW)!;
+    expect(daily.reduce((a, d) => a + d.android + d.ios, 0)).toBe(k.total);
+    expect(installsDaily(DAYS, { from: '2026-11-25', through: '2026-11-27' }).map(d => d.android)).toEqual([0, 0, 8]);   // a missing day is 0
+  });
+});

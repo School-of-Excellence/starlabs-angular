@@ -64,3 +64,21 @@ Three agents wrote them in parallel (workflow); none ran a test or an emulator.
 - The hub working tree also holds the EiFlix Web session's uncommitted edits: `eiflix-kpi-dashboard.spec.ts`
   (EKD-06/07), `support/wshop.ts`, `workshop-dashboard-communication.spec.ts` (WDC-17). They must be committed
   before CI can see them.
+
+## Follow-up (2026-12-08 → 09): merge, pushes
+- **Merging `development` into `nanda-development`** (26 commits) stopped on a `PROGRESS.md` conflict.
+  - Auto-merge had taken `development`'s rewritten Current state / Pending (the other developer's ATC map) over ours.
+  - The resolved file keeps both teams' state, last changes and pending items.
+  - Merged code: dev build OK; readiness MATCHED, 9,864 selectors. The 65 `atc/scope-enhancement-map` hooks were
+    present after the pull.
+- **The operator pushed it.** `27adf01e` "release ci questions" is in `development` via PR #468.
+- **Hub pushes:**
+  - `6f49dde`: EKD-01..05 + "opens on Last 7 days"; WCP-01..06, WS-78..79, WMC-01..02; and the EiFlix Web session's
+    EKD-06..07 (Installs) and WDC-17 (zoom "Completed" chip), reviewed first (`--list` OK, no keys).
+  - `cd5af59` (2026-12-09): the operator's `eiflix-daily-question.spec.ts` EDQ-01..10, its `support/wshop.ts`
+    helpers and the `/eiflixdailyquestion` route grant.
+    - Checked before the push: no secrets, no production targets; EDQ ids unique; `--list` 10 tests; the app screen is
+      in `a3042d03`; readiness MATCHED, 9,929 selectors.
+  - None of these were run by me; the operator runs CI.
+- **Still true:** WS-78/79 and WMC-01 have no new hooks, so they fail on branches without this app change. It is now
+  in `development`, so new branches from it have it.

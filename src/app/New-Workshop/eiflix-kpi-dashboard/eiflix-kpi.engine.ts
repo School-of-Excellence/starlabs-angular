@@ -15,8 +15,12 @@ export type Bucket = Surface | 'unknown';
 export const SURFACES: readonly Surface[] = ['web', 'android', 'ios', 'tv'];
 export const SURFACE_LABEL: Record<Surface, string> = { web: 'Website', android: 'Android', ios: 'iPhone', tv: 'TV' };
 
-export type Period = 'today' | '7d' | '30d';
-export const PERIOD_LABEL: Record<Period, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+export type PresetPeriod = 'today' | '7d' | '30d';
+/** A custom range (2026-12-09): India calendar days, yyyy-MM-dd, both inclusive. */
+export interface CustomPeriod { from: string; to: string; }
+export type Period = PresetPeriod | CustomPeriod;
+export const PERIOD_LABEL: Record<PresetPeriod, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+export const isCustom = (p: Period): p is CustomPeriod => typeof p === 'object' && p !== null;
 
 export interface SignupRow { id: string; created: Date; surface: Surface | null; }
 /** One play session (content analytics doc). `kind` is where it was played; the phone is resolved later. */
@@ -43,16 +47,73 @@ export function istMidnight(now: Date, daysBack = 0): Date {
   return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() - daysBack) - IST_OFFSET);
 }
 
-/** Today = since midnight IST; Last 7 / 30 days = those calendar days, today included. Ends now. */
+const presetBack = (p: PresetPeriod): number => (p === 'today' ? 0 : p === '7d' ? 6 : 29);
+
+/**
+ * Today = since midnight IST; Last 7 / 30 days = those calendar days, today included. Ends now.
+ * A custom range starts at midnight IST of its first day; it ends now when its last day is today (like the presets),
+ * else at the last millisecond of its last day.
+ */
 export function periodRange(period: Period, now: Date): Range {
-  const back = period === 'today' ? 0 : period === '7d' ? 6 : 29;
-  return { start: istMidnight(now, back), end: now };
+  if (isCustom(period)) {
+    const start = istDayStart(period.from);
+    if (period.to >= istDay(now)) return { start, end: now };
+    return { start, end: new Date(istDayStart(addDays(period.to, 1)).getTime() - 1) };
+  }
+  return { start: istMidnight(now, presetBack(period)), end: now };
 }
 
-/** How far back each collection is read so every period can be computed from memory. */
+/** The India calendar days a period covers, yyyy-MM-dd, both inclusive. */
+export function periodDays(period: Period, now: Date): { from: string; to: string } {
+  if (isCustom(period)) return { from: period.from, to: period.to };
+  return { from: istDay(now, presetBack(period)), to: istDay(now) };
+}
+
+/** Midnight IST at the start of the India calendar day `day` (yyyy-MM-dd). */
+export function istDayStart(day: string): Date {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - IST_OFFSET);
+}
+
+/** Whole days from `a` to `b` (yyyy-MM-dd): 0 for the same day. */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
+}
+
+/** How far back each collection is read on open, so every preset can be computed from memory. */
 export function readWindow(now: Date): { watchFrom: Date; signupFrom: Date } {
   const watchFrom = periodRange('30d', now).start;
   return { watchFrom, signupFrom: new Date(watchFrom.getTime() - 7 * DAY) };   // + the retention cohort's 7 days
+}
+
+/**
+ * How far back each collection must be in memory for `period` (2026-12-09, custom range). The presets need exactly the
+ * open-time window (readWindow), so they never read more. An older custom range needs: watches and app logins from its
+ * first day, sign-ups from 7 days before it (the Day-7 retention cohort). It is also the floor the cards' watch and login
+ * rows are cut at, so a preset's numbers never change because older days happen to be in memory.
+ */
+export function readNeeds(period: Period, now: Date): { signups: Date; watches: Date; logins: Date } {
+  const base = readWindow(now);
+  const start = periodRange(period, now).start;
+  const watches = start.getTime() < base.watchFrom.getTime() ? start : base.watchFrom;
+  const cohort = new Date(start.getTime() - 7 * DAY);
+  return { signups: cohort.getTime() < base.signupFrom.getTime() ? cohort : base.signupFrom, watches, logins: watches };
+}
+
+/**
+ * The span [from, to) of each collection a period's cards use (review fix 2026-12-09), so an old custom range reads only
+ * its own days. From: readNeeds. To — sign-ups: the period's end (the cohort ends 7 days before it); watches: 7 days after
+ * the period's end (Day-7 retention: the cohort's last sign-up can come back until 14 days after it, i.e. 7 days after
+ * the period; first video's 24 h lies inside that); app logins: up to now, because a watcher's phone is their LATEST app
+ * sign-in. `openEnd` stands for "up to now and beyond".
+ */
+export function readSpans(period: Period, now: Date, openEnd: Date): Record<'signups' | 'watches' | 'logins', { from: Date; to: Date }> {
+  const need = readNeeds(period, now);
+  const end = periodRange(period, now).end.getTime() + 1;
+  return {
+    signups: { from: need.signups, to: new Date(end) },
+    watches: { from: need.watches, to: new Date(end + 7 * DAY) },
+    logins: { from: need.logins, to: openEnd },
+  };
 }
 
 // ─────────────────────────── field parsing ───────────────────────────
@@ -334,15 +395,47 @@ export function istDay(now: Date, daysBack = 0): string {
   return new Date(istMidnight(now, daysBack).getTime() + IST_OFFSET).toISOString().slice(0, 10);
 }
 
-const addDays = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+/** `day` (yyyy-MM-dd) moved by `n` calendar days. */
+export function addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+}
 
-/** The period's number of days, ending on the latest day both stores have reported (before today). Null: none yet. */
-export function installsKpi(days: readonly InstallDay[], period: Period, now: Date): InstallsKpi | null {
+/**
+ * The installs window: the period's number of days, ending on the latest day both stores have reported (before today).
+ * A custom range that ends on or before that day is already fully reported, so it is used exactly (2026-12-09).
+ * Null: no day is reported by both stores yet.
+ */
+export function installsWindow(days: readonly InstallDay[], period: Period, now: Date): { from: string; through: string } | null {
   const today = istDay(now);
   const complete = days.filter(d => d.date < today && d.android !== null && d.ios !== null).map(d => d.date).sort();
   if (!complete.length) return null;
-  const through = complete[complete.length - 1];
-  const from = addDays(through, -(period === 'today' ? 0 : period === '7d' ? 6 : 29));
+  const latest = complete[complete.length - 1];
+  const chosen = periodDays(period, now);
+  if (isCustom(period) && chosen.to <= latest) return { from: chosen.from, through: chosen.to };
+  return { from: addDays(latest, -daysBetween(chosen.from, chosen.to)), through: latest };
+}
+
+/** The first eiflixinstalls day `period` needs in memory (null until the stores' latest day is known). */
+export function installsNeed(days: readonly InstallDay[], period: Period, now: Date): string | null {
+  return installsWindow(days, period, now)?.from ?? null;
+}
+
+/** The installs window's days, one entry per calendar day (a missing day or store is 0), oldest first. */
+export function installsDaily(days: readonly InstallDay[], w: { from: string; through: string }): Array<{ date: string; android: number; ios: number }> {
+  const byDate = new Map(days.map(d => [d.date, d] as const));
+  const out: Array<{ date: string; android: number; ios: number }> = [];
+  for (let d = w.from, i = 0; d <= w.through && i < 400; d = addDays(d, 1), i++) {
+    const x = byDate.get(d);
+    out.push({ date: d, android: x?.android ?? 0, ios: x?.ios ?? 0 });
+  }
+  return out;
+}
+
+/** The period's number of days, ending on the latest day both stores have reported (before today). Null: none yet. */
+export function installsKpi(days: readonly InstallDay[], period: Period, now: Date): InstallsKpi | null {
+  const w = installsWindow(days, period, now);
+  if (!w) return null;
+  const { from, through } = w;
   const k: InstallsKpi = { from, through, total: 0, android: 0, ios: 0, tv: 0 };
   for (const d of days) {
     if (d.date < from || d.date > through) continue;
@@ -362,6 +455,18 @@ export function formatDayRange(from: string, through: string): string {
   if (from === through) return fmt(through, false);
   const years = from.slice(0, 4) !== through.slice(0, 4);
   return `${fmt(from, years)} – ${fmt(through, years)}`;
+}
+
+/** "9 Sep 2026". */
+export function formatDayLong(day: string): string {
+  return `${+day.slice(8, 10)} ${MONTHS[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
+}
+
+/** The header's date line: "3 Dec – 9 Dec 2026" · "9 Dec 2026" · "29 Dec 2026 – 4 Jan 2027". */
+export function formatRangeTitle(from: string, to: string): string {
+  if (from === to) return formatDayLong(to);
+  if (from.slice(0, 4) !== to.slice(0, 4)) return formatDayRange(from, to);
+  return `${formatDayRange(from, to)} ${to.slice(0, 4)}`;
 }
 
 // ─────────────────────────── display ───────────────────────────
