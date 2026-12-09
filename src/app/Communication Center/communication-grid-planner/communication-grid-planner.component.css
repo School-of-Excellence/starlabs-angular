@@ -3538,3 +3538,285 @@ tbody tr:hover td {
   background: #4f46e5;
   color: #fff;
 }
+
+/* Append to communication-grid-planner.component.css (replaces the old .comm-dialog / .cf-* rules for this popup).
+   Ported from Communications popup (1).html, scoped to .comm-dialog so it cannot leak into the app. */
+
+.comm-dialog {
+  background: #fff; color: #1b2433;
+  font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  border-radius: 14px; overflow: hidden; box-sizing: border-box;
+  display: flex; flex-direction: column; max-height: 90vh;
+}
+.comm-dialog *, .comm-dialog *::before, .comm-dialog *::after { box-sizing: inherit; }
+
+/* header */
+.comm-dialog .cd-head { background: #1e3a5f; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.comm-dialog .cd-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.comm-dialog .cd-head p { margin: 2px 0 0; font-size: 12px; color: #c8d4e3; }
+.comm-dialog .cd-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.comm-dialog .cd-body { padding: 20px 24px; display: grid; gap: 18px; overflow: auto; }
+
+/* buttons */
+.comm-dialog button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #d9dfe7; background: #fff; border-radius: 8px; padding: 7px 14px; }
+.comm-dialog button:disabled { opacity: .55; cursor: default; }
+.comm-dialog button:focus-visible { outline: 2px solid #2f5bd8; outline-offset: 2px; }
+.comm-dialog .btn-light { background: #fff; color: #1e3a5f; border-color: #fff; font-weight: 600; }
+.comm-dialog .btn-ghost { background: transparent; color: #fff; border-color: #7f95b3; }
+.comm-dialog button.danger { color: #b42318; }
+.comm-dialog button.sm { padding: 5px 12px; font-size: 12px; align-self: center; }
+.comm-dialog button.link { border: 0; background: transparent; color: #2f5bd8; padding: 4px 12px; font-size: 12px; }
+.comm-dialog .x { border: 0; background: transparent; padding: 4px 8px; color: inherit; display: inline-flex; align-items: center; }
+
+/* one block per communication */
+.comm-dialog .mrow { border: 1px solid #d9dfe7; border-radius: 12px; padding: 16px; display: grid; gap: 16px; }
+.comm-dialog .top { display: grid; grid-template-columns: 1.3fr .8fr 1.1fr auto; gap: 12px; align-items: center; }
+.comm-dialog .top .acts { display: flex; gap: 8px; }
+
+/* channel switch */
+.comm-dialog .bar { border-top: 1px dashed #d9dfe7; padding-top: 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.comm-dialog .sw { display: inline-flex; border: 1px solid #d9dfe7; border-radius: 10px; overflow: hidden; }
+.comm-dialog .sw button { border: 0; border-radius: 0; padding: 9px 18px; background: transparent; display: flex; align-items: center; gap: 8px; }
+.comm-dialog .sw button[aria-pressed="true"] { background: #e6edfc; color: #2f5bd8; font-weight: 600; }
+.comm-dialog .sw.sm button { padding: 5px 12px; font-size: 12px; }
+.comm-dialog .badge { font-size: 11px; padding: 1px 8px; border-radius: 6px; background: #fdf0d5; color: #7a4b06; font-weight: 500; }
+.comm-dialog .badge.done { background: #dcf4e0; color: #1f6b34; }
+
+/* split */
+.comm-dialog .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.comm-dialog .col > h2, .comm-dialog .pvh h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #5d6b7e; }
+.comm-dialog .pvh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; min-height: 30px; }
+.comm-dialog .pvh h2 { margin: 0; }
+.comm-dialog .cfg { display: grid; gap: 12px; }
+.comm-dialog .f > label { display: block; font-size: 12px; color: #5d6b7e; margin-bottom: 4px; }
+.comm-dialog .pair { display: flex; gap: 8px; align-items: flex-start; }
+.comm-dialog .pair .grow, .comm-dialog .cc-wrap { flex: 1; min-width: 0; }
+.comm-dialog .mat-mdc-form-field { width: 100%; }
+.comm-dialog .hint { font-size: 12px; color: #5d6b7e; margin-top: 4px; }
+.comm-dialog .err { color: #b42318; font-size: 12px; margin: 6px 0 0; }
+.comm-dialog .ok { color: #1f6b34; font-size: 12px; margin: 6px 0 0; }
+.comm-dialog .mt { color: #5d6b7e; }
+
+/* CC / BCC dropdown */
+.comm-dialog .cc-wrap { position: relative; }
+.comm-dialog .dd { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; max-height: 200px; overflow: auto; background: #fff; border: 1px solid #d9dfe7; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+.comm-dialog .dd-item { padding: 8px 12px; cursor: pointer; font-size: 13px; }
+.comm-dialog .dd-item:hover { background: #e6edfc; }
+.comm-dialog .dd-empty { padding: 8px 12px; color: #5d6b7e; font-size: 13px; }
+
+/* variables */
+.comm-dialog .vars { border: 1px solid #d9dfe7; border-radius: 12px; padding: 0 14px; }
+.comm-dialog .vars-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #d9dfe7; font-size: 12px; color: #5d6b7e; }
+.comm-dialog .vars-acts { display: flex; gap: 6px; }
+.comm-dialog .vars-acts button { padding: 3px 10px; font-size: 12px; }
+.comm-dialog .saved { color: #1f6b34; }
+.comm-dialog .row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #d9dfe7; }
+.comm-dialog .row:last-child { border-bottom: 0; }
+.comm-dialog .chip { font: 12px ui-monospace, Menlo, Consolas, monospace; padding: 2px 8px; border-radius: 6px; background: #e6edfc; color: #2f5bd8; justify-self: start; overflow-wrap: anywhere; }
+.comm-dialog .vin { min-width: 0; }
+.comm-dialog .seg { display: inline-flex; border: 1px solid #d9dfe7; border-radius: 8px; overflow: hidden; }
+.comm-dialog .seg button { border: 0; border-radius: 0; padding: 5px 10px; font-size: 12px; background: transparent; }
+.comm-dialog .seg button[aria-pressed="true"] { background: #e6edfc; color: #2f5bd8; font-weight: 600; }
+
+/* sheet upload */
+.comm-dialog .upload { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed #d9dfe7; border-radius: 8px; cursor: pointer; color: #5d6b7e; font-size: 13px; }
+.comm-dialog .uploaded { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.comm-dialog .uploaded .su-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* attachments */
+.comm-dialog .att { border: 1px solid #d9dfe7; border-radius: 12px; overflow: hidden; }
+.comm-dialog .att-h { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f6f8fa; font-size: 13px; font-weight: 600; }
+.comm-dialog .att-i { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.comm-dialog .att-i > div { flex: 1; min-width: 0; }
+.comm-dialog .att-i b { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comm-dialog .att-i small { color: #5d6b7e; font-size: 12px; }
+.comm-dialog .att-n { padding: 8px 14px; border-top: 1px solid #d9dfe7; color: #5d6b7e; font-size: 12px; }
+
+/* email preview */
+.comm-dialog .mail { border: 1px solid #d9dfe7; border-radius: 12px; padding: 16px; background: #f6f8fa; transition: max-width .2s; }
+.comm-dialog .mail.mob { max-width: 320px; margin: 0 auto; }
+.comm-dialog .mail h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.comm-dialog .gm { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #5d6b7e; border-bottom: 1px solid #d9dfe7; padding-bottom: 10px; margin-bottom: 12px; }
+.comm-dialog .dots i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; background: #ee5f57; }
+.comm-dialog .dots i:nth-child(2) { background: #f5be2f; }
+.comm-dialog .dots i:nth-child(3) { background: #3ec94f; }
+.comm-dialog .who { display: flex; align-items: center; gap: 10px; font-size: 12px; margin: 0 0 12px; }
+.comm-dialog .who > div { flex: 1; min-width: 0; }
+.comm-dialog .who small { color: #5d6b7e; }
+.comm-dialog .av { width: 30px; height: 30px; border-radius: 50%; background: #2f5bd8; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
+.comm-dialog .av.g { background: #128c7e; width: 28px; height: 28px; }
+.comm-dialog .achip { display: flex; align-items: center; gap: 8px; border: 1px solid #d9dfe7; border-radius: 8px; padding: 6px 10px; margin: 12px 0; font-size: 12px; background: #fff; }
+.comm-dialog .mail-body { overflow-wrap: anywhere; }
+
+/* whatsapp preview */
+.comm-dialog .chat { border-radius: 12px; padding: 16px; background: #f6f8fa; }
+.comm-dialog .phone { max-width: 340px; margin: 0 auto; border: 1px solid #d9dfe7; border-radius: 18px; overflow: hidden; background: #fff; }
+.comm-dialog .phh { display: flex; align-items: center; gap: 10px; background: #075e54; color: #fff; padding: 10px 14px; font-size: 13px; line-height: 1.3; }
+.comm-dialog .phh small { color: #b7e0d9; font-size: 11px; }
+.comm-dialog .phb { padding: 14px; min-height: 260px; background: #f6f8fa; }
+.comm-dialog .today { width: fit-content; margin: 0 auto 12px; font-size: 11px; color: #5d6b7e; background: #fff; border-radius: 6px; padding: 2px 10px; }
+.comm-dialog .bubble { background: #d9fdd3; border-radius: 10px; padding: 12px 14px; max-width: 100%; font-size: 13px; }
+
+/* placeholder highlight inside [innerHtml] content (needs ::ng-deep: innerHtml nodes don't get the component's scoping attribute) */
+.comm-dialog ::ng-deep .ph { color: #2f5bd8; background: #e6edfc; border-radius: 4px; padding: 0 4px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+
+@media (max-width: 760px) {
+  .comm-dialog .top, .comm-dialog .split { grid-template-columns: 1fr; }
+  .comm-dialog .row { grid-template-columns: 1fr; }
+}
+
+/* ---- WhatsApp panel additions ---- */
+/* parameter chips inside the WhatsApp preview ([innerHTML] content, so ::ng-deep is required).
+   Replace with the .chip-static / .chip-metadata / .chip-excel rules from wati-input.component.css if you prefer those. */
+.comm-dialog ::ng-deep .chip-static,
+.comm-dialog ::ng-deep .chip-metadata,
+.comm-dialog ::ng-deep .chip-excel { border-radius: 4px; padding: 0 4px; font-weight: 500; }
+.comm-dialog ::ng-deep .chip-static { background: #e6edfc; color: #2f5bd8; }
+.comm-dialog ::ng-deep .chip-metadata { background: #dcf4e0; color: #1f6b34; }
+.comm-dialog ::ng-deep .chip-excel { background: #fdf0d5; color: #7a4b06; }
+
+/* remove button used inside static-value chips */
+.comm-dialog .cancel-btn { border: 0; background: transparent; padding: 0 2px; display: inline-flex; align-items: center; color: inherit; cursor: pointer; }
+
+/* preset buttons row */
+.comm-dialog .pair button[aria-pressed="true"] { background: #e6edfc; color: #2f5bd8; border-color: #2f5bd8; }
+.comm-dialog .sel-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* ---- WhatsApp template dropdown options ----
+   NOT prefixed with .comm-dialog on purpose: mat-select options render inside the cdk overlay,
+   outside the dialog element, so a ".comm-dialog .x" selector would never match them. */
+.tpl-option-top-favourites { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.tpl-option { min-width: 0; flex: 1; line-height: 1.3; }
+.tpl-option-top { display: flex; align-items: center; gap: 6px; }
+.tpl-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-meta { display: flex; gap: 6px; margin-top: 2px; }
+.tpl-server-tag, .tpl-cat-tag { font-size: 11px; padding: 0 6px; border-radius: 6px; line-height: 18px; }
+.tpl-server-tag { background: #e6edfc; color: #2f5bd8; }
+.tpl-cat-tag { background: #f1f3f6; color: #5d6b7e; }
+.fav-inline-btn { border: 0; background: transparent; cursor: pointer; color: #9aa5b5; display: inline-flex; align-items: center; padding: 2px; flex: none; }
+.fav-inline-btn-active { color: #e0a100; }
+.count-label, .empty-label { font-size: 12px; color: #5d6b7e; }
+.load-more-btn { width: 100%; border: 1px solid #d9dfe7; background: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; color: #2f5bd8; }
+
+/*  */
+
+.cancel-btn {
+  background: transparent;
+  border: none;
+  color: #e53935;
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  border: none !important;
+  background: transparent !important;
+  border-radius: 0px !important;
+  padding: unset !important;
+
+}
+
+.cancel-btn:hover {
+  background-color: #ffebee;
+  color: #c62828;
+  transform: scale(1.1);
+}
+
+.cancel-btn mat-icon {
+  font-size: 15px;
+  /* width: 24px;
+  height: 24px; */
+}
+
+/* ══════════════════════════════════════════════════════════════════ */
+/* SCHEDULE — ROOT LEVEL (not inside any media query!)              */
+/* ══════════════════════════════════════════════════════════════════ */
+.schedule-card { overflow: visible; border: 1.5px solid #e0e4ea; transition: border-color .3s; }
+.schedule-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; cursor: pointer; user-select: none; transition: background .2s; border-radius: 14px 14px 0 0; background: #fafbfc; border-bottom: 1px solid #f0f0f0; }
+.schedule-header:hover { background: #f0eefc; }
+.schedule-header-active { background: linear-gradient(135deg, #ede7f6, #e8eaf6) !important; border-bottom-color: #c5cae9 !important; }
+.schedule-header-left { display: flex; align-items: center; gap: 14px; }
+.schedule-icon-ring { width: 42px; height: 42px; border-radius: 12px; background: #e8eaf6; border: 2px solid #c5cae9; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all .3s; }
+.schedule-icon-ring mat-icon { font-size: 22px; width: 22px; height: 22px; color: #5c6bc0; }
+.schedule-icon-ring-active { background: linear-gradient(135deg, #5c6bc0, #3949ab); border-color: #3949ab; box-shadow: 0 4px 14px rgba(92,107,192,.35); }
+.schedule-icon-ring-active mat-icon { color: white; }
+.schedule-header-text { display: flex; flex-direction: column; gap: 2px; }
+.schedule-title { font-size: 15px; font-weight: 700; color: #202124; }
+.schedule-subtitle { font-size: 12px; color: #888; }
+
+/* Toggle pill */
+.toggle-pill { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 4px; }
+.toggle-pill-knob { position: relative; width: 50px; height: 28px; border-radius: 14px; background: #dadce0; transition: background .3s cubic-bezier(.4,0,.2,1); box-shadow: inset 0 1px 4px rgba(0,0,0,.1); }
+.toggle-pill-knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: white; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: transform .3s cubic-bezier(.4,0,.2,1); }
+.toggle-pill-on .toggle-pill-knob { background: linear-gradient(135deg, #5c6bc0, #3949ab); }
+.toggle-pill-on .toggle-pill-knob::after { transform: translateX(22px); }
+.toggle-pill-label { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #bbb; min-width: 24px; }
+.toggle-pill-on .toggle-pill-label { color: #3949ab; }
+
+/* Schedule body */
+.schedule-body-wrap { padding: 22px; display: flex; flex-direction: column; gap: 18px; background: linear-gradient(180deg, #faf9ff, #fff); }
+.schedule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.schedule-cell { background: white; border: 1.5px solid #e0e4ea; border-radius: 16px; padding: 20px; transition: border-color .2s, box-shadow .2s; }
+.schedule-cell:hover { border-color: #5c6bc0; box-shadow: 0 4px 16px rgba(92,107,192,.1); }
+.cell-label-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.cell-icon-circle { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.date-icon-circle { background: #e8eaf6; }
+.date-icon-circle mat-icon { font-size: 17px; width: 17px; height: 17px; color: #3949ab; }
+.time-icon-circle { background: #fff3e0; }
+.time-icon-circle mat-icon { font-size: 17px; width: 17px; height: 17px; color: #e65100; }
+.cell-label { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #555; }
+.schedule-form-field { width: 100%; }
+
+/* Quick date chips */
+.date-quick-chips { display: flex; gap: 8px; margin-top: 12px; }
+.quick-chip { padding: 6px 14px; border: 1.5px solid #e0e4ea; border-radius: 20px; background: white; font-size: 12px; font-weight: 600; color: #666; cursor: pointer; transition: all .18s; font-family: inherit; line-height: 1; }
+.quick-chip:hover { border-color: #5c6bc0; background: #f0eefc; color: #3949ab; }
+.quick-chip-active { background: #3949ab !important; border-color: #3949ab !important; color: white !important; box-shadow: 0 2px 8px rgba(57,73,171,.3); }
+
+/* Time picker */
+.time-picker-row { display: flex; align-items: center; gap: 8px; }
+.time-field { width: 82px; flex-shrink: 0; }
+.time-separator { display: flex; flex-direction: column; gap: 6px; align-items: center; padding-bottom: 18px; }
+.colon-dot { width: 6px; height: 6px; border-radius: 50%; background: #5c6bc0; }
+.ampm-selector { display: flex; border: 1.5px solid #e0e4ea; border-radius: 12px; overflow: hidden; margin-left: 4px; flex-shrink: 0; margin-bottom: 18px; }
+.ampm-btn { padding: 10px 16px; font-size: 13px; font-weight: 700; letter-spacing: .5px; border: none; background: white; color: #999; cursor: pointer; transition: all .2s; font-family: inherit; }
+.ampm-btn:first-child { border-right: 1px solid #e0e4ea; }
+.ampm-btn:hover { background: #f0eefc; color: #5c6bc0; }
+.ampm-btn-active { background: linear-gradient(135deg, #5c6bc0, #3949ab) !important; color: white !important; }
+
+/* Time display */
+.time-display { display: flex; align-items: baseline; gap: 2px; margin-top: 14px; padding: 10px 14px; background: linear-gradient(135deg, #f5f3ff, #ede7f6); border-radius: 12px; width: fit-content; }
+.time-display-value { font-size: 32px; font-weight: 800; color: #1a237e; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+.time-display-colon { font-size: 28px; font-weight: 800; color: #5c6bc0; margin: 0 1px; animation: colonBlink 1.2s ease-in-out infinite; }
+@keyframes colonBlink { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.time-display-period { font-size: 14px; font-weight: 700; color: #5c6bc0; margin-left: 6px; text-transform: uppercase; letter-spacing: 1px; }
+
+/* Preview strip */
+.schedule-preview-strip { margin-top: 2px; }
+.preview-strip-inner { display: flex; align-items: center; gap: 16px; padding: 16px 20px; background: linear-gradient(135deg, #e8eaf6, #c5cae9); border-radius: 14px; border: 1.5px solid #9fa8da; transition: all .25s; }
+.preview-strip-inner:hover { box-shadow: 0 4px 16px rgba(92,107,192,.2); }
+.preview-strip-invalid { background: linear-gradient(135deg, #fce8e6, #f8bbd0) !important; border-color: #ef9a9a !important; }
+.preview-strip-icon-wrap { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.preview-strip-icon-wrap mat-icon { font-size: 24px; width: 24px; height: 24px; color: #3949ab; }
+.preview-strip-invalid .preview-strip-icon-wrap mat-icon { color: #c62828; }
+.preview-strip-content { flex: 1; }
+.preview-strip-main { font-size: 15px; font-weight: 700; color: #1a237e; }
+.preview-strip-error { color: #b71c1c !important; }
+.preview-strip-sub { font-size: 12px; color: #5c6bc0; margin-top: 3px; }
+.schedule-footer-info { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; color: #777; background: #f8f9fa; border: 1px solid #e8eaed; border-radius: 10px; padding: 12px 16px; line-height: 1.6; }
+.schedule-footer-info mat-icon { font-size: 18px; width: 18px; height: 18px; color: #5c6bc0; flex-shrink: 0; margin-top: 1px; }
+
+/* Schedule send button */
+.schedule-send-btn { min-width: 210px; height: 44px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; background: linear-gradient(135deg, #5c6bc0, #3949ab) !important; color: white !important; border: none !important; border-radius: 10px; box-shadow: 0 4px 16px rgba(57,73,171,.35); transition: box-shadow .25s, transform .15s; letter-spacing: .3px; }
+.schedule-send-btn:hover:not([disabled]) { box-shadow: 0 6px 24px rgba(57,73,171,.45); transform: translateY(-1px); }
+.schedule-send-btn[disabled] { opacity: .45; box-shadow: none; }
+
+/* Datepicker overrides */
+::ng-deep .schedule-form-field .mat-datepicker-toggle button { color: #5c6bc0; }
+::ng-deep .mat-datepicker-content { border-radius: 16px !important; box-shadow: 0 10px 40px rgba(0,0,0,.18) !important; border: 1px solid #e0e4ea !important; }
+::ng-deep .mat-calendar-body-selected { background-color: #3949ab !important; }
+::ng-deep .mat-calendar-body-today:not(.mat-calendar-body-selected) { border-color: #5c6bc0 !important; }
+/* Time field overrides */
+::ng-deep .time-field .mat-mdc-form-field-infix { min-height: 50px !important; padding-top: 14px !important; padding-bottom: 6px !important; }
+::ng-deep .time-field .mat-mdc-select-value-text { font-size: 20px !important; font-weight: 700 !important; color: #1a237e !important; }

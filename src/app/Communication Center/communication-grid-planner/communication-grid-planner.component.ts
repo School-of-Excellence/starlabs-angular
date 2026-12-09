@@ -1,13 +1,12 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnDestroy, OnInit, TemplateRef, ViewChild, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, TemplateRef, ViewChild, signal , HostListener} from '@angular/core';
 import { arrayUnion, collection, collectionData, doc, Firestore, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, Timestamp, where, writeBatch } from '@angular/fire/firestore';
-import { FormArray, FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatButtonModule } from '@angular/material/button';
+import { MatButtonModule, MatIconButton } from '@angular/material/button';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelectModule, MatSelectTrigger } from '@angular/material/select';
 import { DomSanitizer } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { forkJoin, Subject, Subscription, debounceTime, distinctUntilChanged, takeUntil } from 'rxjs';
@@ -17,6 +16,16 @@ import { WatiService } from '../../wati.service';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { NgxMatSelectSearchModule } from 'ngx-mat-select-search';
 import { MatDialog } from '@angular/material/dialog';
+import { AbstractControl, FormArray, FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
+
+// email config
+
+import { COMMA, ENTER } from '@angular/cdk/keycodes';
+import { getStorage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
+import { MatChipInputEvent, MatChipsModule } from '@angular/material/chips';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import * as XLSX from 'xlsx';
 
 const FAVOURITES_KEY = 'wati_favourite_templates';
 
@@ -78,6 +87,43 @@ interface StatusCounts {
   total: number;
 }
 
+// email config
+export type VariableSource = 'static' | 'analytics' | 'sheet';
+
+/** UI-only state per row: never saved, never in the form */
+export interface RecipientUi { search: FormControl<string>; filtered: string[]; open: boolean; }
+export interface EmailTempHelperType {
+  fromSearch: FormControl<string>;
+  cc: RecipientUi; bcc: RecipientUi;
+  hasSavedVariables: boolean;
+  uploadedFile: File | null;
+  sheetVariables: string[];                 // Excel header row
+  excelData: any[]; listedEmails: any[]; validEmails: any[]; invalidEmails: any[];
+  sheetValidationError: string;
+  isUploadingAttachment: boolean;
+  device : 'desktop' | 'mobile';
+}
+
+// wati template config
+
+export interface WatiTemplateHelperType {
+  savedPresets: { name: string; params: TemplateParam[] }[];
+  selectedPresetName: string;
+  showPresetSaveInput: boolean;
+  presetName: FormControl<string>; 
+}
+
+export type ParamFillType = 'static' | 'metadata' | 'excel';
+
+export interface TemplateParam {
+  name: string;
+  fillType: ParamFillType;
+  staticValue?: string;
+  metadataField?: string;
+  excelColumn?: string;
+}
+
+
 @Component({
   selector: 'app-communication-grid-planner',
   imports: [
@@ -91,7 +137,12 @@ interface StatusCounts {
     MatButtonModule,
     FormsModule,
     ParticipantsAnalyticsComponent,
-    NgxMatSelectSearchModule
+    NgxMatSelectSearchModule,
+    MatChipsModule,
+    MatTooltipModule,
+    MatProgressSpinnerModule,
+    MatIconButton,
+    MatSelectTrigger
   ],
   templateUrl: './communication-grid-planner.component.html',
   styleUrl: './communication-grid-planner.component.css'
@@ -216,6 +267,27 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   // side panel
   expandedCommunication = null;
 
+  // email config 
+
+  emailTempHelperMap: { [rowDocid: string]: EmailTempHelperType } = {};
+  fromEmails: string[] = ['starlabs@excellenceinstallation.com', 'support@intl.soexcellence.com'];
+  allProfileEmails: string[] = [];
+  metaDataFields = ['name', 'phonenumber', 'email'];
+  recipientKinds: ('cc' | 'bcc')[] = ['cc', 'bcc'];
+  readonly separatorKeysCodes = [ENTER, COMMA] as const;
+
+  watiTempHelperMap: { [rowDocid: string]: WatiTemplateHelperType } = {};
+  private readonly PARAM_PRESETS_KEY = 'wati_param_presets';
+
+  watiCategories: { id: string; name: string }[] = [];
+
+  communicationFormTab : 'email' | 'wati' = 'email'; 
+
+  savedFiltersList = [];
+
+  hours = [];
+  minutes = [];
+
   constructor(
     private firestore: Firestore,
     private from: FormBuilder,
@@ -231,6 +303,9 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     this.authService.getRoles().then((data) => this.loggedInProfile = data);
     this.searchSubject.pipe(debounceTime(300), distinctUntilChanged(), takeUntil(this.destroy$))
       .subscribe(t => { this.searchTemplate = t; this.applyFiltersAndLimit(); this.iswatiSearching = false; });
+
+    this.hours = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+    this.minutes = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
   }
 
   ngOnInit(): void {
@@ -245,6 +320,13 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     this.fetchWatiTemplates();
     // this.fetchAppNotificationTemplates();
     this.loadTemplatesFromAllServers();
+
+    // email config 
+    this.fetchFromEmails();
+
+    // whatsapp
+    this.loadWatiCategories();
+    this.fetchSavedFilters()
   }
 
   ngOnDestroy(): void {
@@ -427,27 +509,40 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [date, { validators: [Validators.required], update: "change" }],
         eventref: [null, { validators: [Validators.required], update: "change" }],
         type: 'event',
-        emailtemplate: [null],
-        watitemplate: [null],
+        emailtemplate: this.buildEmailTemplateGroup(),
+        watitemplate: this.buildWatiTemplateGroup(),
         apptemplate: [null],
+        savedfilter : [null , { validators: [Validators.required], update: "change" }],
 
         emailsearch : '',
-        eventsearch : ''
+        eventsearch : '',
+
+        isScheduled : [false],
+        scheduleDate : [null],
+        scheduleHour : [null],
+        scheduleMinute : [null],
+        schedulePeriod : [null]
+
       })
     );
   }
 
   // function remove added communication from formarray
   removeCommunicationForm(index) {
-    if (this.communicationForm?.controls.length === 1) {
-      this.clearForm();
-    }
+    const docid = this.communicationForm.at(index)?.value?.docid;
+    if (this.communicationForm.controls.length === 1) { this.clearForm(); return; }
+    delete this.emailTempHelperMap[docid];                      
     this.communicationForm.removeAt(index);
   }
 
   // validate communication form
   validateFrom() {
-    return this.communicationForm.controls.every((from) => from.valid);
+    return this.communicationForm.controls.every((from) => {
+      if (!from.valid) {
+        console.log(from.value)
+      }
+      return from.valid
+    });
   }
 
   // save communication form
@@ -455,8 +550,14 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     if (this.validateFrom()) {
       try {
         const batch = writeBatch(this.firestore);
-        this.communicationForm.controls.forEach((form) => {
+        this.communicationForm.controls.forEach(async (form) => {
           const values = form.value;
+          const email = await this.buildEmailTemplatePayload(form);
+          const wati = await this.buildWatiTemplatePayload(form);
+          
+          // console.log(email);
+          // console.log('wati data model : ' , wati)
+
           const docref = values?.docid ? doc(collection(this.firestore, 'communication planner'), values?.docid) : doc(collection(this.firestore, 'communication planner'));
           const eventRef = doc(collection(this.firestore, 'event collection'), values.eventref);
           let lastupated = null
@@ -475,27 +576,35 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
               }
             )
           }
-          const emailTemplate = this.getSelectedEmail(values.emailtemplate);
-          const emailTemplateObject = values.emailtemplate ? { docid: values.emailtemplate, templatealias: emailTemplate?.templatealias, postmarktemplateid: emailTemplate.postmarktemplateid } : null
+          // const emailTemplate = this.getSelectedEmail(values.emailtemplate);
+          // const emailTemplateObject = values.emailtemplate ? { docid: values.emailtemplate, templatealias: emailTemplate?.templatealias, postmarktemplateid: emailTemplate.postmarktemplateid } : null
           
           // const appNotificationObject = { docid : values.apptemplate }
+          const scheduledAt = this.getScheduledDateTime(form);
+          const scheduledDateISO = scheduledAt.toISOString();
+
           const communicationDoc = {
             docid: docref.id,
             title: values?.title ?? '',
             date: values?.date ? Timestamp.fromDate(values.date) : null,
             eventref: eventRef,
-            emailtemplate: emailTemplateObject ?? null,
-            watitemplate: values.watitemplate ?? null,
+            emailtemplate: email ?? null,
+            watitemplate: wati ?? null,
             apptemplate: null,
             lastupated: lastupated,
-            type: values?.type ?? null
+            type: values?.type ?? null,
+            
+            scheduled : values?.isScheduled ?? null,
+            scheduledAt : scheduledAt ?? null,
+            scheduledDateISO : scheduledDateISO ?? null,
           }
           if (this.communicationFormMode === 'add') {
             communicationDoc['created'] = Timestamp.fromDate(new Date());
           }
-          batch.set(docref, communicationDoc, { merge: true });
+          // batch.set(docref, communicationDoc, { merge: true });
+          console.log(communicationDoc)
         })
-        await batch.commit();
+        // await batch.commit();
         this.clearForm();
         console.log('Successfully saved communication')
         alert('Successfully saved communication');
@@ -519,13 +628,20 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [this.toDate(communication?.date), { validators: [Validators.required], update: "change" }],
         eventref: [communication?.eventref?.id ?? null, { validators: [Validators.required], update: "change" }],
         type: [communication?.type ?? null],
-        emailtemplate: [communication?.emailtemplate?.docid ?? null],
-        watitemplate: [communication?.watitemplate ?? null],
+        emailtemplate: this.buildEmailTemplateGroup(communication?.emailtemplate),
+        watitemplate: this.buildWatiTemplateGroup(communication?.watitemplate),
         apptemplate: [communication?.apptemplate ?? null],
+        savedfilter : [communication?.savedfilter ?? null , { validators: [Validators.required], update: "change" }],
 
         // search 
         emailsearch : '',
         eventsearch : '',
+
+        isScheduled : [communication?.scheduled ?? false],
+        scheduleDate : [null],
+        scheduleHour : [null],
+        scheduleMinute : [null],
+        schedulePeriod : [null]
       })
     );
     this.communicationFormMode = 'edit';
@@ -545,13 +661,20 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [date instanceof Date ? date : null, { validators: [Validators.required], update: "change" }],
         eventref: [this.selectedEvent ? this.selectedEvent : null, { validators: [Validators.required], update: "change" }],
         type: 'event',
-        emailtemplate: [null],
-        watitemplate: [null],
+        emailtemplate: this.buildEmailTemplateGroup(),
+        watitemplate: this.buildWatiTemplateGroup(),
         apptemplate: [null],
+        savedfilter : [null , { validators: [Validators.required], update: "change" }],
 
         // search
         emailsearch : '',
-        eventsearch : ''
+        eventsearch : '',
+
+        isScheduled : [false],
+        scheduleDate : [null],
+        scheduleHour : [null],
+        scheduleMinute : [null],
+        schedulePeriod : [null]
       })
     );
     this.communicationFormMode = 'add';
@@ -570,9 +693,10 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [this.toDate(communication?.date) , { validators: [Validators.required], update: "change" }],
         eventref: [communication?.eventref?.id ?? null, { validators: [Validators.required], update: "change" }],
         type: [communication?.type ?? null],
-        emailtemplate: [communication?.emailtemplate?.docid ?? null],
+        emailtemplate: [communication?.emailtemplate ?? null],
         watitemplate: [communication?.watitemplate ?? null],
         apptemplate: [communication?.apptemplate ?? null],
+        savedfilter : [communication?.savedfilter ?? null , { validators: [Validators.required], update: "change" }],
 
         // search 
         emailsearch : '',
@@ -600,6 +724,7 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     this.dialog.closeAll()
     this.communicationForm.clear();
     this.communicationFormMode = null;
+    this.emailTempHelperMap = {};
   }
 
   getFilteredEmailTemplates(emailSearch = ''){
@@ -1088,23 +1213,31 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     return `Showing ${this.displayTemplates.length} of ${this.filteredTemplates.length} templates`;
   }
 
-  async onTemplateChange(event: any, index) {
+  async onWatiTemplateChange(form : FormGroup , event: any) {
     this.isWatiTemplateAvailable = false;
-    this.communicationForm.controls[index]?.get('watitemplate')?.setValue(null);
     try {
 
-      const template = this.watiTemplateMap[event.value['id']] ?? null
+      const watiSelectedTemplate = this.displayTemplates.find((t)=>t.id === event.value);
+      const template = this.watiTemplateMap[event.value] ?? null
+      const watiTemp = this.buildWatiTemplateGroup();
       if (template) {
         this.isWatiTemplateAvailable = true;
-
-        this.communicationForm.controls[index]?.get('watitemplate')?.setValue({
+        const body: string = watiSelectedTemplate?.bodyOriginal ?? watiSelectedTemplate['textbody'] ?? watiSelectedTemplate['htmlbody'] ?? '';
+        
+        watiTemp?.patchValue({
           docid: template['docid'] ?? null,
           templateid: template['templateid'] ?? null,
           watitemplateid: template['watitemplateid'] ?? null,
         });
+        
+        form.setControl('watitemplate' , watiTemp);
+        this.initParamConfig(form , this.parseTemplateParams(body || '') , watiSelectedTemplate['header']?.['headerOriginal'] ?? '');
       } else {
         this.isWatiTemplateAvailable = false;
-        alert('Wati template is not available')
+        watiTemp.patchValue({ docid: null, templateid: '', watitemplateid: '' });
+        watiTemp.setControl('templateParams', this.from.array([]));
+        alert('Wati template is not available');
+        return
       }
     } catch (e) { console.error(e); this.isWatiTemplateAvailable = false; alert('Wati template is not available') }
   }
@@ -1309,7 +1442,7 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     }
   }
 
-  // ui helpers
+  // emailTempHelper helpers
 
   sanitizeHTML(html: string) { return this.sanitizer.bypassSecurityTrustHtml(html); }
 
@@ -1728,7 +1861,6 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   }
 
   getCommunicationsForSidePanel(){
-    // console.log('comes in')
     if (this.expandedCommunication) {
       const communications = this.expandedCommunication?.communications;
       const search = this.expandedCommunication?.communicationSearch?.trim().toLocaleLowerCase() ?? '';
@@ -1788,4 +1920,928 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     }
     return true
   }
+
+
+  // =================================== email variable config ===================================
+
+  // function to check whether a variable is configured
+  private isConfigured(c: any, sheetOk: boolean): boolean {
+    switch (c?.source) {
+      case 'static':
+        return (c.staticValues ?? []).length > 0;
+      case 'analytics':
+        return c.isMulti
+          ? Array.isArray(c.analyticsKey) && c.analyticsKey.length > 0
+          : typeof c.analyticsKey === 'string' && c.analyticsKey.trim().length > 0;
+      case 'sheet':
+        return sheetOk;
+      default:
+        return false;
+    }
+  }
+
+  // validator to check all variables are configured
+  private variablesValidator: ValidatorFn = (g: AbstractControl) => {
+    const vars = g.get('variableconfig') as FormGroup;
+    const sheetOk = !!g.get('issheetvalid')?.value;
+    const bad = Object.values(vars?.controls ?? {}).some(c => !this.isConfigured(c.value, sheetOk));
+    return bad ? { variablesIncomplete: true } : null;
+  };
+
+  // function to build emailtemplate form group
+  private buildEmailTemplateGroup(saved?: any): FormGroup {
+    const split = (s: any) => Array.isArray(s) ? s : (s || '').split(',').map((e: string) => e.trim()).filter(Boolean);
+    return this.from.group({
+      docid: [saved?.docid ?? null],
+      templatealias: [saved?.templatealias ?? ''],
+      postmarktemplateid: [saved?.postmarktemplateid ?? ''],
+      from: [saved?.from || this.fromEmails[0] || ''],
+      cc: [split(saved?.cc)],
+      bcc: [split(saved?.bcc)],
+      variableconfig: this.from.group({}),
+      fileuploader: [saved?.fileuploader ?? ''],        // uploaded sheet url only
+      emailattachments: [saved?.emailattachments ?? []],
+      issheetvalid: [!!saved?.fileuploader],            // form only helper, never saved
+    }, { validators: [this.variablesValidator] });
+  }
+
+  // function to build variable form group
+  private buildVariableGroup(isMulti: boolean, saved?: any): FormGroup {
+    return this.from.group({
+      source: [saved?.source ?? 'static'],
+      staticValues: [saved?.staticValues ?? []],
+      analyticsKey: [saved?.analyticsKey ?? (isMulti ? [] : '')],
+      isMulti: [isMulti],
+    });
+  }
+
+  // function to get last row of the form
+  private lastRow(): FormGroup {
+    return this.communicationForm.at(this.communicationForm.length - 1) as FormGroup;
+  }
+
+  // form accessors
+  emailTemplateForm(form: FormGroup): FormGroup {
+    return form.get('emailtemplate') as FormGroup;
+  }
+
+  varsGroup(form: FormGroup): FormGroup {
+    return form.get('emailtemplate.variableconfig') as FormGroup;
+  }
+
+  // [] not get(), variable names may contain "."
+  varGroup(form: FormGroup, v: string): FormGroup {
+    return this.varsGroup(form)?.controls[v] as FormGroup;
+  }
+
+  varNames(form: FormGroup): string[] {
+    return Object.keys(this.varsGroup(form)?.controls ?? {});
+  }
+
+  templateId(form: FormGroup): string | null {
+    return form.get('emailtemplate.docid')?.value ?? null;
+  }
+
+  templateHtml(form: FormGroup): string {
+    return this.emailTemplateMap[this.templateId(form) ?? '']?.htmlbody || '';
+  }
+
+  // function to get ui helper state of a row
+  getEmailTempFormHelper(form: FormGroup): EmailTempHelperType {
+    const id = form.value?.docid;
+    if (!this.emailTempHelperMap[id]) {
+      const recp = (): RecipientUi => ({
+        search: new FormControl('', { nonNullable: true }),
+        filtered: [...this.allProfileEmails],
+        open: false
+      });
+      this.emailTempHelperMap[id] = {
+        fromSearch: new FormControl('', { nonNullable: true }),
+        cc: recp(),
+        bcc: recp(),
+        hasSavedVariables: false,
+        uploadedFile: null,
+        sheetVariables: [],
+        excelData: [],
+        listedEmails: [],
+        validEmails: [],
+        invalidEmails: [],
+        sheetValidationError: '',
+        isUploadingAttachment: false,
+        device: 'desktop'
+      };
+    }
+    return this.emailTempHelperMap[id];
+  }
+
+  // ==================== TEMPLATE SELECT ====================
+
+  // function to handle email template change
+  onEmailTemplateChange(form: FormGroup, event: any): void {
+    const id: string | null = event?.value ?? null;
+    const tpl = id ? this.emailTemplateMap[id] : null;
+
+    if (!(form.get('emailtemplate') instanceof FormGroup)) {
+      form.setControl('emailtemplate', this.buildEmailTemplateGroup());
+    }
+    const et = this.emailTemplateForm(form);
+
+    this.removeUploadedFile(form);
+
+    et.patchValue({
+      docid: id,
+      templatealias: tpl?.templatealias ?? '',
+      postmarktemplateid: tpl?.postmarktemplateid ?? '',
+      emailattachments: tpl?.attachments ? [...tpl.attachments] : [],
+      issheetvalid: false,
+    });
+
+    if (!et.get('from')?.value) {
+      et.get('from')?.setValue(this.fromEmails[0] ?? '');
+    }
+
+    this.syncVariables(form, null);
+    this.getEmailTempFormHelper(form).hasSavedVariables = !!id && !!localStorage.getItem(this.storageKey(form));
+    this.loadSavedVariables(form);
+  }
+
+  // function to hydrate saved email config on edit
+  private hydrateEmailConfig(form: FormGroup, communication: any): void {
+    const saved = communication?.emailtemplate;
+    const tpl = saved?.docid ? this.emailTemplateMap[saved.docid] : null;
+    if (!tpl) { return }
+
+    if (saved.variableconfig) {
+      this.syncVariables(form, saved.variableconfig);
+    } else {
+      this.emailTemplateForm(form).patchValue({ emailattachments: tpl.attachments ? [...tpl.attachments] : [] });
+      this.syncVariables(form, null);
+      this.loadSavedVariables(form);
+    }
+  }
+
+  // function to rebuild variable groups from the selected template {{variables}}
+  private syncVariables(form: FormGroup, savedVars: any): void {
+    const html = this.templateHtml(form);
+    const hash = this.getHashPrefixedVariables(html);
+    const vars = this.from.group({});
+
+    this.extractVariables(html).forEach(v => {
+      vars.addControl(v, this.buildVariableGroup(hash.has(v), savedVars?.[v]));
+    });
+    this.emailTemplateForm(form)?.setControl('variableconfig', vars);
+  }
+
+  // ==================== SENDER ====================
+
+  // function to fetch sender emails
+  async fetchFromEmails() {
+    const snap = await getDoc(doc(this.firestore, 'classify', 'postmarkserver'));
+    const list = snap.exists() ? snap.data()?.['senderemails'] : null;
+    if (Array.isArray(list) && list.length) {
+      this.fromEmails = list;
+    }
+  }
+
+  // function to filter sender emails
+  getFromEmails(emailTempHelper: EmailTempHelperType): string[] {
+    const q = emailTempHelper.fromSearch.value?.trim();
+    return q ? this.fromEmails.filter(e => e.includes(q)) : this.fromEmails;
+  }
+
+  // ==================== CC / BCC ====================
+  // chips live in the form, search + dropdown live in emailTempHelper
+
+  @HostListener('document:click')
+  closeCcBccDropdowns(): void {
+    Object.values(this.emailTempHelperMap).forEach(u => {
+      u.cc.open = false;
+      u.bcc.open = false;
+    });
+  }
+
+  onRecipientFocus(form: FormGroup, kind: 'cc' | 'bcc', event: Event): void {
+    event.stopPropagation();
+    this.closeCcBccDropdowns();
+    this.getEmailTempFormHelper(form)[kind].open = true;
+    this.onRecipientSearch(form, kind);
+  }
+
+  onRecipientSearch(form: FormGroup, kind: 'cc' | 'bcc'): void {
+    const r = this.getEmailTempFormHelper(form)[kind];
+    const chips: string[] = this.emailTemplateForm(form).get(kind)!.value;
+    const q = r.search.value?.toLowerCase().trim();
+
+    r.filtered = (q ? this.allProfileEmails.filter(e => e.toLowerCase().includes(q)) : [...this.allProfileEmails])
+      .filter(e => !chips.includes(e));
+  }
+
+  addRecipient(form: FormGroup, kind: 'cc' | 'bcc', email: string, event?: Event): void {
+    if (event) { event.stopPropagation() }
+    const c = this.emailTemplateForm(form).get(kind)!;
+    if (!email || c.value.includes(email)) { return }
+
+    c.setValue([...c.value, email]);
+    const r = this.getEmailTempFormHelper(form)[kind];
+    r.search.setValue('');
+    r.open = false;
+    this.onRecipientSearch(form, kind);
+  }
+
+  removeRecipient(form: FormGroup, kind: 'cc' | 'bcc', email: string): void {
+    const c = this.emailTemplateForm(form).get(kind)!;
+    c.setValue(c.value.filter((e: string) => e !== email));
+    this.onRecipientSearch(form, kind);
+  }
+
+  // ==================== VARIABLES ====================
+
+  // function to extract variables from template
+  extractVariables(template: string): string[] {
+    if (!template) { return [] }
+
+    const matches = template.match(/{{(.*?)}}/g) || [];
+    const vars = matches.map(m => {
+      let v = m.replace(/{{|}}/g, '').trim();
+      if (v === '.' || v.startsWith('/')) { return null }
+      if (v.startsWith('#')) { v = v.substring(1).trim() }
+      return v;
+    }).filter(v => v !== null && v !== '') as string[];
+
+    return [...new Set(vars)];
+  }
+
+  // function to get variables with # prefix (multi value)
+  private getHashPrefixedVariables(template: string): Set<string> {
+    const regex = /{{#([^}]+)}}/g;
+    const set = new Set<string>();
+    let m;
+    while ((m = regex.exec(template)) !== null) {
+      set.add(m[1].trim());
+    }
+    return set;
+  }
+
+  isVariableConfigured(form: FormGroup, v: string): boolean {
+    return this.isConfigured(this.varGroup(form, v)?.value, !!this.emailTemplateForm(form).value.issheetvalid);
+  }
+
+  configuredCount(form: FormGroup): number {
+    return this.varNames(form).filter(v => this.isVariableConfigured(form, v)).length;
+  }
+
+  setVariableSource(form: FormGroup, v: string, source: VariableSource): void {
+    this.varGroup(form, v).patchValue({ source });
+    if (source === 'sheet' && this.getEmailTempFormHelper(form).uploadedFile) {
+      this.validateSheetStructure(form);
+    }
+  }
+
+  addStaticValue(form: FormGroup, v: string, event: MatChipInputEvent): void {
+    const value = (event.value || '').trim();
+    const c = this.varGroup(form, v).get('staticValues')!;
+
+    // new array so the validator re-runs
+    if (value) { c.setValue([...c.value, value]) }
+    event.chipInput!.clear();
+  }
+
+  removeStaticValue(form: FormGroup, v: string, index: number): void {
+    const c = this.varGroup(form, v).get('staticValues')!;
+    c.setValue(c.value.filter((_: any, i: number) => i !== index));
+  }
+
+  // ==================== VARIABLES LOCAL STORAGE ====================
+  // same key + field names as email-input
+
+  private storageKey(form: FormGroup): string {
+    return `email_var_config_${this.templateId(form)}`;
+  }
+
+  saveVariablesToLocal(form: FormGroup): void {
+    if (!this.templateId(form)) { return }
+    try {
+      localStorage.setItem(this.storageKey(form), JSON.stringify(this.varsGroup(form).getRawValue()));
+      this.getEmailTempFormHelper(form).hasSavedVariables = true;
+      this.snackBar.open('Variable values saved locally', 'Close', { duration: 2000 });
+    } catch {
+      this.snackBar.open('Failed to save variables', 'Close', { duration: 3000 });
+    }
+  }
+
+  loadSavedVariables(form: FormGroup): void {
+    const emailTempHelper = this.getEmailTempFormHelper(form);
+    if (!this.templateId(form)) {
+      emailTempHelper.hasSavedVariables = false;
+      return;
+    }
+    try {
+      const stored = localStorage.getItem(this.storageKey(form));
+      if (!stored) {
+        emailTempHelper.hasSavedVariables = false;
+        return;
+      }
+      const saved = JSON.parse(stored);
+      emailTempHelper.hasSavedVariables = true;
+      const hash = this.getHashPrefixedVariables(this.templateHtml(form));
+
+      this.varNames(form).forEach(v => {
+        if (saved[v]) {
+          this.varGroup(form, v).patchValue({ ...saved[v], isMulti: hash.has(v) });
+        }
+      });
+    } catch {
+      emailTempHelper.hasSavedVariables = false;
+    }
+  }
+
+  deleteSavedVariables(form: FormGroup): void {
+    if (!confirm('Delete saved variable values for this template?')) { return }
+    localStorage.removeItem(this.storageKey(form));
+    this.getEmailTempFormHelper(form).hasSavedVariables = false;
+    this.syncVariables(form, null);
+  }
+
+  // ==================== SHEET ====================
+  // form keeps only the url + validity helper
+
+  onFileSelected(form: FormGroup, event: any): void {
+    const file: File = event.target.files[0];
+    const emailTempHelper = this.getEmailTempFormHelper(form);
+
+    if (file && (file.name.endsWith('.xlsx') || file.name.endsWith('.xls'))) {
+      emailTempHelper.uploadedFile = file;
+      emailTempHelper.sheetValidationError = '';
+      this.emailTemplateForm(form).patchValue({ fileuploader: '', issheetvalid: false });
+
+      const reader = new FileReader();
+      reader.onload = (e: any) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+          emailTempHelper.excelData = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+          this.validateSheetStructure(form);
+        } catch {
+          this.snackBar.open('Error processing Excel file', 'Close', { duration: 3000 });
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      this.snackBar.open('Please select a valid Excel file (.xlsx or .xls)', 'Close', { duration: 3000 });
+    }
+  }
+
+  // function to validate uploaded sheet
+  private validateSheetStructure(form: FormGroup): void {
+    const emailTempHelper = this.getEmailTempFormHelper(form);
+    const t = this.emailTemplateForm(form);
+
+    emailTempHelper.sheetValidationError = '';
+    t.patchValue({ issheetvalid: false });
+
+    if (emailTempHelper.excelData.length < 2) {
+      emailTempHelper.sheetValidationError = 'Sheet must have at least a header row and one data row';
+      return;
+    }
+
+    const headers = emailTempHelper.excelData[0];
+    emailTempHelper.sheetVariables = headers.map((h: any) => h?.toString().trim()).filter((h: any) => h);
+
+    console.log(emailTempHelper.sheetVariables);
+    const missing = this.varNames(form)
+      .filter(v => this.varGroup(form, v).value.source === 'sheet')
+      .filter(v => !emailTempHelper.sheetVariables.some(h => h.includes(v) || v.includes(h)));
+
+    if (missing.length) {
+      emailTempHelper.sheetValidationError = `Missing columns for: ${missing.join(', ')}`;
+      return;
+    }
+
+    const idx = headers.findIndex((h: any) => h?.toString().toLowerCase().includes('email'));
+    emailTempHelper.listedEmails = idx === -1 ? [] : emailTempHelper.excelData.slice(1).map(r => r[idx]).filter(Boolean);
+
+    if (!emailTempHelper.listedEmails.length) {
+      emailTempHelper.sheetValidationError = 'No "email" column found in sheet.';
+      return;
+    }
+
+    // plan time: format check only. participant count / match is checked when sending
+    emailTempHelper.validEmails = emailTempHelper.listedEmails.filter(e => this.isValidEmailFormat(String(e)));
+    emailTempHelper.invalidEmails = emailTempHelper.listedEmails.filter(e => !this.isValidEmailFormat(String(e)));
+    emailTempHelper.sheetValidationError = emailTempHelper.invalidEmails.length ? `${emailTempHelper.invalidEmails.length} invalid emails` : '';
+    t.patchValue({ issheetvalid: emailTempHelper.invalidEmails.length === 0 });
+  }
+
+  private isValidEmailFormat(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  }
+
+  removeUploadedFile(form: FormGroup): void {
+    const emailTempHelper = this.getEmailTempFormHelper(form);
+    emailTempHelper.uploadedFile = null;
+    emailTempHelper.sheetVariables = [];
+    emailTempHelper.excelData = [];
+    emailTempHelper.listedEmails = [];
+    emailTempHelper.validEmails = [];
+    emailTempHelper.invalidEmails = [];
+    emailTempHelper.sheetValidationError = '';
+    this.emailTemplateForm(form).patchValue({ fileuploader: '', issheetvalid: false });
+  }
+
+  private async uploadSheet(form: FormGroup): Promise<void> {
+    const file = this.getEmailTempFormHelper(form).uploadedFile;
+    if (!file) { return }
+    const snap = await uploadBytes(ref(getStorage(), `email-uploads/${Date.now()}_${file.name}`), file);
+    this.emailTemplateForm(form).patchValue({ fileuploader: await getDownloadURL(snap.ref) });
+  }
+
+  // display only: the picked file name, or parsed from the saved url on edit
+  getSheetFileName(form: FormGroup, emailTempHelper: EmailTempHelperType): string {
+    if (emailTempHelper.uploadedFile) { return emailTempHelper.uploadedFile.name }
+    const url: string = this.emailTemplateForm(form).value.fileuploader || '';
+    try {
+      const path = decodeURIComponent(url.split('/o/')[1]?.split('?')[0] ?? '');
+      return path.split('/').pop()!.replace(/^\d+_/, '') || 'Uploaded sheet';
+    } catch {
+      return 'Uploaded sheet';
+    }
+  }
+
+  // ==================== ATTACHMENTS ====================
+  // stored in emailtemplate.emailattachments
+
+  onAttachmentSelected(form: FormGroup, event: any): void {
+    const files: FileList = event.target.files;
+    if (!files?.length) { return }
+    const current: any[] = this.emailTemplateForm(form).value.emailattachments;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file.size > 10 * 1024 * 1024) {
+        this.snackBar.open(`"${file.name}" exceeds 10MB limit`, 'Close', { duration: 3000 });
+        continue;
+      }
+      if (current.some(a => a.name === file.name)) {
+        this.snackBar.open(`"${file.name}" is already attached`, 'Close', { duration: 3000 });
+        continue;
+      }
+      this.uploadAttachment(form, file);
+    }
+    event.target.value = '';
+  }
+
+  private async uploadAttachment(form: FormGroup, file: File): Promise<void> {
+    const emailTempHelper = this.getEmailTempFormHelper(form);
+    emailTempHelper.isUploadingAttachment = true;
+    try {
+      const ts = Date.now();
+      const snap = await uploadBytes(ref(getStorage(), `email-attachments/${ts}_${file.name}`), file);
+      const url = await getDownloadURL(snap.ref);
+      const c = this.emailTemplateForm(form).get('emailattachments')!;
+      c.setValue([...c.value, {
+        name: file.name,
+        url,
+        size: file.size,
+        type: file.type || this.getMimeFromExtension(file.name),
+        uploadedAt: ts,
+        isNew: true
+      }]);
+    } catch {
+      this.snackBar.open(`Failed to upload "${file.name}"`, 'Close', { duration: 3000 });
+    } finally {
+      emailTempHelper.isUploadingAttachment = false;
+    }
+  }
+
+  removeAttachment(form: FormGroup, index: number): void {
+    const c = this.emailTemplateForm(form).get('emailattachments')!;
+    const att = c.value[index];
+    if (confirm(`${att.isNew ? 'Remove' : 'Remove template attachment'} "${att.name}"?`)) {
+      c.setValue(c.value.filter((_: any, i: number) => i !== index));
+    }
+  }
+
+  private getMimeFromExtension(fileName: string): string {
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    const map: Record<string, string> = {
+      pdf: 'application/pdf',
+      xls: 'application/vnd.ms-excel',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ppt: 'application/vnd.ms-powerpoint',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      csv: 'text/csv',
+      txt: 'text/plain',
+      zip: 'application/zip',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      gif: 'image/gif',
+      webp: 'image/webp',
+    };
+    return map[ext] || 'application/octet-stream';
+  }
+
+  getAttachmentIcon(type: string): string {
+    if (!type) { return 'attach_file' }
+    if (type.includes('pdf')) { return 'picture_as_pdf' }
+    if (type.includes('sheet') || type.includes('excel') || type.includes('csv')) { return 'table_chart' }
+    if (type.includes('word') || type.includes('document')) { return 'description' }
+    if (type.includes('presentation') || type.includes('powerpoint')) { return 'slideshow' }
+    if (type.includes('image')) { return 'image' }
+    if (type.includes('zip') || type.includes('rar')) { return 'folder_zip' }
+    if (type.includes('text')) { return 'text_snippet' }
+    return 'attach_file';
+  }
+
+  getAttachmentColor(type: string): string {
+    if (!type) { return '#757575' }
+    if (type.includes('pdf')) { return '#e53935' }
+    if (type.includes('sheet') || type.includes('excel') || type.includes('csv')) { return '#43a047' }
+    if (type.includes('word') || type.includes('document')) { return '#1e88e5' }
+    if (type.includes('presentation') || type.includes('powerpoint')) { return '#fb8c00' }
+    if (type.includes('image')) { return '#8e24aa' }
+    if (type.includes('zip') || type.includes('rar')) { return '#6d4c41' }
+    return '#757575';
+  }
+
+  formatFileSize(bytes: number): string {
+    if (!bytes) { return '0 B' }
+    const i = Math.floor(Math.log(bytes) / Math.log(1024));
+    return parseFloat((bytes / Math.pow(1024, i)).toFixed(1)) + ' ' + ['B', 'KB', 'MB', 'GB'][i];
+  }
+
+  // ==================== PREVIEW ====================
+
+  getEmailPreviewHtml(group: FormGroup) {
+    const id = this.emailTemplateForm(group).value['docid'] ?? null;
+    if (!id) { return '' }
+    return this.emailTemplateMap[id]?.['htmlbody'] ?? '';
+  }
+
+  // ==================== SAVE PAYLOAD ====================
+
+  private buildDataModel(variables: any, fileUrl: string): any {
+    const dm: any = {};
+
+    Object.entries(variables).forEach(([name, c]: [string, any]) => {
+      if (c.source === 'static') {
+        dm[name] = c.isMulti ? c.staticValues : (c.staticValues[0] || '');
+      } else if (c.source === 'analytics') {
+        dm[name] = c.analyticsKey;
+      } else if (c.source === 'sheet') {
+        dm[name] = { fromSheet: true };
+      }
+    });
+
+    dm['_sheetFileUrl'] = fileUrl;
+    dm['_variableConfigs'] = Object.fromEntries(
+      Object.entries(variables).map(([k, v]: [string, any]) => [k, v.source])
+    );
+    return dm;
+  }
+
+  private async buildEmailTemplatePayload(form: FormGroup): Promise<any> {
+    if (!this.templateId(form)) { return null }
+
+    const needsSheet = this.varNames(form).some(v => this.varGroup(form, v).value.source === 'sheet');
+    if (needsSheet && this.getEmailTempFormHelper(form).uploadedFile && !this.emailTemplateForm(form).value.fileuploader) {
+      await this.uploadSheet(form);
+    }
+
+    const saved = { ...this.emailTemplateForm(form).getRawValue() };
+    delete saved.issheetvalid;  
+
+    return JSON.parse(JSON.stringify({
+      ...saved,
+      datamodel: this.buildDataModel(saved.variableconfig, saved.fileuploader),
+      postmarkattachments: saved.emailattachments.map((a: any) => ({
+        Name: a.name,
+        ContentType: a.type || 'application/octet-stream',
+        ContentUrl: a.url,
+        ContentSize: a.size || 0
+      })),
+    }));
+  }
+
+  // ===================== whatsup config ======================
+
+  buildWatiTemplateGroup(saved : any = {}){
+    // const split = (s: any) => Array.isArray(s) ? s : (s || '').split(',').map((e: string) => e.trim()).filter(Boolean);
+    return this.from.group({
+      docid: [saved?.docid ?? null],
+      templateid: [saved?.templateid ?? ''],
+      watitemplateid: [saved?.watitemplateid ?? ''],
+      templateParams: this.from.array((saved?.templateParams ?? []).map((p: any) => this.buildWatiParamGroup(p))),
+      watiCategory: [saved?.watiCategory ?? null],
+      workshopTitle: [saved?.workshopTitle ?? null],    
+
+    } , {validators: [this.watiParamsValidator]});
+  }
+
+  private buildWatiParamGroup(p: any): FormGroup {
+    return this.from.group({
+      name: [p.name],
+      fillType: [p.fillType ?? 'static'],
+      staticValue: [p.staticValue ?? ''],
+      metadataField: [p.metadataField ?? ''],
+      excelColumn: [p.excelColumn ?? ''],
+    });
+  }
+
+  getWatiTemplateGroup(form : FormGroup){
+    return form.get('watitemplate') as FormGroup;
+  }
+
+  getSelectedWatiTemplateId(form : FormGroup) : string{
+    return form.get('watitemplate.templateid')?.value as string ?? '';
+  }
+
+  watiParams(form: FormGroup): FormArray { 
+    return form.get('watitemplate.templateParams') as FormArray ; 
+  }
+
+  watiParamGroups(form: FormGroup): FormGroup[] { 
+    return (this.watiParams(form)?.controls ?? []) as FormGroup[]; 
+  }
+
+  getWatiTemplateHelperObject(form : FormGroup){
+    const id = this.getSelectedWatiTemplateId(form) ?? null;
+    if (!this.watiTempHelperMap[id]) {
+      this.watiTempHelperMap[id] = {
+        savedPresets: [], selectedPresetName: '', showPresetSaveInput: false,
+        presetName: new FormControl('', { nonNullable: true }),
+      };
+      this.loadWatiPresetsForTemplate(form);
+    }
+    return this.watiTempHelperMap[id];
+  }
+
+  private parseTemplateParams(body: string): string[] {
+    const regex = /\{\{(\w+)\}\}/g;
+    const names: string[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(body)) !== null) { if (!names.includes(m[1])) names.push(m[1]); }
+    return names;
+  }
+
+  private initParamConfig(form : FormGroup , paramNames: string[] , headerBody : '') {
+    const headerParams = this.parseTemplateParams(headerBody);
+    const allParams = [...new Set([...headerParams, ...paramNames])];
+
+    const existing: any[] = this.watiParams(form)?.getRawValue() ?? [];        // keep values of same-named params
+    const array = this.from.array(allParams.map(name => this.buildWatiParamGroup(
+      existing.find(p => p.name === name) ?? {
+        name, fillType: 'static', staticValue: name === 'workshoptitle' ? ('') : '', metadataField: '', excelColumn: '' // need check for workshop
+      })));
+    this.getWatiTemplateGroup(form).setControl('templateParams', array);       // setControl, not setValue
+    this.loadWatiPresetsForTemplate(form);
+  }
+
+  private getWatiPresetStorageKey(form : FormGroup): string { 
+    const template = this.watiTemplateMap[this.getSelectedWatiTemplateId(form)] ?? null;
+    return `${this.PARAM_PRESETS_KEY}__${template?.['elementName'] || ''}__${template?.['serverid'] || ''}`; 
+  }
+
+  loadWatiPresetsForTemplate(form : FormGroup) {
+    const helper = this.getWatiTemplateHelperObject(form);
+    const template = this.watiTemplateMap[this.getSelectedWatiTemplateId(form)];
+    if (helper) {
+      if (!template?.['elementName']) return;
+      try { 
+        const raw = localStorage.getItem(this.getWatiPresetStorageKey(form)); 
+        if (raw) helper['savedPresets'] = JSON.parse(raw); 
+      } 
+      catch { helper['savedPresets'] = []; }
+    }
+  }
+
+  private watiParamsValidator: ValidatorFn = (g: AbstractControl) => {
+    const params: any[] = (g.get('templateParams') as FormArray)?.value ?? [];
+    const bad = params.some(p =>
+      p.fillType === 'metadata' ? !p.metadataField
+      : p.fillType === 'excel' ? !p.excelColumn
+      : !String(p.staticValue ?? '').trim());
+    return bad ? { watiParamsIncomplete: true } : null;
+  };
+
+  isWatiTemplateListed(templateId: string): boolean { return this.displayTemplates.some(t => t.id === templateId); }
+
+  setParamFillType(param: FormGroup, type: ParamFillType): void { param.patchValue({ fillType: type }); }
+
+  isWatiParamConfigured(p: FormGroup): boolean {
+    const v = p.value;
+    return v.fillType === 'metadata' ? !!v.metadataField : v.fillType === 'excel' ? !!v.excelColumn : !!String(v.staticValue ?? '').trim();
+  }
+  watiConfiguredCount(form: FormGroup): number { return this.watiParamGroups(form).filter(p => this.isWatiParamConfigured(p)).length; }
+
+  saveWatiPreset(form: FormGroup): void {
+    const watihelper = this.getWatiTemplateHelperObject(form);
+    const name = watihelper.presetName.value.trim();
+
+    if (!name) { this.snackBar.open('Enter a preset name', 'Close', { duration: 2000 }); return; }
+
+    watihelper.savedPresets = [{ name, params: this.watiParams(form).getRawValue() }, ...watihelper.savedPresets.filter(p => p.name !== name)];
+    localStorage.setItem(this.getWatiPresetStorageKey(form), JSON.stringify(watihelper.savedPresets));
+    
+    this.snackBar.open(`Preset "${name}" saved`, 'Close', { duration: 2000 });
+    watihelper.presetName.setValue(''); watihelper.showPresetSaveInput = false;
+  }
+
+  applyWatiPreset(form: FormGroup, preset: { name: string; params: TemplateParam[] }): void {
+    for (const saved of preset.params) {
+      this.watiParamGroups(form).find(g => g.value.name === saved.name)?.patchValue({
+        fillType: saved.fillType, staticValue: saved.staticValue || '',
+        metadataField: saved.metadataField || '', excelColumn: saved.excelColumn || '',
+      });
+    }
+    this.getWatiTemplateHelperObject(form).selectedPresetName = preset.name;
+    this.snackBar.open(`Preset "${preset.name}" applied`, 'Close', { duration: 2000 });
+  }
+
+  deleteWatiPreset(form: FormGroup, event: Event, preset: { name: string }): void {
+    event.stopPropagation();
+    const watihelper = this.getWatiTemplateHelperObject(form);
+    watihelper.savedPresets = watihelper.savedPresets.filter(p => p.name !== preset.name);
+    localStorage.setItem(this.getWatiPresetStorageKey(form), JSON.stringify(watihelper.savedPresets));
+    if (watihelper.selectedPresetName === preset.name) watihelper.selectedPresetName = '';
+    this.snackBar.open('Preset deleted', 'Close', { duration: 2000 });
+  }
+
+  getWatiPreviewHtml(form: FormGroup): string {
+    const tpl = this.watiTemplateMap[this.getSelectedWatiTemplateId(form)];
+    let body: string = tpl?.['htmlbody'] ?? tpl?.['textbody'] ?? '';
+    if (!body) return '';
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    body = esc(body);
+    (this.watiParams(form)?.value ?? []).forEach((p: any) => {
+      const raw = `{{${p.name}}}`;
+      let cls = 'chip-static', disp = esc(p.staticValue || raw);
+      if (p.fillType === 'metadata') { cls = 'chip-metadata'; disp = p.metadataField ? `[${esc(p.metadataField)}]` : raw; }
+      else if (p.fillType === 'excel') { cls = 'chip-excel'; disp = p.excelColumn ? `[${esc(p.excelColumn)}]` : raw; }
+      body = body.split(raw).join(`<span class="${cls}">${disp}</span>`);
+    });
+    return body.replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>').replace(/_([^_\n]+)_/g, '<em>$1</em>').replace(/\n/g, '<br>');
+  }
+
+  buildWatiTemplatePayload(form: FormGroup): any {
+    const raw = this.getWatiTemplateGroup(form).getRawValue();
+    if (!raw.docid) return null;
+    return {
+      docid: raw.docid, templateid: raw.templateid, watitemplateid: raw.watitemplateid,
+      watiCategory: raw.watiCategory ?? null, workshopTitle: raw.workshopTitle ?? null,
+      parameterConfig: this.buildParamConfigForSave(raw.templateParams),
+      paramFillMode: this.getDominantFillMode(raw.templateParams),
+    };
+  }
+
+  hydrateWatiTemplate(form: FormGroup, communication: any): void {
+    const saved = communication?.watitemplate;
+    if (!saved?.templateid || saved.templateParams) return;
+    const body = this.watiTemplateMap[saved.templateid]?.['htmlbody'] ?? '';
+    this.initParamConfig(form, this.parseTemplateParams(body), '');
+  }
+
+  async loadWatiCategories() {
+    try {
+      const snap = await getDoc(doc(this.firestore, 'classify', 'waticategories'));
+      this.watiCategories = snap.exists() ? (snap.data()?.['categories'] || []) : [];
+    } catch (e) { console.error('Error loading wati categories', e); }
+  }
+
+  private buildParamConfigForSave(templateParams : TemplateParam[]): TemplateParam[] {
+      return templateParams.map(p => ({
+        name: p.name, fillType: p.fillType,
+        staticValue: p.fillType === 'static' ? (p.staticValue || '') : null,
+        metadataField: p.fillType === 'metadata' ? (p.metadataField || '') : null,
+        excelColumn: p.fillType === 'excel' ? (p.excelColumn || '') : null,
+      }));
+  }
+
+  private getDominantFillMode(templateParams : TemplateParam[]): ParamFillType {
+      if (!templateParams.length) return 'static';
+      const counts = { static: 0, metadata: 0, excel: 0 };
+      templateParams.forEach(p => counts[p.fillType]++);
+      return (Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]) as ParamFillType;
+  }
+
+
+  // fetch saved filters
+
+  async fetchSavedFilters(){
+    const q = query(collection(this.firestore , 'searchquery') , where('communication' , '==' , true));
+    const savedFilterSnap = await getDocs(q);
+    this.savedFiltersList = savedFilterSnap.docs.map((r)=>r.data());
+  }
+
+  
+  // ══════════════════════════════════════════════════════════════════════
+  // SCHEDULE
+  // ══════════════════════════════════════════════════════════════════════
+  showSchedule(form : FormGroup){
+    return (this.emailTemplateForm(form).value !== null && this.emailTemplateForm(form).valid )|| this.getWatiTemplateGroup(form).value !== null && this.getWatiTemplateGroup(form).valid 
+  }
+  
+  onScheduleToggle(form : FormGroup) {
+    let scheduleDate = null;
+    let scheduleHour = '';
+    let scheduleMinute = '';
+    let schedulePeriod = '';
+
+    const isScheduled = !form.value['isScheduled'];
+
+    console.log(isScheduled)
+    if (isScheduled) {
+      const def = new Date(Date.now() + 3600000);
+      scheduleDate = def;
+      let h = def.getHours();
+      schedulePeriod = h >= 12 ? 'PM' : 'AM';
+      if (h === 0) h = 12; else if (h > 12) h -= 12;
+      scheduleHour = String(h).padStart(2, '0');
+      const rm = Math.ceil(def.getMinutes() / 5) * 5;
+      scheduleMinute = String(rm >= 60 ? 0 : rm).padStart(2, '0');
+    } else { 
+      scheduleDate = null; 
+      scheduleHour = ''; 
+      scheduleMinute = ''; 
+      schedulePeriod = '';
+    }
+
+    form.patchValue({
+      scheduleDate , 
+      scheduleHour , 
+      scheduleMinute, 
+      schedulePeriod,
+      isScheduled
+    })
+  }
+
+  getScheduledDateTime(form : FormGroup): Date | null {
+    const {
+      scheduleDate , 
+      scheduleHour , 
+      scheduleMinute, 
+      schedulePeriod,
+      isScheduled
+    } = form.value;
+
+    if (!scheduleDate || !scheduleHour || !scheduleMinute) return null;
+    const d = new Date(scheduleDate);
+    let h = parseInt(scheduleHour, 10);
+    if (schedulePeriod === 'AM' && h === 12) h = 0;
+    else if (schedulePeriod === 'PM' && h !== 12) h += 12;
+    d.setHours(h, parseInt(scheduleMinute, 10), 0, 0);
+    return d;
+  }
+
+  isScheduleValid(form : FormGroup): boolean {
+    const {
+      scheduleDate , 
+      scheduleHour , 
+      scheduleMinute, 
+      schedulePeriod,
+      isScheduled
+    } = form.value;
+    if (!isScheduled) return true;
+    const dt = this.getScheduledDateTime(form);
+    return dt !== null && dt > new Date();
+  }
+
+  getSchedulePreviewText(form : FormGroup): string {
+    const dt = this.getScheduledDateTime(form);
+    if (!dt) return '';
+    return dt.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  }
+
+  dateFilterSchudle = (d: Date | null): boolean => {
+    if (!d) return false;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return d >= today;
+  };
+
+  setQuickDate(option: 'today' | 'tomorrow' | 'nextWeek' , form : FormGroup) {
+    const d = new Date();
+    let scheduleDate = null;
+    if (option === 'tomorrow') d.setDate(d.getDate() + 1);
+    else if (option === 'nextWeek') d.setDate(d.getDate() + 7);
+    scheduleDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+    form.setControl('scheduleDate' , scheduleDate);
+  }
+
+  isQuickDate(option: 'today' | 'tomorrow' | 'nextWeek' , form : FormGroup): boolean {
+    const {
+      scheduleDate , 
+      scheduleHour , 
+      scheduleMinute, 
+      schedulePeriod,
+      isScheduled
+    } = form.value;
+    if (!scheduleDate) return false;
+    const d = new Date();
+    if (option === 'tomorrow') d.setDate(d.getDate() + 1);
+    else if (option === 'nextWeek') d.setDate(d.getDate() + 7);
+    return scheduleDate.getFullYear() === d.getFullYear() && scheduleDate.getMonth() === d.getMonth() && scheduleDate.getDate() === d.getDate();
+  }
+  
 }

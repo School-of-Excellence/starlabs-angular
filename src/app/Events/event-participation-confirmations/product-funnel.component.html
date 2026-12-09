@@ -1308,7 +1308,7 @@
     <div class="us-legend">Tick to update · <span class="us-dash">—</span> not in this arena · greyed box = cannot proceed</div>
 
     <!-- participants × arenas -->
-    <div class="us-table-wrap">
+    <!-- <div class="us-table-wrap">
       <table class="us-table">
         <thead>
           <tr>
@@ -1351,6 +1351,70 @@
 
           <tr *ngIf="!getParticipantsListForPopUp().length || !getParticipantsListForPopUp().length">
             <td class="us-empty" [attr.colspan]="getParticipantsListForPopUp().length + 1">No matches</td>
+          </tr>
+        </tbody>
+      </table>
+    </div> -->
+
+    <div class="us-table-wrap">
+      <table class="us-table">
+        <thead>
+          <tr>
+            <th class="us-first">Participants</th>
+
+            <!-- NEW -->
+            <th class="us-cohort" *ngIf="popup?.type === 'approved'">Cohorts (auto)</th>
+
+            <th *ngFor="let col of popup?.columns; trackBy: trackByColId">
+              <div class="us-col-h">
+                <mat-checkbox 
+                              [indeterminate]="!isAllCheckBoxSelectedForColumn(col['docid']) && isCheckBoxSelectedForColumn(col['docid'])"
+                              [checked]="isAllCheckBoxSelectedForColumn(col['docid'])"
+                              [disabled]="arena['docid'] === col['docid']"
+                              (change)="toggleUpdateStatusColumn(col['docid'], $event.checked)">
+                </mat-checkbox>
+                <span>{{ col['title'] }}<small class="us-sub"></small></span>
+                <mat-form-field appearance="outline" class="sx-seq" subscriptSizing="dynamic" *ngIf="popup?.type === 'approved'">
+                  <mat-label>Delivery sequence</mat-label>
+                  <mat-select data-testid="pf-bar-delivery-set" [(ngModel)]="popup['arenaSelectedDelivery'][col['docid']]" required [disabled]="arena['docid'] === col['docid']">
+                    <mat-option *ngFor="let set of popup['arenaDeliveryMap'][col['docid']] ?? []" [value]="set['deliverytype']">{{ set['deliverytype'] }}</mat-option>
+                    <mat-option *ngIf="!(popup['arenaDeliveryMap'][col['docid']] ?? []).length" disabled>No sequence configured for this product</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let pid of getParticipantsListForPopUp(); trackBy: trackByPid">
+            <td class="us-first">{{ participantMetadata[pid]?.name ?? pid }}</td>
+
+            <!-- NEW -->
+            <td class="us-cohort" *ngIf="popup?.type === 'approved'">
+              <!-- <div>{{pop?.participantCohortMap}}hello</div> -->
+              <div class="cohq-cell" *ngIf="popup?.participantCohortMap?.[pid] as cohorts; else cohortNotBig">
+                <span class="cohq-chip" *ngFor="let c of cohorts;" [title]="c.name">{{ c.name }}</span>  <!--trackBy: trackByCohortId -->
+                <!-- <span class="cohq-chip cohq-chip-more" *ngIf="cv.hiddenCount" [title]="cv.hiddenNames">+{{ cv.hiddenCount }} more</span> -->
+                <span class="cohq-chip cohq-chip-warn" *ngIf="cohorts.length == 0">No Education cohort</span>
+              </div>
+              <ng-template #cohortNotBig><span class="cohq-na">— not a B!G participant</span></ng-template>
+            </td>
+
+            <td *ngFor="let col of popup?.columns; trackBy: trackByColId">
+             <ng-container *ngIf="updateStatusPopupData?.participantActionMap[pid]?.[col['docid']] as cell; else notInArena">
+                <mat-checkbox [checked]="cell?.canProceed"
+                              [disabled]="arena['docid'] === col['docid']"
+                              [(ngModel)]="cell.canProceed"
+                              ></mat-checkbox>
+              </ng-container>
+              <ng-template #notInArena><span class="us-dash">—</span></ng-template>
+            </td>
+          </tr>
+
+          <tr *ngIf="!getParticipantsListForPopUp().length">
+            <!-- colspan fixed: participant column + cohort column + one per event column -->
+            <td class="us-empty" [attr.colspan]="(popup?.columns?.length ?? 0) + (popup?.type === 'approved' ? 2 : 1)">No matches</td>
           </tr>
         </tbody>
       </table>

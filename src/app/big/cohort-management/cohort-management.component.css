@@ -831,6 +831,12 @@ button {
 /* ================================================================
    COHORT CARD
    ================================================================ */
+
+.cohort-warp{
+  position: relative;
+  overflow: visible;
+}
+
 .cohort-card {
   background: var(--c-surface);
   border-radius: var(--r-lg);
@@ -854,6 +860,81 @@ button {
   border-color: #F4D48A;
   box-shadow: 0 0 0 1px #F4D48A inset, var(--shadow-xs);
 }
+
+.cohort-card.is-warning {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, .15),
+              0 4px 14px rgba(245, 158, 11, .18);
+}
+
+/* ---------- warning icon: absolute, top-right corner ---------- */
+.warn-badge {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #f59e0b;
+  color: #fff;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: help;
+  animation: warn-pulse 1.8s ease-out infinite;
+}
+
+.warn-badge:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+
+/* ---------- warning message: absolute, hidden until hover ---------- */
+.warn-tip {
+  position: absolute;
+  top: 24px;
+  right: -10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 8px 12px;
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .08);
+
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity .15s, transform .15s, visibility .15s;
+  pointer-events: none;
+}
+
+.warn-tip__icon {
+  color: #d97706;
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* show when the icon is hovered or focused */
+.warn-badge:hover + .warn-tip,
+.warn-badge:focus-visible + .warn-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
 
 .cohort-card-holder{
   height: 265px;
@@ -3472,4 +3553,16 @@ button {
 .dup-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+/* ---------- pulse animation ---------- */
+@keyframes warn-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(245, 158, 11, .6); }
+  70%  { box-shadow: 0 0 0 9px rgba(245, 158, 11, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warn-badge { animation: none; }
+  .warn-tip   { transition: none; }
 }

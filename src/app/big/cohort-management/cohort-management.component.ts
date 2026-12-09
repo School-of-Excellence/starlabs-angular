@@ -981,6 +981,7 @@ export class CohortManagementComponent {
 
         for (let pid of participantId) {
           const uid = (await this.getUidsFromProfileIds([pid]))[0];
+          if (!uid) continue
           const d = {
             profileId: pid,
             uid : uid,
@@ -1005,22 +1006,23 @@ export class CohortManagementComponent {
           data.push(d);
         }
 
-
-        this.chatConfigModelData = data
-        this.chatModelRef = this.dialog.open(this.chatConfig);
-
-        const result = await this.chatModelRef.afterClosed().toPromise();
-
-        if (result) {
-          for (let participant of result) {
-            (participant.cohorts ?? []).forEach((cohort) => {
-              batch.update(cohort['chatref'], {
-                members: cohort.selected ? arrayUnion(participant.uid) : arrayRemove(participant.uid),
-                group_name: cohort['name'],
-                last_modification: new Date(),
-                type: 'group'
+        if (data.length > 0) {
+          this.chatConfigModelData = data
+          this.chatModelRef = this.dialog.open(this.chatConfig);
+  
+          const result = await this.chatModelRef.afterClosed().toPromise();
+  
+          if (result) {
+            for (let participant of result) {
+              (participant.cohorts ?? []).forEach((cohort) => {
+                batch.update(cohort['chatref'], {
+                  members: cohort.selected ? arrayUnion(participant.uid) : arrayRemove(participant.uid),
+                  group_name: cohort['name'],
+                  last_modification: new Date(),
+                  type: 'group'
+                })
               })
-            })
+            }
           }
         }
       }
@@ -3918,6 +3920,22 @@ export class CohortManagementComponent {
       }
     }
     return false;
+  }
+
+  getCohortWarning(cohort : any){
+    const isTemporary = cohort['isTemporary'];
+    const isEvent = cohort['cohortType'] === 'event';
+    const isActive = cohort['status'] === 'active';
+
+    if (isEvent && isActive && !isTemporary) {
+      return 'Event Need To be Temporary'
+    }
+
+    if (this.isTemporaryCohortOverDue(cohort)) {
+      return 'Cohort Has been Expired';
+    }
+
+    return null;
   }
 }
 

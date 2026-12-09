@@ -263,180 +263,499 @@
 
 
 <!-- communication form -->
+<!-- Replace the existing <ng-template #communicationDialog> in communication-grid-planner.component.html with this -->
 <ng-template #communicationDialog>
-    <div class="comm-dialog">
+  <div class="comm-dialog">
 
-        <!-- HEADER -->
-        <div class="comm-dialog__header">
-            <div class="comm-dialog__heading">
-                <span class="comm-dialog__title">Communications</span>
-                <span class="comm-dialog__subtitle">Schedule what gets sent for each event</span>
-            </div>
-        </div>
-
-        <!-- TOOLBAR -->
-        <div class="cf-toolbar">
-            <button data-testid="cgp-form-close-analytics" class="cf-btn cf-btn-close" (click)="onSendCommunication(selectedCommunication)" *ngIf="selectedCommunication"> ✕ Close Participant Analytics </button>
-            <ng-container *ngIf="communicationFormMode">
-                <button data-testid="cgp-form-save" class="cf-btn cf-btn-primary" (click)="saveCommunicationFrom()"> Save Communication </button>
-                <button data-testid="cgp-form-cancel" class="cf-btn cf-btn-ghost" (click)="clearForm()"> Cancel </button>
-            </ng-container>
-        </div>
-
-        <!-- BODY -->
-        <div class="comm-dialog__body">
-            <div>
-                <div class="mrow" *ngFor="let group of communicationForm?.controls ?? []; let i = index; let isLast = last;" [formGroup]="group">
-
-                    <div class="cf-head">
-                        <mat-form-field appearance="outline" class="cf-field cf-field-title">
-                            <mat-label>Title</mat-label>
-                            <input data-testid="cgp-form-title" matInput formControlName="title" placeholder="Untitled">
-                        </mat-form-field>
-
-                        <mat-form-field appearance="outline" class="cf-field cf-field-date">
-                            <mat-label>Choose a date</mat-label>
-                            <input data-testid="cgp-form-date" matInput [matDatepicker]="picker" formControlName="date" [matDatepickerFilter]="dateFilter">
-                            <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
-                            <mat-datepicker #picker></mat-datepicker>
-                        </mat-form-field>
-
-                        <mat-form-field appearance="outline" class="cf-field cf-field-event">
-                            <mat-label>Select Event</mat-label>
-                            <mat-select data-testid="cgp-form-eventref" formControlName="eventref">
-                                <mat-option>
-                                    <ngx-mat-select-search formControlName="eventsearch" name="event Search" [placeholderLabel]="'Search'"
-                                        [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
-                                </mat-option>
-                                <mat-option *ngFor="let event of getFilteredEvents(group?.get('eventsearch')?.value)" [value]="event.docid">
-                                    {{ event?.name ?? 'no title' }}
-                                </mat-option>
-                            </mat-select>
-                        </mat-form-field>
-
-                        <div class="cf-head-actions" *ngIf="communicationFormMode == 'add'">
-                            <button data-testid="cgp-form-addrow" mat-button class="cf-btn cf-btn-ghost" (click)="addCommunicationFrom()" *ngIf="isLast"> + Add row </button>
-                            <button data-testid="cgp-form-remove" mat-button class="cf-btn cf-btn-danger" (click)="removeCommunicationForm(i)"> Remove </button>
-                        </div>
-                    </div>
-
-                    <div class="mopen">
-                        <div class="mcols">
-                            <div style="display:flex; flex-direction : column; gap: 5px">
-                                <div class="cf-email-config">
-                                    <mat-form-field appearance="outline" class="cf-field cf-field-tmpl">
-                                        <mat-label>Select Email Template</mat-label>
-                                        <mat-select data-testid="cgp-form-emailtemplate" formControlName="emailtemplate">
-                                            <mat-option>
-                                                <ngx-mat-select-search formControlName="emailsearch" name="event Search" [placeholderLabel]="'Search'"
-                                                    [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
-                                            </mat-option>
-                                            <mat-option *ngFor="let template of getFilteredEmailTemplates(group?.get('emailsearch')?.value)" [value]="template.docid"> {{ template?.templatename ?? 'no title' }} </mat-option>
-                                        </mat-select>
-                                    </mat-form-field>
-                                    <button data-testid="cgp-form-newtemplate" mat-stroked-button class="cf-btn cf-btn-primary cf-btn-sm" (click)="navigateToCreateEmail()"> + </button>
-                                </div>
-                            </div>
-
-                            <!-- WHATSAPP -->
-                            <div>
-                                <div>
-                                    <mat-form-field appearance="outline" class="full-width"><mat-label>Search templates</mat-label><mat-icon matPrefix>search</mat-icon>
-                                        <mat-select data-testid="cgp-form-wati" (selectionChange)="onTemplateChange($event , i)" >
-                                            <mat-option><ngx-mat-select-search [(ngModel)]="searchTemplate"
-                                                    [ngModelOptions]="{standalone: true}"
-                                                    placeholderLabel="Search…" noEntriesFoundLabel="None found"
-                                                    (ngModelChange)="onSearchTemplate()"
-                                                    ngDefaultControl></ngx-mat-select-search></mat-option>
-                                            <mat-option disabled *ngIf="displayTemplates.length > 0"> <small class="count-label">{{getTemplatesCountInfo()}}</small></mat-option>
-                                            <mat-option *ngFor="let t of displayTemplates" [value]="t">
-                                                <div class="tpl-option-top-favourites">
-                                                    <div class="tpl-option">
-                                                        <div class="tpl-option-top">
-                                                            <div class="tpl-name">{{t.elementName}}</div>
-                                                        </div>
-                                                        <div class="tpl-meta">
-                                                            <span class="tpl-server-tag">{{t.servername}}</span><span class="tpl-cat-tag" *ngIf="t.category">{{t.category}}</span>
-                                                        </div>
-                                                    </div>
-                                                    <button data-testid="cgp-tpl-fav" class="fav-inline-btn" [class.fav-inline-btn-active]="isFavourite(t)" (click)="toggleFavourite($event, t)" [matTooltip]="isFavourite(t) ? 'Remove' : 'Add to favourites'"><mat-icon>{{isFavourite(t)? 'star' : 'star_border'}}</mat-icon></button>
-                                                </div>
-                                            </mat-option>
-                                            <mat-option disabled *ngIf="hasMoreTemplates"><button data-testid="cgp-form-loadmore" mat-stroked-button class="load-more-btn" (click)="loadMoreTemplates(); $event.stopPropagation();">Load more…</button></mat-option>
-                                            <mat-option disable *ngIf="displayTemplates.length === 0 && !watiTemplateLoading && !iswatiSearching"><span class="empty-label">No matches</span></mat-option>
-                                        </mat-select>
-                                    </mat-form-field>
-                                </div>
-                            </div>
-
-                            <!-- APP NOTIFICATION -->
-                            <!-- <div>
-                                <mat-form-field appearance="outline" class="full-width">
-                                    <mat-label>Select App Template</mat-label>
-                                    <mat-select data-testid="cgp-form-apptemplate" formControlName="apptemplate">
-                                        <mat-option *ngFor="let template of appNotificationTemplate" [value]="template.docid"> {{ template?.title ??
-                                            'no title' }} </mat-option>
-                                    </mat-select>
-                                </mat-form-field>
-                            </div> -->
-
-                        </div>
-
-                        <div class="mcols">
-                            <div class="cell">
-                                <div class="cellh"><span>Email</span></div>
-                                <div class="pv-mail">
-                                    <ng-container *ngIf="group.get('emailtemplate')?.value as tplId; else noEmailTpl">
-                                        <div class="subj">
-                                            <span class="ptxt">{{ getSelectedEmail(tplId)?.subject || 'no subject line' }}</span>
-                                        </div>
-                                        <div class="ptxt" [innerHtml]="getSelectedEmail(tplId)?.htmlbody"></div>
-                                    </ng-container>
-                                    <ng-template #noEmailTpl>
-                                        <div class="subj"><span class="mt">no subject line</span></div>
-                                        <div class="ptxt"><span class="mt">no template selected</span></div>
-                                    </ng-template>
-                                </div>
-                            </div>
-                            <div class="cell">
-                                <div class="cellh"><span>WhatsApp</span></div>
-                                <div class="pv-chat">
-                                    <div class="chat-msg-row">
-                                        <div class="chat-bubble">
-                                            <div class="bubble-content" [innerHTML]="getFormattedPreviewHtml(watiTemplateMap[group?.get('watitemplate').value?.templateid])">
-                                            </div>
-                                            <div class="ptxt" *ngIf="!group?.get('watitemplate').value?.templateid"><span class="mt">not written yet</span></div>
-                                            <div class="bubble-meta">
-                                                <mat-icon class="bubble-tick">done_all</mat-icon>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <!-- <div class="cell">
-                                <div class="cellh"><span>App notification</span></div>
-                                <div class="pv-note">
-                                    <div class="notebody">
-                                        <ng-container *ngIf="group.get('apptemplate')?.value as tplId; else noAppTpl">
-                                            <div class="subj">
-                                                <span class="ptxt">{{ appNotificationTemplateMap[tplId]?.title || 'no title' }}</span>
-                                            </div>
-                                            <div class="ptxt">{{appNotificationTemplateMap[tplId]?.message}}</div>
-                                        </ng-container>
-                                        <ng-template #noAppTpl>
-                                            <div class="ntitle"><span class="mt">no title</span></div>
-                                            <div class="ptxt"><span class="mt">not written yet</span></div>
-                                        </ng-template>
-                                    </div>
-                                </div>
-                            </div> -->
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
+    <!-- HEADER (design) + toolbar actions (existing) -->
+    <div class="cd-head">
+      <div>
+        <h1>Communications</h1>
+        <p>Schedule what gets sent for each event</p>
+      </div>
+      <div class="cd-head-acts">
+        <button type="button" data-testid="cgp-form-close-analytics" class="btn-ghost"
+          (click)="onSendCommunication(selectedCommunication)" *ngIf="selectedCommunication">✕ Close Participant Analytics</button>
+        <ng-container *ngIf="communicationFormMode">
+          <button type="button" data-testid="cgp-form-save" class="btn-light" (click)="saveCommunicationFrom()">Save communication</button>
+          <button type="button" data-testid="cgp-form-cancel" class="btn-ghost" (click)="clearForm()">Cancel</button>
+        </ng-container>
+      </div>
     </div>
+
+    <!-- BODY: one block per communication row -->
+    <div class="cd-body">
+      <div class="mrow" *ngFor="let group of communicationForm?.controls ?? []; let i = index; let isLast = last;" [formGroup]="group">
+
+        <!-- TOP BAR: title / date / event / row actions -->
+        <div class="top">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Title</mat-label>
+            <input data-testid="cgp-form-title" matInput formControlName="title" placeholder="Untitled">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Choose a date</mat-label>
+            <input data-testid="cgp-form-date" matInput [matDatepicker]="picker" formControlName="date" [matDatepickerFilter]="dateFilter">
+            <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
+            <mat-datepicker #picker></mat-datepicker>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Select Event</mat-label>
+            <mat-select data-testid="cgp-form-eventref" formControlName="eventref">
+              <mat-option>
+                <ngx-mat-select-search formControlName="eventsearch" name="event Search" [placeholderLabel]="'Search'"
+                  [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
+              </mat-option>
+              <mat-option *ngFor="let event of getFilteredEvents(group?.get('eventsearch')?.value)" [value]="event.docid">
+                {{ event?.name ?? 'no title' }}
+              </mat-option>
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Select Filter</mat-label>
+            <mat-select data-testid="cgp-form-eventref" formControlName="savedfilter">
+              <!-- <mat-option>
+                <ngx-mat-select-search formControlName="eventsearch" name="event Search" [placeholderLabel]="'Search'"
+                  [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
+              </mat-option> -->
+              <mat-option *ngFor="let filter of savedFiltersList" [value]="filter?.docid">
+                {{ filter?.label ?? 'no title' }}
+              </mat-option>
+            </mat-select>
+          </mat-form-field>
+
+          <div class="acts" *ngIf="communicationFormMode == 'add'">
+            <button type="button" data-testid="cgp-form-addrow" (click)="addCommunicationFrom()" *ngIf="isLast">Add row</button>
+            <button type="button" data-testid="cgp-form-remove" class="danger" (click)="removeCommunicationForm(i)">Remove</button>
+          </div>
+        </div>
+
+        <ng-container *ngIf="getEmailTempFormHelper(group) as emailTempHelper">
+
+          <!-- CHANNEL SWITCH -->
+          <div class="bar">
+            <div class="sw" role="group" aria-label="Channel">
+              <button type="button" [attr.aria-pressed]="communicationFormTab === 'email'" (click)="communicationFormTab = 'email'">
+                Email
+                <!-- <span class="badge" [class.done]="true">{{ getEmailBadge(group) }}</span> -->
+              </button>
+              <button type="button" [attr.aria-pressed]="communicationFormTab === 'wati'" (click)="communicationFormTab = 'wati'">
+                WhatsApp
+                <!-- <span class="badge" [class.done]="!!group.get('watitemplate')?.value?.templateid">
+                  {{ group.get('watitemplate')?.value?.templateid ? 'Selected' : 'Not set' }}
+                </span> -->
+              </button>
+            </div>
+          </div>
+
+          <div class="split">
+
+            <!-- ================= LEFT: CONFIGURATION ================= -->
+            <section class="col">
+              <h2>Configuration</h2>
+
+              <!-- EMAIL CONFIG -->
+              <div class="cfg" *ngIf="communicationFormTab === 'email'">
+                <ng-container *ngIf="emailTemplateForm(group) as emailTemp">
+                  <div class="cfg" [formGroup]="emailTemp">
+
+                    <!-- template -->
+                    <div class="f">
+                      <label>Email template</label>
+                      <div class="pair">
+                        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+                          <mat-select data-testid="cgp-form-emailtemplate" placeholder="Select email template"
+                            (selectionChange)="onEmailTemplateChange(group , $event)">
+                            <!-- <mat-option>
+                              <ngx-mat-select-search [formControl]="ctl(group, 'emailsearch')" [placeholderLabel]="'Search'"
+                                [noEntriesFoundLabel]="'No matching records found'"></ngx-mat-select-search>
+                            </mat-option> -->
+                            <mat-option *ngFor="let template of getFilteredEmailTemplates(group?.get('emailsearch')?.value)" [value]="template.docid">
+                              {{ template?.templatename ?? 'no title' }}
+                            </mat-option>
+                          </mat-select>
+                        </mat-form-field>
+                        <button type="button" data-testid="cgp-form-newtemplate" class="sm" (click)="navigateToCreateEmail()">+</button>
+                      </div>
+                    </div>
+
+                    <ng-container *ngIf="emailTemp.value">
+
+                      <!-- sender -->
+                      <div class="f">
+                        <label>Sender</label>
+                        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                          <mat-select formControlName="from">
+                            <mat-option>
+                              <ngx-mat-select-search [formControl]="emailTempHelper.fromSearch" placeholderLabel="Search…" noEntriesFoundLabel="Not found"></ngx-mat-select-search>
+                            </mat-option>
+                            <mat-option *ngFor="let o of getFromEmails(emailTempHelper)" [value]="o">{{o}}</mat-option>
+                          </mat-select>
+                        </mat-form-field>
+                      </div>
+
+                      <!-- CC / BCC -->
+                      <div class="pair" (click)="$event.stopPropagation()">
+                        <div class="cc-wrap" *ngFor="let kind of recipientKinds">
+                          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                            <mat-label>{{kind | uppercase}}</mat-label>
+                            <mat-chip-grid #grid>
+                              <mat-chip-row *ngFor="let chip of emailTemp.value[kind] ?? []" (removed)="removeRecipient(group, kind, chip)">
+                                {{chip}}<button matChipRemove type="button"><mat-icon>cancel</mat-icon></button>
+                              </mat-chip-row>
+                            </mat-chip-grid>
+                            <input [matChipInputFor]="grid" [formControl]="emailTempHelper[kind].search" placeholder="Search email…" autocomplete="off"
+                              (focus)="onRecipientFocus(group, kind, $event)" (input)="onRecipientSearch(group, kind)">
+                          </mat-form-field>
+                          <div class="dd" *ngIf="emailTempHelper[kind].open">
+                            <div class="dd-empty" *ngIf="!fromEmails.length">No emails found</div>
+                            <div class="dd-item" *ngFor="let email of fromEmails" (mousedown)="addRecipient(group, kind, email, $event)">{{email}}</div>
+                          </div>
+                        </div>
+                      </div>
+
+                       <!-- variables -->
+                      <div class="vars" *ngIf="varNames(group).length">
+                        <div class="vars-h">
+                          <span>{{configuredCount(group)}} / {{varNames(group).length}} configured
+                            <span class="saved" *ngIf="emailTempHelper.hasSavedVariables">· saved</span></span>
+                          <span class="vars-acts">
+                            <button type="button" (click)="saveVariablesToLocal(group)" matTooltip="Save variable values locally for this template">Save</button>
+                            <button type="button" *ngIf="emailTempHelper.hasSavedVariables" (click)="loadSavedVariables(group)" matTooltip="Reload saved variable values">Reload</button>
+                            <button type="button" class="danger" *ngIf="emailTempHelper.hasSavedVariables" (click)="deleteSavedVariables(group)" matTooltip="Delete saved variable values">Clear</button>
+                          </span>
+                        </div>
+
+                        <ng-container *ngFor="let variable of varNames(group)">
+                          <div class="row" *ngIf="varGroup(group, variable) as vg" [formGroup]="vg">
+                            <span class="chip">{{variable}}</span>
+
+                            <div class="vin">
+                              <div *ngIf="!vg.value.source" class="hint">Choose where this value comes from</div>
+
+                              <div *ngIf="vg.value.source === 'static'">
+                                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                                  <mat-chip-grid #chipGrid>
+                                    <mat-chip-row *ngFor="let val of vg.value.staticValues; let j = index" (removed)="removeStaticValue(group, variable, j)">
+                                      {{val}}<button type="button" class="cancel-btn" (click)="removeStaticValue(group, variable, j)"><mat-icon>cancel</mat-icon></button>
+                                    </mat-chip-row>
+                                  </mat-chip-grid>
+                                  <input [placeholder]="vg.value.isMulti ? 'Add values — press Enter' : 'Value — press Enter'"
+                                    [matChipInputFor]="chipGrid" [matChipInputSeparatorKeyCodes]="separatorKeysCodes"
+                                    (matChipInputTokenEnd)="addStaticValue(group, variable, $event)">
+                                </mat-form-field>
+                                <div class="hint" *ngIf="!vg.value.isMulti && vg.value.staticValues.length > 1">Only the first value will be used.</div>
+                              </div>
+
+                              <div *ngIf="vg.value.source === 'analytics'">
+                                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                                  <mat-label>Metadata field</mat-label>
+                                  <mat-select formControlName="analyticsKey" [multiple]="vg.value.isMulti">
+                                    <mat-option *ngFor="let k of metaDataFields" [value]="k">{{k}}</mat-option>
+                                  </mat-select>
+                                </mat-form-field>
+                              </div>
+
+                              <div *ngIf="vg.value.source === 'sheet'">
+                                <label class="upload" *ngIf="!emailTempHelper.uploadedFile && !emailTemp.value.fileuploader">
+                                  <input type="file" accept=".xlsx,.xls" (change)="onFileSelected(group, $event)" hidden>
+                                  <mat-icon>cloud_upload</mat-icon> Upload Excel
+                                </label>
+                                <div class="uploaded" *ngIf="emailTempHelper.uploadedFile || emailTemp.value.fileuploader">
+                                  <mat-icon>description</mat-icon>
+                                  <span class="su-name">{{getSheetFileName(group, emailTempHelper)}}</span>
+                                  <button type="button" class="x" aria-label="Remove file" (click)="removeUploadedFile(group)">&times;</button>
+                                </div>
+                                <div class="hint" *ngIf="emailTempHelper.sheetVariables.length">
+                                  <span *ngIf="emailTempHelper.excelData.length">{{emailTempHelper.excelData.length - 1}} rows · </span>Cols: {{emailTempHelper.sheetVariables.join(', ')}}
+                                </div>
+                                <p class="err" *ngIf="emailTempHelper.sheetValidationError">{{emailTempHelper.sheetValidationError}}</p>
+                                <p class="ok" *ngIf="emailTemp.value.issheetvalid && !emailTempHelper.sheetValidationError">
+                                  Validated<span *ngIf="emailTempHelper.validEmails.length"> — {{emailTempHelper.validEmails.length}} valid emails</span>
+                                </p>
+                              </div>
+                            </div>
+
+                            <div class="seg">
+                              <button type="button" [attr.aria-pressed]="vg.value.source === 'static'" (click)="setVariableSource(group, variable, 'static')">Static</button>
+                              <button type="button" [attr.aria-pressed]="vg.value.source === 'analytics'" (click)="setVariableSource(group, variable, 'analytics')">Metadata</button>
+                              <button type="button" [attr.aria-pressed]="vg.value.source === 'sheet'" (click)="setVariableSource(group, variable, 'sheet')">Sheet</button>
+                            </div>
+                          </div>
+                        </ng-container>
+                      </div>
+
+                      <!-- attachments -->
+                      <div class="att">
+                        <div class="att-h">
+                          <span>Attachments ({{emailTemp.value.emailattachments.length}})</span>
+                          <button type="button" class="link" (click)="attInput.click()" [disabled]="emailTempHelper.isUploadingAttachment">
+                            {{emailTempHelper.isUploadingAttachment ? 'Uploading…' : 'Add file'}}
+                          </button>
+                          <input type="file" #attInput multiple hidden (change)="onAttachmentSelected(group, $event)"
+                            accept=".pdf,.xls,.xlsx,.doc,.docx,.ppt,.pptx,.csv,.txt,.zip,.jpg,.jpeg,.png,.gif,.webp">
+                        </div>
+                        <div class="att-i" *ngFor="let att of emailTemp.value.emailattachments; let k = index">
+                          <mat-icon [style.color]="getAttachmentColor(att.type)">{{getAttachmentIcon(att.type)}}</mat-icon>
+                          <div>
+                            <b>{{att.name}}</b>
+                            <small>{{formatFileSize(att.size)}} <span *ngIf="!att.isNew">· template</span><span *ngIf="att.isNew">· added</span></small>
+                          </div>
+                          <a [href]="att.url" target="_blank" rel="noopener" class="x" matTooltip="Download"><mat-icon>download</mat-icon></a>
+                          <button type="button" class="x" aria-label="Remove attachment" (click)="removeAttachment(group, k)">&times;</button>
+                        </div>
+                        <div class="att-n">Max 10 MB per file. Files are sent as Postmark attachments.</div>
+                      </div>
+
+                    </ng-container>
+                    
+                  </div>
+                </ng-container>
+              </div>
+
+              <!-- WHATSAPP CONFIG (existing logic) -->
+              <div class="cfg" *ngIf="communicationFormTab === 'wati'">
+                <ng-container *ngIf="getWatiTemplateGroup(group) as watiTemplate">
+                  <div class="cfg" [formGroup]="watiTemplate">
+                    <ng-container *ngIf="getWatiTemplateHelperObject(group) as watiHelper">
+
+                      <div class="f">
+                        <label>WhatsApp template</label>
+                        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-width">
+                          <mat-label>Search templates</mat-label>
+                          <mat-icon matPrefix>search</mat-icon>
+                          <mat-select data-testid="cgp-form-wati" (selectionChange)="onWatiTemplateChange(group, $event)">
+
+                            <mat-select-trigger>
+                              <span class="sel-name">
+                                {{ watiTemplate.value.watitemplateid || watiTemplateMap[watiTemplate.value.templateid]?.templatename }}
+                              </span>
+                            </mat-select-trigger>
+
+                            <mat-option>
+                              <ngx-mat-select-search [(ngModel)]="searchTemplate" [ngModelOptions]="{standalone: true}"
+                                placeholderLabel="Search…" noEntriesFoundLabel="None found" (ngModelChange)="onSearchTemplate()"
+                                ngDefaultControl></ngx-mat-select-search>
+                            </mat-option>
+                            <!-- keeps a saved template displayable when it is not in the first 50 -->
+                            <mat-option *ngIf="watiTemplate?.value?.templateid && !isWatiTemplateListed(watiTemplate?.value?.templateid)" [value]="watiTemplate?.value?.templateid" style="display:none">{{ watiTemplate?.value?.watitemplateid }}</mat-option>
+                            <mat-option disabled *ngIf="displayTemplates.length > 0"><small class="count-label">{{getTemplatesCountInfo()}}</small></mat-option>
+                            <mat-option *ngFor="let t of displayTemplates" [value]="t.id">
+                              <div class="tpl-option-top-favourites">
+                                <div class="tpl-option">
+                                  <div class="tpl-option-top"><div class="tpl-name">{{t.elementName ?? watiTemplateMap[watiTemplate?.value?.templateid]?.elementName}}</div></div>
+                                  <div class="tpl-meta">
+                                    <span class="tpl-server-tag">{{t.servername}}</span><span class="tpl-cat-tag" *ngIf="t.category">{{t.category}}</span>
+                                  </div>
+                                </div>
+                                <button type="button" data-testid="cgp-tpl-fav" class="fav-inline-btn" [class.fav-inline-btn-active]="isFavourite(t)"
+                                  (click)="toggleFavourite($event, t)" [matTooltip]="isFavourite(t) ? 'Remove' : 'Add to favourites'">
+                                  <mat-icon>{{isFavourite(t) ? 'star' : 'star_border'}}</mat-icon>
+                                </button>
+                              </div>
+                            </mat-option>
+                            <mat-option disabled *ngIf="hasMoreTemplates">
+                              <button type="button" data-testid="cgp-form-loadmore" class="load-more-btn" (click)="loadMoreTemplates(); $event.stopPropagation();">Load more…</button>
+                            </mat-option>
+                            <mat-option disabled *ngIf="displayTemplates.length === 0 && !watiTemplateLoading && !iswatiSearching"><span class="empty-label">No matches</span></mat-option>
+                          </mat-select>
+                        </mat-form-field>
+                      </div>
+
+                      <ng-container *ngIf="watiTemplate.value">
+                        <!-- category + workshop title -->
+                        <div class="pair">
+                          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+                            <mat-label>Category</mat-label>
+                            <mat-select formControlName="watiCategory">
+                              <mat-option [value]="null">None</mat-option>
+                              <mat-option *ngFor="let c of watiCategories" [value]="c.id">{{c.name}}</mat-option>
+                            </mat-select>
+                          </mat-form-field>
+                          <!-- <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+                            <mat-label>Workshop title</mat-label>
+                            <input matInput formControlName="workshopTitle">
+                          </mat-form-field> -->
+                        </div>
+
+                        <!-- presets -->
+                        <div class="f" *ngIf="watiParamGroups(group).length">
+                          <label>Presets</label>
+                          <div class="pair" style="flex-wrap: wrap">
+                            <ng-container *ngFor="let preset of watiHelper.savedPresets">
+                              <button type="button" class="sm" [attr.aria-pressed]="watiHelper.selectedPresetName === preset.name"
+                                (click)="applyWatiPreset(group, preset)">{{preset.name}}</button>
+                              <button type="button" class="x" aria-label="Delete preset" (click)="deleteWatiPreset(group, $event, preset)">&times;</button>
+                            </ng-container>
+                            <button type="button" class="link" (click)="watiHelper.showPresetSaveInput = !watiHelper.showPresetSaveInput">Save as preset</button>
+                          </div>
+                          <div class="pair" *ngIf="watiHelper.showPresetSaveInput">
+                            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+                              <input matInput [formControl]="watiHelper.presetName" placeholder="Preset name">
+                            </mat-form-field>
+                            <button type="button" class="sm" (click)="saveWatiPreset(group)">Save</button>
+                          </div>
+                        </div>
+
+                        <!-- parameters -->
+                        <div class="vars" *ngIf="watiParamGroups(group).length">
+                          <div class="vars-h"><span>{{watiConfiguredCount(group)}} / {{watiParamGroups(group).length}} configured</span></div>
+
+                          <div class="row" *ngFor="let p of watiParamGroups(group)" [formGroup]="p">
+                            <span class="chip">{{p.value.name}}</span>
+
+                            <div class="vin">
+                              <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="p.value.fillType === 'static'">
+                                <input matInput formControlName="staticValue" placeholder="Value">
+                              </mat-form-field>
+
+                              <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="p.value.fillType === 'metadata'">
+                                <mat-label>Metadata field</mat-label>
+                                <mat-select formControlName="metadataField">
+                                  <mat-option *ngFor="let f of ['name', 'phonenumber', 'email']" [value]="f">{{f}}</mat-option>
+                                </mat-select>
+                              </mat-form-field>
+
+                              <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="p.value.fillType === 'excel'">
+                                <mat-label>Excel column name</mat-label>
+                                <input matInput formControlName="excelColumn">
+                              </mat-form-field>
+                            </div>
+
+                            <div class="seg">
+                              <button type="button" [attr.aria-pressed]="p.value.fillType === 'static'" (click)="setParamFillType(p, 'static')">Static</button>
+                              <button type="button" [attr.aria-pressed]="p.value.fillType === 'metadata'" (click)="setParamFillType(p, 'metadata')">Metadata</button>
+                              <button type="button" [attr.aria-pressed]="p.value.fillType === 'excel'" (click)="setParamFillType(p, 'excel')">Excel</button>
+                            </div>
+                          </div>
+                        </div>
+
+                      </ng-container>
+                    </ng-container>
+                  </div>
+                </ng-container>
+              </div>
+            </section>
+
+            <!-- ================= RIGHT: PREVIEW ================= -->
+            <section class="col">
+              <div class="pvh">
+                <h2>Preview</h2>
+                <div class="sw sm" role="group" aria-label="Device" *ngIf="true">
+                  <button type="button" [attr.aria-pressed]="emailTempHelper.device === 'desktop'" (click)="emailTempHelper.device = 'desktop'">Desktop</button>
+                  <button type="button" [attr.aria-pressed]="emailTempHelper.device === 'mobile'" (click)="emailTempHelper.device = 'mobile'">Mobile</button>
+                </div>
+              </div>
+
+              <!-- email preview -->
+              <div class="mail" *ngIf="communicationFormTab === 'email'" [class.mob]="emailTempHelper.device === 'mobile'">
+                <ng-container *ngIf="templateId(group) as tplId; else noEmailTpl">
+                  <div class="gm">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span>{{ group.value.emailtemplate?.from }}</span>
+                  </div>
+                  <h3>{{ getSelectedEmail(tplId)?.subject || 'no subject line' }}</h3>
+                  <div class="who">
+                    <span class="av">{{ (group.value.emailtemplate?.from || '?').charAt(0) | uppercase }}</span>
+                    <div><b>{{ group.value.emailtemplate?.from }}</b><br><small>to me</small></div>
+                  </div>
+                  <div class="mail-body" [innerHtml]="getEmailPreviewHtml(group)"></div>
+                  <div class="achip" *ngFor="let a of group.value.emailtemplate?.emailattachments">
+                    <mat-icon [style.color]="getAttachmentColor(a.type)">{{getAttachmentIcon(a.type)}}</mat-icon>
+                    {{a.name}} &middot; {{formatFileSize(a.size)}}
+                  </div>
+                </ng-container>
+                <ng-template #noEmailTpl>
+                  <h3 class="mt">no subject line</h3>
+                  <p class="mt">no template selected</p>
+                </ng-template>
+              </div>
+
+              <!-- whatsapp preview -->
+              <div class="chat" *ngIf="communicationFormTab === 'wati'">
+                <div class="phone">
+                  <div class="phh"><span class="av g">A</span><span><b>A&amp;H</b><br><small>online</small></span></div>
+                  <div class="phb">
+                    <div class="today">Today</div>
+                    <div class="bubble">
+                      <div class="bubble-content"
+                        [innerHTML]="getFormattedPreviewHtml(watiTemplateMap[group?.get('watitemplate')?.value?.templateid])"></div>
+                      <p class="mt" *ngIf="!group?.get('watitemplate')?.value?.templateid">not written yet</p>
+                      <div class="bubble-meta"><mat-icon class="bubble-tick">done_all</mat-icon></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+          </div>
+        </ng-container>
+
+         <!-- ═══════ SCHEDULE ═══════ -->
+  <div class="step-card schedule-card" *ngIf="showSchedule(group)">
+    <div class="schedule-header" [class.schedule-header-active]="group.value['isScheduled']" (click)="onScheduleToggle(group)">
+      <div class="schedule-header-left">
+        <div class="schedule-icon-ring" [class.schedule-icon-ring-active]="group.value['isScheduled']"><mat-icon>schedule_send</mat-icon></div>
+        <div class="schedule-header-text"><span class="schedule-title">Schedule Message</span><span class="schedule-subtitle">Deliver at a specific date &amp; time via WATI</span></div>
+      </div>
+      <div class="toggle-pill" [class.toggle-pill-on]="group.value['isScheduled']" (click)="$event.stopPropagation(); onScheduleToggle(group)">
+        <div class="toggle-pill-knob"></div><span class="toggle-pill-label">{{group.value['isScheduled'] ? 'ON' : 'OFF'}}</span>
+      </div>
+    </div>
+    <div class="schedule-body-wrap" *ngIf="group.value['isScheduled']">
+      <div class="schedule-grid">
+        <div class="schedule-cell date-cell">
+          <div class="cell-label-row"><div class="cell-icon-circle date-icon-circle"><mat-icon>calendar_today</mat-icon></div><span class="cell-label">Date</span></div>
+          <mat-form-field appearance="outline" class="schedule-form-field">
+            <mat-label>Choose a date</mat-label>
+            <input matInput [matDatepicker]="schedulePicker" formControlName="scheduleDate" [matDatepickerFilter]="dateFilterSchudle" readonly (click)="schedulePicker.open()">
+            <mat-datepicker-toggle matSuffix [for]="schedulePicker"></mat-datepicker-toggle>
+            <mat-datepicker #schedulePicker></mat-datepicker>
+          </mat-form-field>
+          <div class="date-quick-chips">
+            <button class="quick-chip" (click)="setQuickDate('today', group)" [class.quick-chip-active]="isQuickDate('today',group)">Today</button>
+            <button class="quick-chip" (click)="setQuickDate('tomorrow',group)" [class.quick-chip-active]="isQuickDate('tomorrow',group)">Tomorrow</button>
+            <button class="quick-chip" (click)="setQuickDate('nextWeek',group)" [class.quick-chip-active]="isQuickDate('nextWeek',group)">Next Week</button>
+          </div>
+        </div>
+        <div class="schedule-cell time-cell">
+          <div class="cell-label-row"><div class="cell-icon-circle time-icon-circle"><mat-icon>access_time</mat-icon></div><span class="cell-label">Time</span></div>
+          <div class="time-picker-row">
+            <mat-form-field appearance="outline" class="time-field"><mat-label>Hr</mat-label><mat-select formControlName="scheduleHour"><mat-option *ngFor="let h of hours" [value]="h">{{h}}</mat-option></mat-select></mat-form-field>
+            <div class="time-separator"><span class="colon-dot"></span><span class="colon-dot"></span></div>
+            <mat-form-field appearance="outline" class="time-field"><mat-label>Min</mat-label><mat-select formControlName="scheduleMinute"><mat-option *ngFor="let m of minutes" [value]="m">{{m}}</mat-option></mat-select></mat-form-field>
+            <div class="ampm-selector">
+              <button class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'AM'" (click)="group.value['schedulePeriod'] = 'AM'">AM</button>
+              <button class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'PM'" (click)="group.value['schedulePeriod'] = 'PM'">PM</button>
+            </div>
+          </div>
+          <div class="time-display" *ngIf="group.value['scheduleHour'] && group.value['scheduleMinute']">
+            <span class="time-display-value">{{group.value['scheduleHour']}}</span><span class="time-display-colon">:</span>
+            <span class="time-display-value">{{group.value['scheduleMinute']}}</span><span class="time-display-period">{{group.value['schedulePeriod']}}</span>
+          </div>
+        </div>
+      </div>
+      <div class="schedule-preview-strip" *ngIf="getScheduledDateTime(group)">
+        <div class="preview-strip-inner" [class.preview-strip-invalid]="!isScheduleValid(group)">
+          <div class="preview-strip-icon-wrap"><mat-icon>{{isScheduleValid(group) ? 'event_available' : 'event_busy'}}</mat-icon></div>
+          <div class="preview-strip-content">
+            <div class="preview-strip-main" *ngIf="isScheduleValid(group)">{{getSchedulePreviewText(group)}}</div>
+            <div class="preview-strip-main preview-strip-error" *ngIf="!isScheduleValid(group)">Time is in the past — pick a future time</div>
+            <div class="preview-strip-sub" *ngIf="isScheduleValid(group)">WATI delivers at this time</div>
+          </div>
+        </div>
+      </div>
+      <div class="schedule-footer-info"><mat-icon>tips_and_updates</mat-icon><span>Submitted to WATI schedule API. Track in broadcast analytics.</span></div>
+    </div>
+  </div>
+
+      </div>
+    </div>
+
+  </div>
 </ng-template>
 
 

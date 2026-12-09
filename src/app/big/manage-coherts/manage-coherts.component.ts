@@ -1,6 +1,6 @@
 import { Component, Inject, ViewChild, ElementRef } from '@angular/core';
 import { arrayRemove, collection, doc, DocumentReference, Firestore, getDoc, getDocs, or, orderBy, query, setDoc, updateDoc, where } from '@angular/fire/firestore';
-import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
 import { MatInputModule } from '@angular/material/input';
 import { MatOptionModule } from '@angular/material/core';
@@ -139,7 +139,7 @@ export class ManageCohertsComponent {
 
     this.cohortsForm = this.fb.group({
       docid: [null, Validators.required],
-      name: [null, Validators.required],
+      name: [null, [(c: AbstractControl) => this.normalize(c.value) ? null : { required: true }]],
       cohortCategory: ['studio', Validators.required],
       cohortType: ['general', Validators.required],
       participantidlist: [[]],
@@ -272,6 +272,7 @@ export class ManageCohertsComponent {
       // If editing a cohort that has an eventref, re-filter participants by event
       if (this.data.doc && this.data.doc['eventref']) {
         this.onChangeEvent();
+        // this.markAsTemporaryCohort();
       }
       this.loadCohortChat()
       // Update existing participants list after setting filtered participants
@@ -289,6 +290,10 @@ export class ManageCohertsComponent {
         
         // Update existing participants - some may now be in the list
         this.updateExistingParticipantsNotInList();
+        this.cohortsForm.get('isTemporary').setValue(false);
+        this.cohortsForm.get('isTemporary').enable();
+        this.cohortsForm.get('startDate').enable();
+        this.cohortsForm.get('endDate').enable();
       }
     });
 
@@ -301,6 +306,24 @@ export class ManageCohertsComponent {
   }
 
   ngOnInit() {}
+
+  // loadCohorts(){
+  //   if (!this.data) return
+  //   const existCohorts = new Set();
+  //   const marathon = this.data.type ? doc(collection(this.firestore, "big marathon"), this.data.selectedMarathon?.docid) : this.data.doc['marathonref'];
+  //   getDocs(query(collection(this.firestore, 'big cohorts'),where('marathonref' , '==' , marathon))).then((cohortSnap)=>{
+  //     for (const cohortRef of cohortSnap.docs) {
+  //       const cohort = cohortRef.data();
+  //       const marathonId = cohort['marathonref']?.id ?? '';
+  //       const eventId = cohort['eventref']?.id ?? '';
+  //       const cohortName = cohort['name']?.id ?? '';
+  //       const key = `${cohortName}-${marathonId}-${eventId}`;
+  //       existCohorts.add(key);  
+  //     };
+
+  //     this.existCohorts = existCohorts;
+  //   })
+  // }
 
   loadActivity(){
     getDocs(query(collection(this.firestore, 'bigactivity'),orderBy('activity','asc'))).then((activity)=>{
@@ -1209,10 +1232,28 @@ export class ManageCohertsComponent {
     return profiles;
   }
 
+  markAsTemporaryCohort(){
+    this.cohortsForm.get('isTemporary')?.setValue(false);
+    const eventRef = this.cohortsForm.get('eventref')?.value;
+    const event = (this.data?.eventCollectionList ?? [])?.find((e)=>e['ref']?.id == eventRef?.id);
+    if (!event) return
+    const startDate = this.toDate(event['start_date']);
+    const endDate = this.toDate(event['end_date']);
+    if (!startDate || !endDate) return
+
+    this.cohortsForm.patchValue({
+      isTemporary : true,
+      startDate , endDate
+    });
+    this.cohortsForm?.get('isTemporary')?.disable();
+    this.cohortsForm.get('startDate').disable();
+    this.cohortsForm.get('endDate').disable();
+  }
 
   onEventSelectionChange(){
     this.cohortsForm.get('participantidlist').setValue(null);
     this.selectedParticipants = [];
+    this.markAsTemporaryCohort();
     this.onChangeEvent();
   }
 
@@ -1498,8 +1539,50 @@ export class ManageCohertsComponent {
     }
   }
 
+  async validateCohortName(cohort : any){
+    if (!cohort) return true;
+    const eventId = cohort?.eventref?.id ?? '';
+    const currentCohortName = cohort['name']?.trim()?.toLocaleLowerCase() ?? '';
+
+    if(this.data.type == 'edit' && currentCohortName === this.data?.doc['name']?.trim()?.toLocaleLowerCase()) return true;
+
+    const qList = [ where('marathonref' , '==', cohort?.marathonref)];
+
+    if (!eventId) {
+      qList.push(where('eventref' , '==' , cohort?.eventref));
+    }
+
+    const cohortSnap = await getDocs(query(collection(this.firestore , 'big cohorts') , ...qList));
+
+    for (const cohortRef of cohortSnap.docs) {
+      const c = cohortRef.data();
+      const name = c['name']?.trim()?.toLocaleLowerCase();
+      if ((this.data.type == 'new' || this.data.type == 'duplicate') && name === currentCohortName) {
+        return false;
+      } else if(this.data.type == 'edit') {
+        if (cohort['docid'] !== cohortRef.id && name === currentCohortName) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+
   async onSubmit() {
-    const formValue = this.cohortsForm.value;
+    const formValue = this.cohortsForm.getRawValue();
+
+    console.log(formValue);
+
+    const isCohortNameExist = !(await this.validateCohortName(formValue));
+
+    if (isCohortNameExist) {
+      alert('Cohort name already exist');
+      return
+    }
+
+    // alert('cohort created')
+    // return
     
     // Check if no event is selected (for both general and event cohort types)
     if (!formValue['eventref']) {
@@ -1515,6 +1598,8 @@ export class ManageCohertsComponent {
     try {
 
       const check = confirm('Are you sure want to update cohort');
+
+      formValue['name'] = this.normalize(formValue.name);
 
       if(check){
         // participantidlist already contains all selected participants (including existing ones)
@@ -1638,5 +1723,16 @@ export class ManageCohertsComponent {
   check(participantId){
     return !this.existingParticipantsNotInList.some(p => p.profileid === participantId)
   }
-  
+
+  private normalize(v: string): string {
+    return (v ?? '').trim().replace(/\s+/g, ' ');
+  }
+
+  toDate(value: any): Date | null {
+    if (!value) return null;
+    if (value instanceof Date) return value;
+    if (typeof value?.toDate === 'function') return value.toDate();
+    const date = new Date(value);
+    return isNaN(date.getTime()) ? null : date;
+  }
 }

@@ -24,6 +24,8 @@ import {
   DocumentReference,
   DocumentData,
   QueryConstraint,
+  or,
+  and,
 } from '@angular/fire/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 
@@ -62,6 +64,7 @@ import { EmailInputComponent } from '../../Participants Profile Management/parti
 import { UpdateEventDetailComponent } from '../event-list/update-event-detail/update-event-detail.component';
 import { EventCtaConfigComponent } from '../event-list/event-cta-config/event-cta-config.component';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { getDoc, WriteBatch } from 'firebase/firestore';
 
 // ===================== Types & Interfaces =====================
 
@@ -286,6 +289,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   readonly INITIATE_CHUNK_SIZE = 20;
   readonly INITIATE_CHUNK_DELAY_MS = 5000;
   readonly EVENT_CHECKLIST = 'event_checklist';
+
+  // Support chat group profile URL
+  readonly GROUP_PROFILE_URL = 'https://firebasestorage.googleapis.com/v0/b/fir-sample-aae4a.appspot.com/o/A%26H%20Team%2Fprofile%2F2024-09-24%2021%3A35%3A26.245047%20image_cropper_B9AB1FFC-6A3B-4E50-AA50-5078D8D35F2B-2253-0000015AF2A238A3.jpg?alt=media&token=69c8a4f5-1765-463f-8cd1-b7152ea314f7';
+  
 
   readonly financeOptions = [
     { value: 'all', label: 'All finance' },
@@ -1038,6 +1045,8 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   updateStatusPopupData : updateStatusPopupType | null = null;
   updateStatusPopupRef : MatDialogRef<any> | null = null;
 
+  bigJourney = [];
+
   // ================================== Constructor & Lifecycle =========================
 
   constructor(
@@ -1058,7 +1067,18 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       this.mapEmailData = profile.mapEmailData;
     });
     this.guard.getProductMap().then((mapProduct) => (this.mapProduct = mapProduct));
-    this.guard.getJourneyMap().then((mapJourney) => (this.mapJourney = mapJourney));
+    // this.guard.getJourneyMap().then((mapJourney) => (this.mapJourney = mapJourney));
+    getDocs(collection(this.firestore , 'journey')).then((journeySnap)=>{
+      const mapJourney = {};
+      for (const j of journeySnap.docs) {
+        const journey = j.data();
+        mapJourney[j.id] = journey['journey'];
+        if (journey['atcmodel'] === 'B!G') {
+          this.bigJourney.push(j.id);
+        }
+      }
+      this.mapJourney = mapJourney;
+    })
   }
 
   async ngOnInit() {
@@ -1085,6 +1105,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         await this.toggleArena(arenaEvent);
       }
     };
+    console.log('event : ', this.eventId)
     this.loading = false;
   }
 
@@ -2398,6 +2419,8 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     let participantActionMap = {};
     const arenaDeliveryMap = {};
     let arenaSelectedDelivery = {};
+    const subEventColumns = new Set();
+    let participantCohortMap = {}
 
     for (const pid of selected) {
       const participantproductid = this.participantProductMap[pid]?.['docid'] ?? null;
@@ -2489,30 +2512,42 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
                   if (!popUpNeed) {
                     popUpNeed = true;
                   }
+                  subEventColumns.add(arena)
                 }
               }
             }
           }
-          if (popUpNeed) {
-            const dialogConfig = this.updateStatusConfig['approved'];
-            dialogConfig['participantActionMap'] = participantActionMap;
-            dialogConfig['columns'] = [...this.subEvents];
-            dialogConfig['arenaDeliveryMap'] = arenaDeliveryMap;
-            dialogConfig['arenaSelectedDelivery'] = arenaSelectedDelivery;
-            this.updateStatusPopupData = dialogConfig;
-            this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
-            const result = await this.updateStatusPopupRef.afterClosed().toPromise();
-            if (!this.validateUpdateStatusPopUp(result)) {
-              alert('fill all the fields to proceed');
-              return
-            }
-            if (!result) return;
-            participantActionMap = result?.participantActionMap ?? {};
-            arenaSelectedDelivery = result?.arenaSelectedDelivery ?? {};
-          }else {
-            console.log('no popup need proceed');
+        }
+
+        const pidCohortMap = await this.cohortToAssign(selected);
+
+        if (!popUpNeed && Object.keys(pidCohortMap).length > 0) {
+          popUpNeed = true;
+        }
+
+        // console.log('form approve : ', pidCohortMap['CXSnN6p3SCI7OUmxDxoZ'])
+
+        if (popUpNeed) {
+          const dialogConfig = this.updateStatusConfig['approved'];
+          dialogConfig['participantActionMap'] = participantActionMap;
+          dialogConfig['columns'] = [...subEventColumns];
+          dialogConfig['arenaDeliveryMap'] = arenaDeliveryMap;
+          dialogConfig['arenaSelectedDelivery'] = arenaSelectedDelivery;
+          dialogConfig['participantCohortMap'] = pidCohortMap;
+          this.updateStatusPopupData = dialogConfig;
+          this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+          const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+          if (!this.validateUpdateStatusPopUp(result)) {
+            alert('fill all the fields to proceed');
+            return
           }
-       }
+          if (!result) return;
+          participantActionMap = result?.participantActionMap ?? {};
+          arenaSelectedDelivery = result?.arenaSelectedDelivery ?? {};
+          participantCohortMap = result['participantCohortMap'] ?? {};
+        }else {
+          console.log('no popup need proceed');
+        }
     } else {
       const canApp = await this.checkForParentEventApproval(selected);
       if (canApp?.length > 0) {
@@ -2540,8 +2575,261 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     });
     const ok = await ref.afterClosed().toPromise();
     if (!ok) return;
+
+    this.progress = {
+      msg: 'Approving...',
+      value: 0,
+      total : selected.length,
+      eta: '',
+    };
+    const pref = this.dialog.open(this.progressTpl, {
+      width: '380px',
+      disableClose: true,
+      autoFocus: false,
+      panelClass: 'sx-dialog',
+    });
+    
+    let batch = writeBatch(this.firestore);
     console.log('from approveselected : ' , participantActionMap , arenaDeliveryMap)
-    await this.runApprove(participantActionMap , arenaSelectedDelivery);
+    this.runApprove( batch , participantActionMap , arenaSelectedDelivery);
+    await this.updateCohortForBigParticipants(batch , participantCohortMap , selected);
+    
+    // console.log(batch)
+    // await batch.commit()
+    pref.close()
+  }
+
+  private async cohortToAssign(plist : string[]){
+    const participantCohortMap : {[key : string] :Array<any>} = {};
+    const resultMap = {};
+
+    const cohortSnap = await getDocs(query(collection(this.firestore, 'big cohorts') , where('cohortCategory' , '==' , 'educational') , where('cohortType' , '==', 'general')))
+
+    for (const cohortRef of cohortSnap.docs) {
+      const cohort = cohortRef.data();
+      const participantList = cohort['participantidlist'] ?? [];
+      for (const pid of participantList) {
+        participantCohortMap[pid] = participantCohortMap[pid] ?? [];
+        participantCohortMap[pid].push(cohort);
+      }
+    }
+
+    console.log('big events : ' , this.bigJourney)
+
+    for (const pid of plist) {
+      const metadata = this.participantMetadata[pid] ?? null;
+      if (!metadata) continue
+      const journey = metadata['activejourney'] ?? metadata['lastcompletedjoureny'];
+      if (this.bigJourney.includes(journey)) {
+        resultMap[pid] = [...(participantCohortMap[pid] ?? [])]
+      }
+    }
+
+    console.log(resultMap);
+    return resultMap;
+  }
+
+  async updateCohortForBigParticipants(batch : WriteBatch , participantCohortMap : any , selected : Array<string>){
+    const generalCohortPidMap : {[key : string] : Array<string>} = {};
+    const generalMap = {};
+    const eventRef = doc(this.firestore, `event collection/${this.eventId?.docid}`);
+
+    const startDate = this.toDate(this.eventId['start']);
+    const endDate = this.toDate(this.eventId['end']);
+
+    for (const pid of Object.keys(participantCohortMap)) {
+      const cohortsList = participantCohortMap[pid];
+      for (const c of cohortsList) {
+        const cohortName = c['name']?.toLocaleLowerCase();
+        generalCohortPidMap[cohortName] = generalCohortPidMap[cohortName] ?? [];
+        generalCohortPidMap[cohortName].push(pid);
+        generalMap[cohortName] = c;
+      }
+    }
+
+    console.log('general cohort : ' , generalCohortPidMap);
+
+      // let batch = writeBatch(this.firestore);
+      const eventCohortMap  : {[key : string] : any} = {};
+      let operationCohort = null;
+
+      const cohortSnap = await getDocs(query(collection(this.firestore, 'big cohorts') , and(where('eventref' , '==' , eventRef) , or( where('cohortCategory' , '==' , 'educational') , where('overalloperation' , '==' , true)))))
+      let logs = [];
+
+      for (const cohortRef of cohortSnap.docs) {
+        const cohort = cohortRef.data();
+        cohort['ref'] = cohortRef.ref;
+        if (cohort['cohortCategory'] === 'educational') {
+          const cohortName = cohort['name']?.toLocaleLowerCase();
+          eventCohortMap[cohortName] = cohort;
+        } else if (cohort['overalloperation']) {
+          operationCohort = cohort;
+        }
+      }
+
+      if (!operationCohort) {
+        const cohortRef = doc(collection(this.firestore , 'big cohorts'));
+        const data = {
+            docid: cohortRef.id,
+            name: this.eventId?.name ?? '',
+            cohortCategory: 'operational',
+            cohortType: 'event',
+            participantidlist: arrayUnion(...selected),
+            createddate: Timestamp.fromDate(new Date()),
+            udpateddate: Timestamp.fromDate(new Date()),
+            marathonref: this.eventId?.marathon ?? null,
+            eventref: eventRef,
+            status: 'active',
+            isTemporary: true,
+            startDate: startDate ?  Timestamp.fromDate(startDate) : null,
+            endDate: endDate ? Timestamp.fromDate(endDate) : null,
+            level: "",
+            enableGroupChat: false,
+            tags: [],
+            mentors: [],
+            team: [],
+            bigactivity: null,
+            description: '',
+            chatmembers : [],
+            overalloperation : true
+        }
+
+        console.log('log : ' , this.createLogsForParticipants(data , selected , 'added'))
+        batch.set(cohortRef , data , {merge : true});
+        logs.push(...this.createLogsForParticipants(data , selected , 'added'))
+      } else {
+        const data = {
+          udpateddate: Timestamp.fromDate(new Date()),
+          participantidlist: arrayUnion(...selected),
+        }
+        console.log('log : ' , this.createLogsForParticipants(operationCohort , selected , 'added'))
+        batch.set(operationCohort['ref'], data , {merge : true});
+
+        if (operationCohort['enableGroupChat'] && operationCohort['chatref']) {
+          const uuid = await this.getUidsFromProfileIds(selected);
+          if (uuid.length > 0) {
+            const updateData = {
+                members: arrayUnion(...uuid),
+                group_name: operationCohort['name'],
+                last_modification: new Date(),
+                type:'group',
+                ...this.linkedEventFor(operationCohort),
+            }
+
+            batch.set(operationCohort['chatref'] , updateData , {merge : true});
+          }
+        }
+
+        logs.push(...this.createLogsForParticipants(operationCohort , selected , 'added'))
+      }
+
+      for (const gId of Object.keys(generalCohortPidMap)) {
+        const participant = generalCohortPidMap[gId];
+        
+        if (eventCohortMap[gId]) {
+          const updateObject = {
+            udpateddate : Timestamp.fromDate(new Date())
+          }
+          const eventCohort = eventCohortMap[gId];
+          console.log('cohort exist')
+          updateObject['participantidlist'] = arrayUnion(...participant)
+          batch.set(eventCohort['ref'] , updateObject , {merge : true});
+
+          if (eventCohort['enableGroupChat'] && eventCohort['chatref']) {
+            const uuid = await this.getUidsFromProfileIds(participant);
+            if (uuid.length > 0) {
+              const updateData = {
+                  members: arrayUnion(...uuid),
+                  group_name: eventCohort['name'],
+                  last_modification: new Date(),
+                  type:'group',
+                  ...this.linkedEventFor(eventCohort),
+              }
+
+              batch.set(eventCohort['chatref'] , updateData , {merge : true});
+            }
+          }
+
+          logs.push(...this.createLogsForParticipants(eventCohort , participant , 'added'));
+        } else {
+          const cohortRef = doc(collection(this.firestore , 'big cohorts'));
+          const generalCohort = generalMap[gId];
+          const data = {
+              docid: cohortRef.id,
+              name: generalCohort['name'],
+              cohortCategory: generalCohort['cohortCategory'],
+              cohortType: 'event',
+              participantidlist: arrayUnion(...participant),
+              createddate: Timestamp.fromDate(new Date()),
+              udpateddate: Timestamp.fromDate(new Date()),
+              marathonref: this.eventId?.marathon ?? null,
+              eventref: eventRef,
+              status: generalCohort['status'] ?? 'active',
+              isTemporary: true,
+              startDate: startDate ?  Timestamp.fromDate(startDate) : null,
+              endDate: endDate ? Timestamp.fromDate(endDate) : null,
+              level: generalCohort['level'] ?? "",
+              enableGroupChat: generalCohort['enableGroupChat'] ?? false,
+              tags: generalCohort['tags'] ?? [],
+              mentors: generalCohort['mentors'] ?? [],
+              team: generalCohort['team'] ?? [],
+              bigactivity: generalCohort['bigactivity'] ?? null,
+              description: generalCohort['description'] ?? '',
+              chatmembers : generalCohort['chatmembers'] ?? []
+          }
+          console.log('new cohort : ' , data);
+
+          batch.set(cohortRef, data , {merge : true});
+          logs.push(...this.createLogsForParticipants(data , participant , 'added'));
+        }
+      }
+    // console.log('before process log : ', logs)
+    for (const log of logs) {
+      batch.set(log.ref , log.data , {merge : true});
+    }
+    // await batch.commit();
+    console.log('successfully updated cohorts');
+  }
+
+  createLogsForParticipants(cohortData: any, participantIds: string[], status: 'added' | 'removed') {
+    if (participantIds.length === 0) return [];
+    
+    const loggedInProfileId = this.loggedInProfile['profile_ref']?.id ?? '';
+    const batch = [];
+    
+    participantIds.forEach((participantId: string) => {
+      const logDocRef = doc(collection(this.firestore, "big cohorts log"));
+      
+      const logData = {
+        docid: logDocRef.id,
+        createddate: new Date(),
+        profileid: participantId,
+        cohortid: cohortData['docid'],
+        cohortname: cohortData['name'],
+        eventref: cohortData['eventref'] || null,
+        addedby: loggedInProfileId,
+        addeddate: status === 'added' ? new Date() : null,
+        removedby: status === 'removed' ? loggedInProfileId : null,
+        removeddate: status === 'removed' ? new Date() : null,
+        status: status,
+        level: cohortData['level'] || 'level1',
+        marathonref: cohortData['marathonref'] || null,
+        cohortType: cohortData['cohortType'] || 'general',
+        cohortCategory: cohortData['cohortCategory'] || 'studio'
+      };
+
+      // return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
+      batch.push({ref : logDocRef , data : logData})
+    });
+
+    return batch;
+
+    // try {
+    //   await Promise.all(logPromises);
+    //   console.log(`Created ${participantIds.length} "${status}" log entries for cohort:`, cohortData['docid']);
+    // } catch (error) {
+    //   console.error(`Error creating ${status} cohort logs:`, error);
+    // }
   }
 
   // function to check participants are approved for the hero event
@@ -2679,7 +2967,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   // }
 
   // surya
-  private async runApprove(participantActionMap: any , arenaSelectedDelivery : any) {
+  private runApprove(batch : WriteBatch , participantActionMap: any , arenaSelectedDelivery : any) {
     const allEventRequestToUpdate = [];
     for (const participant of Object.values(participantActionMap)) {
       for (const arenaEventReq of Object.values(participant)) {
@@ -2694,25 +2982,25 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
 
     console.log('from run approve : ' , allEventRequestToUpdate)
 
-    this.progress = {
-      msg: 'Approving...',
-      value: 0,
-      total,
-      eta: this.etaText(chunks.length - 1),
-    };
-    const pref = this.dialog.open(this.progressTpl, {
-      width: '380px',
-      disableClose: true,
-      autoFocus: false,
-      panelClass: 'sx-dialog',
-    });
+    // this.progress = {
+    //   msg: 'Approving...',
+    //   value: 0,
+    //   total,
+    //   eta: this.etaText(chunks.length - 1),
+    // };
+    // const pref = this.dialog.open(this.progressTpl, {
+    //   width: '380px',
+    //   disableClose: true,
+    //   autoFocus: false,
+    //   panelClass: 'sx-dialog',
+    // });
     let success = 0;
     const failed: string[] = [];
 
     for (let c = 0; c < chunks.length; c++) {
       const chunk = chunks[c];
       try {
-        const batch = writeBatch(this.firestore);
+        // const batch = writeBatch(this.firestore);
         for (const eventReq of chunk) {
           const participantproductid = eventReq['participantProductId'] ?? null;
           if (!participantproductid) continue;
@@ -2757,41 +3045,186 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
           if (this.arena['type'] == 'queue') productData['queuevariationid'] = this.selectedQueueVariation;
           batch.update(doc(this.firestore, 'participantsproduct', participantproductid!), productData);
         }
-        await batch.commit();
+        // await batch.commit();
         success += chunk.length;
       } catch (err) {
         failed.push(...chunk);
       }
-      this.progress.value = Math.round(((success + failed.length) / total) * 100);
-      this.progress.eta = this.etaText(chunks.length - 1 - c);
-      if (c < chunks.length - 1) {
-        this.progress.msg = `Waiting before next batch — ${success} / ${total} done`;
-        await new Promise((res) => setTimeout(res, this.INITIATE_CHUNK_DELAY_MS));
-        this.progress.msg = 'Approving...';
+      // this.progress.value = Math.round(((success + failed.length) / total) * 100);
+      // this.progress.eta = this.etaText(chunks.length - 1 - c);
+      // if (c < chunks.length - 1) {
+      //   this.progress.msg = `Waiting before next batch — ${success} / ${total} done`;
+      //   await new Promise((res) => setTimeout(res, this.INITIATE_CHUNK_DELAY_MS));
+      //   this.progress.msg = 'Approving...';
+      // }
+    }
+    // pref.close();
+
+    // if (failed.length) {
+    //   this.selection.clear();
+    //   failed.forEach((r) => this.selection.select(r));
+    //   this.dialog
+    //     .open(this.failuresTpl, {
+    //       width: '420px',
+    //       autoFocus: false,
+    //       panelClass: 'sx-dialog',
+    //       data: { success, total, failed: failed },
+    //     })
+    //     .afterClosed()
+    //     .subscribe((res) => {
+    //       if (res === 'retry') this.runApprove(failed , arenaSelectedDelivery);
+    //     });
+    // } else {
+    //   this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {
+    //     duration: 4000,
+    //   });
+    // }
+  }
+
+  async getUidsFromProfileIds(profileIds: string[]): Promise<string[]> {
+    if (!profileIds || profileIds.length === 0) return [];
+    
+    const uids: string[] = [];
+    
+    // Process in batches of 10 (Firestore 'in' query limit)
+    const batchSize = 10;
+    for (let i = 0; i < profileIds.length; i += batchSize) {
+      const batch = profileIds.slice(i, i + batchSize);
+      
+      try {
+        const profileQuery = query(
+          collection(this.firestore, "profile_data"),
+          where("profileid", "in", batch)
+        );
+        
+        const profileSnap = await getDocs(profileQuery);
+        profileSnap.docs.forEach(docSnap => {
+          const data = docSnap.data();
+          console.log('profile : ' , data)
+
+          // Get uid from user_ref (DocumentReference) or directly from uid field
+          if (data['user_ref']) {
+            // user_ref is a DocumentReference, extract the id (uid)
+            const uid = data['user_ref'].id || data['user_ref'];
+            if (uid) uids.push(uid);
+          } else if (data['uid']) {
+            uids.push(data['uid']);
+          }
+        });
+      } catch (error) {
+        console.error('Error fetching profile UIDs for batch:', batch, error);
       }
     }
-    pref.close();
+    
+    console.log('Converted', profileIds.length, 'profile IDs to', uids.length, 'UIDs');
+    return uids;
+  }
 
-    if (failed.length) {
-      this.selection.clear();
-      failed.forEach((r) => this.selection.select(r));
-      this.dialog
-        .open(this.failuresTpl, {
-          width: '420px',
-          autoFocus: false,
-          panelClass: 'sx-dialog',
-          data: { success, total, failed: failed },
-        })
-        .afterClosed()
-        .subscribe((res) => {
-          if (res === 'retry') this.runApprove(failed , arenaSelectedDelivery);
-        });
-    } else {
-      this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {
-        duration: 4000,
-      });
+  private linkedEventFor(cohortData: any): { linked_event_ref?: DocumentReference } {
+    const ref = cohortData?.['eventref'];
+    return ref && typeof ref.path === 'string' && ref.path.startsWith('event collection/')
+      ? { linked_event_ref: ref } : {};
+  }
+
+  async createSupportChat(cohortData: any) {
+    // Use the same document ID as the cohort
+    const supportChatDocId = cohortData['docid'];
+    const supportChatRef = doc(this.firestore, "supportchat", supportChatDocId);
+    const loggedInUid = await this.getUidsFromProfileIds([this.loggedInProfile['profile_ref']?.id]) || null;
+    
+    // Convert participant profile IDs to UIDs
+    const participantProfileIds = cohortData['participantidlist'] || [];
+    const participantUids = await this.getUidsFromProfileIds(participantProfileIds);
+    
+    // Convert mentor profile IDs to UIDs
+    const mentorProfileIds = cohortData['mentors'] || [];
+    const mentorUids = await this.getUidsFromProfileIds(mentorProfileIds);
+    
+    // Convert team profile IDs to UIDs
+    const teamProfileIds = cohortData['team'] || [];
+    const teamUids = await this.getUidsFromProfileIds(teamProfileIds);
+    
+    // Combine participant, mentor, and team UIDs (remove duplicates)
+    const allMemberUids = Array.from(new Set([...participantUids, ...mentorUids, ...teamUids]));
+    
+    const supportChatData = {
+      created_on: new Date(),
+      creator_uid: loggedInUid[0],
+      group_name: cohortData['name'],
+      group_profile: this.GROUP_PROFILE_URL,
+      isdelete: false,
+      id: supportChatDocId,
+      last_modification: new Date(),
+      members: allMemberUids,
+      type:'group',
+      // QA (group chat item 4): a cohort's chat is linked to the cohort's event, like a chat linked by hand.
+      ...this.linkedEventFor(cohortData),
+    };
+
+    try {
+      await setDoc(supportChatRef, supportChatData);
+      console.log('Support chat created with cohort ID:', supportChatDocId, 'Members (UIDs):', allMemberUids.length, '(Participants:', participantUids.length, ', Mentors:', mentorUids.length, ', Team:', teamUids.length, ')');
+      // return supportChatDocId;
+      return supportChatRef; 
+    } catch (error) {
+      console.error('Error creating support chat:', error);
+      return null;
     }
   }
+
+  // Update existing support chat members (replace with selected participants, mentors, and team as UIDs)
+  async updateSupportChatMembers(cohortData: any) {
+    const supportChatDocId = cohortData['docid'];
+    const supportChatRef = doc(this.firestore, "supportchat", supportChatDocId);
+    
+    try {
+      // Convert selected participant profile IDs to UIDs
+      const selectedParticipantProfileIds: string[] = cohortData['participantidlist'] || [];
+      const participantUids = await this.getUidsFromProfileIds(selectedParticipantProfileIds);
+      
+      // Convert selected mentor profile IDs to UIDs
+      const selectedMentorProfileIds: string[] = cohortData['mentors'] || [];
+      const mentorUids = await this.getUidsFromProfileIds(selectedMentorProfileIds);
+      
+      // Convert selected team profile IDs to UIDs
+      const selectedTeamProfileIds: string[] = cohortData['team'] || [];
+      const teamUids = await this.getUidsFromProfileIds(selectedTeamProfileIds);
+      
+      // Combine participant, mentor, and team UIDs (remove duplicates)
+      // const allMemberUids = Array.from(new Set([...participantUids, ...mentorUids, ...teamUids]));
+      
+      // Get existing support chat document
+      const supportChatRef = doc(this.firestore, "supportchat", supportChatDocId);
+      const supportChatSnap = await getDoc(supportChatRef);
+      
+      if (supportChatSnap.exists()) {
+        const members = (supportChatSnap.data()['members'] ?? [])
+        
+        // Combine participant, mentor, and team UIDs (remove duplicates)
+        const overallMembers = Array.from(new Set([...participantUids, ...mentorUids, ...teamUids , ...members]));
+        
+        await updateDoc(supportChatRef, {
+          members: overallMembers,
+          group_name: cohortData['name'],
+          last_modification: new Date(),
+          type:'group',
+          ...this.linkedEventFor(cohortData),
+        });
+        
+        console.log('Support chat members replaced. Total members:', overallMembers.length, '(Participants:', participantUids.length, ', Mentors:', mentorUids.length, ', Team:', teamUids.length, ')');
+        // return supportChatDocId;
+        return supportChatRef;
+      } else {
+        // Support chat doesn't exist, create it
+        console.log('Support chat not found, creating new one');
+        return await this.createSupportChat(cohortData);
+      }
+    } catch (error) {
+      console.error('Error updating support chat members:', error);
+      return null;
+    }
+  }
+
 
   // function to get remaining time text
   private etaText(remainingChunks: number): string {
@@ -4863,7 +5296,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
 
   // function to get attribute options for checklist ( with search )
   getOptionsForChecklist(search: string) {
-    const skip = ['participantmode', 'emi status', 'email', 'phonenumber', 'paymentplan' , 'segment' , 'ctatype'];
+    const skip = ['participantmode', 'emi status', 'email', 'phonenumber', 'paymentplan' , 'segment' , 'ctatype' , 'reqstatus'];
     const trimedSearch = search?.trim().toLocaleLowerCase();
     const columns = [];
     for (const [key, config] of Object.entries(this.columnRegistry)) {
@@ -5539,4 +5972,9 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   trackByColumnKey = (_: number, column: any) => column.key;
   trackChip = (_: number, chip: FilterChip) => chip.key ?? chip.label;
   trackByChecklistId = (_: number, checklist: any) => checklist?.title;
+
+  testFun(val : any){
+    console.log('testfun : ' , val);
+    return {}
+  }
 }

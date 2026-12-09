@@ -373,7 +373,8 @@ export interface Audience {
   legacySubscriptionEnd?: { from: string | null; to: string | null };
   profileIds?: string[]; // kind === 'list'
   memberAudienceIds?: string[]; // kind === 'segment'
-  live?: boolean; // lists only
+  live?: boolean; // lists only,
+  communication? : boolean;
 }
 
 export type ColumnType =
@@ -1661,6 +1662,7 @@ export class ParticipantDataService {
         id: data['docid'] ?? d.id,
         name: data['label'] ?? 'Saved filter',
         kind: 'filter',
+        communication : data['communication'] ?? false,
         createdBy: data['createdby'] ?? '',
         createdDate: '',
         filter,
@@ -2004,8 +2006,8 @@ export class ParticipantDataService {
     await updateDoc(doc(this.firestore, col, aud.id), { isdeleted: true, deletedby: this.loggedInProfileId, deleteddate: new Date() });
   }
 
-  async renameAudience(aud: Audience, name: string): Promise<void> {
-    if (aud.kind === 'filter') await updateDoc(doc(this.firestore, 'searchquery', aud.id), { label: name });
+  async renameAudience(aud: Audience, data: any): Promise<void> {
+    if (aud.kind === 'filter') await updateDoc(doc(this.firestore, 'searchquery', aud.id), { label: data?.name?.trim() , communication : data?.communication });
     else if (aud.kind === 'list') await updateDoc(doc(this.firestore, 'participant list', aud.id), { listname: name });
   }
 
@@ -2062,6 +2064,7 @@ export class ParticipantDataService {
       docid: aud.id,
       label: aud.name,
       ...(isNew ? { createdby: this.loggedInProfileId } : {}),
+      communiation : aud?.communication ,
       customerstatus: f.customerstatus,
       financialstatus: f.financialstatus,
       activejourney: f.activejourney,
@@ -2613,10 +2616,11 @@ export class ParticipantStore {
     return this.audiences().some((a) => a.kind === kind && a.id !== exceptId && a.name.trim().toLowerCase() === key);
   }
 
-  saveCurrentAsAudience(name: string): Audience {
+  saveCurrentAsAudience(data : any): Audience {
     const aud: Audience = {
       id: `aud-${Date.now()}`,
-      name: name.trim(),
+      name: data.trim(),
+      communication : data?.communiation,
       kind: 'filter',
       createdBy: 'You',
       createdDate: new Date().toISOString(),
@@ -2644,11 +2648,11 @@ export class ParticipantStore {
     return aud;
   }
 
-  renameAudience(id: string, name: string): void {
+  renameAudience(id: string, data : any): void {
     const aud = this.audiences().find((a) => a.id === id);
     if (!aud) return;
-    this.audiences.update((list) => list.map((a) => (a.id === id ? { ...a, name: name.trim() } : a)));
-    this.data.renameAudience(aud, name.trim()).catch((e) => console.error('renameAudience failed', e));
+    this.audiences.update((list) => list.map((a) => (a.id === id ? { ...a, name: data?.name.trim() } : a)));
+    this.data.renameAudience(aud, data).catch((e) => console.error('renameAudience failed', e));
   }
 
   // Overwrites a saved filter with the current filter model.
@@ -2853,8 +2857,10 @@ export interface PromptData {
   confirmText?: string;
   icon?: string;
   value?: string;
+  communication ?: boolean;
   // returns an error message to block saving (e.g. a duplicate name), or null
   validate?: (value: string) => string | null;
+  type : string;
 }
 
 @Component({
@@ -2894,6 +2900,15 @@ export interface PromptData {
             <span class="dlg-error">{{ error() }}</span>
           }
         </div>
+        @if(data['type'] === 'savedfilter'){
+          <div class="dlg-field">
+            <input
+              [(ngModel)]="communication"
+              type = "checkbox"
+            />
+            <label class="dlg-field">For Communication</label>
+          </div>
+        }
       </div>
       <div class="dlg-foot">
         <button class="btn btn-ghost" (click)="ref.close()">Cancel</button>
@@ -2908,7 +2923,11 @@ export class PromptDialogComponent {
   readonly ref = inject(MatDialogRef<PromptDialogComponent>);
   readonly data = inject<PromptData>(MAT_DIALOG_DATA);
   value = this.data.value ?? '';
+  communication : boolean = this.data?.communication ?? false;
 
+  constructor(){
+    console.log('data : ' , this.data.value)
+  }
   error(): string | null {
     const v = this.value.trim();
     return v.length >= 2 ? this.data.validate?.(v) ?? null : null;
@@ -2916,7 +2935,7 @@ export class PromptDialogComponent {
 
   confirm(): void {
     const v = this.value.trim();
-    if (v.length >= 2 && !this.error()) this.ref.close(v);
+    if (v.length >= 2 && !this.error()) this.ref.close({ name : v , communication : this.communication});
   }
 }
 
@@ -3908,17 +3927,18 @@ export class ManageAudiencesDialogComponent {
         width: '440px',
         injector: this.injector,
         data: {
-          title: `Rename ${noun}`,
+          title: noun ? `Edit ${noun}`: `Rename ${noun}`,
           label: 'Name',
           value: a.name,
-          confirmText: 'Rename',
+          confirmText: noun ? 'Edit' : "Rename",
           icon: 'edit',
           validate: (v: string) => (this.store.nameTaken(a.kind, v, a.id) ? `A ${noun} named “${v}” already exists.` : null),
+          type : 'savedfilter',
         } as PromptData,
       })
       .afterClosed()
-      .subscribe((name?: string) => {
-        if (name && name !== a.name) this.store.renameAudience(a.id, name);
+      .subscribe((data : any) => {
+        if (data?.name &&  data?.name !== a.name) this.store.renameAudience(a.id, data);
       });
   }
 
@@ -8561,13 +8581,14 @@ export class ParticipantIntelligenceComponent implements OnInit {
           confirmText: 'Save filter',
           icon: 'bookmark_add',
           validate: (v: string) => (this.store.nameTaken('filter', v) ? `A saved filter named “${v}” already exists.` : null),
+          type : 'savedfilter',
         } as PromptData,
       })
       .afterClosed()
-      .subscribe((name?: string) => {
-        if (name) {
-          this.store.saveCurrentAsAudience(name);
-          this.snack.open(`Saved filter "${name}"`, 'Dismiss', { duration: 3000 });
+      .subscribe((data?: any) => {
+        if (data) {
+          this.store.saveCurrentAsAudience(data);
+          this.snack.open(`Saved filter "${data?.name}"`, 'Dismiss', { duration: 3000 });
         }
       });
   }
@@ -8992,10 +9013,10 @@ export class ParticipantIntelligenceComponent implements OnInit {
         } as PromptData,
       })
       .afterClosed()
-      .subscribe((name?: string) => {
-        if (name) {
-          this.store.saveSelectionAsList(name);
-          this.snack.open(`Created list "${name}" with ${this.store.selectedCount()} participants`, 'Dismiss', { duration: 3000 });
+      .subscribe((data?: any) => {
+        if (data) {
+          this.store.saveSelectionAsList(data?.name ?? '');
+          this.snack.open(`Created list "${data?.name}" with ${this.store.selectedCount()} participants`, 'Dismiss', { duration: 3000 });
         }
       });
   }

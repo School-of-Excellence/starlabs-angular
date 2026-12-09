@@ -954,3 +954,46 @@
 .us-btn.us-pri { background: #1f5bd8; border-color: #1f5bd8; color: #fff; }
 .us-btn.us-pri:hover { background: #174bb8; }
 .us-btn:disabled { opacity: .45; cursor: default; }
+
+.us-cohort {
+  min-width: 230px;
+}
+
+.cohq-cell {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  overflow: hidden;
+}
+
+.cohq-chip {
+  max-width: 120px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #e8efff;
+  color: #1e40af;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cohq-chip-more {
+  background: #ffffff;
+  border: 1px solid #1d4ed8;
+  font-weight: 600;
+  cursor: default;
+}
+
+.cohq-chip-warn {
+  max-width: none;
+  background: #fff4e0;
+  color: #8a4b00;
+}
+
+.cohq-na {
+  font-size: 13px;
+  color: #6b7280;
+}

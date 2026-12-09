@@ -364,357 +364,364 @@
         </div>
 
         <div class="cohort-grid" (dragover)="onGridDragOver($event)" (drop)="onGridDrop($event)">
-
-          <div class="cohort-card card"
-            [class.select-mode]="selectMode"
-            [class.checked]="isCohortSelected(cohorts['docid'])"
-            [class.warn]="isCohortOverCapacity(cohorts)"
-            [class.drag-over]="hoverDropTargetCohortId === cohorts['docid']"
-            (dragover)="onCohortDragOver($event, cohorts)"
-            (dragleave)="onCohortDragLeave($event, cohorts)"
-            (drop)="onCohortDrop($event, cohorts)"
-            *ngFor="let cohorts of groupedCohorts[groupKey]">
-            <div class="card-top">
-              <span data-testid="cman-toggle-cohort-selected-40" class="card-check select-overlay" *ngIf="selectMode" (click)="toggleCohortSelected(cohorts['docid']); $event.stopPropagation()" title="Select cohort">
-                <mat-icon>{{isCohortSelected(cohorts['docid']) ? 'check_box' : 'check_box_outline_blank'}}</mat-icon>
-              </span>
-              <span data-testid="cman-on-edit-cohort-41" class="card-name" (click)="onEditCohort(cohorts); $event.stopPropagation()" title="Click to edit cohort">{{cohorts['name']}}</span>
-              <button data-testid="cman-open-cohort-studio-42" class="card-open-btn" title="Open studio view" (click)="openCohortStudio(cohorts, $event , 'participants');">
-                <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="5" y1="12" x2="19" y2="12"/>
-                  <polyline points="12 5 19 12 12 19"/>
-                </svg>
-              </button>
+          <div class="cohort-warp" *ngFor="let cohorts of groupedCohorts[groupKey]">
+            <button type="button" class="warn-badge" *ngIf="getCohortWarning(cohorts)" aria-label="Warning">!</button>
+            <div class="warn-tip" *ngIf="getCohortWarning(cohorts)" role="tooltip">
+              <span class="warn-tip__icon">⚠</span>
+              <span>{{ getCohortWarning(cohorts) }}</span>
             </div>
-            <div class="card-tags">
-              <span *ngIf="cohorts['eventref']" class="tag event">Event</span>
-              <span
-                *ngIf="cohorts['cohortCategory'] !== 'readiness' && cohorts['cohortCategory'] !== 'educational' && cohorts['cohortCategory'] !== 'operational' && bigActivityMap != null"
-                class="tag studio">
-                Studio: {{bigActivityMap[cohorts['bigactivity']]?.['activity'] || cohorts['bigactivity'] ||
-                'Not-Configured'}}
-              </span>
-              <span *ngIf="cohorts['cohortCategory'] && cohorts['cohortCategory'] !== 'studio'" class="tag specialist">{{cohorts['cohortCategory']}}</span>
-              <span *ngIf="cohorts['isTemporary'] && getTemporaryCohortDateDisplay(cohorts)" class="tag draft"
-                [class.live]="isTemporaryCohortEndsToday(cohorts)">
-                {{getTemporaryCohortDateDisplay(cohorts)}}
-              </span>
-            </div>
-            <div class="card-context">
-              <!-- <span class="ctx-item">
-                B!G Accelerator Apr 2026
-              </span>
-              <span class="ctx-date">● Apr 16, 2026</span> -->
-              <span *ngIf="getCohortEventName(cohorts)" class="ctx-item">
-                {{getCohortEventName(cohorts)}}</span>
-              <span *ngIf="!getCohortEventName(cohorts) && mapMarathon[cohorts['marathonref']?.id]?.['title']"
-                class="ctx-item">
-                {{mapMarathon[cohorts['marathonref']?.id]?.['title']}}
-              </span>
-              <span *ngIf="getCohortCreatedDate(cohorts)" class="ctx-date"> {{getCohortCreatedDate(cohorts)}}</span>
-            </div>
-            <div class="card-stats"
-              [class]="(modeView === 'floor' || selectedQueueEvent.length > 0) && cohorts['cohortCategory'] == 'studio' ? 'cols-5' : 'cols-2'">
-              <div data-testid="cman-open-cohort-studio-43" class="stat" (click)="openCohortStudio(cohorts, $event , 'participants');">
-                <div class="stat-val">
-                  <span *ngIf="!participantSearchQuery" class="stat-val">{{cohorts['participantidlist']?.length
-                    || 0}}</span>
-                  <span *ngIf="participantSearchQuery"
-                    class="stat-val">{{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length
-                    || 0}}</span>
-                </div>
-                <div class="stat-key">PARTICIPANTS</div>
+            <div class="cohort-card card"
+              [class.select-mode]="selectMode"
+              [class.checked]="isCohortSelected(cohorts['docid'])"
+              [class.warn]="isCohortOverCapacity(cohorts)"
+              [class.is-warning]="getCohortWarning(cohorts)"
+              [class.drag-over]="hoverDropTargetCohortId === cohorts['docid']"
+              (dragover)="onCohortDragOver($event, cohorts)"
+              (dragleave)="onCohortDragLeave($event, cohorts)"
+              (drop)="onCohortDrop($event, cohorts)">
+              <div class="card-top">
+                <span data-testid="cman-toggle-cohort-selected-40" class="card-check select-overlay" *ngIf="selectMode" (click)="toggleCohortSelected(cohorts['docid']); $event.stopPropagation()" title="Select cohort">
+                  <mat-icon>{{isCohortSelected(cohorts['docid']) ? 'check_box' : 'check_box_outline_blank'}}</mat-icon>
+                </span>
+                <span data-testid="cman-on-edit-cohort-41" class="card-name" (click)="onEditCohort(cohorts); $event.stopPropagation()" title="Click to edit cohort">{{cohorts['name']}}</span>
+              
+                <button data-testid="cman-open-cohort-studio-42" class="card-open-btn" title="Open studio view" (click)="openCohortStudio(cohorts, $event , 'participants');">
+                  <svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                    <polyline points="12 5 19 12 12 19"/>
+                  </svg>
+                </button>
               </div>
-              <div data-testid="cman-open-cohort-studio-44" class="stat" (click)="openCohortStudio(cohorts, $event , 'activities');">
-                <div class="stat-val">{{getActivitiesCount(cohorts['docid'])}}</div>
-                <div class="stat-key">ACTIVITIES</div>
+              <div class="card-tags">
+                <span *ngIf="cohorts['eventref']" class="tag event">Event</span>
+                <span
+                  *ngIf="cohorts['cohortCategory'] !== 'readiness' && cohorts['cohortCategory'] !== 'educational' && cohorts['cohortCategory'] !== 'operational' && bigActivityMap != null"
+                  class="tag studio">
+                  Studio: {{bigActivityMap[cohorts['bigactivity']]?.['activity'] || cohorts['bigactivity'] ||
+                  'Not-Configured'}}
+                </span>
+                <span *ngIf="cohorts['cohortCategory'] && cohorts['cohortCategory'] !== 'studio'" class="tag specialist">{{cohorts['cohortCategory']}}</span>
+                <span *ngIf="cohorts['isTemporary'] && getTemporaryCohortDateDisplay(cohorts)" class="tag draft"
+                  [class.live]="isTemporaryCohortEndsToday(cohorts)">
+                  {{getTemporaryCohortDateDisplay(cohorts)}}
+                </span>
               </div>
-              <ng-container *ngIf="(selectedQueueEvent.length > 0) && cohorts['cohortCategory'] == 'studio'">
-                <div data-testid="cman-open-cohort-studio-45" class="stat" (click)="openCohortStudio(cohorts, $event , 'studios');">
+              <div class="card-context">
+                <!-- <span class="ctx-item">
+                  B!G Accelerator Apr 2026
+                </span>
+                <span class="ctx-date">● Apr 16, 2026</span> -->
+                <span *ngIf="getCohortEventName(cohorts)" class="ctx-item">
+                  {{getCohortEventName(cohorts)}}</span>
+                <span *ngIf="!getCohortEventName(cohorts) && mapMarathon[cohorts['marathonref']?.id]?.['title']"
+                  class="ctx-item">
+                  {{mapMarathon[cohorts['marathonref']?.id]?.['title']}}
+                </span>
+                <span *ngIf="getCohortCreatedDate(cohorts)" class="ctx-date"> {{getCohortCreatedDate(cohorts)}}</span>
+              </div>
+              <div class="card-stats"
+                [class]="(modeView === 'floor' || selectedQueueEvent.length > 0) && cohorts['cohortCategory'] == 'studio' ? 'cols-5' : 'cols-2'">
+                <div data-testid="cman-open-cohort-studio-43" class="stat" (click)="openCohortStudio(cohorts, $event , 'participants');">
                   <div class="stat-val">
-                    {{getCohortTotalStudiosCount(cohorts)}}
+                    <span *ngIf="!participantSearchQuery" class="stat-val">{{cohorts['participantidlist']?.length
+                      || 0}}</span>
+                    <span *ngIf="participantSearchQuery"
+                      class="stat-val">{{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length
+                      || 0}}</span>
                   </div>
-                  <div class="stat-key">STUDIOS</div>
+                  <div class="stat-key">PARTICIPANTS</div>
                 </div>
-                <div class="stat">
-                  <div class="stat-val">{{getCohortTotalCheckedStudiosCount(cohorts)}}</div>
-                  <div class="stat-key">CHECKED IN</div>
+                <div data-testid="cman-open-cohort-studio-44" class="stat" (click)="openCohortStudio(cohorts, $event , 'activities');">
+                  <div class="stat-val">{{getActivitiesCount(cohorts['docid'])}}</div>
+                  <div class="stat-key">ACTIVITIES</div>
                 </div>
-                <div class="stat">
-                  <div class="stat-val">{{getCohortLiveAssignmentsCount(cohorts)}}</div>
-                  <div class="stat-key">LIVE</div>
-                </div>
-              </ng-container>
-
-              <!-- <button [class.on]="cohorts['contentview'] === 'participants'" class="rem-button stat"
-                (click)="cohorts['contentview'] = 'participants'; $event.stopPropagation()">
-                <mat-icon>people</mat-icon>
-                Participants
-                <span *ngIf="!participantSearchQuery" class="stat-val">({{cohorts['participantidlist']?.length || 0}})</span>
-                <span *ngIf="participantSearchQuery" class="stat-val">({{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length
-                  || 0}})</span>
-              </button>
-              <button [class.on]="cohorts['contentview'] === 'activities'" class="rem-button stat"
-                (click)="cohorts['contentview'] = 'activities'; $event.stopPropagation()">
-                <mat-icon>assignment</mat-icon> Activities ({{getActivitiesCount(cohorts['docid'])}})
-              </button> -->
-            </div>
-
-            <!-- Floor-mode footer link -->
-            <span class="floor-tap-hint" *ngIf="modeView === 'floor'">
-              Tap counts to view details →
-            </span>
-
-            <div class="card-tabs">
-              <button data-testid="cman-cohorts-46" class="card-tab" [class.active]="cohorts['contentview'] === 'participants'"
-                (click)="cohorts['contentview'] = 'participants'; $event.stopPropagation()">
-                <svg class="ico sm" viewBox="0 0 24 24">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                </svg>
-                Participants
-                (<span *ngIf="!participantSearchQuery">{{cohorts['participantidlist']?.length || 0}}</span>
-                <span *ngIf="participantSearchQuery">{{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length || 0}}</span>
-                )
-              </button>
-              <button data-testid="cman-cohorts-47" class="card-tab" [class.active]="cohorts['contentview'] === 'activities'"
-                (click)="cohorts['contentview'] = 'activities'; $event.stopPropagation()">Activities
-                ({{getActivitiesCount(cohorts['docid'])}})</button>
-
-              <span class="p-select-count"
-                *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0">
-                <mat-icon>check_circle</mat-icon>
-                {{selectedParticipantIds.size}}
-              </span>
-
-              <button data-testid="cman-toggle-participant-select-mode-48" class="card-tab-action" [class.on]="isParticipantSelectActive(cohorts['docid'])"
-                *ngIf="cohorts['contentview'] === 'participants' && cohorts['participantidlist']?.length > 0"
-                (click)="toggleParticipantSelectMode(cohorts['docid']); $event.stopPropagation()">
-                <mat-icon class="cta-check">{{isParticipantSelectActive(cohorts['docid']) ? 'check_box' : 'check_box_outline_blank'}}</mat-icon>
-                {{isParticipantSelectActive(cohorts['docid']) ? 'Cancel' : 'Select'}}
-              </button>
-
-              <button data-testid="cman-event-49" class="p-move-btn" *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0"
-                [matMenuTriggerFor]="moveMultiMenuOut" (menuOpened)="onMoveMenuOpen(cohorts)"
-                (click)="$event.stopPropagation()">
-                <mat-icon>swap_horiz</mat-icon> Move
-              </button>
-
-              <button data-testid="cman-delete-participant-from-cohort-50" class="p-move-btn" *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0"
-                (click)="deleteParticipantFromCohort(cohorts);$event.stopPropagation();">
-                <mat-icon>delete</mat-icon> Delete
-              </button>
-
-              <mat-menu #moveMultiMenuOut="matMenu" class="move-participant-menu">
-                <div data-testid="cman-event-51" class="move-menu-header" (click)="$event.stopPropagation()">
-                  <span class="move-menu-title">Move {{selectedParticipantIds.size}} to Cohort</span>
-                </div>
-                <div data-testid="cman-event-52" class="move-menu-search" (click)="$event.stopPropagation()">
-                  <mat-icon>search</mat-icon>
-                  <input data-testid="cman-event-53" type="text" placeholder="Search cohorts…" [(ngModel)]="moveMenuSearchQuery"
-                    (input)="onMoveMenuSearch($event, cohorts)" (click)="$event.stopPropagation()">
-                </div>
-                <div class="move-menu-list">
-                  <button data-testid="cman-move-selected-participants-to-54" mat-menu-item *ngFor="let targetCohort of moveMenuFilteredCohorts"
-                    (click)="moveSelectedParticipantsTo(cohorts, targetCohort)" [disabled]="isMovingParticipant">
-                    <span>{{targetCohort.name}}</span>
-                    <small style="opacity:.6;margin-left:6px">{{targetCohort.participantidlist?.length || 0}} ppl</small>
-                  </button>
-                </div>
-              </mat-menu>
-            </div>
-            <div class="cohort-card-holder">
-              <div class="card-people" *ngIf="cohorts['contentview'] === 'participants'">
-
-                <div class="empty-state"
-                  *ngIf="!cohorts['participantidlist'] || cohorts['participantidlist'].length === 0"
-                  style="padding:28px 10px">
-                  <mat-icon>people</mat-icon>
-                  <p>No participants yet</p>
-                </div>
-
-                <div class="empty-state"
-                  *ngIf="cohorts['participantidlist']?.length > 0 && getFilteredParticipants(cohorts).length === 0 && participantSearchQuery"
-                  style="padding:28px 10px">
-                  <mat-icon>search_off</mat-icon>
-                  <p>No participants match "{{participantSearchQuery}}"</p>
-                </div>
-
-                <div>
-                  <div data-testid="cman-is-participant-select-active-55" class="cp-row row"
-                    *ngFor="let participant of (isParticipantExpanded(cohorts['docid'])
-                      ? getFilteredParticipants(cohorts)
-                      : getFilteredParticipants(cohorts).slice(0,4))"
-                    [class.selectable]="isParticipantSelectActive(cohorts['docid'])"
-                    [class.checked]="isParticipantSelectActive(cohorts['docid']) && isParticipantChecked(participant)"
-                    (click)="isParticipantSelectActive(cohorts['docid']) && toggleParticipantChecked(participant, $event)"
-                    draggable="true"
-                    (dragstart)="onParticipantDragStart($event, participant, cohorts['docid'])">
-                    <span class="p-check" *ngIf="isParticipantSelectActive(cohorts['docid'])">
-                      <mat-icon>check</mat-icon>
-                    </span>
-                    <svg class="ico sm drag-icon" viewBox="0 0 24 24">
-                      <circle cx="8" cy="6" r="1" fill="currentColor" />
-                      <circle cx="8" cy="12" r="1" fill="currentColor" />
-                      <circle cx="8" cy="18" r="1" fill="currentColor" />
-                      <circle cx="16" cy="6" r="1" fill="currentColor" />
-                      <circle cx="16" cy="12" r="1" fill="currentColor" />
-                      <circle cx="16" cy="18" r="1" fill="currentColor" />
-                    </svg>
-                    <div class="cp-av" [class]="getAvatarColorClass(participant)">
-                      {{getAvatar(mapProfile[participant] || participant) | uppercase}}
+                <ng-container *ngIf="(selectedQueueEvent.length > 0) && cohorts['cohortCategory'] == 'studio'">
+                  <div data-testid="cman-open-cohort-studio-45" class="stat" (click)="openCohortStudio(cohorts, $event , 'studios');">
+                    <div class="stat-val">
+                      {{getCohortTotalStudiosCount(cohorts)}}
                     </div>
-                    <span class="cp-name">{{mapProfile[participant] || participant}}</span>
-                    <span class="active-dot" *ngIf="isParticipantLive(cohorts['queueref']?.id,participant)"></span>
+                    <div class="stat-key">STUDIOS</div>
                   </div>
-                  <div data-testid="cman-toggle-participant-expanded-56" class="cp-more"
-                    *ngIf="getFilteredParticipants(cohorts).length > 4"
-                    (click)="toggleParticipantExpanded(cohorts['docid'], $event)">
-                    {{ isParticipantExpanded(cohorts['docid'])
-                        ? 'Show less'
-                        : '+' + (getFilteredParticipants(cohorts).length - 4) + ' more' }}
+                  <div class="stat">
+                    <div class="stat-val">{{getCohortTotalCheckedStudiosCount(cohorts)}}</div>
+                    <div class="stat-key">CHECKED IN</div>
                   </div>
-                </div>
+                  <div class="stat">
+                    <div class="stat-val">{{getCohortLiveAssignmentsCount(cohorts)}}</div>
+                    <div class="stat-key">LIVE</div>
+                  </div>
+                </ng-container>
+
+                <!-- <button [class.on]="cohorts['contentview'] === 'participants'" class="rem-button stat"
+                  (click)="cohorts['contentview'] = 'participants'; $event.stopPropagation()">
+                  <mat-icon>people</mat-icon>
+                  Participants
+                  <span *ngIf="!participantSearchQuery" class="stat-val">({{cohorts['participantidlist']?.length || 0}})</span>
+                  <span *ngIf="participantSearchQuery" class="stat-val">({{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length
+                    || 0}})</span>
+                </button>
+                <button [class.on]="cohorts['contentview'] === 'activities'" class="rem-button stat"
+                  (click)="cohorts['contentview'] = 'activities'; $event.stopPropagation()">
+                  <mat-icon>assignment</mat-icon> Activities ({{getActivitiesCount(cohorts['docid'])}})
+                </button> -->
               </div>
 
+              <!-- Floor-mode footer link -->
+              <span class="floor-tap-hint" *ngIf="modeView === 'floor'">
+                Tap counts to view details →
+              </span>
 
-              <div class="card-activities" *ngIf="cohorts['contentview'] === 'activities'">
+              <div class="card-tabs">
+                <button data-testid="cman-cohorts-46" class="card-tab" [class.active]="cohorts['contentview'] === 'participants'"
+                  (click)="cohorts['contentview'] = 'participants'; $event.stopPropagation()">
+                  <svg class="ico sm" viewBox="0 0 24 24">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                  </svg>
+                  Participants
+                  (<span *ngIf="!participantSearchQuery">{{cohorts['participantidlist']?.length || 0}}</span>
+                  <span *ngIf="participantSearchQuery">{{getMatchingParticipantCount(cohorts)}}/{{cohorts['participantidlist']?.length || 0}}</span>
+                  )
+                </button>
+                <button data-testid="cman-cohorts-47" class="card-tab" [class.active]="cohorts['contentview'] === 'activities'"
+                  (click)="cohorts['contentview'] = 'activities'; $event.stopPropagation()">Activities
+                  ({{getActivitiesCount(cohorts['docid'])}})</button>
 
-                <div class="empty-state"
-                  *ngIf="!mapParticiantsAssignments[cohorts['docid']] || (mapParticiantsAssignments[cohorts['docid']] | keyvalue).length === 0"
-                  style="padding:28px 10px">
-                  <mat-icon>assignment</mat-icon>
-                  <p>No activities yet</p>
+                <span class="p-select-count"
+                  *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0">
+                  <mat-icon>check_circle</mat-icon>
+                  {{selectedParticipantIds.size}}
+                </span>
+
+                <button data-testid="cman-toggle-participant-select-mode-48" class="card-tab-action" [class.on]="isParticipantSelectActive(cohorts['docid'])"
+                  *ngIf="cohorts['contentview'] === 'participants' && cohorts['participantidlist']?.length > 0"
+                  (click)="toggleParticipantSelectMode(cohorts['docid']); $event.stopPropagation()">
+                  <mat-icon class="cta-check">{{isParticipantSelectActive(cohorts['docid']) ? 'check_box' : 'check_box_outline_blank'}}</mat-icon>
+                  {{isParticipantSelectActive(cohorts['docid']) ? 'Cancel' : 'Select'}}
+                </button>
+
+                <button data-testid="cman-event-49" class="p-move-btn" *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0"
+                  [matMenuTriggerFor]="moveMultiMenuOut" (menuOpened)="onMoveMenuOpen(cohorts)"
+                  (click)="$event.stopPropagation()">
+                  <mat-icon>swap_horiz</mat-icon> Move
+                </button>
+
+                <button data-testid="cman-delete-participant-from-cohort-50" class="p-move-btn" *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0"
+                  (click)="deleteParticipantFromCohort(cohorts);$event.stopPropagation();">
+                  <mat-icon>delete</mat-icon> Delete
+                </button>
+
+                <mat-menu #moveMultiMenuOut="matMenu" class="move-participant-menu">
+                  <div data-testid="cman-event-51" class="move-menu-header" (click)="$event.stopPropagation()">
+                    <span class="move-menu-title">Move {{selectedParticipantIds.size}} to Cohort</span>
+                  </div>
+                  <div data-testid="cman-event-52" class="move-menu-search" (click)="$event.stopPropagation()">
+                    <mat-icon>search</mat-icon>
+                    <input data-testid="cman-event-53" type="text" placeholder="Search cohorts…" [(ngModel)]="moveMenuSearchQuery"
+                      (input)="onMoveMenuSearch($event, cohorts)" (click)="$event.stopPropagation()">
+                  </div>
+                  <div class="move-menu-list">
+                    <button data-testid="cman-move-selected-participants-to-54" mat-menu-item *ngFor="let targetCohort of moveMenuFilteredCohorts"
+                      (click)="moveSelectedParticipantsTo(cohorts, targetCohort)" [disabled]="isMovingParticipant">
+                      <span>{{targetCohort.name}}</span>
+                      <small style="opacity:.6;margin-left:6px">{{targetCohort.participantidlist?.length || 0}} ppl</small>
+                    </button>
+                  </div>
+                </mat-menu>
+              </div>
+              <div class="cohort-card-holder">
+                <div class="card-people" *ngIf="cohorts['contentview'] === 'participants'">
+
+                  <div class="empty-state"
+                    *ngIf="!cohorts['participantidlist'] || cohorts['participantidlist'].length === 0"
+                    style="padding:28px 10px">
+                    <mat-icon>people</mat-icon>
+                    <p>No participants yet</p>
+                  </div>
+
+                  <div class="empty-state"
+                    *ngIf="cohorts['participantidlist']?.length > 0 && getFilteredParticipants(cohorts).length === 0 && participantSearchQuery"
+                    style="padding:28px 10px">
+                    <mat-icon>search_off</mat-icon>
+                    <p>No participants match "{{participantSearchQuery}}"</p>
+                  </div>
+
+                  <div>
+                    <div data-testid="cman-is-participant-select-active-55" class="cp-row row"
+                      *ngFor="let participant of (isParticipantExpanded(cohorts['docid'])
+                        ? getFilteredParticipants(cohorts)
+                        : getFilteredParticipants(cohorts).slice(0,4))"
+                      [class.selectable]="isParticipantSelectActive(cohorts['docid'])"
+                      [class.checked]="isParticipantSelectActive(cohorts['docid']) && isParticipantChecked(participant)"
+                      (click)="isParticipantSelectActive(cohorts['docid']) && toggleParticipantChecked(participant, $event)"
+                      draggable="true"
+                      (dragstart)="onParticipantDragStart($event, participant, cohorts['docid'])">
+                      <span class="p-check" *ngIf="isParticipantSelectActive(cohorts['docid'])">
+                        <mat-icon>check</mat-icon>
+                      </span>
+                      <svg class="ico sm drag-icon" viewBox="0 0 24 24">
+                        <circle cx="8" cy="6" r="1" fill="currentColor" />
+                        <circle cx="8" cy="12" r="1" fill="currentColor" />
+                        <circle cx="8" cy="18" r="1" fill="currentColor" />
+                        <circle cx="16" cy="6" r="1" fill="currentColor" />
+                        <circle cx="16" cy="12" r="1" fill="currentColor" />
+                        <circle cx="16" cy="18" r="1" fill="currentColor" />
+                      </svg>
+                      <div class="cp-av" [class]="getAvatarColorClass(participant)">
+                        {{getAvatar(mapProfile[participant] || participant) | uppercase}}
+                      </div>
+                      <span class="cp-name">{{mapProfile[participant] || participant}}</span>
+                      <span class="active-dot" *ngIf="isParticipantLive(cohorts['queueref']?.id,participant)"></span>
+                    </div>
+                    <div data-testid="cman-toggle-participant-expanded-56" class="cp-more"
+                      *ngIf="getFilteredParticipants(cohorts).length > 4"
+                      (click)="toggleParticipantExpanded(cohorts['docid'], $event)">
+                      {{ isParticipantExpanded(cohorts['docid'])
+                          ? 'Show less'
+                          : '+' + (getFilteredParticipants(cohorts).length - 4) + ' more' }}
+                    </div>
+                  </div>
                 </div>
 
-                <ng-container *ngFor="let assignment of mapParticiantsAssignments[cohorts['docid']] | keyvalue">
-                  <!-- Deleted assignment -->
-                  <div class="activity-card deleted" *ngIf="!mapBigAssignment[$any(assignment.key)]">
-                    <mat-icon>warning</mat-icon>
-                    <span>Assignment deleted</span>
+
+                <div class="card-activities" *ngIf="cohorts['contentview'] === 'activities'">
+
+                  <div class="empty-state"
+                    *ngIf="!mapParticiantsAssignments[cohorts['docid']] || (mapParticiantsAssignments[cohorts['docid']] | keyvalue).length === 0"
+                    style="padding:28px 10px">
+                    <mat-icon>assignment</mat-icon>
+                    <p>No activities yet</p>
                   </div>
-                
-                  <div class="activity-row" *ngIf="mapBigAssignment[$any(assignment.key)]">
-                    <div class="ac-icon"><mat-icon>assignment</mat-icon></div>
-                    <div class="act-info">
-                      <div class="act-head">
-                        <div class="act-title">{{mapBigAssignment[$any(assignment.key)]?.['title'] || 'Untitled'}}</div>
-                
-                        <div class="act-actions">
-                          <button data-testid="cman-on-edit-assignment-57" class="act-action-btn edit" type="button"
-                            (click)="onEditAssignment(cohorts , mapBigAssignment[$any(assignment.key)],$event); $event.stopPropagation();"
-                            title="Edit activity">
-                            <mat-icon>edit</mat-icon>
-                            <span>Edit</span>
-                          </button>
-                
-                          <button data-testid="cman-on-validate-participant-assignment-58" class="act-action-btn validate" type="button"
-                            (click)="onValidateParticipantAssignment($any(assignment.key), cohorts['docid']); $event.stopPropagation();"
-                            title="Validate participant assignments">
-                            <mat-icon>fact_check</mat-icon>
-                            <span>Validate</span>
-                          </button>
+
+                  <ng-container *ngFor="let assignment of mapParticiantsAssignments[cohorts['docid']] | keyvalue">
+                    <!-- Deleted assignment -->
+                    <div class="activity-card deleted" *ngIf="!mapBigAssignment[$any(assignment.key)]">
+                      <mat-icon>warning</mat-icon>
+                      <span>Assignment deleted</span>
+                    </div>
+                  
+                    <div class="activity-row" *ngIf="mapBigAssignment[$any(assignment.key)]">
+                      <div class="ac-icon"><mat-icon>assignment</mat-icon></div>
+                      <div class="act-info">
+                        <div class="act-head">
+                          <div class="act-title">{{mapBigAssignment[$any(assignment.key)]?.['title'] || 'Untitled'}}</div>
+                  
+                          <div class="act-actions">
+                            <button data-testid="cman-on-edit-assignment-57" class="act-action-btn edit" type="button"
+                              (click)="onEditAssignment(cohorts , mapBigAssignment[$any(assignment.key)],$event); $event.stopPropagation();"
+                              title="Edit activity">
+                              <mat-icon>edit</mat-icon>
+                              <span>Edit</span>
+                            </button>
+                  
+                            <button data-testid="cman-on-validate-participant-assignment-58" class="act-action-btn validate" type="button"
+                              (click)="onValidateParticipantAssignment($any(assignment.key), cohorts['docid']); $event.stopPropagation();"
+                              title="Validate participant assignments">
+                              <mat-icon>fact_check</mat-icon>
+                              <span>Validate</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                
-                      <div class="ac-stats">
-                        <div class="ac-stat ongoing">
-                          <span class="ac-stat-num">{{mapOngoingAssignments[$any(assignment.key)]?.length ||
-                            0}}<small>/{{$any(assignment.value).length || 0}}</small></span>
-                          <span class="ac-stat-lbl">Ongoing</span>
-                        </div>
-                        <div class="ac-stat done">
-                          <span class="ac-stat-num">{{mapCompletedAssignments[$any(assignment.key)]?.length ||
-                            0}}<small>/{{$any(assignment.value).length || 0}}</small></span>
-                          <span class="ac-stat-lbl">Done</span>
-                        </div>
-                        <div class="ac-progress" *ngIf="$any(assignment.value).length > 0">
-                          <div class="ac-progress-bar"
-                            [style.width.%]="((mapCompletedAssignments[$any(assignment.key)]?.length || 0) * 100) / ($any(assignment.value).length || 1)">
+                  
+                        <div class="ac-stats">
+                          <div class="ac-stat ongoing">
+                            <span class="ac-stat-num">{{mapOngoingAssignments[$any(assignment.key)]?.length ||
+                              0}}<small>/{{$any(assignment.value).length || 0}}</small></span>
+                            <span class="ac-stat-lbl">Ongoing</span>
+                          </div>
+                          <div class="ac-stat done">
+                            <span class="ac-stat-num">{{mapCompletedAssignments[$any(assignment.key)]?.length ||
+                              0}}<small>/{{$any(assignment.value).length || 0}}</small></span>
+                            <span class="ac-stat-lbl">Done</span>
+                          </div>
+                          <div class="ac-progress" *ngIf="$any(assignment.value).length > 0">
+                            <div class="ac-progress-bar"
+                              [style.width.%]="((mapCompletedAssignments[$any(assignment.key)]?.length || 0) * 100) / ($any(assignment.value).length || 1)">
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                </ng-container>
-                <!-- <div class="activity-row">
-              <span class="act-icon">☑</span>
-              <div class="act-info">
-                <div class="act-title">Pre-session reflection form</div>
-                <div class="act-meta">form · cohort participants</div>
+                  </ng-container>
+                  <!-- <div class="activity-row">
+                <span class="act-icon">☑</span>
+                <div class="act-info">
+                  <div class="act-title">Pre-session reflection form</div>
+                  <div class="act-meta">form · cohort participants</div>
+                </div>
+                <span class="act-badge scheduled">scheduled</span>
               </div>
-              <span class="act-badge scheduled">scheduled</span>
-            </div>
-            <div class="activity-row">
-              <span class="act-icon">♪</span>
-              <div class="act-info">
-                <div class="act-title">Installation Artistry playlist</div>
-                <div class="act-meta">playlist · cohort participants</div>
+              <div class="activity-row">
+                <span class="act-icon">♪</span>
+                <div class="act-info">
+                  <div class="act-title">Installation Artistry playlist</div>
+                  <div class="act-meta">playlist · cohort participants</div>
+                </div>
+                <span class="act-badge published">published</span>
               </div>
-              <span class="act-badge published">published</span>
-            </div>
-            <div class="activity-row">
-              <span class="act-icon">🔔</span>
-              <div class="act-info">
-                <div class="act-title">Reminder — review before session</div>
-                <div class="act-meta">notify · cohort participants</div>
+              <div class="activity-row">
+                <span class="act-icon">🔔</span>
+                <div class="act-info">
+                  <div class="act-title">Reminder — review before session</div>
+                  <div class="act-meta">notify · cohort participants</div>
+                </div>
+                <span class="act-badge draft">draft</span>
+              </div> -->
+                  <button data-testid="cman-on-create-assignment-59" class="add-activity-btn" (click)="onCreateAssignment(cohorts); $event.stopPropagation()">
+                    <svg class="ico sm" viewBox="0 0 24 24" stroke-width="2.5">
+                      <line x1="12" y1="5" x2="12" y2="19"/>
+                      <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    Add Activity
+                  </button>
+                </div>
               </div>
-              <span class="act-badge draft">draft</span>
-            </div> -->
-                <button data-testid="cman-on-create-assignment-59" class="add-activity-btn" (click)="onCreateAssignment(cohorts); $event.stopPropagation()">
+
+              <div class="card-foot"
+                *ngIf="!(isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0)">
+                <button data-testid="cman-send-cohort-notification-60" class="foot-btn" (click)="sendCohortNotification(cohorts); $event.stopPropagation()" title="Notify all">
+                  <mat-icon>notifications_none</mat-icon> <span class="foot-lbl">Notify</span>
+                </button>
+                <button data-testid="cman-send-cohort-whatsapp-61" class="foot-btn" (click)="sendCohortWhatsapp(cohorts); $event.stopPropagation()" title="WhatsApp all">
+                  <i class="fa-brands fa-whatsapp"></i> <span class="foot-lbl">WhatsApp</span>
+                </button>
+                <button data-testid="cman-send-cohort-email-62" class="foot-btn" (click)="sendCohortEmail(cohorts); $event.stopPropagation()" title="Email all">
+                  <mat-icon>mail_outline</mat-icon> <span class="foot-lbl">Email</span>
+                </button>
+                <button data-testid="cman-send-cohort-recommended-playlist-63" class="foot-btn" (click)="sendCohortRecommendedPlaylist(cohorts); $event.stopPropagation()" title="Recommend playlist">
+                  <mat-icon>music_note</mat-icon> <span class="foot-lbl">Playlist</span>
+                </button>
+                <button data-testid="cman-open-cohort-chat-64" class="foot-btn icon-only" (click)="openCohortChat(cohorts); $event.stopPropagation()" title="Chat">
+                  <mat-icon>chat_bubble_outline</mat-icon>
+                </button>
+
+                <div class="foot-spacer"></div>
+                <button data-testid="cman-on-create-assignment-65" class="btn-activity" (click)="onCreateAssignment(cohorts); $event.stopPropagation()">
                   <svg class="ico sm" viewBox="0 0 24 24" stroke-width="2.5">
-                    <line x1="12" y1="5" x2="12" y2="19"/>
-                    <line x1="5" y1="12" x2="19" y2="12"/>
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
                   </svg>
-                  Add Activity
+                  Activity
                 </button>
               </div>
+
+              <!-- footer on participant select -->
+              <div class="card-foot selected-mode"
+                *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0">
+                <span class="foot-label"><mat-icon>people</mat-icon> Send to <b>{{selectedParticipantIds.size}}</b>
+                  selected</span>
+                <span class="foot-spacer"></span>
+                <button data-testid="cman-send-selected-notification-66" class="foot-btn" (click)="sendSelectedNotification(cohorts); $event.stopPropagation()"
+                  title="Notify selected"><mat-icon>notifications</mat-icon></button>
+                <button data-testid="cman-send-selected-email-67" class="foot-btn" (click)="sendSelectedEmail(cohorts); $event.stopPropagation()"
+                  title="Email selected"><mat-icon>email</mat-icon></button>
+                <button data-testid="cman-send-selected-whatsapp-68" class="foot-btn whatsapp" (click)="sendSelectedWhatsapp(cohorts); $event.stopPropagation()"
+                  title="WhatsApp selected">
+                  <i class="fa-brands fa-whatsapp"></i>
+                </button>
+              </div>
+
             </div>
-
-            <div class="card-foot"
-              *ngIf="!(isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0)">
-              <button data-testid="cman-send-cohort-notification-60" class="foot-btn" (click)="sendCohortNotification(cohorts); $event.stopPropagation()" title="Notify all">
-                <mat-icon>notifications_none</mat-icon> <span class="foot-lbl">Notify</span>
-              </button>
-              <button data-testid="cman-send-cohort-whatsapp-61" class="foot-btn" (click)="sendCohortWhatsapp(cohorts); $event.stopPropagation()" title="WhatsApp all">
-                <i class="fa-brands fa-whatsapp"></i> <span class="foot-lbl">WhatsApp</span>
-              </button>
-              <button data-testid="cman-send-cohort-email-62" class="foot-btn" (click)="sendCohortEmail(cohorts); $event.stopPropagation()" title="Email all">
-                <mat-icon>mail_outline</mat-icon> <span class="foot-lbl">Email</span>
-              </button>
-              <button data-testid="cman-send-cohort-recommended-playlist-63" class="foot-btn" (click)="sendCohortRecommendedPlaylist(cohorts); $event.stopPropagation()" title="Recommend playlist">
-                <mat-icon>music_note</mat-icon> <span class="foot-lbl">Playlist</span>
-              </button>
-              <button data-testid="cman-open-cohort-chat-64" class="foot-btn icon-only" (click)="openCohortChat(cohorts); $event.stopPropagation()" title="Chat">
-                <mat-icon>chat_bubble_outline</mat-icon>
-              </button>
-
-              <div class="foot-spacer"></div>
-              <button data-testid="cman-on-create-assignment-65" class="btn-activity" (click)="onCreateAssignment(cohorts); $event.stopPropagation()">
-                <svg class="ico sm" viewBox="0 0 24 24" stroke-width="2.5">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                Activity
-              </button>
-            </div>
-
-            <!-- footer on participant select -->
-            <div class="card-foot selected-mode"
-              *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0">
-              <span class="foot-label"><mat-icon>people</mat-icon> Send to <b>{{selectedParticipantIds.size}}</b>
-                selected</span>
-              <span class="foot-spacer"></span>
-              <button data-testid="cman-send-selected-notification-66" class="foot-btn" (click)="sendSelectedNotification(cohorts); $event.stopPropagation()"
-                title="Notify selected"><mat-icon>notifications</mat-icon></button>
-              <button data-testid="cman-send-selected-email-67" class="foot-btn" (click)="sendSelectedEmail(cohorts); $event.stopPropagation()"
-                title="Email selected"><mat-icon>email</mat-icon></button>
-              <button data-testid="cman-send-selected-whatsapp-68" class="foot-btn whatsapp" (click)="sendSelectedWhatsapp(cohorts); $event.stopPropagation()"
-                title="WhatsApp selected">
-                <i class="fa-brands fa-whatsapp"></i>
-              </button>
-            </div>
-
           </div>
 
         </div>
