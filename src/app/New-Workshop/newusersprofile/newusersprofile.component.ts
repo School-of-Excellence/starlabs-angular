@@ -432,7 +432,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
   private dateCache = new Map<number, DateParts>();
   /** One chip per active filter (not the search). Rebuilt after each filter change. */
   readoutChips: ReadoutChip[] = [];
-  /** Filled only when filters/search leave no one; one entry per active condition. */
+  /** Filled only when filters/search leave no one; one entry per active condition.. */
   noMatchReasons: NoMatchReason[] = [];
 
   // ---- search ----
