@@ -39,7 +39,11 @@ import { NO_ACCESS, WorkshopAccess, WorkshopAccessKey } from '../workshop-access
 import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { CommunicationSendersService } from './communication/communication-senders.service';
-import { readNewUserData } from './workshop-dashboard.new-user-data';
+import { readNewUserData, readParticipantMetaByProfileIds } from './workshop-dashboard.new-user-data';
+import {
+  NO_JOURNEY, NO_TAG, TableFilterOptions, TablePeopleFilter, TableRowLookups, applyTableFilters, progressDocSizes,
+  tableChallengeOptions, tableFilterOptions, tableFiltersActive,
+} from './workshop-dashboard.table-filters';
 import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 // Pure rules — extracted 2026-09-10; see workshop-dashboard.engine.ts for what moved and why.
 // The same engine backs workshop-dashboardv2.component.ts: the rules were byte-identical in both.
@@ -51,10 +55,11 @@ import {
   evergreenWorkshopDays, filterTableParticipants, filteredProgressListForChallenge, formatDate, formatDateTime,
   groupProgressStat, hasAccessToChallenge, headlineMetrics, isChallengeVisibleForCategory,
   moveButtonText, moveButtonTooltip, neverStartedIds, normalizeSubChallengeStatus, oldResultTooltip,
+  completedSubChallengeFrom,
   personMenuNoDataNote,
   overallProgressLabel, participantTypeClass, participantTypeLabel,
-  filterParticipantsByName, panelEntryFill, retryRead, missingProfileIds, newUserDocsById,
-  SegmentTag, segmentTagList, personTagIds, tagTogglePlan, applyTagToggle,
+  filterParticipantsByName, filterParticipantsByText, panelEntryFill, retryRead, missingProfileIds, newUserDocsById,
+  SegmentTag, segmentTagList, personTagIds, tagTogglePlan, applyTagToggle, zoomRecordingWatchers,
 } from './workshop-dashboard.engine';
 // At a glance additions (2026-11-17): timeline, Completed, Joined recently, Needs attention, Top tags.
 import {
@@ -257,6 +262,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   get canEnroll(): boolean { return this.can('enroll'); }
   /** The forms sheet needs both: the right to export, and the right to see the forms. */
   get canExportForms(): boolean { return this.can('export') && this.can('allforms'); }
+  /** The assignments sheet, likewise: the right to export, and the right to see the assignments. */
+  get canExportAssignments(): boolean { return this.can('export') && this.can('allassignments'); }
   /**
    * Move next and Review disappear with the right to open a participant.
    *
@@ -267,7 +274,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
    */
   private columnsCache: { src: string[]; len: number; allowed: boolean; out: string[] } | null = null;
   get visibleColumns(): string[] {
-    const allowed = this.can('participantprogress');
+    // The Move next (and parked Review) column is only for people who may move someone on (2026-12-02).
+    const allowed = this.can('movenext');
     const src = this.displayedColumns;
     const c = this.columnsCache;
     if (c && c.src === src && c.len === src.length && c.allowed === allowed) return c.out;
@@ -275,9 +283,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     this.columnsCache = { src, len: src.length, allowed, out };
     return out;
   }
-  /** Nobody picked this person for this workshop: the dashboard is closed to them. */
-  get accessDenied(): boolean { return this.accessResolved && this.access.isLockedOut; }
-  /** Shown in the header so a limited user can see why buttons are missing. */
+  /** Shown in the header so someone without full access can see why buttons are missing. */
   get accessNotice(): string { return this.access.isPartial ? 'Limited access' : ''; }
 
   mapProfile: any = {};
@@ -372,6 +378,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   challengeForms: any[] = [];
   videoAskList: any[] = [];
   isExportingForms = false;
+  isExportingAssignments = false;
   // cp workshop
   categoryWiseEnrolled: { categoryId: string; categoryName: string; count: number; profileIds: string[] }[] = [];
   categoryNamesMap: Map<string, string> = new Map();
@@ -439,7 +446,35 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     this.setupRecalculationDebounce();
   }
 
+  /**
+   * participant metadata for these profileids (the enrolled list). For the FIRST read (the one the page waits on):
+   * Firestore Lite — parallel requests off the Listen channel (workshop-dashboard.new-user-data.ts) — retried on a
+   * dropped connection; should it still fail, the full-SDK read below, as before (2026-12-01, load time). Later reads:
+   * the full SDK. Same `{docdata, map, list}` either way.
+   */
   async getParticipantMetaMapForIds(profileIds: string[]) {
+    // Lite only for the read the first paint waits on. Later enrolled snapshots (a tag edit, an enrolment) read through
+    // the main connection, which the progress download no longer fills by then — and a Lite request cut off by leaving
+    // the page logs an SDK console error that the hub's console guard treats as fatal.
+    if (this.metaFirstDone) return this.getParticipantMetaMapForIdsSdk(profileIds);
+    try {
+      const docdata = await retryRead(() => readParticipantMetaByProfileIds(this.firestoreDefault.app, profileIds), {
+        delaysMs: [1000, 3000], timeoutMs: 45_000,
+      });
+      const map: Record<string, any> = {};
+      const list: any[] = [];
+      for (const id of Object.keys(docdata)) {
+        map[id] = docdata[id]?.['name'];
+        list.push({ name: docdata[id]?.['name'], id });
+      }
+      return { docdata, map, list };
+    } catch (err) {
+      console.warn('Participant details: the parallel read failed, reading through the main connection instead:', err);
+      return this.getParticipantMetaMapForIdsSdk(profileIds);
+    }
+  }
+
+  private async getParticipantMetaMapForIdsSdk(profileIds: string[]) {
     var docdata = {};
     var map = {};
     var list = [];
@@ -639,13 +674,10 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
-    try {
-      this.filteredParticipants = this.selectedParticipants;
-      const roles = await this.guard.getRoles();
-      this.loggedinProfile = roles["profile_ref"].id;
-    } catch (error) {
-      console.error("Error loading profile:", error);
-    }
+    this.loadT0 = performance.now();
+    this.filteredParticipants = this.selectedParticipants;
+    // The signed-in profile id comes from accessService (below), which reads the roles once and keeps them — this
+    // used to read them a second time, in series, before anything else could start (2026-12-01, load time).
     this.workshopId = this.route.snapshot.paramMap.get('id');
     if (!this.workshopId) {
       this.workshopId = this.route.snapshot.queryParamMap.get('workshopId');
@@ -659,9 +691,13 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       } catch (error) {
         console.error('Error loading dashboard access:', error);
       }
+      try {
+        this.loggedinProfile = await this.accessService.currentProfileId();
+      } catch (error) {
+        console.error('Error loading profile:', error);
+      }
+      this.loadMark('access');
       this.accessResolved = true;
-      // Nothing is read for someone who was not given access to this workshop.
-      if (this.access.isLockedOut) { this.loading = false; return; }
       console.log('load dashboard....');
       this.loadWorkshopDashboard();
       this.loadSubscriberCodes();
@@ -794,6 +830,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     try {
       this.loading = true;
       this.error = null;
+      // Retry after a failed progress read: wait for (and show the wait for) the new listener's first snapshot.
+      if (this.progressState === 'failed') this.progressState = 'loading';
       this.setupWorkshopSnapshot();
     } catch (error) {
       console.error('Error loading workshop dashboard:', error);
@@ -838,7 +876,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
         if (!enrolledSnapshotInitialized) {
           enrolledSnapshotInitialized = true;
-          this.setupParticipantWorkshopSnapshot();
+          this.loadMark('workshop');
+          // The enrolled list first, on its own: registered together, its small snapshot came back behind the large
+          // participant workshop download. Progress starts from the first enrolled snapshot (2026-12-01, load time).
           this.setupEnrolledParticipantsSnapshot();
         }
       } else {
@@ -1380,7 +1420,15 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
         };
       });
       this.enrolledDelivered = true;
+      // New Sign-ups counts enrolled people only: a new enrolment (or a removed one) changes it.
+      this.recomputeSignups();
 
+      if (!this.progressStarted) {
+        this.progressStarted = true;
+        this.loadMark('enrolled');
+        // Progress downloads while the participant details are read (in parallel, off this channel).
+        this.setupParticipantWorkshopSnapshot();
+      }
       const enrolledProfileIds = this.enrolledParticipants.map(p => p.profileid);
       // NOT new_user_data (2026-11-18): the dashboard paints without it. Until it lands the overlay is empty and
       // the three People cards wait; onNewUserDataSettled then rebuilds the map from the docdata kept here.
@@ -1407,6 +1455,14 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       if (this.destroyed) return;
       this.enrolledGenDone = Math.max(this.enrolledGenDone, gen);
       this.recomputeNotInChat();
+      // The page used to stay on "Loading workshop dashboard..." until the next enrolled snapshot (2026-12-01).
+      if (!this.metaFirstDone) {
+        this.metaFirstDone = true;
+        this.recomputeDerivedState();
+        this.snackbarService.show('Could not load the participant details. Reload the page to try again.', 'Close', 6000);
+      }
+      // Also after Retry (loading set again while the details were already in once).
+      this.finishLoadingIfReady();
       this.cdr.markForCheck();
       return;
     }
@@ -1438,11 +1494,94 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     // here we just re-derive from the current (live) participantWorkshopMap.
     this.recomputeDerivedState();
 
-    if (this.loading) {
-      this.loading = false;
-      this.cdr.detectChanges();
-    }
+    if (!this.metaFirstDone) { this.metaFirstDone = true; this.loadMark('details'); }
+    this.finishLoadingIfReady();
     return true;
+  }
+
+  // ───────── first paint (2026-12-01, load time) ─────────
+  /**
+   * The page appears once the participant details are in (applyEnrolledMeta, or its failure) — about 6s on a
+   * 1,175-person workshop, where the progress download took ~20s more (measured 2026-12-01). Everything that needs the
+   * progress docs waits on `progressState` instead (operator: "Both"): its figures show the loading bar, its cards are
+   * disabled and their click handlers refuse (progressPending), its lists say "Loading progress…" — never a false 0.
+   */
+  private metaFirstDone = false;
+  /** The first participant workshop snapshot: 'failed' = the listener errored (figures say "—"). */
+  progressState: 'loading' | 'ready' | 'failed' = 'loading';
+  private progressStarted = false;
+  private loadT0 = 0;
+  private loadMarks: Record<string, number> = {};
+
+  private loadMark(step: string): void {
+    const marks = (this.loadMarks ??= {});
+    if (marks[step] === undefined) marks[step] = Math.round(performance.now() - (this.loadT0 || 0));
+  }
+
+  private finishLoadingIfReady(): void {
+    if (!this.loading || !this.metaFirstDone) return;
+    this.loading = false;
+    this.loadMark('painted');
+    this.logLoadTimes();
+    this.cdr.detectChanges();
+  }
+
+  /** The progress docs' first snapshot (or the listener's failure): the progress parts of the page fill in. */
+  private onProgressFirst(state: 'ready' | 'failed'): void {
+    if (this.progressState !== 'loading') return;
+    // Rebuild what recalculateStatistics derives from progress (challenge counts, assignments / forms / VideoAsk) NOW,
+    // not after the 300ms recalculation debounce — else the sections would flash zeros as the wait lifts (review).
+    if (state === 'ready' && this.workshopData) this.recalculateStatistics();
+    this.progressState = state;
+    this.loadMark('progress');
+    this.logLoadTimes();
+    this.refreshOpenPanelProgress();
+    this.refreshTable();
+    this.cdr.markForCheck();
+  }
+
+  /**
+   * A side panel opened while progress was loading built its entries without the cohort / category the progress docs
+   * carry, and filtered on an empty category map. Patch those fields in place (the rest of each entry stays) and
+   * re-apply the filters (review 2026-12-01).
+   */
+  private refreshOpenPanelProgress(): void {
+    if (!this.showParticipantPanel || !Array.isArray(this.selectedParticipants)) return;
+    for (const p of this.selectedParticipants) {
+      if (!p?.profileid || !('isCohort' in p)) continue;   // only entries buildParticipantEntry made carry these
+      const fresh = this.buildParticipantEntry(p.profileid);
+      p.isCohort = fresh.isCohort;
+      p.categoryId = fresh.categoryId;
+      p.categoryName = fresh.categoryName;
+    }
+    this.applyFilterSide();
+  }
+
+  /** Progress is still loading: say so and refuse (the cards are disabled too; this covers every other way in). */
+  private progressPending(): boolean {
+    if (this.progressState === 'ready') return false;
+    // 'failed' refuses too (review): a list built from no progress would be wrong, and Extend could write a second time.
+    this.snackbarService.show(this.progressState === 'failed'
+      ? 'Progress could not be loaded. Reload the page to try again.'
+      : 'Progress is still loading. Try again in a moment.', 'Close', 3000);
+    return true;
+  }
+
+  /** Sizes of the progress docs, measured once on the first snapshot (2026-12-01): which part of the download is what. */
+  private progressSizeNote = '';
+  private progressSizePending = false;
+  /** One line in the browser console once the page and its progress are in (timings and sizes only, no data). */
+  private loadTimesLogged = false;
+  private logLoadTimes(): void {
+    const m = this.loadMarks || {};
+    if (this.loadTimesLogged || this.progressSizePending || m['painted'] === undefined || m['progress'] === undefined) return;
+    this.loadTimesLogged = true;
+    const t = (ms?: number) => (ms === undefined ? '—' : `${(ms / 1000).toFixed(1)}s`);
+    console.info(`[workshop dashboard] shown after ${t(m['painted'])} · progress in after ${t(m['progress'])}`
+      + ` · access ${t(m['access'])} · workshop ${t(m['workshop'])} · enrolled ${t(m['enrolled'])}`
+      + ` (${this.enrolledParticipants?.length ?? 0}) · details ${t(m['details'])}`
+      + ` · progress docs ${this.participantWorkshopMap?.size ?? 0}`
+      + (this.progressSizeNote ? ` · ${this.progressSizeNote}` : ''));
   }
 
   // Live listener for participant progress (the 'participant workshop' collection).
@@ -1468,8 +1607,23 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
         }
       });
       this.recomputeDerivedState();
+      const first = this.progressState === 'loading';
+      if (first) this.progressSizePending = true;
+      this.onProgressFirst('ready');
+      // Measured after the reveal, on a 40-doc sample (review: converting all docs again delayed it); then the one line.
+      if (first) setTimeout(() => {
+        this.progressSizeNote = progressDocSizes(pwSnap.docs.slice(0, 40).map(d => d.data()), pwSnap.size);
+        this.progressSizePending = false;
+        this.logLoadTimes();
+      });
     }, (err) => {
       console.error('Error listening to participant workshop collection:', err);
+      if (this.progressState === 'loading') {
+        this.snackbarService.show('Could not load participant progress. Reload the page to try again.', 'Close', 6000);
+      }
+      this.onProgressFirst('failed');
+      // The listener is dead after an error: the next first enrolled snapshot (Retry) starts a new one.
+      this.progressStarted = false;
     });
 
     this.unsubscribes.push(unsubscribe);
@@ -1567,6 +1721,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
   /** Why a disabled "View participant data" has nothing to open: not enrolled, not started, or no progress yet. */
   personNoDataNote(p: any): string {
+    if (this.progressState === 'loading') return 'Progress is still loading…';
+    if (this.progressState === 'failed') return 'Progress could not be loaded';
     const id = p?.profileid;
     return personMenuNoDataNote(id ? this.enrolledParticipants.find(e => e?.profileid === id) : undefined);
   }
@@ -1814,7 +1970,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     requestAnimationFrame(() => {
       try {
         this.recalculateStatistics();
-        this.updateDataSource(this.getFilteredTableParticipants());
+        this.refreshTable();
         this.isCalculating = false;
         if (this.pendingRecalculation) {
           this.pendingRecalculation = false;
@@ -2131,9 +2287,27 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     challengeStats.participantsByStatus = buckets.participantsByStatus;
   }
 
-  // Zoom-call challenges produce NO statistics at all. Left exactly as found — see the pinned
-  // defect in workshop-dashboard.engine.unit.spec.ts.
+  // A zoom call has no per-person status. Once a recording is attached (`zoomvideoref`, operator 2026-12-08) it has
+  // one: who watched the recording (engine zoomRecordingWatchers) — listed under 'completed', so the row gets a
+  // Completed chip that opens the side panel like the other rows. No recording → no statistics, as before.
   calculateZoomCallStats(challenge: any, challengeIndex: number, challengeStats: any, progressList?: any[]) {
+    if (!challenge?.zoomvideoref) return;
+    const participants = progressList || this.participantProgressList;
+    challengeStats.zoomRecording = true;
+    challengeStats.participantsByStatus = new Map<string, string[]>([
+      ['completed', zoomRecordingWatchers(participants, challenge, challengeIndex)],
+    ]);
+  }
+
+  /** A zoom row's Completed chip (recording watched): the people behind it in the side panel. */
+  onZoomRecordingClick(challengeIndex: number, count: number) {
+    if (this.progressPending()) return;
+    const challengeStats = this.challengeStatistics[challengeIndex];
+    this.showParticipantList(challengeStats?.participantsByStatus.get('completed') || [], {
+      status: 'completed', challengeIndex, subChallengeIndex: -1,
+      challengeName: challengeStats?.challengeName || 'Unknown Challenge',
+      subChallengeName: 'Recording watched', count
+    });
   }
 
   /**
@@ -2177,8 +2351,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
   // ───────── New Sign-ups (2026-11-21; specs/plans/2026-11-21-dashboard-new-signups.md) ─────────
   // Everyone in new_user_data created between the registration start date and the moment the workshop was marked
-  // completed (else the workshop end date), both ends included — people moved to existing too, enrolled here or
-  // not. A filter over the new_user_data map the dashboard already holds: no read of its own, nothing on the first
+  // completed (else the workshop end date), both ends included — people moved to existing too — and, since
+  // 2026-11-26, ENROLLED IN THIS WORKSHOP only. A filter over the new_user_data map and the enrolled snapshot the
+  // dashboard already holds: no read of its own, nothing on the first
   // paint path. Stored fields, recomputed when the workshop doc or that map changes (recomputeSignups), never per
   // change-detection pass. Rules: workshop-dashboard.glance.ts.
   signupWin: SignupWindow = { missing: 'start' };
@@ -2188,17 +2363,19 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   signupCardWindowText = signupWindowLabel({ missing: 'start' }, true);
   /** The people the card counts, newest sign-up first. Empty until new_user_data is ready. */
   signupPeople: NewSignup[] = [];
-  /** What signupPeople was last built from: the map, the window, and whether the map was ready. */
-  private signupSrc: { map: any; win: string; ready: boolean } | null = null;
+  /** What signupPeople was last built from: the map, the window, the enrolled list, and whether both were ready. */
+  private signupSrc: { map: any; win: string; enrolled: any; ready: boolean } | null = null;
 
   /** The quiet loading bar in place of the number: only while new_user_data loads and there is a window to count in
    *  (with no usable dates the card says "—" straight away — there is nothing to wait for). */
   get signupsLoading(): boolean {
-    return this.newUserDataState === 'loading' && isSignupWindowSet(this.signupWin);
+    return (this.newUserDataState === 'loading' || (this.newUserDataState === 'ready' && !this.enrolledDelivered))
+      && isSignupWindowSet(this.signupWin);
   }
-  /** Disabled while new_user_data loads, after that read failed, and when the dates make no window. */
+  /** Disabled while new_user_data or the enrolled list loads, after the new_user_data read failed, and when the
+   *  dates make no window. */
   get signupsDisabled(): boolean {
-    return this.newUserDataState !== 'ready' || !isSignupWindowSet(this.signupWin);
+    return this.newUserDataState !== 'ready' || !this.enrolledDelivered || !isSignupWindowSet(this.signupWin);
   }
   /** The number; '—' when there is nothing to count in (no window, or the read failed). */
   get signupsCountText(): string {
@@ -2221,13 +2398,15 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     this.signupWin = win;
     this.signupWindowText = signupWindowLabel(win);
     this.signupCardWindowText = signupWindowLabel(win, true);
-    const ready = this.newUserDataState === 'ready';
+    const ready = this.newUserDataState === 'ready' && this.enrolledDelivered;
     const winKey = isSignupWindowSet(win) ? `${win.start}-${win.end}` : '';
+    const enrolled = this.enrolledParticipants;
     const src = this.signupSrc;
-    const changed = !src || src.map !== this.mapProfileNew || src.win !== winKey || src.ready !== ready;
+    const changed = !src || src.map !== this.mapProfileNew || src.win !== winKey || src.enrolled !== enrolled || src.ready !== ready;
     if (changed) {
-      this.signupSrc = { map: this.mapProfileNew, win: winKey, ready };
-      this.signupPeople = ready ? newSignups(this.mapProfileNew, win) : [];
+      this.signupSrc = { map: this.mapProfileNew, win: winKey, enrolled, ready };
+      const enrolledIds = new Set<string>((enrolled || []).map(p => p?.profileid).filter((id: any) => typeof id === 'string' && !!id));
+      this.signupPeople = ready ? newSignups(this.mapProfileNew, win, enrolledIds) : [];
     }
     if (!this.showParticipantPanel || this.selectedStatusInfo?.status !== 'newSignups') return;
     if (changed) this.selectedParticipants = this.signupPanelEntries();
@@ -2306,27 +2485,154 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
   get averageProgress() { return averageProgress(this.participantProgressList); }
 
-  /** The table's three stacked filters are a rule — see workshop-dashboard.engine.ts. */
+  /**
+   * The table's rows: the engine's category rules (category / type / status of category-based workshops — see
+   * workshop-dashboard.engine.ts), then the extra filters (workshop-dashboard.table-filters.ts). The search box
+   * narrows further, inside the table's data source.
+   */
   getFilteredTableParticipants(): any[] {
-    return filterTableParticipants(this.participantProgressList, {
+    const base = filterTableParticipants(this.participantProgressList, {
       selectedCategoryFilter: this.selectedCategoryFilter,
       tableTypeFilter: this.tableTypeFilter,
       tableStatusFilter: this.tableStatusFilter
     }, this.categoryContext());
+    return applyTableFilters(base, this.tableExtraFilters(), this.tableLookups());
   }
 
-  onTableTypeFilterChange() { this.updateDataSource(this.getFilteredTableParticipants()); }
-  onTableStatusFilterChange() { this.updateDataSource(this.getFilteredTableParticipants()); }
-  clearTableFilters() {
-    this.tableTypeFilter = 'all';
-    this.tableStatusFilter = 'all';
+  // ───────── Participant Progress Details: more filters (operator 2026-12-01) ─────────
+  /** New / Existing follows isNewUserProfile, so it waits for new_user_data (disabled until then, as the side panel). */
+  tablePeopleFilter: TablePeopleFilter = 'all';
+  tableJourneyFilters: string[] = [];
+  /** The current challenge's index as a string, or 'all'. */
+  tableChallengeFilter = 'all';
+  tableCustomerStatusFilters: string[] = [];
+  tableTagFilters: string[] = [];
+  readonly NO_JOURNEY = NO_JOURNEY;
+  readonly NO_TAG = NO_TAG;
+  /** What each filter offers — values someone in the table has. Rebuilt with the table (refreshTable). */
+  tableOptions: TableFilterOptions = { journeys: [], hasNoJourney: false, customerStatuses: [], tags: [], hasNoTag: false };
+  tableChallengeChoices: { value: string; label: string }[] = [];
+  /**
+   * Tag names for the table: read the first time the Tag filter opens (a small read of only the tags in use). After that
+   * the names come from the LIVE enrolled docs on every refresh (review 2026-12-01), and tags added later are read as
+   * they appear. 'failed' = some tag ids could not be read (loadTagNames leaves them out of tagNameCache — a tag doc
+   * that is simply gone is cached as ''), so the dropdown says so and the next open reads again.
+   */
+  tableTagsState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private tableTagNames: Record<string, string[]> = {};
+  private tableTagsLoading = false;
+  /** Someone in this workshop has a tag on their enrolled doc: only then is the Tag filter offered. */
+  get tableHasTags(): boolean { return this.enrolledParticipants.some(e => Array.isArray(e?.tags) && e.tags.length > 0); }
+
+  private tableExtraFilters() {
+    return {
+      // Until new_user_data has landed nobody is known to be New: the split would be wrong, so it waits.
+      people: this.newUserDataState === 'ready' ? this.tablePeopleFilter : 'all' as TablePeopleFilter,
+      journeys: this.tableJourneyFilters,
+      // Category-based workshops: the engine applies their own (access-based) status above.
+      status: this.workshopData?.categorybased === true ? 'all' : this.tableStatusFilter,
+      challenge: this.tableChallengeFilter,
+      customerStatuses: this.tableCustomerStatusFilters,
+      tags: this.tableTagsState === 'ready' || this.tableTagsState === 'failed' ? this.tableTagFilters : [],
+    };
+  }
+
+  private tableLookups(): TableRowLookups {
+    const s = (v: any) => (v === null || v === undefined ? '' : String(v).trim());
+    return {
+      isNew: id => this.isNewUserProfile(id),
+      journeyOf: id => s(this.mapProfile[id]?.['activejourney']),
+      customerStatusOf: id => s(this.mapProfile[id]?.['customerstatus']),
+      tagsOf: id => this.tableTagNames[id] || [],
+      progressOf: row => this.effectiveProgress(row),
+    };
+  }
+
+  /** Any of the table's filters is set (the category ones too): the count says "of", and Clear shows. */
+  get tableFiltersOn(): boolean {
+    return tableFiltersActive(this.tableExtraFilters()) > 0
+      || (this.workshopData?.categorybased === true && (this.tableTypeFilter !== 'all' || this.tableStatusFilter !== 'all'));
+  }
+
+  /** Rebuild the table's rows and its filters' choices. */
+  refreshTable(): void {
+    this.rebuildTableTagNames();
+    this.tableOptions = tableFilterOptions(this.participantProgressList, this.tableLookups(), id => this.JourneyMap[id] || '');
+    this.tableChallengeChoices = tableChallengeOptions(this.workshopData?.challenges);
+    // A choice that no one in the table has any more is dropped, so the filter cannot hide everyone for good.
+    this.tableJourneyFilters = this.tableJourneyFilters.filter(j =>
+      j === NO_JOURNEY ? this.tableOptions.hasNoJourney : this.tableOptions.journeys.includes(j));
+    this.tableCustomerStatusFilters = this.tableCustomerStatusFilters.filter(c => this.tableOptions.customerStatuses.includes(c));
+    if (this.tableTagsState === 'ready') {
+      // Only once every name is known: while a read is out or has failed, a picked tag may just be unnamed for now.
+      this.tableTagFilters = this.tableTagFilters.filter(t =>
+        t === NO_TAG ? this.tableOptions.hasNoTag : this.tableOptions.tags.includes(t));
+    }
+    if (this.tableChallengeFilter !== 'all' && !this.tableChallengeChoices.some(c => c.value === this.tableChallengeFilter)) {
+      this.tableChallengeFilter = 'all';
+    }
     this.updateDataSource(this.getFilteredTableParticipants());
   }
 
+  onTableTypeFilterChange() { this.refreshTable(); }
+  onTableStatusFilterChange() { this.refreshTable(); }
+  onTableFilterChange() { this.refreshTable(); }
+
+  /** The Tag filter opened: read the tag names the first time, and again after a failed read. */
+  async onTableTagsOpened(open: boolean): Promise<void> {
+    if (!open || this.tableTagsLoading || this.tableTagsState === 'ready') return;
+    this.tableTagsState = 'loading';
+    await this.loadTableTagNames();
+  }
+
+  /** profileid -> tag names, from the live enrolled docs and the names read so far. Tags added since are read once. */
+  private rebuildTableTagNames(): void {
+    if (this.tableTagsState === 'idle') { this.tableTagNames = {}; return; }
+    const out: Record<string, string[]> = {};
+    let unknown = false;
+    for (const [pid, e] of this.firstEnrolledDocs()) {
+      for (const id of Array.isArray(e?.tags) ? e.tags : []) {
+        if (typeof id === 'string' && id && !this.tagNameCache.has(id)) unknown = true;
+      }
+      const n = this.tagNamesOf(e, this.tagNameCache);
+      if (n.length) out[pid] = n;
+    }
+    this.tableTagNames = out;
+    // A tag added on this screen (or elsewhere) since the last read: read it. Never while a read is out, and not after
+    // a failure (the next open of the filter retries), so this cannot loop.
+    if (unknown && this.tableTagsState === 'ready' && !this.tableTagsLoading) void this.loadTableTagNames();
+  }
+
+  private async loadTableTagNames(): Promise<void> {
+    this.tableTagsLoading = true;
+    const ids = [...this.firstEnrolledDocs().values()].flatMap(e => (Array.isArray(e?.tags) ? e.tags : []));
+    await this.loadTagNames(ids);
+    this.tableTagsLoading = false;
+    if (this.destroyed) return;
+    const unresolved = ids.some(id => typeof id === 'string' && id && !this.tagNameCache.has(id));
+    this.tableTagsState = unresolved ? 'failed' : 'ready';
+    this.refreshTable();
+  }
+
+  clearTableFilters() {
+    this.tableTypeFilter = 'all';
+    this.tableStatusFilter = 'all';
+    this.tablePeopleFilter = 'all';
+    this.tableJourneyFilters = [];
+    this.tableChallengeFilter = 'all';
+    this.tableCustomerStatusFilters = [];
+    this.tableTagFilters = [];
+    this.refreshTable();
+  }
+
   /** Panels whose membership new_user_data decides: their cards stay disabled until it has landed. */
+  /** Panels built from the progress docs: refused until the first progress snapshot is in (progressPending). */
+  private static readonly PROGRESS_PANELS = ['activeParticipants', 'completedParticipants', 'startedStuck', 'inactiveRecently'];
   private static readonly NEW_USER_DATA_PANELS = ['existUsersEnrolled', 'totalNewUsers', 'totalNewUsersNotEnrolled', 'notInChatGroup', 'newSignups'];
 
   onMetricClick(metricType: string) {
+    // Lists built from the progress docs: never before they are in (the panel is a click-time snapshot).
+    if (WorkshopDashboardComponent.PROGRESS_PANELS.includes(metricType) && this.progressPending()) return;
     // The card is disabled until new_user_data has landed; never build these lists without it.
     if (WorkshopDashboardComponent.NEW_USER_DATA_PANELS.includes(metricType) && this.newUserDataState !== 'ready') return;
     // New Sign-ups is also disabled while the dates make no window.
@@ -2541,6 +2847,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   // Opens the shared side panel with the participants currently in the given evergreen day bucket.
   onDayClick(bucket: { day: number; count: number; profileIds: string[]; completed?: boolean }) {
     if (!bucket || bucket.count === 0) return;
+    // Completed vs Extended is read from the progress docs: an early Completed list could offer Extend twice.
+    if (bucket.completed && this.progressPending()) return;
     const label = bucket.completed ? 'Completed' : `Day ${bucket.day}`;
     this.selectedParticipants = bucket.profileIds.map(id => this.buildParticipantEntry(id));
     this.selectedStatusInfo = {
@@ -2579,6 +2887,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   // workshop snapshot then moves the user from Completed to Extended.
   async confirmExtend(participant: any): Promise<void> {
     if (!this.can('extend')) return;
+    if (this.progressPending()) return;   // the extension history lives on the progress doc
     if (!this.extendDate || this.extendSaving) return;
     const enrolled = this.enrolledParticipants.find(e => e.profileid === participant.profileid);
     const ref = enrolled?.participantworkshopref;
@@ -2617,6 +2926,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
   // Extended node -> premium timeline dialog of every extended user.
   async openExtendedTimeline(): Promise<void> {
+    if (this.progressPending()) return;
     await this.newUserDataReady;   // new users are named from new_user_data
     if (this.destroyed) return;
     const users = this.evergreenExtendedBucket.profileIds.map(id => {
@@ -2653,6 +2963,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   onChallengeMainStatusClick(status: string, challengeIndex: number, count: number) {
+    if (this.progressPending()) return;
     const challengeStats = this.challengeStatistics[challengeIndex];
     const participantIds = challengeStats?.participantsByStatus.get(status) || [];
     this.showParticipantList(participantIds, {
@@ -2663,6 +2974,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   onStatusClick(status: string, challengeIndex: number, subChallengeIndex: number, count: number) {
+    if (this.progressPending()) return;
     const challengeStats = this.challengeStatistics[challengeIndex];
     const subStats = challengeStats?.subChallengeStats[subChallengeIndex];
     const participantIds = subStats?.participantsByStatus.get(status) || [];
@@ -2801,35 +3113,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   //   });
   // }
 
-  async openZoomDialog(zoomdata: any, index: number) {
-    await this.newUserDataReady;   // the dialog is handed both profile maps, new_user_data included
-    if (this.destroyed) return;
-    const { ZoomCallComponent } = await import('./zoom-call/zoom-call.component');
-    const dialogRef = this.dialog.open(ZoomCallComponent, {
-      data: { mapProfile: this.mapProfileNew, mapProfileold: this.mapProfile, zoomdata },
-      width: '90vw', height: '90vh', maxWidth: '100vw', maxHeight: '100vh', disableClose: true
-    });
-
-    dialogRef.afterClosed().subscribe(async (result) => {
-      if (!result || !Array.isArray(result.profileIds)) { console.warn('No profile'); return; }
-      const challengeId = zoomdata['challengeid'];
-      const workshopId = this.workshopId;
-      if (!challengeId || !workshopId) { console.error('Missing challengeId or workshopId'); return; }
-      try {
-        const workshopRef = doc(this.firestoreDefault, 'workshopconfiguration', workshopId);
-        const updatedChallenges = [...this.workshopData.challenges];
-        const challengeIndex = updatedChallenges.findIndex((c: any) => c.challengeid === challengeId);
-        if (challengeIndex === -1) { console.error('Challenge not found'); return; }
-        updatedChallenges[challengeIndex] = { ...updatedChallenges[challengeIndex], zoomattended: result.profileIds };
-        await updateDoc(workshopRef, { challenges: updatedChallenges });
-      } catch (error) {
-        console.error('Errorzoom:', error);
-      }
-    });
-  }
-
   async reviewAssignment(participant: any) {
-    if (!this.can('participantprogress')) return;
+    if (!this.can('movenext')) return;
     try {
       const enrolledParticipant = this.enrolledParticipants.find(ep => ep.profileid === participant.profileid);
       if (!enrolledParticipant) return;
@@ -3047,7 +3332,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   async moveParticipantToNext(participant: any) {
-    if (!this.can('participantprogress')) return;
+    if (!this.can('movenext')) return;
     if (participant.progressPercentage === 100) return;
     try {
       this.isMovingParticipant = participant.profileid;
@@ -3108,9 +3393,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     while (subChallenges.length <= participant.currentSubChallengeIndex) subChallenges.push({});
 
     const workshopSubChallenge = workshopChallenge.challenges![participant.currentSubChallengeIndex];
-    subChallenges[participant.currentSubChallengeIndex] = {
-      ...workshopSubChallenge, status: 'completed', completed: now, manualcompletion: true
-    };
+    // Keeps the person's `claimed: true` (offer "Enable send message"), or their next tap re-sends — see the engine.
+    subChallenges[participant.currentSubChallengeIndex] =
+      completedSubChallengeFrom(workshopSubChallenge, subChallenges[participant.currentSubChallengeIndex], now);
     currentChallenge.challenges = subChallenges;
 
     const totalSubChallenges = workshopChallenge.challenges!.length;
@@ -3185,7 +3470,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       this.selectedStatusInfo?.status === 'totalEnrolled' &&
       this.selectedCategoryFilters.length > 0) {
       base = base.filter(p => {
-        const participantCat = this.participantWorkshopCategoryMap.get(p.profileid);
+        // The enrolled doc's category when the progress doc has none (or has not landed yet), as Not Started does.
+        const participantCat = this.participantWorkshopCategoryMap.get(p.profileid)
+          || this.enrolledParticipants.find(e => e.profileid === p.profileid)?.workshopcategory || null;
         return participantCat ? this.selectedCategoryFilters.includes(participantCat) : false;
       });
     }
@@ -3287,7 +3574,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       base = this.filterByEnrollmentDate(base);
     }
     // Applied last, over whatever the other side filters left.
-    this.filteredParticipants = filterParticipantsByName(base, this.sideSearch, p => this.sideNameFor(p));
+    // Name or email (operator 2026-12-01).
+    this.filteredParticipants = filterParticipantsByText(base, this.sideSearch, p => [this.sideNameFor(p), this.sideEmailOf(p)]);
     // Total Enrolled: the chosen sort, over whatever the filters and search left (operator 2026-11-13).
     if (this.selectedStatusInfo?.status === 'totalEnrolled' && this.sideSort) {
       this.filteredParticipants = this.sortEnrolledPanel(this.filteredParticipants, this.sideSort);
@@ -3391,6 +3679,15 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     return rows.map(r => r.p);
   }
 
+  /**
+   * The email a side-panel row shows (operator 2026-12-01): the dashboard's own record of the person first (participant
+   * metadata, or new_user_data for a still-new user), then the entry's own details, then new_user_data.
+   */
+  sideEmailOf(p: any): string {
+    const v = this.mapProfile[p?.profileid]?.['email'] || p?.metadata?.email || this.mapProfileNew[p?.profileid]?.['email'] || '';
+    return typeof v === 'string' ? v.trim() : '';
+  }
+
   /** The name a side-panel row shows: its own, else whichever directory knows the profile. */
   private sideNameFor(p: any): string {
     return p?.name
@@ -3457,7 +3754,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
   onCategoryFilterChange() {
     this.recalculateStatistics();
-    this.updateDataSource(this.getFilteredTableParticipants());
+    this.refreshTable();
     if (this.selectedParticipantData) this.updateParticipantDisplayData();
   }
 
@@ -3482,6 +3779,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   onCohortClick() {
+    if (this.progressPending()) return;   // the cohort flag is on the progress docs
     this.selectedParticipants = this.cohortParticipantProfileIds.map(id => ({
       profileid: id, name: this.mapProfile[id]?.name || 'Unknown', metadata: this.mapProfile[id]
     }));
@@ -3590,6 +3888,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   onCategoryBasedMetricClick(type: string, categoryId?: string) {
+    if (this.progressPending()) return;
     let profileIds: string[] = [];
     let label = '';
 
@@ -3643,25 +3942,6 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       categoryId,
       categoryName: categoryId ? (this.categoryNamesMap.get(categoryId) || '—') : '—'
     };
-  }
-
-  openZoomAttendees(challenge: any, index: number) {
-    const profileIds = challenge.zoomattended || [];
-    if (!profileIds.length) { console.warn('No attendees found'); return; }
-    this.selectedParticipants = profileIds.map((id: string) => ({
-      profileid: id,
-      name: this.mapProfile[id]?.name || this.mapProfileNew[id]?.name || 'Unknown',
-      metadata: this.mapProfile[id] || this.mapProfileNew[id] || {}
-    }));
-    this.selectedStatusInfo = {
-      status: 'zoomattended', challengeIndex: index,
-      challengeName: challenge.heading || 'Zoom Call',
-      subChallengeName: 'Zoom Attendees', count: profileIds.length
-    };
-    this.showParticipantPanel = true;
-    this.filterOption = 'all';
-    this.sideSearch = '';
-    this.applyFilterSide();
   }
 
   /**
@@ -4134,6 +4414,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
 
   async exportParticipantsToCSV() {
     if (!this.can('export')) return;
+    if (this.progressPending()) return;   // would export everyone as "Not Started", 0%
     const confirmDownload = window.confirm("Are you sure you want to export participants as CSV?");
     if (!confirmDownload) return;
     await this.newUserDataReady;   // new users are named from new_user_data
@@ -4341,14 +4622,53 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   //   });
   //   dialogRef.afterClosed().subscribe(result => { });
   // }
-  async manualenroll() {
+  /**
+   * Enroll (operator 2026-12-01). One dialog at a time: a second click while the chunk loads or the dialog is open
+   * does nothing (two dialogs could each enroll the same person). The dialog lists existing participants from the
+   * shared participant directory plus the new users this dashboard has already read; it never waits for new_user_data
+   * — those arrive in the open dialog when the read settles.
+   */
+  private enrollDialogOpen = false;
+  private enrollChunk: Promise<typeof import('./enroll/enroll.component')> | null = null;
+
+  private loadEnrollChunk(): Promise<typeof import('./enroll/enroll.component')> {
+    if (!this.enrollChunk) {
+      this.enrollChunk = import('./enroll/enroll.component').catch(err => { this.enrollChunk = null; throw err; });
+    }
+    return this.enrollChunk;
+  }
+
+  /** Hover / focus on Enroll: fetch the dialog's code and start the directory read, so the click opens on data. */
+  warmEnroll(): void {
     if (!this.canEnroll) return;
-    const { EnrollComponent } = await import('./enroll/enroll.component');
-    const dialogRef = this.dialog.open(EnrollComponent, {
-      width: '400px',
-      data: { workshopId: this.workshopId }
-    });
-    dialogRef.afterClosed().subscribe(result => { });
+    this.loadEnrollChunk().catch(() => { });
+    this.accessService.getParticipantDirectory().catch(() => { });
+  }
+
+  async manualenroll() {
+    if (!this.canEnroll || this.enrollDialogOpen || !this.workshopId) return;
+    this.enrollDialogOpen = true;
+    try {
+      const { EnrollComponent } = await this.loadEnrollChunk();
+      const newUsers = this.newUserDataReady.then(() => this.newUserDataState === 'ready' ? this.newUserOverlay() : null);
+      const dialogRef = this.dialog.open(EnrollComponent, {
+        width: '620px', maxWidth: '94vw', maxHeight: '90vh',
+        panelClass: 'enr-panel', ariaLabelledBy: 'enr-heading', restoreFocus: true,
+        data: { workshopId: this.workshopId, workshopTitle: this.workshopData?.detailpage?.title || '', newUsers },
+      });
+      dialogRef.afterClosed().subscribe(result => {
+        this.enrollDialogOpen = false;
+        if (!result) return;
+        const parts: string[] = [];
+        if (result.enrolled) parts.push(`${result.enrolled} ${result.enrolled === 1 ? 'person' : 'people'} enrolled.`);
+        if (result.skipped) parts.push(`${result.skipped} ${result.skipped === 1 ? 'was' : 'were'} already enrolled, so skipped.`);
+        if (parts.length) this.snackbarService.show(parts.join(' '), 'Close', 4000);
+      });
+    } catch (err) {
+      console.error('Could not open the Enroll dialog:', err);
+      this.enrollDialogOpen = false;
+      this.snackbarService.show('Could not open Enroll. Check the connection and try again.', 'Close', 4000);
+    }
   }
 
   loadChallengeForms(): void {
@@ -4574,6 +4894,110 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       alert('Failed to export forms. Please try again.');
     } finally {
       this.isExportingForms = false;
+    }
+  }
+
+  /**
+   * All Assignments → Excel (operator 2026-11-26), the counterpart of exportFormsToExcel: one sheet per assignment,
+   * one row per participant who handed it in (the same people the section lists). Columns: Name, Email, Status,
+   * Completed on, Answer (a typed answer), Files (how many were uploaded), Previous submissions, Completion notes.
+   * A form-type assignment also gets one column per question, read from its submission like the forms sheet.
+   */
+  async exportAssignmentsToExcel(): Promise<void> {
+    if (!this.canExportAssignments) return;
+    if (this.isExportingAssignments) return;
+    if (!this.assignmentsList || this.assignmentsList.length === 0) {
+      alert('No assignments to export.'); return;
+    }
+    if (!window.confirm('Export all assignment submissions as an Excel file?')) return;
+
+    this.isExportingAssignments = true;
+    try {
+      // New users are named from new_user_data, as in the forms sheet.
+      await this.newUserDataReady;
+      const formatAnswer = (raw: any): string =>
+        raw === null || raw === undefined ? ''
+          : Array.isArray(raw) ? raw.map(v => typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)).join(', ')
+          : typeof raw === 'object' ? JSON.stringify(raw)
+          : String(raw);
+      const statusLabel = (st: string): string =>
+        st === 'completed' ? 'Completed' : st === 'inreview' ? 'In review' : st === 'rework' ? 'Rework' : (st || '');
+
+      const sheets = await Promise.all(this.assignmentsList.map(async (assignment: any) => {
+        const people = (assignment.participants as any[]) || [];
+        if (people.length === 0) return { title: assignment.assignmentName, aoa: [] as string[][] };
+
+        // Form-type assignments: read each submission once, in parallel, and collect the questions in order.
+        const formAnswers = new Map<string, Map<string, string>>();
+        const questions: string[] = [];
+        const isForm = people.some(p => p.assignmentType === 'form');
+        if (isForm) {
+          await Promise.all(people.map(async p => {
+            const id = p.assignmentType === 'form' ? p.result?.id : null;
+            if (!id) return;
+            const snap = await getDoc(doc(this.firestoreForms, 'formsByClient', id));
+            if (!snap.exists()) return;
+            const answers = new Map<string, string>();
+            ((snap.data() as any)['formarray'] || []).forEach((field: any) => {
+              if (['label', 'video', 'audio'].includes(field.type)) return;
+              const question = field.fieldname || '';
+              if (!question) return;
+              answers.set(question, formatAnswer(field.value));
+            });
+            formAnswers.set(p.profileid, answers);
+          }));
+          // Question order: as they appear, participant by participant in list order.
+          people.forEach(p => formAnswers.get(p.profileid)?.forEach((_, q) => { if (!questions.includes(q)) questions.push(q); }));
+        }
+
+        const header = ['Name', 'Email', 'Status', 'Completed on', 'Answer', 'Files', 'Previous submissions', 'Completion notes', ...questions];
+        const aoa: string[][] = [header];
+        people.forEach(p => {
+          const typed = p.assignmentType === 'question' && p.submissionformat === 'text' && typeof p.result === 'string' ? p.result : '';
+          const files = Array.isArray(p.assignmentresult) ? p.assignmentresult.length : 0;
+          const answers = formAnswers.get(p.profileid);
+          aoa.push([
+            // The current profile map, not the name the list was built with: the list may predate new_user_data.
+            this.mapProfile[p.profileid]?.['name'] || p.name || '',
+            this.mapProfile[p.profileid]?.['email'] || '',
+            statusLabel(p.status),
+            p.completedDate || '',
+            typed,
+            files ? String(files) : '',
+            (p.oldResults?.length || 0) ? String(p.oldResults.length) : '',
+            (p.completionNotes?.length || 0) ? String(p.completionNotes.length) : '',
+            ...questions.map(q => answers?.get(q) ?? ''),
+          ]);
+        });
+        return { title: assignment.assignmentName, aoa };
+      }));
+
+      const wb = XLSX.utils.book_new();
+      const usedNames = new Set<string>();
+      let sheetsAdded = 0;
+      for (const sheet of sheets) {
+        if (sheet.aoa.length <= 1) continue;
+        const ws = XLSX.utils.aoa_to_sheet(sheet.aoa);
+        ws['!cols'] = sheet.aoa[0].map((_, i) => ({ wch: i === 0 ? 25 : i === 1 ? 30 : i < 4 ? 14 : i === 4 ? 50 : i < 8 ? 12 : 40 }));
+        const sheetName = (sheet.title || 'Assignment').replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Assignment';
+        let unique = sheetName;
+        let suffix = 2;
+        while (usedNames.has(unique)) unique = `${sheetName} ${suffix++}`.slice(0, 31);
+        usedNames.add(unique);
+        XLSX.utils.book_append_sheet(wb, ws, unique);
+        sheetsAdded++;
+      }
+
+      if (sheetsAdded === 0) {
+        alert('No assignment submissions found to export.'); return;
+      }
+      const fileName = `workshop-assignments-${this.workshopTitle || 'workshop'}-${new Date().toISOString().split('T')[0]}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+    } catch (error) {
+      console.error('Error exporting assignments:', error);
+      alert('Failed to export assignments. Please try again.');
+    } finally {
+      this.isExportingAssignments = false;
     }
   }
 }

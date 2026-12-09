@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, ViewChild, TemplateRef, OnInit, OnDestroy, runInInjectionContext, Injector, NgZone } from '@angular/core'; // getFireStore
+import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule, DatePipe } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -1396,6 +1397,15 @@ export class DeliveryDashboardCloneComponent {
         return Array.from(names).join(', ');
     }
 
+    /**
+     * Financial status Locked or Defaulted (any case) — such participants are Not Eligible in the Product Overview
+     * (operator 2026-12-03; they used to count as Eligible). Funnel steps and Stages are unchanged.
+     */
+    isFinanceLockedOrDefaulted(profileId: string): boolean {
+        const fin = (this.mapMetaData?.[profileId]?.['financialstatus'] || '').toString().toLowerCase().trim();
+        return fin === 'locked' || fin === 'defaulted';
+    }
+
     /** Cycle number of each record (1 = first) within its participant+product, ordered by its earliest status date. */
     private cycleOrdinalMap(records: any[]): Map<string, number> {
         const byKey = new Map<string, Map<string, any>>();
@@ -1572,7 +1582,8 @@ export class DeliveryDashboardCloneComponent {
                 const totalBalance = (parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0) - totalPaid;
                 const minPayment = parseInt(item?.['minimumpayment']) || 0;
                 const isEligible = !this.excludedModes.has(mode) && (totalBalance <= 0 || totalPaid >= minPayment)
-                    && !this.ongoingParallelFor(profileId, productId);
+                    && !this.ongoingParallelFor(profileId, productId)
+                    && !this.isFinanceLockedOrDefaulted(profileId);
                 const tentativestart = item?.tentativestart || null;
                 const packageId = item?.packageref?.id;
 
@@ -1753,8 +1764,9 @@ export class DeliveryDashboardCloneComponent {
         } else if (product === 'CTD D&I (Appointment)') {
             this.selectedColumns = this.ctdColumns();
             await this.loadCtdVideoAsk(productId);
+            await this.loadCtdVideoAskStatus(productId);   // before the build: placement reads the delivery sequence
             await this.filterProductData('ctdAppointment', product, productId);
-            await this.loadCtdVideoAskStatus();
+            this.computeCtdReadyForDiagnostics();
             await this.filterStageData('ctdAppointment');
         }
         if (runId !== this.selectRunId) return;
@@ -1962,7 +1974,7 @@ export class DeliveryDashboardCloneComponent {
                         productData.eiCustomSolutions.totalEligible.push(mergedData);
                     } else if (this.selectedProductType === 'ctdAppointment') {
                         // No form / appointment yet, but a VideoAsk may already be answered.
-                        const step = this.ctdFurthestStep([], this.ctdVideoAnswersFor(data));
+                        const step = this.ctdFurthestStep([], this.ctdVaProgress(data));
                         (step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible).push({ ...mergedData, enrolmentid: data.docid });
                     }
                 }
@@ -2091,7 +2103,7 @@ export class DeliveryDashboardCloneComponent {
                     // Furthest done step wins, in the cycle's delivery order: 4 forms (submitted), then
                     // Diagnostics, Implementation ×2, Review (attended). Alias types fold in via ctdStageType.
                     else if (this.selectedProductType === 'ctdAppointment') {
-                        const step = this.ctdFurthestStep(attendedAppointments, this.ctdVideoAnswersFor(data));
+                        const step = this.ctdFurthestStep(attendedAppointments, this.ctdVaProgress(data));
                         const target = step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible;
                         // The form / appointment spread overwrites docid with ITS id — keep the enrolment's (enrolmentid),
                         // which the VideoAsk status and Diagnostics Waiting look up (operator 2026-12-01, Nitish Nischal).
@@ -2597,11 +2609,12 @@ export class DeliveryDashboardCloneComponent {
      * participantdeliverysequence/<profile>.products[participantproductid].delivery[] holds {sequenceref, status};
      * sequenceref → deliverables/<id>, whose deliveryref is the arenavideoask step. Read only for those cards.
      */
-    private async loadCtdVideoAskStatus(): Promise<void> {
-        const ctd = this.productData?.ctdAppointment || {};
-        // Impact Valuation cards are read too: their sequence decides whether they wait for Pre Video Ask or Diagnostics.
-        const cards = [...(ctd.impactValuation || []), ...(ctd.preVideoAsk || []), ...(ctd.postVideoAsk || [])];
-        const docids = Array.from(new Set(cards.map((c: any) => this.ctdEnrolmentId(c)).filter(Boolean))) as string[];
+    private async loadCtdVideoAskStatus(productId: string): Promise<void> {
+        // Every ongoing CTD enrolment (both cycles): where a card sits now depends on its delivery sequence
+        // (operator 2026-12-05, Prakash Reddy: Post VideoAsk "ready" but shown nowhere).
+        const cards = (this.allMatchedProductsRaw || []).filter((r: any) =>
+            r?.productref?.id === productId && (r?.status || '').toString().toLowerCase().trim() === 'ongoing');
+        const docids = Array.from(new Set(cards.map((c: any) => c?.docid).filter(Boolean))) as string[];
         this.ctdVaRowsCache.clear();
         if (!docids.length) { this.ctdVideoAskStatus = new Map(); return; }
         try {
@@ -2648,25 +2661,45 @@ export class DeliveryDashboardCloneComponent {
             }));
             this.ctdVideoAskStatus = out;
             this.ctdVaRowsCache.clear();
-
-            // Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish
-            // Nischal: Pre Video Ask "ready" yet listed as waiting for Diagnostics):
-            //  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
-            //    with Pre VideoAsks in its sequence, its next step is Pre Video Ask, not Diagnostics.
-            //  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
-            const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
-            const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
-            ctd.readyForDiagnostics = [
-                ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
-                ...(ctd.preVideoAsk || []).filter((c: any) => {
-                    const ids = preSteps(c);
-                    return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
-                }),
-            ];
-            this.cdr.detectChanges();
         } catch (err) {
             console.error('CTD VideoAsk delivery status load failed:', err);
         }
+    }
+
+    /**
+     * Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish Nischal):
+     *  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
+     *  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
+     */
+    private computeCtdReadyForDiagnostics(): void {
+        const ctd = this.productData?.ctdAppointment;
+        if (!ctd) return;
+        const out = this.ctdVideoAskStatus;
+        const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
+        const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
+        ctd.readyForDiagnostics = [
+            ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
+            ...(ctd.preVideoAsk || []).filter((c: any) => {
+                const ids = preSteps(c);
+                return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
+            }),
+        ];
+        this.cdr.detectChanges();
+    }
+
+    /**
+     * VideoAsks this enrolment has REACHED: answered, or its delivery-sequence step is ready / ongoing / completed.
+     * Drives which column a CTD card sits in (the card's ticks still show answers only). Operator 2026-12-05: the
+     * sequence turns Post VideoAsk 01 "ready" once Review is done — that participant belongs in Post Video Ask.
+     */
+    private ctdVaProgress(item: any): { pre: Set<string>; post: Set<string> } {
+        const answered = this.ctdVideoAnswersFor(item);
+        const steps = this.ctdVideoAskStatus.get(this.ctdEnrolmentId(item));
+        const reached = (id: string) => ['ready', 'ongoing', 'completed'].includes((steps?.get(id) || '').toLowerCase());
+        return {
+            pre: new Set([...answered.pre, ...Array.from(this.ctdVideoAskIds?.pre || []).filter(reached)]),
+            post: new Set([...answered.post, ...Array.from(this.ctdVideoAskIds?.post || []).filter(reached)]),
+        };
     }
 
     /**
@@ -6149,13 +6182,57 @@ export class DeliveryDashboardCloneComponent {
             panelClass: 'custom-dialog-container'
         });
 
-        dialogRef.afterClosed().toPromise().then(generalnotes => {
-            if (![null, undefined, ''].includes(generalnotes)) {
-                element['generalnotes'] = element['generalnotes'] || []
-                element['generalnotes'].push(generalnotes)
-                this.guard.openSnackBar("Note Added Temporarily", "OK");
-            }
+        dialogRef.afterClosed().toPromise().then(async generalnotes => {
+            if ([null, undefined, ''].includes(generalnotes)) return;
+            await this.saveParticipantNote(element, generalnotes);
         })
+    }
+
+    // ===== Participant notes (operator 2026-12-03: Stuck notes vanished on reopen) =====
+    // The dialog result used to be pushed onto the in-memory row only ("Note Added Temporarily") and every rebuild
+    // started rows with generalnotes: [], so notes never survived. They now live where the team's other dashboards
+    // already keep them — participant metadata.generalnotes (append-only, arrayUnion; cloud functions only merge into
+    // this doc) — and every Participants-tab row reads them back from there.
+
+    /** The participant's saved notes (participant metadata.generalnotes), oldest first. */
+    private participantNotes(profileId: string): any[] {
+        const notes = this.mapMetaData?.[profileId]?.['generalnotes'];
+        return Array.isArray(notes) ? [...notes] : [];
+    }
+
+    private async saveParticipantNote(element: any, note: any): Promise<void> {
+        const profileId = element?.profileid || element?.clientid;
+        if (!profileId) {
+            this.guard.openSnackBar("Couldn't save the note: participant not found", 'OK');
+            return;
+        }
+        const entry = {
+            ...note,
+            source: 'Delivery Dashboard',
+            // Tab-specific rows carry no status (only the All tab adds one) — derive it from the row's own fields.
+            section: element?.status || element?.bottleneck
+                || (element?.issuetype ? 'Stuck' : element?.initiatedtime ? 'Initiated – Not Consuming' : ''),
+            product: element?.product || '',
+        };
+        try {
+            await runInInjectionContext(this.injector, () => updateDoc(
+                doc(this.firestore, 'participant metadata', profileId),
+                { generalnotes: arrayUnion(entry) }));
+            const meta = this.mapMetaData[profileId] || (this.mapMetaData[profileId] = {});
+            meta['generalnotes'] = [...(Array.isArray(meta['generalnotes']) ? meta['generalnotes'] : []), entry];
+            // Every row of this participant (any tab) shows it straight away.
+            for (const key of Object.keys(this.originalData || {})) {
+                for (const row of (this.originalData[key]?.data || [])) {
+                    if (row?.profileid === profileId) row['generalnotes'] = [...meta['generalnotes']];
+                }
+            }
+            element['generalnotes'] = [...meta['generalnotes']];
+            this.guard.openSnackBar('Note saved', 'OK');
+            this.cdr.detectChanges();
+        } catch (err) {
+            console.error('Saving participant note failed:', err);
+            this.guard.openSnackBar("Couldn't save the note — please try again", 'OK');
+        }
     }
 
     hidePopupWithDelay() {
@@ -7824,9 +7901,9 @@ export class DeliveryDashboardCloneComponent {
         bonus: "Bonus — Eligible products (no status yet) given on a package named \"Bonus\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         addons: "Add-on — Eligible products (no status yet) taken on a package named \"Addons\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         purchased: "Purchased — Eligible products (no status yet) bought on a regular package (not \"Bonus\" and not \"Addons\").\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
-        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
+        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• financial status is Locked or Defaulted, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
         total: "Overall — every product with a cycle not initiated yet, eligible or not.\n• Counted when ANY cycle of the product has no status — a new cycle counts even while another cycle of the same product is ongoing.\n• One per participant per product.\n• Overall = Eligible + Not Eligible.\n• Never loaded: cancelled or shifted records, and customers who are not Active / Non active (e.g. discontinued).\n• Date filter: NOT used.",
-        eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
+        eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• Financial status is not Locked or Defaulted.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
     };
 
     /**
@@ -7852,12 +7929,12 @@ export class DeliveryDashboardCloneComponent {
             "my evolution wishlist": "My Evolution Wishlist (1st Cycle) — \"ongoing\" 1st Cycle products whose furthest step is a submitted My Evolution Wishlist form. One per product.",
             "my pocket atc": "My Pocket ATC (Next Cycle) — \"ongoing\" Next Cycle products whose furthest step is a submitted My Pocket ATC form. One per product.",
             "impact valuation activity": "Impact Valuation Activity — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD – Impact Valuation Activity form. One per product.",
-            "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have answered at least one of the CTD Pre VideoAsks (the VideoAsks placed before CTD Diagnostics in the delivery sequence) and attended no CTD appointment yet. Answers from participantvideoask, any date. One per product.",
+            "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Pre VideoAsks (the VideoAsks before CTD Diagnostics) and attended no CTD appointment yet. Reached = a Pre VideoAsk step is ready / ongoing / completed in the participant's delivery sequence, or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
             "diagnostics": "Diagnostics — \"ongoing\" products on the selected cycle whose furthest step is an attended CTD Diagnostics appointment this calendar month. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "implementation 1": "Implementation 1 — \"ongoing\" products on the selected cycle with one attended CTD Implementation (or CTD Implementation Appointment) this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "implementation 2": "Implementation 2 — \"ongoing\" products on the selected cycle with two or more attended CTD Implementation appointments this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "review": "Review — \"ongoing\" products on the selected cycle with an attended CTD Review (or CTD Review/Validation) appointment this calendar month and no CTD Post VideoAsk answered yet. One per product. The cards below follow the All / Scheduled / Waiting tab.",
-            "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have answered at least one of the CTD Post VideoAsks (the VideoAsks placed after CTD Review in the delivery sequence). Answers from participantvideoask, any date. One per product.",
+            "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Post VideoAsks (the VideoAsks after CTD Review): a Post VideoAsk step is ready / ongoing / completed in the participant's delivery sequence (it turns ready once Review is done), or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
             "completion": "Completion — CTD D&I (Appointment) products on the selected cycle with status \"completed\", completed within the selected period. One per product.",
         },
     };
@@ -8080,6 +8157,7 @@ export class DeliveryDashboardCloneComponent {
                     financialdata,
                     lastpaymentdate: lastPayment,
                     bottleneck: 'Awaiting for Initiation',
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8094,7 +8172,7 @@ export class DeliveryDashboardCloneComponent {
                     product: productName || 'N/A',
                     initiatedtime: initiated,
                     waitingperiod: daysSinceInitiated,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
                     subscriptionend: item?.subscriptionend || null,  
                 });
@@ -8130,7 +8208,7 @@ export class DeliveryDashboardCloneComponent {
                     stuckdaysbasis: 'status',
                     lastaction: status,
                     escalationlevel: escalation,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
                     participantproductid: item?.docid || null,
                     recentappointmentdate: null,
                     actualstuckdays: null,
@@ -8163,6 +8241,7 @@ export class DeliveryDashboardCloneComponent {
             financialdata: 'Cleared',
             lastpaymentdate: meta['lastpaymentdate'] || null,
             bottleneck: 'Ready for Initiation',
+            generalnotes: this.participantNotes(item.profileid),
             participantproductid: item.docid || null,
             subscriptionstart: item?.subscriptionstart || null,
             subscriptionend: item?.subscriptionend || null,
@@ -8492,6 +8571,117 @@ export class DeliveryDashboardCloneComponent {
         this.router.navigate(['/profilesummary', profileId]);
     }
 
+    // ===== Participant submissions (operator 2026-12-03): click a Stages card → that enrolment's forms + VideoAsks =====
+    submissionsOpen = false;
+    submissionsLoading = false;
+    submissions: {
+        name: string; product: string; status: string; enrolment: string;
+        forms: any[];
+        videos: { title: string; when: Date | null; url: string | null; notUploaded: boolean; processing: boolean;
+            questionType: string; questionUrl: string | null; videoaskId: string }[];
+    } | null = null;
+    /** arenavideoask template per id (title, questiontype, questionurl) — cached for the session. */
+    private vaTemplateCache = new Map<string, any>();
+    /** The VideoAsk open in the viewer (question next to the recorded answer). */
+    videoAskView: any = null;
+
+    async openSubmissions(card: any): Promise<void> {
+        // Cards in form / appointment columns carry the merged item's docid; the enrolment is kept separately.
+        const enrolment: string = card?.enrolmentid || card?.participantproductid || card?.docid;
+        if (!enrolment) return;
+        const rec = (this.allMatchedProductsRaw || []).find((r: any) => r?.docid === enrolment)
+            || (this.everyProductRecordRaw || []).find((r: any) => r?.docid === enrolment);
+        const profileId = card?.profileid || card?.clientid || rec?.profileid || this.getStageModalProfileId(card);
+        const productId = rec?.productref?.id;
+        const ms = (v: any) => this.toDateOrNull(v)?.getTime() ?? 0;
+        const forms = (this.loadedForms || [])
+            .filter((f: any) => f?.participantproductid === enrolment)
+            .map((f: any) => ({ ...f, profileid: f?.profileid || profileId }))
+            .sort((a: any, b: any) => ms(a?.date) - ms(b?.date));
+        this.submissions = {
+            name: this.mapMetaData?.[profileId]?.['name'] || profileId || 'Participant',
+            product: (productId && (this.mapProductName?.[productId] || this.mapProduct?.[productId])) || this.selectedProductLabel,
+            status: (rec?.status || 'no status').toString(),
+            enrolment,
+            forms,
+            videos: [],
+        };
+        this.submissionsOpen = true;
+        this.submissionsLoading = true;
+        this.cdr.detectChanges();
+        try {
+            const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                collection(this.firestore, 'participantvideoask'),
+                where('participantproductid', '==', enrolment))));
+            const rows: any[] = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+            // Title per VideoAsk: known CTD titles first, else the arenavideoask doc. A placeholder (recorded in the
+            // app, never uploaded) has no videoaskid — find its VideoAsk through the deliverable it points at.
+            const templateOf = async (id: string) => {
+                if (!this.vaTemplateCache.has(id)) {
+                    const v = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'arenavideoask', id)));
+                    this.vaTemplateCache.set(id, (v.data() as any) || {});
+                }
+                return this.vaTemplateCache.get(id);
+            };
+            const videos = await Promise.all(rows.map(async r => {
+                let vaId: string = r['videoaskid'] || '';
+                if (!vaId && r['deliverableid']) {
+                    const dl = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'deliverables', r['deliverableid'])));
+                    const path = ((dl.data() as any)?.['deliveryref']?.path || '').toString();
+                    if (path.startsWith('arenavideoask/')) vaId = path.split('/')[1];
+                }
+                const url = r['videoaskid'] ? videoAskHlsUrl(r) : null;
+                const tpl = vaId ? await templateOf(vaId).catch(() => ({})) : {};
+                return {
+                    title: (tpl?.['title'] || 'VideoAsk').toString(),
+                    questionType: (tpl?.['questiontype'] || '').toString(),
+                    questionUrl: tpl?.['questionurl'] || null,
+                    videoaskId: vaId,
+                    when: this.toDateOrNull(r['uploaded']) || this.toDateOrNull(r['created']),
+                    url,
+                    notUploaded: !r['videoaskid'],
+                    processing: !!r['videoaskid'] && !url,
+                };
+            }));
+            if (this.submissions?.enrolment === enrolment) {
+                this.submissions.videos = videos.sort((a, b) => a.title.localeCompare(b.title));
+            }
+        } catch (err) {
+            console.error('Participant VideoAsks load failed:', err);
+        }
+        this.submissionsLoading = false;
+        this.cdr.detectChanges();
+    }
+
+    /** Opens a submitted form in the shared form viewer, which looks the name up in mapProfile (empty here). */
+    viewSubmissionForm(form: any): void {
+        this.formOverlay.mapProfile = { ...(this.mapProfile || {}), ...(this.mapprofile || {}) };
+        this.formOverlay.mapProfileNew = this.mapProfileNew;
+        this.formOverlay.mapQueue = this.mapQueue;
+        this.formOverlay.mapWorkshop = this.mapWorkshop;
+        this.formOverlay.mapWorkshopNew = this.mapWorkshopNew;
+        this.formOverlay.viewFormOverlay(form);
+    }
+
+    /** Same format as formatDateTime (used for the forms), for a plain Date. */
+    formatWhen(d: Date): string {
+        return this.formatDateTime({ toDate: () => d });
+    }
+
+    closeSubmissions(): void {
+        this.submissionsOpen = false;
+        this.submissions = null;
+        this.videoAskView = null;
+    }
+
+    openVideoAskView(v: any): void {
+        this.videoAskView = { ...v, participant: this.submissions?.name || '' };
+    }
+
+    closeVideoAskView(): void {
+        this.videoAskView = null;
+    }
+
     openFormOverlay(row: any) {
         this.formOverlay.mapProfile = this.mapProfile;
         this.formOverlay.mapProfileNew = this.mapProfileNew;
@@ -8683,10 +8873,12 @@ export class DeliveryDashboardCloneComponent {
         const parallelTxt = `Ongoing parallel product: ${parallel} — excluded from Eligible and Awaiting Initiation.`;
         const ovMinPay = parseInt(ns?.['minimumpayment']) || 0;
         const ovPayOk = balance <= 0 || paid >= ovMinPay;
-        const ovEligible = modeOk && ovPayOk && !parallel;
+        const finBlocked = this.isFinanceLockedOrDefaulted(id);
+        const finTxt = `Financial status is "${meta['financialstatus']}" — Locked / Defaulted participants are Not Eligible.`;
+        const ovEligible = modeOk && ovPayOk && !parallel && !finBlocked;
         const ovPayTxt = `Paid ₹${paid.toLocaleString('en-IN')} against a ₹${ovMinPay.toLocaleString('en-IN')} minimum while ₹${balance.toLocaleString('en-IN')} is still owed.`;
         const ovNotStarted = () => gate || (ns ? PASS : `No cycle of this product is still to start (records: ${statuses}) — only products with a cycle that has no status are counted here.`);
-        const ovEligibility = () => !modeOk ? modeTxt : !ovPayOk ? ovPayTxt : parallel ? parallelTxt : PASS;
+        const ovEligibility = () => !modeOk ? modeTxt : !ovPayOk ? ovPayTxt : finBlocked ? finTxt : parallel ? parallelTxt : PASS;
 
         const readiness = () => {
             if (gate || s) return notStarted();

@@ -28,7 +28,7 @@ import { firstValueFrom } from 'rxjs';
 interface ConfigOption {
   key: string;                                  // unique library value
   label: string;                                // shown in the library / rows
-  type: 'comingsoon' | 'ads' | 'masterclass' | 'homeseries' | 'ad';
+  type: 'comingsoon' | 'ads' | 'masterclass' | 'homeseries' | 'ad' | 'dailyquestion';
   id?: string;                                  // eiflixhomeseries / eiflixhomewidgets doc id
 }
 
@@ -74,7 +74,11 @@ export class EiflixHomeConfigComponent implements OnInit {
   // (see adOptions) and paired two-per-row in the saved structure.
   staticOptions: ConfigOption[] = [
     { key: 'comingsoon', label: 'Coming Soon', type: 'comingsoon' },
-    { key: 'masterclass', label: 'Masterclass', type: 'masterclass' }
+    { key: 'masterclass', label: 'Masterclass', type: 'masterclass' },
+    // EiFlix web: the daily question. Placed right after the Pick of the
+    // Week row it sits beside the pick card; anywhere else it is its own
+    // section. Saved like the other widgets (type/value 'dailyquestion').
+    { key: 'dailyquestion', label: 'Daily Question', type: 'dailyquestion' }
   ];
   seriesOptions: ConfigOption[] = [];
   // Ads created in the Ads tab (eiflixhomewidgets, widgettype == 'ads').
@@ -361,6 +365,7 @@ export class EiflixHomeConfigComponent implements OnInit {
       case 'masterclass': return 'school';
       case 'homeseries': return 'subscriptions';
       case 'ad': return 'campaign';
+      case 'dailyquestion': return 'local_fire_department';
       default: return 'widgets';
     }
   }
@@ -369,6 +374,7 @@ export class EiflixHomeConfigComponent implements OnInit {
     switch (type) {
       case 'comingsoon': return 'Widget';
       case 'masterclass': return 'Widget';
+      case 'dailyquestion': return 'Widget';
       case 'homeseries': return 'Home Series';
       case 'ad': return 'Ad';
       default: return type;

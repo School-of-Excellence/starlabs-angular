@@ -1,7 +1,8 @@
 import { Component, OnInit, Injector, runInInjectionContext, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, FormBuilder, FormGroup, FormArray, Validators, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { collection, doc, Firestore, getDocs, getDoc, limit, orderBy, query, startAfter, where, addDoc, serverTimestamp, Timestamp,updateDoc,getCountFromServer } from '@angular/fire/firestore';
+import { collection, doc, Firestore, getDocs, getDoc, limit, orderBy, query, startAfter, where, addDoc, serverTimestamp, Timestamp,updateDoc,getCountFromServer, runTransaction } from '@angular/fire/firestore';
+import { BACKUP_COLLECTION, PARTICIPANT_VIDEOS, SeQueueInfo, SeQueueRow, SeTotals, buildParticipantVideo, groupByQueue, seVideoDocId, toSeBackup, totals as seTotalsOf } from './se-waiting';
 import { Storage, ref as storageRef, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { AuthguardService } from '../../authguard.service';
 import { Router } from '@angular/router';
@@ -66,6 +67,14 @@ export class EvolutionMappingNewComponent implements OnInit, OnDestroy {
   initialLoading = true;
   displayedColumns: string[] = ['name', 'activejourney', 'eventsattended', 'videocount', 'lastvideo', 'actions'];
   loggedInProfileId: string = '';
+  // Scope Enhancement recordings waiting for a Live Event (see se-waiting.ts)
+  seRows: SeQueueRow[] = [];
+  seTotals: SeTotals = { ready: 0, waitingLiveEvent: 0, notComplete: 0, noLink: 0, all: 0 };
+  seLoading = false;
+  showSeWaiting = false;
+  seConfirm = false;
+  seUpdating = false;
+  seResult: string | null = null;
 
   // VIEW LOG
   showLogOverlay = false;
@@ -245,6 +254,7 @@ export class EvolutionMappingNewComponent implements OnInit, OnDestroy {
         this.fetchLiveEvent()
       ]);
       this.fetchRecords();
+      this.loadSeWaiting();
     });
     this.participantSearchSub = this.participantFilterCtrl.valueChanges.pipe(debounceTime(300),distinctUntilChanged()).subscribe((search) => {
       this.filterParticipants(search || '');
@@ -1477,6 +1487,95 @@ export class EvolutionMappingNewComponent implements OnInit, OnDestroy {
     } finally {
       this.imageUploading = false;
     }
+  }
+
+  // SCOPE ENHANCEMENT — WAITING FOR A LIVE EVENT
+  /** Unmapped Scope Enhancement backups (liveEventMapped == false), grouped per queue. */
+  async loadSeWaiting() {
+    this.seLoading = true;
+    try {
+      const snap = await getDocs(query(collection(this.firestore, BACKUP_COLLECTION), where('liveEventMapped', '==', false)));
+      const backups = snap.docs.map((d) => toSeBackup(d.id, d.data()));
+      const queues: Record<string, SeQueueInfo> = {};
+      const queueIds = [...new Set(backups.map((b) => b.queueId).filter((q): q is string => !!q))];
+      await Promise.all(queueIds.map(async (qid) => {
+        const q = await getDoc(doc(this.firestore, 'queue generation', qid));
+        const liveEventId: string | null = q.data()?.['liveeventid'] || null;
+        let liveEventName: string | null = null;
+        if (liveEventId) {
+          const ev = await getDoc(doc(this.firestore, 'event collection', liveEventId));
+          liveEventName = ev.data()?.['name'] ? String(ev.data()!['name']).trim() : null;
+        }
+        queues[qid] = { name: q.data()?.['queuename'] || qid, liveEventId, liveEventName };
+      }));
+      this.seRows = groupByQueue(backups, queues);
+      this.seTotals = seTotalsOf(this.seRows);
+    } catch (err) {
+      console.error('Failed to load Scope Enhancement recordings waiting for a Live Event:', err);
+    } finally {
+      this.seLoading = false;
+    }
+  }
+
+  openSeWaiting() {
+    this.showSeWaiting = true;
+    this.seConfirm = false;
+    this.seResult = null;
+    this.loadSeWaiting();
+  }
+
+  closeSeWaiting() {
+    if (this.seUpdating) return;
+    this.showSeWaiting = false;
+    this.seConfirm = false;
+  }
+
+  /**
+   * "Update unmapped videos": for queues that now have a Live Event, create the participant
+   * videos (only fully uploaded recordings with a video link). One transaction per recording:
+   * re-checks the backup, never creates a second video (same id as the server: se_<backupId>).
+   */
+  async updateUnmappedVideos() {
+    if (!this.loggedInProfileId || this.seUpdating) return;
+    this.seUpdating = true;
+    this.seResult = null;
+    let created = 0, already = 0, failed = 0;
+    for (const row of this.seRows) {
+      if (!row.liveEventId || !row.liveEventName) continue;
+      for (const b of row.ready) {
+        try {
+          const outcome = await runTransaction(this.firestore, async (tx) => {
+            const backupRef = doc(this.firestore, BACKUP_COLLECTION, b.id);
+            const videoRef = doc(this.firestore, PARTICIPANT_VIDEOS, seVideoDocId(b.id));
+            const [backupSnap, videoSnap] = [await tx.get(backupRef), await tx.get(videoRef)];
+            const cur = backupSnap.data();
+            if (!cur || cur['liveEventMapped'] === true || cur['status'] !== 'completed') return 'already';
+            if (!videoSnap.exists()) {
+              tx.set(videoRef, buildParticipantVideo(b, doc(this.firestore, 'event collection', row.liveEventId!),
+                row.liveEventName!, this.loggedInProfileId, serverTimestamp()));
+            }
+            tx.update(backupRef, {
+              liveEventMapped: true,
+              participantVideoId: videoRef.id,
+              liveEventId: row.liveEventId,
+              liveEventMappedAt: Timestamp.now(),
+              liveEventMappedBy: this.loggedInProfileId,
+            });
+            return videoSnap.exists() ? 'already' : 'created';
+          });
+          if (outcome === 'created') created++; else already++;
+        } catch (err) {
+          failed++;
+          console.error(`Mapping Scope Enhancement recording ${b.id} failed:`, err);
+        }
+      }
+    }
+    this.seUpdating = false;
+    this.seConfirm = false;
+    this.seResult = `${created} video(s) added to Participant Videos` +
+      (already ? `, ${already} were already there` : '') + (failed ? `, ${failed} failed — try again` : '') + '.';
+    await this.loadSeWaiting();
+    if (created) this.fetchRecords();
   }
 
   // VIDEO PLAYER

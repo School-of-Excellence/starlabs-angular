@@ -207,7 +207,7 @@ export class JourneyProductPurchaseComponent {
       this.journeyList = journey
       for (let i = 0; i < journey.length; i++) {
         const value = journey[i]
-        this.mapJourney[value["id"]] = value["journey"];     
+        this.mapJourney[value["id"]] = value["journey"];
       }
     })
     this.productSubscription = collectionData(query(collection(this.firestore,"products"), orderBy("product"))).subscribe(product =>{
@@ -517,7 +517,7 @@ export class JourneyProductPurchaseComponent {
     if(indexInList != -1){
       var label = this.watsonPurchaseList[indexInList]["product"]
       this.participantPurchase[index].watsonpurchaselabel = label
-    } 
+    }
   }
 
   newPurchase(type:string){
@@ -893,7 +893,8 @@ export class JourneyProductPurchaseComponent {
       const productRefList = purchaseproduct.map((e: any) => doc(this.firestore,"products",e.productref))
       const productParticipantList = purchaseproduct.map((p: any) => ({
         participantproductid: p.participantproductid,
-        productref: doc(this.firestore,"products",p.productref)
+        productref: doc(this.firestore,"products",p.productref),
+        packageref: p.packageref != null ? doc(this.firestore,"package",p.packageref) : null
       }))
       const isNew = purchase.purchaseref == null
       const purchaseData: any = {
@@ -1010,7 +1011,8 @@ export class JourneyProductPurchaseComponent {
       purchaseproduct.forEach(p => {
         productParticipantList.push({
           participantproductid: p["participantproductid"],
-          productref: doc(this.firestore,"products",p["productref"])
+          productref: doc(this.firestore,"products",p["productref"]),
+          packageref: p["packageref"] != null ? doc(this.firestore,"package",p["packageref"]) : null
         })
       })
       var purchaseData: any = {
@@ -1352,7 +1354,7 @@ export class JourneyProductPurchaseComponent {
     this.participantPurchase[currentPurchaseIndex]['products'].splice(productIndex,1)
     //
     // console.log(this.participantPurchase);
-    
+
   }
 
 }

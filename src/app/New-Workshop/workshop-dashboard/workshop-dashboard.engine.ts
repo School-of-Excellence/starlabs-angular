@@ -410,6 +410,30 @@ export function challengeStatusBuckets(
   return { participantsByStatus: statusMap, subChallengeStats };
 }
 
+/**
+ * Zoom call recording (operator 2026-12-08): who watched the call's recording. The EiFlix app (web V2 + mobile) writes
+ * `zoomvideowatch: 'completed'` on the person's OWN zoomcall set once they play the recording to its end − 10 min
+ * (workshop repo docs/workshop-data-structure.md, `challenges[i].zoomvideowatch`). The set is found the way the app
+ * finds it — by `challengeid` and type 'zoomcall' — so a curriculum insert that shifted positions cannot count the
+ * wrong set; a workshop set without a challengeid falls back to the same position. Only the value 'completed' counts.
+ */
+export function zoomRecordingWatchers(
+  participants: { profileid: string; challenges: ParticipantChallenge[] }[],
+  challenge: WorkshopChallenge,
+  challengeIndex: number
+): string[] {
+  const id = challenge?.['challengeid'];
+  const watched: string[] = [];
+  participants.forEach(participant => {
+    const list: ParticipantChallenge[] = Array.isArray(participant.challenges) ? participant.challenges : [];
+    const set = id
+      ? list.find(c => c?.type === 'zoomcall' && c?.['challengeid'] === id)
+      : (list[challengeIndex]?.type === 'zoomcall' ? list[challengeIndex] : undefined);
+    if (set?.['zoomvideowatch'] === 'completed') watched.push(participant.profileid);
+  });
+  return watched;
+}
+
 /** The very first step of the workshop — nothing precedes it, so "ready" would mean nothing. */
 function firstStep(challengeIndex: number, subIndex: number, workshopChallenges: WorkshopChallenge[]): boolean {
   return subIndex === 0 && previousNonZoomIndex(challengeIndex, workshopChallenges) === -1;
@@ -846,6 +870,19 @@ export function moveButtonTooltip(
 }
 
 /**
+ * Move to next (staff, updateChallengeProgress): the step the person is on, rewritten from the WORKSHOP's copy and
+ * marked completed by hand. The person's own copy of the step is dropped — except `claimed: true`, which only the
+ * claimWorkshopCallPopup function writes (offer "Enable send message"): keep it, or the person's next tap on the
+ * offer would send the WhatsApp/email again. Only the boolean true is kept; anything else leaves no `claimed` key.
+ */
+export function completedSubChallengeFrom(workshopSub: any, personSub: any, now: unknown): any {
+  return {
+    ...workshopSub, status: 'completed', completed: now, manualcompletion: true,
+    ...(personSub?.claimed === true ? { claimed: true } : {})
+  };
+}
+
+/**
  * Is the participant's current sub-challenge an assignment sitting in review?
  *
  * All three conditions must hold, `reviewassignemnt` (sic — the field is misspelled in Firestore and
@@ -1167,6 +1204,22 @@ export function filterParticipantsByName<T>(
     const name = nameOf(item);
     return (typeof name === 'string' ? name : '').trim().toLowerCase().includes(q);
   });
+}
+
+/**
+ * The side-panel search (operator 2026-12-01): name OR email. Same rules as filterParticipantsByName — the whole term,
+ * trimmed, any case, anywhere in the text; empty keeps everyone — tried against each text the item offers.
+ */
+export function filterParticipantsByText<T>(
+  list: T[] | null | undefined,
+  term: string | null | undefined,
+  textsOf: (item: T) => Array<string | null | undefined>,
+): T[] {
+  const all = list || [];
+  const q = (term ?? '').trim().toLowerCase();
+  if (q === '') return all.slice();
+  return all.filter(item => (textsOf(item) || [])
+    .some(t => (typeof t === 'string' ? t : '').trim().toLowerCase().includes(q)));
 }
 
 /**

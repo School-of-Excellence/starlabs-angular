@@ -23,16 +23,9 @@
         </div>
       </div>
     </div>
-    <!-- Access to a workshop dashboard is given in that workshop's settings.
-         Someone who was not picked never reaches the data at all. -->
-    <div *ngIf="accessDenied" class="wdx-sheet" data-testid="wdash-no-access">
-      <div class="wdx-msg">
-        <span class="wdx-msg-ic"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/></svg></span>
-        <h3 class="wdx-msg-title">You do not have access to this dashboard</h3>
-        <p class="wdx-msg-text">Ask someone who manages this workshop to give you access to it.</p>
-      </div>
-    </div>
-    <div *ngIf="!loading && !error && !accessDenied && workshopData" class="dashboard-content wdx-flow">
+    <!-- Who may open a dashboard is the route config's call (authGuard). Past it, everyone reads and exports
+         (2026-12-02); the actions that change something keep their own can() gates below. -->
+    <div *ngIf="!loading && !error && workshopData" class="dashboard-content wdx-flow">
       <!-- ═════ Header. Each action keeps its own access gate; the divider shows only when
            there is a button on both sides of it. ═════ -->
       <header class="wdx-head">
@@ -61,7 +54,7 @@
           <span class="wdx-vr" aria-hidden="true"
                 *ngIf="(can('sendcommunication') || can('qanda') || can('diagnose')) && (canClear || canEnroll)"></span>
           <button data-testid="wd-open-clear-dialog-4" type="button" class="wdx-tool wdx-tool--danger" (click)="openClearDialog()" *ngIf="canClear"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/></svg>Clear</button>
-          <button data-testid="wd-manualenroll-5" type="button" class="wdx-primary" (click)="manualenroll()" *ngIf="canEnroll"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3 19.5c.6-3.3 3-5 6.5-5 1.4 0 2.6.3 3.6.8M18 13.5v6M15 16.5h6"/></svg>Enroll</button>
+          <button data-testid="wd-manualenroll-5" type="button" class="wdx-primary" (click)="manualenroll()" (pointerenter)="warmEnroll()" (focus)="warmEnroll()" *ngIf="canEnroll"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3 19.5c.6-3.3 3-5 6.5-5 1.4 0 2.6.3 3.6.8M18 13.5v6M15 16.5h6"/></svg>Enroll</button>
         </div>
       </header>
 
@@ -78,7 +71,7 @@
         <button type="button" class="wdx-nav-i" data-testid="wdash-nav-challenges"
                 (click)="wdxChallenges.scrollIntoView({ behavior: 'smooth', block: 'start' })">Challenge progress <span class="wdx-nav-n">{{ challengeStatistics.length }}</span></button>
         <button type="button" class="wdx-nav-i" data-testid="wdash-nav-participants"
-                (click)="wdxParticipants.scrollIntoView({ behavior: 'smooth', block: 'start' })">Participants <span class="wdx-nav-n">{{ workshopData?.categorybased === true ? getFilteredTableParticipants().length : participantProgressList.length }}</span></button>
+                (click)="wdxParticipants.scrollIntoView({ behavior: 'smooth', block: 'start' })">Participants @if (progressState === 'ready') {<span class="wdx-nav-n">{{ workshopData?.categorybased === true ? getFilteredTableParticipants().length : participantProgressList.length }}</span>}</button>
         <button type="button" class="wdx-nav-i" data-testid="wdash-nav-pdata"
                 *ngIf="can('participantprogress')"
                 (click)="scrollToParticipantData()">Participant data</button>
@@ -128,12 +121,12 @@
           <ng-container *ngIf="workshopData?.categorybased !== true">
             <div class="wdx-fig metric-card" style="--tone:var(--gl-avg)">
               <span class="wdx-fig-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>Average Progress</span>
-              <span class="wdx-fig-n metric-value">{{ averageProgress.toFixed(1) }}%</span>
+              @if (progressState === 'loading') { <span class="wdx-fig-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-fig-n metric-value">{{ progressState === 'ready' ? averageProgress.toFixed(1) + '%' : '—' }}</span> }
               <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="averageProgress"></i></span>
             </div>
             <div class="wdx-fig metric-card" style="--tone:var(--gl-rate)">
               <span class="wdx-fig-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg>Completion Rate</span>
-              <span class="wdx-fig-n metric-value">{{ completionRate.toFixed(1) }}%</span>
+              @if (progressState === 'loading') { <span class="wdx-fig-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-fig-n metric-value">{{ progressState === 'ready' ? completionRate.toFixed(1) + '%' : '—' }}</span> }
               <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="completionRate"></i></span>
             </div>
           </ng-container>
@@ -141,12 +134,12 @@
           <ng-container *ngIf="workshopData?.categorybased === true">
             <div class="wdx-fig metric-card" style="--tone:var(--gl-avg)">
               <span class="wdx-fig-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>Overall Avg Progress</span>
-              <span class="wdx-fig-n metric-value">{{ categoryBasedMetrics.overallAvgProgress.toFixed(1) }}%</span>
+              @if (progressState === 'loading') { <span class="wdx-fig-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-fig-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.overallAvgProgress.toFixed(1) + '%' : '—' }}</span> }
               <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="categoryBasedMetrics.overallAvgProgress"></i></span>
             </div>
             <div class="wdx-fig metric-card" style="--tone:var(--gl-rate)">
               <span class="wdx-fig-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 4.5h9v4a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H4.5v1.5a3 3 0 0 0 3.2 3M16.5 6h3v1.5a3 3 0 0 1-3.2 3M12 13v3.5M8.5 20h7M9.5 20l.5-3.5h4l.5 3.5"/></svg>Overall Completion Rate</span>
-              <span class="wdx-fig-n metric-value">{{ categoryBasedMetrics.overallCompletionRate.toFixed(1) }}%</span>
+              @if (progressState === 'loading') { <span class="wdx-fig-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-fig-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.overallCompletionRate.toFixed(1) + '%' : '—' }}</span> }
               <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="categoryBasedMetrics.overallCompletionRate"></i></span>
             </div>
           </ng-container>
@@ -168,7 +161,7 @@
         <div class="wdx-groups">
           <!-- New Sign-ups (2026-11-21; specs/plans/2026-11-21-dashboard-new-signups.md): everyone in new_user_data created
                between the registration start and the moment the workshop was marked completed (else its end date), people
-               moved to existing included. One card, drawn in the People group of either layout (ngTemplateOutlet).
+               moved to existing included — and, since 2026-11-26, enrolled in this workshop only. One card, drawn in the People group of either layout (ngTemplateOutlet).
                Filters the new_user_data the dashboard already holds: like its People siblings it shows the quiet bar
                and stays disabled while that loads, and says "—" if the read failed; with no usable dates it says "—",
                stays disabled and the line under the number gives the reason. -->
@@ -176,9 +169,9 @@
             <button type="button" class="wdx-cell metric-card" style="--tone:var(--gl-signups)" data-testid="wdash-signups-card"
                     [disabled]="signupsDisabled" [attr.aria-busy]="signupsLoading ? 'true' : null"
                     (click)="onMetricClick('newSignups')"
-                    matTooltip="People who signed up between the registration start and the workshop's completion (or its end date), including people moved to existing"
+                    matTooltip="Enrolled people who signed up between the registration start and the workshop's completion (or its end date), including people moved to existing"
                     matTooltipClass="wdx-mtip">
-              <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 3.5h-7a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8.5z"/><path d="M13.5 3.5v5h5M12 11.5v6M9 14.5h6"/></svg><span>New Sign-ups</span></span>
+              <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 3.5h-7a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8.5z"/><path d="M13.5 3.5v5h5M12 11.5v6M9 14.5h6"/></svg><span data-testid="wdash-signups-label">New Sign-ups</span></span>
               @if (signupsLoading) {
                 <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-signups-loading"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span>
               } @else {
@@ -203,16 +196,18 @@
                   <span class="wdx-cell-n metric-value">{{ notStarted }}</span>
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
-                <button data-testid="wd-on-metric-click-18" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-active)" (click)="onMetricClick('activeParticipants')">
+                <button data-testid="wd-on-metric-click-18" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-active)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null" (click)="onMetricClick('activeParticipants')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 16.5l6-6 4 4 7-7.5M15 7h5.5v5.5"/></svg><span>Active Participants</span></span>
-                  <span class="wdx-cell-n metric-value">{{ activeParticipants }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? activeParticipants : '—' }}</span> }
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <!-- Completed (2026-11-17): the list behind Completion Rate, as a number. A category-based
                      workshop already has its own Completed cell below, so this one is for this layout only. -->
-                <button type="button" class="wdx-cell" style="--tone:var(--gl-completed)" data-testid="wdash-completed-card" (click)="onMetricClick('completedParticipants')">
+                <button type="button" class="wdx-cell" style="--tone:var(--gl-completed)" data-testid="wdash-completed-card"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null" (click)="onMetricClick('completedParticipants')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg><span>Completed</span></span>
-                  <span class="wdx-cell-n" data-testid="wdash-completed-count">{{ glanceCompleted }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n" data-testid="wdash-completed-count">{{ progressState === 'ready' ? glanceCompleted : '—' }}</span> }
                   <span class="wdx-cell-s">of {{ totalEnrolled }} enrolled</span>
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
@@ -284,9 +279,10 @@
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-cohort-click-8" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-coh)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCohortClick()">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 3.5h5M10.5 3.5v5.5L5 18.5a1.4 1.4 0 0 0 1.2 2h11.6a1.4 1.4 0 0 0 1.2-2L13.5 9V3.5M7.6 14h8.8"/></svg><span>Above Diagnostics</span></span>
-                  <span class="wdx-cell-n metric-value">{{ cohortParticipantCount }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? cohortParticipantCount : '—' }}</span> }
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-facilitator-click-9" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-fac)"
@@ -301,21 +297,24 @@
               <div class="wdx-grp-h"><span class="wdx-eyebrow">Participation</span></div>
               <div class="wdx-grp-cells">
                 <button data-testid="wd-on-category-based-metric-click-10" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-active)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCategoryBasedMetricClick('active')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 16.5l6-6 4 4 7-7.5M15 7h5.5v5.5"/></svg><span>Active Participants</span></span>
-                  <span class="wdx-cell-n metric-value">{{ categoryBasedMetrics.totalActive }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.totalActive : '—' }}</span> }
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-category-based-metric-click-11" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-completed)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCategoryBasedMetricClick('completed')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg><span>Completed</span></span>
-                  <span class="wdx-cell-n metric-value">{{ categoryBasedMetrics.totalCompleted }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.totalCompleted : '—' }}</span> }
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-category-based-metric-click-12" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-notstarted)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCategoryBasedMetricClick('notStarted')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M10 9v6M14 9v6"/></svg><span>Not Started</span></span>
-                  <span class="wdx-cell-n metric-value">{{ categoryBasedMetrics.totalNotStarted }}</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.totalNotStarted : '—' }}</span> }
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
               </div>
@@ -324,27 +323,30 @@
               <div class="wdx-grp-h"><span class="wdx-eyebrow">Progress by group</span><span class="wdx-eyebrow wdx-grp-note">click to open completed</span></div>
               <div class="wdx-grp-cells">
                 <button data-testid="wd-on-category-based-metric-click-13" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-cat)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         *ngFor="let catProg of categoryBasedMetrics.categoryProgress"
                         (click)="onCategoryBasedMetricClick('categoryCompleted', catProg.categoryId)">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 18.5l5-6 4 3 7.5-9"/><circle cx="8.5" cy="12.5" r="1.3"/><circle cx="12.5" cy="15.5" r="1.3"/></svg><span>{{ catProg.categoryName }} Progress</span></span>
-                  <span class="wdx-cell-n metric-value">{{ catProg.avgProgress.toFixed(1) }}%</span>
-                  <span class="wdx-cell-s">{{ catProg.completedCount }}/{{ catProg.totalCount }} completed</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? catProg.avgProgress.toFixed(1) + '%' : '—' }}</span> }
+                  @if (progressState === 'ready') { <span class="wdx-cell-s">{{ catProg.completedCount }}/{{ catProg.totalCount }} completed</span> }
                   <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="catProg.avgProgress"></i></span>
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-category-based-metric-click-14" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-coh)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCategoryBasedMetricClick('cohortCompleted')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 3.5h5M10.5 3.5v5.5L5 18.5a1.4 1.4 0 0 0 1.2 2h11.6a1.4 1.4 0 0 0 1.2-2L13.5 9V3.5M7.6 14h8.8"/></svg><span>Above Diagnostics Progress</span></span>
-                  <span class="wdx-cell-n metric-value">{{ categoryBasedMetrics.cohortAvgProgress.toFixed(1) }}%</span>
-                  <span class="wdx-cell-s">{{ categoryBasedMetrics.cohortCompletedCount }}/{{ cohortParticipantCount }} completed</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.cohortAvgProgress.toFixed(1) + '%' : '—' }}</span> }
+                  @if (progressState === 'ready') { <span class="wdx-cell-s">{{ categoryBasedMetrics.cohortCompletedCount }}/{{ cohortParticipantCount }} completed</span> }
                   <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="categoryBasedMetrics.cohortAvgProgress"></i></span>
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
                 <button data-testid="wd-on-category-based-metric-click-15" type="button" class="wdx-cell metric-card" style="--tone:var(--gl-fac)"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                         (click)="onCategoryBasedMetricClick('facilitatorCompleted')">
                   <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 9.5L12 5l9.5 4.5L12 14z"/><path d="M6.5 11.5v4.5c1.5 1.5 3.5 2.2 5.5 2.2s4-.7 5.5-2.2v-4.5M21.5 9.5v5"/></svg><span>Facilitator Progress</span></span>
-                  <span class="wdx-cell-n metric-value">{{ categoryBasedMetrics.facilitatorAvgProgress.toFixed(1) }}%</span>
-                  <span class="wdx-cell-s">{{ categoryBasedMetrics.facilitatorCompletedCount }}/{{ facilitatorCount }} completed</span>
+                  @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n metric-value">{{ progressState === 'ready' ? categoryBasedMetrics.facilitatorAvgProgress.toFixed(1) + '%' : '—' }}</span> }
+                  @if (progressState === 'ready') { <span class="wdx-cell-s">{{ categoryBasedMetrics.facilitatorCompletedCount }}/{{ facilitatorCount }} completed</span> }
                   <span class="wdx-bar" aria-hidden="true"><i [style.width.%]="categoryBasedMetrics.facilitatorAvgProgress"></i></span>
                   <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
                 </button>
@@ -417,16 +419,18 @@
             <div class="wdx-grp-h"><span class="wdx-eyebrow">Needs attention</span></div>
             <div class="wdx-grp-cells">
               <button type="button" class="wdx-cell" style="--tone:var(--gl-stuck)" data-testid="wdash-stuck-card"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                       [class.wdx-gl-zero]="!glanceStuck" (click)="onMetricClick('startedStuck')">
                 <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7"/></svg><span>Started but stuck</span></span>
-                <span class="wdx-cell-n" data-testid="wdash-stuck-count">{{ glanceStuck }}</span>
+                @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n" data-testid="wdash-stuck-count">{{ progressState === 'ready' ? glanceStuck : '—' }}</span> }
                 <span class="wdx-cell-s">started, still at 0%</span>
                 <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
               </button>
               <button type="button" class="wdx-cell" style="--tone:var(--gl-inactive)" data-testid="wdash-inactive-card"
+                        [disabled]="progressState !== 'ready'" [attr.aria-busy]="progressState === 'loading' ? 'true' : null"
                       [class.wdx-gl-zero]="!glanceInactive" (click)="onMetricClick('inactiveRecently')">
                 <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Inactive for 3+ days</span></span>
-                <span class="wdx-cell-n" data-testid="wdash-inactive-count">{{ glanceInactive }}</span>
+                @if (progressState === 'loading') { <span class="wdx-cell-n wdx-cell-n--wait" data-testid="wdash-progress-wait"><span class="wdx-skel" aria-hidden="true"></span><span class="wdx-sr">Loading</span></span> } @else { <span class="wdx-cell-n" data-testid="wdash-inactive-count">{{ progressState === 'ready' ? glanceInactive : '—' }}</span> }
                 <span class="wdx-cell-s">no step finished in 3 days</span>
                 <span class="wdx-go"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></span>
               </button>
@@ -486,7 +490,7 @@
           <span class="wdx-track-sep" aria-hidden="true"></span>
           <button data-testid="wd-on-day-click-25" type="button"
                   class="wdx-node wdx-node--done"
-                  *ngIf="evergreenCompletedBucket.count > 0"
+                  *ngIf="progressState === 'ready' && evergreenCompletedBucket.count > 0"
                   (click)="onDayClick(evergreenCompletedBucket)">
             <span class="wdx-node-b"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
             <span class="wdx-node-n">{{ evergreenCompletedBucket.count }}</span>
@@ -494,7 +498,7 @@
           </button>
           <button data-testid="wd-open-extended-timeline-26" type="button"
                   class="wdx-node wdx-node--ext"
-                  *ngIf="evergreenExtendedBucket.count > 0"
+                  *ngIf="progressState === 'ready' && evergreenExtendedBucket.count > 0"
                   [matTooltip]="evergreenExtendedBucket.activeCount + ' active · '
                     + (evergreenExtendedBucket.count - evergreenExtendedBucket.activeCount) + ' lapsed'"
                   matTooltipClass="wdx-mtip"
@@ -541,7 +545,11 @@
           </div>
         </div>
 
-        <div class="wdx-chs">
+<div class="wdx-msg wdx-msg--sm" role="status" data-testid="wdash-progress-wait-block" *ngIf="progressState !== 'ready'">
+          <span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span>
+          <p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p>
+        </div>
+        <div class="wdx-chs" *ngIf="progressState === 'ready'">
           <div class="wdx-ch cpo-card" *ngFor="let challengeStat of challengeStatistics; let i = index"
                [style.display]="isChallengeVisibleForCategory(i) ? '' : 'none'"
                [class.wdx-is-open]="isChallengeExpanded(i)">
@@ -565,9 +573,13 @@
                 <span class="wdx-st wdx-st--ready cpo-chip" *ngIf="(challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0) > 0"><b>{{ challengeStat.participantsByStatus.get('notstartedcurrent')?.length || 0 }}</b> Ready to Start</span>
                 <span class="wdx-st wdx-st--idle cpo-chip"><b>{{ challengeStat.participantsByStatus.get('notstarted')?.length || 0 }}</b> Not Started</span>
               </span>
-              <!-- Static note on a collapsed zoom row. Kept outside .cpo-hd-chips and without .cpo-chip:
-                   WDC-13 expects no status chip on a zoom row. -->
-              <span class="wdx-ch-zoomnote" *ngIf="!isChallengeExpanded(i) && workshopData?.challenges?.[i]?.type === 'zoomcall'">Zoom call · no per-person status</span>
+              <!-- A zoom row WITH a recording (zoomvideoref, operator 2026-12-08): who watched it, as a Completed chip. -->
+              <span class="wdx-ch-chips cpo-hd-chips" *ngIf="!isChallengeExpanded(i) && challengeStat.zoomRecording">
+                <span data-testid="wdash-zoom-watched-chip" class="wdx-st wdx-st--done cpo-chip"><b>{{ challengeStat.participantsByStatus.get('completed')?.length || 0 }}</b> Completed</span>
+              </span>
+              <!-- Static note on a collapsed zoom row without a recording. Kept outside .cpo-hd-chips and without
+                   .cpo-chip: WDC-13 expects no status chip on such a zoom row. -->
+              <span class="wdx-ch-zoomnote" *ngIf="!isChallengeExpanded(i) && workshopData?.challenges?.[i]?.type === 'zoomcall' && !challengeStat.zoomRecording">Zoom call · no per-person status</span>
               <span class="wdx-ch-caret" aria-hidden="true"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></span>
             </button>
 
@@ -586,26 +598,15 @@
                         (click)="onChallengeMainStatusClick('notstarted', i, challengeStat.participantsByStatus.get('notstarted')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('notstarted')?.length || 0 }}</b> Not Started</button>
               </div>
 
-              <!-- Zoom row: the whole status line (eyebrow included) shows only when someone attended, so an
-                   opened zoom row with nobody in it never carries an orphan label. The condition is the one the
-                   Zoom Attendees button carried before. -->
-              <div class="wdx-mainst cpo-actions"
-                   *ngIf="
-                        workshopData?.challenges?.[i]?.type === 'zoomcall' &&
-                        workshopData?.challenges?.[i]?.zoomattended?.length > 0">
-                <span class="wdx-eyebrow">Zoom call</span>
-              <!-- Zoom Call Action — parked 2026-09-21 (operator): the zoom-call flow will be reworked later.
-                   Kept as markup so the hook id stays declared for the e2e gate.
-              <button data-testid="wd-open-zoom-dialog-32" type="button" class="cpo-zoombtn cpo-click"
-                      *ngIf="workshopData?.challenges?.[i]?.type === 'zoomcall'"
-                      (click)="openZoomDialog(workshopData?.challenges?.[i],i)">
-                <mat-icon>video_call</mat-icon> Zoom Call Action
-              </button>
-              -->
-                <button data-testid="wd-open-zoom-attendees-33" type="button" class="wdx-stbtn wdx-stbtn--zoom cpo-chip"
-                        (click)="openZoomAttendees(workshopData?.challenges?.[i], i)"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5l5.5-3v9l-5.5-3"/></svg>Zoom Attendees ({{ workshopData?.challenges?.[i]?.zoomattended?.length }})</button>
+              <!-- Zoom row with a recording: the people who watched it, in the side panel (operator 2026-12-08). -->
+              <div class="wdx-mainst cpo-actions" *ngIf="challengeStat.zoomRecording">
+                <span class="wdx-eyebrow">Recording watched</span>
+                <button data-testid="wdash-zoom-watched-btn" type="button" class="wdx-stbtn wdx-st--done cpo-chip"
+                        (click)="onZoomRecordingClick(i, challengeStat.participantsByStatus.get('completed')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('completed')?.length || 0 }}</b> Completed</button>
               </div>
 
+              <!-- Zoom attendance (Zoom Attendees button, the parked Zoom Call Action and its marking dialog) removed
+                   2026-12-01 (operator): attendance is no longer recorded. -->
               <div class="wdx-steps" *ngIf="challengeStat.subChallengeStats?.length > 0">
                 <div class="wdx-step cpo-subrow" *ngFor="let subStat of challengeStat.subChallengeStats; let j = index">
                   <span class="wdx-step-i">{{ i + 1 }}.{{ j + 1 }}</span>
@@ -657,16 +658,17 @@
         <div class="wdx-sh wdx-sh--blue">
           <div>
             <h2 class="wdx-h2">Participant Progress Details</h2>
-            <p class="wdx-sub">
-              {{ workshopData?.categorybased === true ? getFilteredTableParticipants().length : participantProgressList.length }} participants
-              <span class="wdx-filtered" *ngIf="workshopData?.categorybased === true && selectedCategoryFilter !== 'all'">(filtered)</span>
+            <p class="wdx-sub" data-testid="wd-table-count" *ngIf="progressState !== 'ready'">{{ progressState === 'failed' ? 'Progress could not be loaded' : 'Loading progress…' }}</p>
+            <p class="wdx-sub" data-testid="wd-table-count" *ngIf="progressState === 'ready'">
+              {{ workshopData?.categorybased === true || tableFiltersOn ? getFilteredTableParticipants().length : participantProgressList.length }}<ng-container *ngIf="tableFiltersOn"> of {{ participantProgressList.length }}</ng-container> participants
+              <span class="wdx-filtered" *ngIf="(workshopData?.categorybased === true && selectedCategoryFilter !== 'all') || tableFiltersOn">(filtered)</span>
             </p>
           </div>
           <div class="wdx-sh-tools">
             <button data-testid="wd-export-participants-to-csv-35" type="button" class="wdx-primary wdx-primary--sm"
                     (click)="exportParticipantsToCSV()"
                     *ngIf="can('export')"
-                    [disabled]="loading || enrolledParticipants.length === 0"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>Export</button>
+                    [disabled]="loading || progressState !== 'ready' || enrolledParticipants.length === 0"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>Export</button>
           </div>
         </div>
 
@@ -696,24 +698,80 @@
               <mat-option value="cohort">Above Diagnostics</mat-option>
               <mat-option value="facilitator">Facilitator</mat-option>
             </mat-select>
-
-            <mat-select class="wdx-fpill wdx-fpill--status" [class.wdx-is-set]="tableStatusFilter !== 'all'"
-                        panelClass="wdx-menu" aria-label="Filter by Status"
-                        [(value)]="tableStatusFilter" (selectionChange)="onTableStatusFilterChange()">
-              <mat-option value="all">All Statuses</mat-option>
-              <mat-option value="completed">Completed</mat-option>
-              <mat-option value="active">Active</mat-option>
-              <mat-option value="notstarted">Not Started</mat-option>
-            </mat-select>
-
-            <button data-testid="wd-clear-table-filters-36" type="button" class="wdx-iconbtn wdx-iconbtn--danger"
-                    *ngIf="tableTypeFilter !== 'all' || tableStatusFilter !== 'all'"
-                    (click)="clearTableFilters()"
-                    matTooltip="Clear filters" matTooltipClass="wdx-tooltip"
-                    aria-label="Clear filters"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><path d="M3.5 3.5l17 17"/></svg></button>
           </ng-container>
+
+          <!-- More filters (operator 2026-12-01). Same pills; the "Show:" / "Journey:" … prefixes are drawn by the
+               stylesheet, as Type and Status. Status now applies to every workshop (category-based ones keep their
+               access-based progress). Each multi-choice filter keeps a row that matches ANY ticked value. -->
+          <mat-select class="wdx-fpill wdx-fpill--people" data-testid="wd-table-filter-people"
+                      [class.wdx-is-set]="tablePeopleFilter !== 'all'" [disabled]="newUserDataState !== 'ready'"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by new or existing users"
+                      [(value)]="tablePeopleFilter" (selectionChange)="onTableFilterChange()">
+            <mat-option value="all">Everyone</mat-option>
+            <mat-option value="new" data-testid="wd-table-people-new">New users</mat-option>
+            <mat-option value="existing" data-testid="wd-table-people-existing">Existing users</mat-option>
+          </mat-select>
+
+          <mat-select class="wdx-fpill wdx-fpill--status" data-testid="wd-table-filter-status"
+                      [class.wdx-is-set]="tableStatusFilter !== 'all'"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by Status"
+                      [(value)]="tableStatusFilter" (selectionChange)="onTableStatusFilterChange()">
+            <mat-option value="all">All Statuses</mat-option>
+            <mat-option value="completed">Completed</mat-option>
+            <mat-option value="active">Active</mat-option>
+            <mat-option value="notstarted">Not Started</mat-option>
+          </mat-select>
+
+          <mat-select class="wdx-fpill wdx-fpill--journey" data-testid="wd-table-filter-journey" multiple
+                      *ngIf="tableOptions.journeys.length || tableOptions.hasNoJourney"
+                      [class.wdx-is-set]="tableJourneyFilters.length > 0" placeholder="All journeys"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by journey"
+                      [(value)]="tableJourneyFilters" (selectionChange)="onTableFilterChange()">
+            <mat-option data-testid="wd-table-journey-option" *ngFor="let j of tableOptions.journeys" [value]="j">{{ JourneyMap[j] || 'Journey' }}</mat-option>
+            <mat-option data-testid="wd-table-journey-none" *ngIf="tableOptions.hasNoJourney" [value]="NO_JOURNEY">No journey</mat-option>
+          </mat-select>
+
+          <mat-select class="wdx-fpill wdx-fpill--stage" data-testid="wd-table-filter-challenge"
+                      *ngIf="tableChallengeChoices.length"
+                      [class.wdx-is-set]="tableChallengeFilter !== 'all'"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by current challenge"
+                      [(value)]="tableChallengeFilter" (selectionChange)="onTableFilterChange()">
+            <mat-option value="all">Any challenge</mat-option>
+            <mat-option data-testid="wd-table-challenge-option" *ngFor="let c of tableChallengeChoices" [value]="c.value">{{ c.label }}</mat-option>
+          </mat-select>
+
+          <mat-select class="wdx-fpill wdx-fpill--cstatus" data-testid="wd-table-filter-cstatus" multiple
+                      *ngIf="tableOptions.customerStatuses.length"
+                      [class.wdx-is-set]="tableCustomerStatusFilters.length > 0" placeholder="Any"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by customer status"
+                      [(value)]="tableCustomerStatusFilters" (selectionChange)="onTableFilterChange()">
+            <mat-option data-testid="wd-table-cstatus-option" *ngFor="let c of tableOptions.customerStatuses" [value]="c">{{ c }}</mat-option>
+          </mat-select>
+
+          <mat-select class="wdx-fpill wdx-fpill--tag" data-testid="wd-table-filter-tag" multiple
+                      *ngIf="tableHasTags"
+                      [class.wdx-is-set]="tableTagFilters.length > 0" placeholder="Any"
+                      panelClass="wdx-menu wdx-menu--wrap" [panelWidth]="null" aria-label="Filter by tag"
+                      [(value)]="tableTagFilters" (selectionChange)="onTableFilterChange()" (openedChange)="onTableTagsOpened($event)">
+            <mat-option disabled *ngIf="tableTagsState === 'loading' || tableTagsState === 'idle'">Loading tags…</mat-option>
+            <mat-option disabled *ngIf="tableTagsState === 'failed'">Some tags could not be loaded. Close and open this again.</mat-option>
+            <ng-container *ngIf="tableTagsState === 'ready' || tableTagsState === 'failed'">
+              <mat-option data-testid="wd-table-tag-option" *ngFor="let t of tableOptions.tags" [value]="t">{{ t }}</mat-option>
+              <mat-option data-testid="wd-table-tag-none" *ngIf="tableOptions.hasNoTag" [value]="NO_TAG">No tag</mat-option>
+            </ng-container>
+          </mat-select>
+
+          <button data-testid="wd-clear-table-filters-36" type="button" class="wdx-iconbtn wdx-iconbtn--danger"
+                  *ngIf="tableFiltersOn"
+                  (click)="clearTableFilters()"
+                  matTooltip="Clear filters" matTooltipClass="wdx-tooltip"
+                  aria-label="Clear filters"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><path d="M3.5 3.5l17 17"/></svg></button>
         </div>
 
+<div class="wdx-msg wdx-msg--sm" role="status" data-testid="wdash-progress-wait-block" *ngIf="progressState !== 'ready'">
+          <span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span>
+          <p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p>
+        </div>
         <div class="wdx-tablewrap">
           <table mat-table [dataSource]="dataSource" matSort class="progress-table wdx-table">
             <ng-container matColumnDef="participantId">
@@ -1192,10 +1250,21 @@
             <h2 class="wdx-h2 arc-title">All Assignments</h2>
             <p class="wdx-sub">{{ assignmentsList.length }} assignment(s) in {{ workshopTitle }} workshop</p>
           </div>
+          <div class="wdx-sh-tools">
+            <button data-testid="wdash-export-assignments" type="button" class="wdx-tool"
+                    (click)="exportAssignmentsToExcel()"
+                    *ngIf="canExportAssignments"
+                    [disabled]="isExportingAssignments || assignmentsList.length === 0">
+              <span class="wdx-spin" *ngIf="isExportingAssignments"></span>
+              <ng-container *ngIf="!isExportingAssignments"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></ng-container>
+              {{ isExportingAssignments ? 'Exporting…' : 'Export Excel' }}
+            </button>
+          </div>
         </div>
 
         <div class="wdx-ags">
-          <div *ngIf="assignmentsList.length === 0" class="wdx-msg wdx-msg--sm">
+          <div *ngIf="progressState !== 'ready'" class="wdx-msg wdx-msg--sm" role="status" data-testid="wdash-progress-wait-block"><span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span><p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p></div>
+          <div *ngIf="progressState === 'ready' && assignmentsList.length === 0" class="wdx-msg wdx-msg--sm">
             <span class="wdx-msg-ic"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4.5" width="14" height="16" rx="1.5"/><path d="M9 4.5V3.5h6v1M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg></span>
             <h3 class="wdx-msg-title">No Assignments Found</h3>
             <p class="wdx-msg-text">This workshop doesn't contain any assignments yet.</p>
@@ -1296,7 +1365,8 @@
         </div>
 
         <div class="wdx-ags">
-          <div *ngIf="challengeForms.length === 0" class="wdx-msg wdx-msg--sm">
+          <div *ngIf="progressState !== 'ready'" class="wdx-msg wdx-msg--sm" role="status" data-testid="wdash-progress-wait-block"><span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span><p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p></div>
+          <div *ngIf="progressState === 'ready' && challengeForms.length === 0" class="wdx-msg wdx-msg--sm">
             <span class="wdx-msg-ic"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h6"/></svg></span>
             <h3 class="wdx-msg-title">No Challenge Forms Found</h3>
             <p class="wdx-msg-text">This workshop doesn't contain any form-type challenges outside of assignments.</p>
@@ -1353,7 +1423,8 @@
         </div>
 
         <div class="wdx-ags">
-          <div *ngIf="videoAskList.length === 0" class="wdx-msg wdx-msg--sm">
+          <div *ngIf="progressState !== 'ready'" class="wdx-msg wdx-msg--sm" role="status" data-testid="wdash-progress-wait-block"><span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span><p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p></div>
+          <div *ngIf="progressState === 'ready' && videoAskList.length === 0" class="wdx-msg wdx-msg--sm">
             <span class="wdx-msg-ic"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5l5.5-3v9l-5.5-3"/></svg></span>
             <h3 class="wdx-msg-title">No VideoAsk Found</h3>
             <p class="wdx-msg-text">No participants have completed a VideoAsk in this workshop yet.</p>
@@ -1427,7 +1498,8 @@
           </div>
         </div>
 
-        <div class="wdx-msg wdx-msg--sm wdx-msg--ruled" *ngIf="!platformTotalParticipants">
+        <div class="wdx-msg wdx-msg--sm wdx-msg--ruled" role="status" data-testid="wdash-progress-wait-block" *ngIf="progressState !== 'ready'"><span class="wdx-spin" aria-hidden="true" *ngIf="progressState === 'loading'"></span><p class="wdx-msg-text">{{ progressState === 'failed' ? 'Progress could not be loaded. Reload the page to try again.' : 'Loading progress…' }}</p></div>
+        <div class="wdx-msg wdx-msg--sm wdx-msg--ruled" *ngIf="progressState === 'ready' && !platformTotalParticipants">
           <span class="wdx-msg-ic"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="5" width="13" height="10" rx="1.2"/><path d="M5.5 18.5h7M9 15v3.5"/><rect x="16.5" y="9" width="5" height="10" rx="1"/></svg></span>
           <p class="wdx-msg-text">No participant progress yet — the charts fill in as people enrol and complete steps.</p>
         </div>
@@ -1506,7 +1578,6 @@
           @case ('shareClicked') { {{ selectedStatusInfo?.subChallengeName }} }
           @case ('shareClaimed') { {{ selectedStatusInfo?.subChallengeName }} }
           @case ('cohortParticipants') { {{ selectedStatusInfo?.subChallengeName }} }
-          @case ('zoomattended') { {{ selectedStatusInfo?.subChallengeName }} }
           @case ('active') { {{ selectedStatusInfo?.challengeName }} }
           @case ('facilitatorOnly') { {{ selectedStatusInfo?.challengeName }} }
           @case ('categoryEnrolled') { {{ selectedStatusInfo?.challengeName }} }
@@ -1571,13 +1642,13 @@
     </div>
 
     <div class="wdx-pn-body">
-      <!-- Name search. Narrows the panel list only; the progress table behind it is untouched. -->
+      <!-- Name or email search. Narrows the panel list only; the progress table behind it is untouched. -->
       <label class="wdx-search wdx-search--sm">
         <svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
         <input data-testid="wd-side-search-85" type="search" [(ngModel)]="sideSearch"
                (ngModelChange)="applyFilterSide()" [ngModelOptions]="{standalone: true}"
-               placeholder="Search names" autocomplete="off" spellcheck="false"
-               aria-label="Search participants by name">
+               placeholder="Search name or email" autocomplete="off" spellcheck="false"
+               aria-label="Search participants by name or email">
         <button data-testid="wd-side-search-clear-86" type="button" class="wdx-search-x"
                 *ngIf="sideSearch" (click)="sideSearch = ''; applyFilterSide()" aria-label="Clear the search">
           <svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
@@ -1996,6 +2067,9 @@
               <span class="wdx-moved" data-testid="wdash-signup-moved"
                     *ngIf="selectedStatusInfo?.status === 'newSignups' && participant.signupMoved">Moved to existing</span>
             </span>
+            <!-- Email under the name (operator 2026-12-01). Not on New Sign-ups, whose contact line below has it. -->
+            <span class="wdx-pp-line wdx-pp-contact" data-testid="wd-side-email"
+                  *ngIf="selectedStatusInfo?.status !== 'newSignups' && sideEmailOf(participant) as em">{{ em }}</span>
             <!-- New Sign-ups: email and phone from new_user_data, then the moment they signed up. -->
             <ng-container *ngIf="selectedStatusInfo?.status === 'newSignups'">
               <span class="wdx-pp-line wdx-pp-contact" data-testid="wdash-signup-contact" *ngIf="participant.signupContact">{{ participant.signupContact }}</span>
@@ -2059,6 +2133,7 @@
               <span class="wdx-pp-n">
                 <span class="wdx-name participant-name">{{ participant.name }}</span>
               </span>
+              <span class="wdx-pp-line wdx-pp-contact" data-testid="wd-side-email" *ngIf="sideEmailOf(participant) as em">{{ em }}</span>
               <span class="wdx-pp-hint">Click to extend workshop access</span>
             </span>
             <span class="wdx-pp-end">

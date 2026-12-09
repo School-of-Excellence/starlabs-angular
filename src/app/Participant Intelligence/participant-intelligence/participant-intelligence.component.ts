@@ -41,6 +41,7 @@ import { WatiConfigDialogComponent } from '../../Participants Profile Management
 import { SendmessagesComponent } from '../../New-Workshop/workshop-dashboard/sendmessages/sendmessages.component';
 import { WhatsAppProgressData, WhatsappProgressDialogComponent } from '../../New-Workshop/whatsapp-progress-dialog.component';
 import { AddPendingActionComponent } from '../../AppEngagement/app-action-pending/add-pending-action/add-pending-action.component';
+import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
 
 // ================================================================================================
 // Models
@@ -6827,7 +6828,7 @@ const LAST_SUBSCRIPTION_KEYS = new Set(['subscriptionstart', 'subscriptionend'])
 
 @Component({
   selector: 'app-participant-table',
-  imports: [DecimalPipe, MatTooltipModule],
+  imports: [DecimalPipe, MatTooltipModule, ProfilePictureComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.loading()) {
@@ -6922,7 +6923,9 @@ const LAST_SUBSCRIPTION_KEYS = new Set(['subscriptionstart', 'subscriptionend'])
                 >
                   @switch (def.type) {
                   @case ('name') {
-                    <span class="avatar">{{ initials(p) }}</span>
+                    <!-- Profile photo (shared avatar, profile_data by profileid, cached per id; default image when none).
+                         Click enlarges it and stops propagation, so the row's own click is untouched. -->
+                    <app-profile-picture class="avatar-photo" [profileId]="p.profileid" [name]="p.name" [size]="28"></app-profile-picture>
                     <span class="name-block">
                       <span class="name" (click)="openProfile(p, $event)">{{ p.name }}</span>
                       <span class="email" [title]="p.email">{{ p.email }}</span>
@@ -7302,17 +7305,8 @@ const LAST_SUBSCRIPTION_KEYS = new Set(['subscriptionstart', 'subscriptionend'])
     }
 
     /* name cell — neutral iOS avatar + link-on-hover + disclosure chevron */
-    .avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: var(--pi-fill);
-      color: var(--pi-text-2);
-      font-size: 11px;
-      font-weight: 600;
+    .avatar-photo {
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
       flex-shrink: 0;
     }
     .name-block {
@@ -7722,14 +7716,6 @@ export class ParticipantTableComponent {
   }
 
   // cell rendering helpers
-  initials(p: Participant): string {
-    return p.name
-      .split(' ')
-      .map((s) => s[0])
-      .slice(0, 2)
-      .join('')
-      .toUpperCase();
-  }
 
   // Product ids grouped by name with counts, most frequent first. Cached per participant object
   // (rows are replaced, not mutated, when their data changes).

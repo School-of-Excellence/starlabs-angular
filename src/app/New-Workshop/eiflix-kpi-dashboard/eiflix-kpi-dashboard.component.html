@@ -1,0 +1,372 @@
+<!-- EiFlix KPI dashboard (2026-12-07; redesigned 2026-12-09 to specs/journals/2026-12-09-eiflix-kpi-redesign/mockup-approved.html).
+     Hook prefix: ekd. Totals only — no names, emails or phones on this screen. -->
+<div class="kpi-root" data-testid="ekd-page">
+  <div class="kpi-page">
+
+    <!-- ═════ header ═════ -->
+    <div class="kpi-head">
+      <div>
+        <div class="kpi-eyebrow">EiFlix · Marketing</div>
+        <h1 class="kpi-title">EiFlix KPIs</h1>
+        <div class="kpi-range-line" data-testid="ekd-range-line"><b>{{ rangeTitle }}</b> · India time</div>
+      </div>
+      <div class="kpi-tools">
+        <div class="kpi-seg" role="tablist" aria-label="Period">
+          <button data-testid="ekd-period-today" type="button" role="tab" [class.on]="isPreset('today') && !rangeOpen" [attr.aria-selected]="isPreset('today')" (click)="setPeriod('today')">Today</button>
+          <button data-testid="ekd-period-7d" type="button" role="tab" [class.on]="isPreset('7d') && !rangeOpen" [attr.aria-selected]="isPreset('7d')" (click)="setPeriod('7d')">Last 7 days</button>
+          <button data-testid="ekd-period-30d" type="button" role="tab" [class.on]="isPreset('30d') && !rangeOpen" [attr.aria-selected]="isPreset('30d')" (click)="setPeriod('30d')">Last 30 days</button>
+          <button #customBtn data-testid="ekd-period-custom" type="button" role="tab" class="kpi-seg-custom"
+                  [class.on]="isCustomPeriod || rangeOpen" [attr.aria-selected]="isCustomPeriod"
+                  aria-haspopup="dialog" [attr.aria-expanded]="rangeOpen" aria-controls="ekd-range-pop" (click)="toggleRange()">
+            <svg class="kpi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+            <span>{{ isCustomPeriod ? rangeShort : 'Custom range' }}</span>
+          </button>
+        </div>
+        <div class="kpi-upd">
+          <span data-testid="ekd-updated">{{ updatedAt ? 'Updated ' + (updatedAt | date:'HH:mm') : 'Loading…' }}</span>
+          <button data-testid="ekd-refresh" type="button" class="kpi-link" (click)="refresh()">Refresh</button>
+        </div>
+
+        <!-- ═════ custom range popover ═════ -->
+        <div *ngIf="rangeOpen" #rangePop id="ekd-range-pop" class="kpi-pop-range" data-testid="ekd-range-pop" role="dialog" aria-label="Custom range">
+          <div class="kpi-qp">
+            <div class="kpi-qp-h" id="ekd-qp-h">Quick picks</div>
+            <div class="kpi-qp-list" role="group" aria-labelledby="ekd-qp-h">
+              <button data-testid="ekd-range-quick-14d" type="button" [class.on]="isQuick('14d')" [attr.aria-pressed]="isQuick('14d')" (click)="quick('14d')">Last 14 days</button>
+              <button data-testid="ekd-range-quick-month" type="button" [class.on]="isQuick('month')" [attr.aria-pressed]="isQuick('month')" (click)="quick('month')">This month</button>
+              <button data-testid="ekd-range-quick-lastmonth" type="button" [class.on]="isQuick('lastmonth')" [attr.aria-pressed]="isQuick('lastmonth')" (click)="quick('lastmonth')">Last month</button>
+              <button data-testid="ekd-range-quick-3m" type="button" [class.on]="isQuick('3m')" [attr.aria-pressed]="isQuick('3m')" (click)="quick('3m')">Last 3 months</button>
+            </div>
+          </div>
+          <div class="kpi-pm">
+            <div class="kpi-cals">
+              <div class="kpi-cal" *ngFor="let m of calMonths; let mi = index; trackBy: trackIndex">
+                <div class="kpi-cal-h">
+                  <button *ngIf="mi === 0" data-testid="ekd-cal-prev" type="button" class="kpi-cal-nav" [disabled]="!canPrev" aria-label="Previous month" (click)="stepMonth(-1)">
+                    <svg class="kpi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                  </button>
+                  <span class="kpi-cal-title" data-testid="ekd-cal-month">{{ m.label }}</span>
+                  <button *ngIf="mi === 1" data-testid="ekd-cal-next" type="button" class="kpi-cal-nav" [disabled]="!canNext" aria-label="Next month" (click)="stepMonth(1)">
+                    <svg class="kpi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                  </button>
+                </div>
+                <div class="kpi-cal-grid" role="grid" [attr.aria-label]="m.label">
+                  <div class="kpi-cal-row" role="row">
+                    <span class="kpi-cal-wd" role="columnheader" *ngFor="let w of weekdays" [attr.aria-label]="w.l">{{ w.s }}</span>
+                  </div>
+                  <div class="kpi-cal-row" role="row" *ngFor="let week of m.weeks; trackBy: trackIndex">
+                    <div class="kpi-cal-cell" role="gridcell" *ngFor="let c of week; trackBy: trackIndex"
+                         [class.kpi-in]="c?.inside" [class.kpi-from]="c?.from" [class.kpi-to]="c?.to" [class.kpi-band]="c?.band"
+                         [attr.aria-selected]="c ? (c.from || c.to || c.inside) : null" [attr.aria-disabled]="c ? c.disabled : null">
+                      <button *ngIf="c" data-testid="ekd-cal-day" type="button" class="kpi-day" [attr.tabindex]="c.tab"
+                              [class.kpi-off]="c.disabled" [class.kpi-today]="c.today" [disabled]="c.disabled"
+                              [attr.aria-current]="c.today ? 'date' : null"
+                              [attr.aria-label]="c.aria" [attr.data-day]="c.day" (click)="pick(c.day)" (keydown)="onCalKey($event, c.day)">{{ c.date }}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="kpi-fields">
+              <label class="kpi-fld" [class.kpi-bad]="rangeCheck.fromBad">From
+                <span class="kpi-fld-box">
+                  <svg class="kpi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+                  <input data-testid="ekd-range-from" type="date" [min]="earliest" [max]="today" [value]="draftFrom"
+                         [attr.aria-invalid]="rangeCheck.fromBad" [attr.aria-describedby]="rangeCheck.error ? 'ekd-range-error' : 'ekd-range-earliest'"
+                         (input)="onFromInput($any($event.target).value)">
+                </span>
+              </label>
+              <label class="kpi-fld" [class.kpi-bad]="rangeCheck.toBad">To
+                <span class="kpi-fld-box">
+                  <svg class="kpi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+                  <input data-testid="ekd-range-to" type="date" [min]="earliest" [max]="today" [value]="draftTo"
+                         [attr.aria-invalid]="rangeCheck.toBad" (input)="onToInput($any($event.target).value)">
+                </span>
+              </label>
+              <div class="kpi-act">
+                <button data-testid="ekd-range-cancel" type="button" class="kpi-btn" (click)="closeRange(true)">Cancel</button>
+                <button data-testid="ekd-range-apply" type="button" class="kpi-btn kpi-btn--pri" [disabled]="!rangeCheck.ok" (click)="applyRange()">Apply</button>
+              </div>
+            </div>
+            <div *ngIf="rangeCheck.error" class="kpi-range-err" id="ekd-range-error" data-testid="ekd-range-error" role="alert">{{ rangeCheck.error }}</div>
+            <div class="kpi-earl" id="ekd-range-earliest" data-testid="ekd-range-earliest">Earliest {{ earliestText }} · latest today</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═════ the (i) panel: what a card counts; shown on hover or keyboard focus, Esc closes (2026-12-08) ═════ -->
+    <ng-template #infoTip let-lines let-label="label" let-key="key" let-side="side">
+      <span class="kpi-tip" [class.kpi-tip--right]="side === 'right'">
+        <button data-testid="ekd-info" type="button" class="kpi-info" [attr.aria-label]="'About ' + label" [attr.aria-describedby]="'ekd-tip-' + key" (keydown.escape)="closeInfo($event)">i</button>
+        <span data-testid="ekd-info-text" class="kpi-pop" role="tooltip" [id]="'ekd-tip-' + key"><span *ngFor="let line of lines">{{ line }}</span></span>
+      </span>
+    </ng-template>
+
+    <!-- ═════ shared card states ═════ -->
+    <ng-template #loadingTpl>
+      <div data-testid="ekd-card-loading" class="kpi-loading" aria-busy="true">
+        <span class="kpi-skel" style="height:46px;width:45%"></span>
+        <span class="kpi-skel" style="height:12px;width:75%"></span>
+        <span class="kpi-skel" style="height:90px;width:100%;margin-top:6px"></span>
+      </div>
+    </ng-template>
+    <ng-template #failedTpl>
+      <div data-testid="ekd-card-error" class="kpi-err">This card could not be loaded.</div>
+      <button data-testid="ekd-retry" type="button" class="kpi-btn" (click)="retry()">Try again</button>
+    </ng-template>
+
+    <!-- a ring card: First video within 24 h, Video completion, Day-7 retention -->
+    <ng-template #ringCard let-c let-label="label" let-info="info" let-key="key" let-tone="tone" let-side="side">
+      <div class="kpi-lab">{{ label }}<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info, label: label, key: key, side: side }"></ng-container></div>
+      <ng-container [ngSwitch]="c.state">
+        <ng-container *ngSwitchCase="'loading'"><ng-container *ngTemplateOutlet="loadingTpl"></ng-container></ng-container>
+        <ng-container *ngSwitchCase="'failed'"><ng-container *ngTemplateOutlet="failedTpl"></ng-container></ng-container>
+        <ng-container *ngSwitchCase="'empty'">
+          <div class="kpi-rwrap">
+            <svg data-testid="ekd-ring" viewBox="0 0 120 120" width="118" height="118" aria-hidden="true">
+              <circle cx="60" cy="60" [attr.r]="ringR" class="kpi-ring-bg"/>
+              <circle cx="60" cy="60" [attr.r]="ringR" [attr.class]="'kpi-ring-fg kpi-tone-' + tone" [attr.stroke-dasharray]="c.ring" [style.visibility]="isZeroRing(c.ring) ? 'hidden' : null" transform="rotate(-90 60 60)"/>
+            </svg>
+            <div class="kpi-rnum kpi-rnum--none">—</div>
+          </div>
+          <div data-testid="ekd-card-empty" class="kpi-what kpi-what--c">{{ c.empty }}</div>
+        </ng-container>
+        <ng-container *ngSwitchDefault>
+          <div class="kpi-rwrap">
+            <svg data-testid="ekd-ring" viewBox="0 0 120 120" width="118" height="118" aria-hidden="true">
+              <circle cx="60" cy="60" [attr.r]="ringR" class="kpi-ring-bg"/>
+              <circle cx="60" cy="60" [attr.r]="ringR" [attr.class]="'kpi-ring-fg kpi-tone-' + tone" [attr.stroke-dasharray]="c.ring" [style.visibility]="isZeroRing(c.ring) ? 'hidden' : null" transform="rotate(-90 60 60)"/>
+            </svg>
+            <div class="kpi-rnum" data-testid="ekd-total">{{ c.total }}<small>{{ c.unit }}</small></div>
+          </div>
+          <div class="kpi-what kpi-what--c" data-testid="ekd-what" *ngIf="c.line">{{ c.line.pre }}<b>{{ c.line.b }}</b>{{ c.line.post }}</div>
+          <div class="kpi-unknown" data-testid="ekd-unknown" *ngIf="c.unknown">{{ c.unknown }}</div>
+          <div class="kpi-chips">
+            <span class="kpi-chip" data-testid="ekd-split-cell" *ngFor="let s of c.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
+              <i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }}<b data-testid="ekd-split-value">{{ s.value }}</b>
+            </span>
+          </div>
+        </ng-container>
+      </ng-container>
+    </ng-template>
+
+    <!-- ═════ row 1: Sign-ups hero + Installs ═════ -->
+    <div class="kpi-grid1">
+      <section #heroCard class="kpi-card kpi-hero" data-testid="ekd-card-signups">
+        <div class="kpi-top">
+          <div class="kpi-top-main">
+            <div class="kpi-lab">Sign-ups<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.signups, label: 'Sign-ups', key: 'signups' }"></ng-container></div>
+            <ng-container [ngSwitch]="cards.signups.state">
+              <ng-container *ngSwitchCase="'loading'">
+                <div data-testid="ekd-card-loading" class="kpi-loading" aria-busy="true">
+                  <span class="kpi-skel" style="height:56px;width:150px;margin-top:12px"></span>
+                  <span class="kpi-skel" style="height:12px;width:240px"></span>
+                </div>
+              </ng-container>
+              <ng-container *ngSwitchCase="'failed'"><ng-container *ngTemplateOutlet="failedTpl"></ng-container></ng-container>
+              <ng-container *ngSwitchDefault>
+                <div class="kpi-big"><span data-testid="ekd-total">{{ cards.signups.total }}</span><small data-testid="ekd-what">{{ cards.signups.unit }}</small></div>
+                <div class="kpi-legend">
+                  <span data-testid="ekd-split-cell" *ngFor="let s of cards.signups.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
+                    <i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }} <b data-testid="ekd-split-value">{{ s.value }}</b>
+                  </span>
+                </div>
+                <div class="kpi-unknown kpi-unknown--dark" data-testid="ekd-unknown" *ngIf="cards.signups.unknown">{{ cards.signups.unknown }}</div>
+              </ng-container>
+            </ng-container>
+          </div>
+          <div class="kpi-badge" aria-hidden="true">
+            <svg class="kpi-ic kpi-ic--lg" viewBox="0 0 24 24"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 8v-1.5a3.5 3.5 0 0 0-2.5-3.35M15 4.15a3.5 3.5 0 0 1 0 6.7"/></svg>
+          </div>
+        </div>
+        <div *ngIf="cards.signups.state === 'loading'" class="kpi-skel kpi-skel--dark kpi-chart-skel"></div>
+        <svg *ngIf="signupChart as g" data-testid="ekd-signups-chart" class="kpi-area" [attr.viewBox]="'0 0 ' + areaBox.w + ' ' + areaBox.h" role="img"
+             [attr.aria-label]="'Sign-ups over ' + rangeTitle">
+          <defs>
+            <linearGradient id="ekd-signups-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#c8a96e" stop-opacity=".55"/>
+              <stop offset="1" stop-color="#c8a96e" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g *ngFor="let t of g.ticks">
+            <line [attr.x1]="areaBox.left" [attr.x2]="areaBox.right" [attr.y1]="t.y" [attr.y2]="t.y" class="kpi-gl"/>
+            <text [attr.x]="areaBox.left - 8" [attr.y]="t.ty" class="kpi-ax" text-anchor="end">{{ t.label }}</text>
+          </g>
+          <path [attr.d]="g.area" fill="url(#ekd-signups-fill)"/>
+          <path [attr.d]="g.line" class="kpi-ln"/>
+          <circle *ngFor="let d of g.dots; trackBy: trackKey" [attr.cx]="d.x" [attr.cy]="d.y" r="3.2" class="kpi-dt"/>
+          <g *ngIf="g.peak as p" data-testid="ekd-signups-peak">
+            <circle [attr.cx]="p.x" [attr.cy]="p.y" r="5" class="kpi-pk"/>
+            <g [attr.transform]="'translate(' + p.tagX + ',' + p.tagY + ')'">
+              <rect x="-22" y="-20" width="44" height="22" rx="11" class="kpi-tag"/>
+              <text y="-5" text-anchor="middle" class="kpi-tagt">{{ p.text }}</text>
+            </g>
+          </g>
+          <text *ngFor="let l of g.labels; trackBy: trackKey" [attr.x]="l.x" [attr.y]="areaBox.h - 6" class="kpi-ax" text-anchor="middle">{{ l.text }}</text>
+        </svg>
+      </section>
+
+      <section #instCard class="kpi-card kpi-inst" data-testid="ekd-card-installs">
+        <div class="kpi-top">
+          <div class="kpi-top-main">
+            <div class="kpi-lab">Installs<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.installs, label: 'Installs', key: 'installs', side: 'right' }"></ng-container></div>
+            <ng-container [ngSwitch]="cards.installs.state">
+              <ng-container *ngSwitchCase="'loading'"><ng-container *ngTemplateOutlet="loadingTpl"></ng-container></ng-container>
+              <ng-container *ngSwitchCase="'failed'"><ng-container *ngTemplateOutlet="failedTpl"></ng-container></ng-container>
+              <ng-container *ngSwitchCase="'empty'">
+                <div class="kpi-big kpi-big--none">—</div>
+                <div data-testid="ekd-card-empty" class="kpi-what">{{ cards.installs.empty }}</div>
+              </ng-container>
+              <ng-container *ngSwitchDefault>
+                <div class="kpi-big" data-testid="ekd-total">{{ cards.installs.total }}</div>
+                <div class="kpi-what" data-testid="ekd-what" *ngIf="cards.installs.line">{{ cards.installs.line.pre }}<b>{{ cards.installs.line.b }}</b>{{ cards.installs.line.post }}</div>
+              </ng-container>
+            </ng-container>
+          </div>
+          <div class="kpi-badge kpi-badge--green" aria-hidden="true">
+            <svg class="kpi-ic kpi-ic--lg" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+          </div>
+        </div>
+        <ng-container *ngIf="cards.installs.state === 'ready'">
+          <svg *ngIf="installsChart as b" data-testid="ekd-installs-chart" class="kpi-bars" [attr.viewBox]="'0 0 ' + barBox.w + ' ' + barBox.h" role="img"
+               [attr.aria-label]="'Installs per day, ' + (cards.installs.line?.b || '')">
+            <line [attr.x1]="barBox.left" [attr.x2]="barBox.right" [attr.y1]="barBox.bottom" [attr.y2]="barBox.bottom" class="kpi-base"/>
+            <g *ngFor="let d of b.bars; trackBy: trackKey">
+              <title>{{ d.title }}</title>
+              <rect *ngIf="d.android as a" [attr.x]="d.x" [attr.y]="a.y" [attr.width]="d.w" [attr.height]="a.h" [attr.rx]="d.rx" class="kpi-bar-android"/>
+              <rect *ngIf="d.ios as s" [attr.x]="d.x" [attr.y]="s.y" [attr.width]="d.w" [attr.height]="s.h" [attr.rx]="d.rx" class="kpi-bar-ios"/>
+            </g>
+            <text *ngFor="let l of b.labels; trackBy: trackKey" [attr.x]="l.x" [attr.y]="barBox.h - 4" class="kpi-ax kpi-ax--light" text-anchor="middle">{{ l.text }}</text>
+          </svg>
+          <div class="kpi-ilg">
+            <span data-testid="ekd-split-cell" *ngFor="let s of cards.installs.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
+              <i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }} <b data-testid="ekd-split-value">{{ s.value }}</b>
+            </span>
+            <span *ngIf="cards.installs.tv as tv" class="kpi-tvchip" data-testid="ekd-split-cell" data-surface="tv">{{ tv.label }} <b data-testid="ekd-split-value">{{ tv.value }}</b> · not in total</span>
+          </div>
+        </ng-container>
+      </section>
+    </div>
+
+    <!-- ═════ row 2: Avg watch time + three ring cards ═════ -->
+    <div class="kpi-grid4">
+      <section class="kpi-card kpi-aw" data-testid="ekd-card-avgwatch">
+        <div class="kpi-top">
+          <div class="kpi-lab">Avg watch time per <span class="kpi-nw">user<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.avgwatch, label: 'Avg watch time per user', key: 'avgwatch' }"></ng-container></span></div>
+          <div class="kpi-badge kpi-badge--navy" aria-hidden="true">
+            <svg class="kpi-ic kpi-ic--lg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+          </div>
+        </div>
+        <ng-container [ngSwitch]="cards.avgwatch.state">
+          <ng-container *ngSwitchCase="'loading'"><ng-container *ngTemplateOutlet="loadingTpl"></ng-container></ng-container>
+          <ng-container *ngSwitchCase="'failed'"><ng-container *ngTemplateOutlet="failedTpl"></ng-container></ng-container>
+          <ng-container *ngSwitchCase="'empty'">
+            <div class="kpi-big kpi-big--md kpi-big--none">—</div>
+            <div data-testid="ekd-card-empty" class="kpi-what">{{ cards.avgwatch.empty }}</div>
+          </ng-container>
+          <ng-container *ngSwitchDefault>
+            <div class="kpi-big kpi-big--md" data-testid="ekd-total">{{ cards.avgwatch.total }}<small *ngIf="cards.avgwatch.unit">{{ cards.avgwatch.unit }}</small></div>
+            <div class="kpi-what" data-testid="ekd-extra" *ngIf="cards.avgwatch.extra">{{ cards.avgwatch.extra.pre }}<b>{{ cards.avgwatch.extra.b }}</b>{{ cards.avgwatch.extra.post }}</div>
+            <div class="kpi-hbs">
+              <div class="kpi-hb" data-testid="ekd-split-cell" *ngFor="let s of cards.avgwatch.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
+                <span class="kpi-hbk"><i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }}</span>
+                <span class="kpi-hbt" data-testid="ekd-watch-bar"><span [class]="'kpi-c-' + s.surface" [style.width]="pctWidth(s.width)"></span></span>
+                <span class="kpi-hbv" data-testid="ekd-split-value">{{ s.value }}<span class="kpi-sr"> · </span><small>{{ s.sub }}</small></span>
+              </div>
+            </div>
+            <div class="kpi-unknown" data-testid="ekd-unknown" *ngIf="cards.avgwatch.unknown">{{ cards.avgwatch.unknown }}</div>
+          </ng-container>
+        </ng-container>
+      </section>
+      <section class="kpi-card kpi-rc" data-testid="ekd-card-firstvideo">
+        <ng-container *ngTemplateOutlet="ringCard; context: { $implicit: cards.firstvideo, label: 'First video within 24 h', info: info.firstvideo, key: 'firstvideo', tone: 'gold' }"></ng-container>
+      </section>
+      <section class="kpi-card kpi-rc" data-testid="ekd-card-completion">
+        <ng-container *ngTemplateOutlet="ringCard; context: { $implicit: cards.completion, label: 'Video completion', info: info.completion, key: 'completion', tone: 'green' }"></ng-container>
+      </section>
+      <section class="kpi-card kpi-rc" data-testid="ekd-card-retention">
+        <ng-container *ngTemplateOutlet="ringCard; context: { $implicit: cards.retention, label: 'Day-7 retention', info: info.retention, key: 'retention', tone: 'navy', side: 'right' }"></ng-container>
+      </section>
+    </div>
+
+    <!-- ═════ top videos ═════ -->
+    <section class="kpi-card kpi-sheet" data-testid="ekd-top-videos">
+      <div class="kpi-sh">
+        <div>
+          <div class="kpi-h2-row"><h2 class="kpi-h2">Top videos</h2><ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.top, label: 'Top videos', key: 'top' }"></ng-container></div>
+          <div class="kpi-shs">{{ topSub }}</div>
+        </div>
+        <div class="kpi-seg kpi-seg--sm" role="tablist" aria-label="Rank by">
+          <button data-testid="ekd-top-by-watch" type="button" role="tab" [class.on]="topBy === 'watch'" [attr.aria-selected]="topBy === 'watch'" (click)="setTopBy('watch')">By watch time</button>
+          <button data-testid="ekd-top-by-completion" type="button" role="tab" [class.on]="topBy === 'completion'" [attr.aria-selected]="topBy === 'completion'" (click)="setTopBy('completion')">By completion</button>
+        </div>
+      </div>
+      <ng-container [ngSwitch]="top.state">
+        <div *ngSwitchCase="'loading'" data-testid="ekd-top-loading" class="kpi-pad" aria-busy="true">
+          <span class="kpi-skel" style="height:38px;width:100%;margin-bottom:12px"></span>
+          <span class="kpi-skel" style="height:38px;width:100%;margin-bottom:12px"></span>
+          <span class="kpi-skel" style="height:38px;width:100%"></span>
+        </div>
+        <div *ngSwitchCase="'failed'" class="kpi-pad">
+          <div data-testid="ekd-top-error" class="kpi-err">Top videos could not be loaded.</div>
+          <button data-testid="ekd-top-retry" type="button" class="kpi-btn" (click)="retry()">Try again</button>
+        </div>
+        <div *ngSwitchCase="'empty'" data-testid="ekd-top-empty" class="kpi-pad kpi-what">
+          {{ topBy === 'completion' ? 'No video has 5 or more plays in this period yet.' : 'No videos were watched in this period yet.' }}
+        </div>
+        <div *ngSwitchDefault class="kpi-table-wrap">
+          <table class="kpi-table">
+            <thead><tr>
+              <th class="kpi-th-rank">#</th><th>Video</th><th class="kpi-th-wt">Watch time</th><th class="num">Viewers</th><th class="num">Plays</th><th class="num">Completion</th>
+            </tr></thead>
+            <tbody>
+              <tr data-testid="ekd-top-row" *ngFor="let v of top.rows; let i = index; trackBy: trackVideo">
+                <td><span class="kpi-rank" data-testid="ekd-top-rank" [class.kpi-rank--gold]="i < 3">{{ i + 1 }}</span></td>
+                <td>
+                  <div class="kpi-vid">
+                    <span [class]="'kpi-thumb kpi-thumb--' + v.thumb" data-testid="ekd-top-thumb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg></span>
+                    <span class="kpi-vname" data-testid="ekd-top-name">{{ v.name }}</span>
+                  </div>
+                </td>
+                <td class="kpi-wt">
+                  <div class="kpi-wtop"><b data-testid="ekd-top-watch">{{ v.watch }}</b></div>
+                  <div class="kpi-segbar" data-testid="ekd-top-split">
+                    <span *ngFor="let g of v.segs" [class]="'kpi-c-' + g.surface" [style.width]="g.width" [attr.title]="g.title"></span>
+                    <span class="kpi-sr">{{ v.split }}</span>
+                  </div>
+                </td>
+                <td class="num" data-testid="ekd-top-viewers">{{ v.viewers }}</td>
+                <td class="num" data-testid="ekd-top-plays">{{ v.plays }}</td>
+                <td class="num">
+                  <span class="kpi-cpw">
+                    <svg data-testid="ekd-top-ring" viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
+                      <circle cx="18" cy="18" [attr.r]="miniRingR" class="kpi-ring-bg kpi-ring-bg--mini"/>
+                      <circle cx="18" cy="18" [attr.r]="miniRingR" class="kpi-ring-fg kpi-ring-fg--mini kpi-tone-green" [attr.stroke-dasharray]="v.ring" [style.visibility]="isZeroRing(v.ring) ? 'hidden' : null" transform="rotate(-90 18 18)"/>
+                    </svg>
+                    <span data-testid="ekd-top-completion">{{ v.completionText }}</span>
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ng-container>
+    </section>
+
+    <!-- ═════ how it is counted (collapsed) ═════ -->
+    <details class="kpi-card kpi-notes" data-testid="ekd-notes">
+      <summary data-testid="ekd-notes-toggle">How these are counted</summary>
+      <ul>
+        <li><b>Website · Android · iPhone · TV</b>: where the account was created (sign-ups and the sign-up based cards), or where the video was played (watch time, completion, top videos).</li>
+        <li><b>Android or iPhone</b>: the app records both phones the same way, so a watcher's phone comes from their latest EiFlix app sign-in. With no app sign-in on record it shows as "phone not known".</li>
+        <li><b>Active user</b>: someone who watched at least one video in the period. Library, Home and workshop videos all count.</li>
+        <li><b>Watch time</b>: time actually played, not time the page was open.</li>
+        <li><b>Completion</b>: a play counts as finished when it reached 90% of the video.</li>
+        <li><b>Day-7 retention</b>: uses "watched again" for every platform, so they are measured the same way.</li>
+        <li><b>Today</b>: counts from midnight (India time) up to the last refresh.</li>
+        <li><b>Installs</b>: from the Play Store and App Store reports: Android new users plus iPhone first-time downloads. TV is shown on its own and is not in the total. The stores report 1 to 4 days late, so this card covers the same number of days, ending on the last day both stores have reported.</li>
+      </ul>
+    </details>
+  </div>
+</div>

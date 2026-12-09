@@ -79,13 +79,117 @@
   </div>
 </ng-template>
 
+<!-- ═══════════════ WhatsApp + email blocks: a zoom call set's popup and an offer's "Enable send message" ═══════════════
+     owner = the set (its `popup`) or the offer activity (its `offermessage`); ids = channelTestIds.popup / .offer.
+     Values bind with [formControl]: formControlName can't reach the form from a template declared out here. -->
+<ng-template #msgChannels let-owner="owner" let-ids="ids">
+  <div class="grid2">
+    <!-- template: picked from the approved WATI templates (classify/eventwati's account) -->
+    <div class="field pop-anchor" data-pop>
+      <div class="label"><span>WATI template</span><span class="err" *ngIf="watiTemplateMissing(owner)">Not an approved template</span></div>
+      <button [attr.data-testid]="ids.watiTemplate" type="button" class="input pick" [class.error]="watiTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openWatiPicker(owner)">
+        <span class="txt mono" [class.ph]="!chosenWati(owner)">{{ chosenWati(owner) || 'Select a template…' }}</span>
+        <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
+      </button>
+      <div class="pop" *ngIf="openPopover === 'wati:' + ownerKey(owner)">
+        <div class="input sm">
+          <span class="caret"><ng-container [ngTemplateOutlet]="icSearch"></ng-container></span>
+          <input class="txt" type="text" [(ngModel)]="popSearch" [ngModelOptions]="{standalone: true}" placeholder="Search templates…">
+        </div>
+        <div class="pop-list">
+          <div class="help pad" *ngIf="watiLoad === 'loading' || watiLoad === 'idle'">Loading templates…</div>
+          <div class="hrow between pad" *ngIf="watiLoad === 'error'">
+            <span class="err"><ng-container [ngTemplateOutlet]="icAlert"></ng-container>Couldn't load the WATI templates.</span>
+            <button [attr.data-testid]="ids.watiRetry" type="button" class="link" (click)="retryWatiTemplates()">Retry</button>
+          </div>
+          <ng-container *ngIf="watiLoad === 'done'">
+            <button [attr.data-testid]="ids.watiPick" type="button" class="pop-row" *ngFor="let t of filteredWatiTemplates" [class.sel]="t.name === chosenWati(owner)" (click)="toggleWatiTemplate(owner, t)">
+              <span class="box"><ng-container *ngIf="t.name === chosenWati(owner)" [ngTemplateOutlet]="icCheck"></ng-container></span>
+              <span class="n mono">{{ t.name }}</span>
+              <span class="c">{{ watiCategory(t.category) }}</span>
+            </button>
+            <div class="help pad" *ngIf="!filteredWatiTemplates.length">Nothing matches.</div>
+          </ng-container>
+        </div>
+        <div class="hrow between" *ngIf="chosenWati(owner)">
+          <span class="help">Selected: {{ chosenWati(owner) }}</span>
+          <button [attr.data-testid]="ids.watiClear" type="button" class="link" (click)="pickWatiTemplate(owner, null)">Clear</button>
+        </div>
+      </div>
+    </div>
+    <!-- message: one value per variable of the template; the names come from the template -->
+    <div class="field" *ngIf="watiRows(owner).length">
+      <div class="label"><span>WATI message</span></div>
+      <div class="list-row" *ngFor="let r of watiRows(owner).controls; let k = index">
+        <div class="input w110 ro" [title]="r.get('key')?.value"><span class="txt mono">{{ r.get('key')?.value }}</span></div>
+        <ng-container *ngIf="!isOtherWatiVar(owner, r.get('key')?.value); else otherVar">
+          <div class="input" [class.error]="!(r.get('value')?.value || '').trim()"><input [attr.data-testid]="ids.watiValue" class="txt" [formControl]="ctl(r.get('value'))" placeholder="Value"></div>
+        </ng-container>
+        <ng-template #otherVar>
+          <div class="input ro"><span class="txt">{{ r.get('value')?.value }}</span><span class="badge b-err">Not in template</span></div>
+          <button [attr.data-testid]="ids.watiRemove" type="button" class="icon-btn" (click)="removeWatiRow(owner, k)" title="Remove"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
+        </ng-template>
+      </div>
+    </div>
+  </div>
+  <div class="grid2">
+    <!-- email: picked from the active, Postmark-approved `email templates` (the Settings → Mail template list); stores the doc id -->
+    <div class="field pop-anchor" data-pop>
+      <div class="label"><span>Email template</span><span class="err" *ngIf="emailTemplateMissing(owner)">Not an approved template</span></div>
+      <button [attr.data-testid]="ids.emailTemplate" type="button" class="input pick" [class.error]="emailTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openEmailPicker(owner)">
+        <span class="txt" [class.ph]="!chosenEmail(owner)">{{ emailTemplateName(owner) || 'Select a template…' }}</span>
+        <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
+      </button>
+      <div class="pop" *ngIf="openPopover === 'mail:' + ownerKey(owner)">
+        <div class="input sm">
+          <span class="caret"><ng-container [ngTemplateOutlet]="icSearch"></ng-container></span>
+          <input class="txt" type="text" [(ngModel)]="popSearch" [ngModelOptions]="{standalone: true}" placeholder="Search templates…">
+        </div>
+        <div class="pop-list">
+          <div class="help pad" *ngIf="emailLoad === 'loading' || emailLoad === 'idle'">Loading templates…</div>
+          <div class="hrow between pad" *ngIf="emailLoad === 'error'">
+            <span class="err"><ng-container [ngTemplateOutlet]="icAlert"></ng-container>Couldn't load the email templates.</span>
+            <button [attr.data-testid]="ids.emailRetry" type="button" class="link" (click)="retryEmailTemplates()">Retry</button>
+          </div>
+          <ng-container *ngIf="emailLoad === 'done'">
+            <button [attr.data-testid]="ids.emailPick" type="button" class="pop-row" *ngFor="let t of filteredEmailTemplates" [class.sel]="t.id === chosenEmail(owner)" (click)="toggleEmailTemplate(owner, t)">
+              <span class="box"><ng-container *ngIf="t.id === chosenEmail(owner)" [ngTemplateOutlet]="icCheck"></ng-container></span>
+              <span class="n">{{ t.name }}</span>
+              <span class="c">{{ emailVarCount(t) }}</span>
+            </button>
+            <div class="help pad" *ngIf="!filteredEmailTemplates.length">Nothing matches.</div>
+          </ng-container>
+        </div>
+        <div class="hrow between" *ngIf="chosenEmail(owner)">
+          <span class="help">Selected: {{ emailTemplateName(owner) }}</span>
+          <button [attr.data-testid]="ids.emailClear" type="button" class="link" (click)="pickEmailTemplate(owner, null)">Clear</button>
+        </div>
+      </div>
+    </div>
+    <!-- message: one value per variable of the template, filled like the WATI message ({{name}} = the person's name) -->
+    <div class="field" *ngIf="emailRows(owner).length">
+      <div class="label"><span>Email message</span></div>
+      <div class="list-row" *ngFor="let r of emailRows(owner).controls; let k = index">
+        <div class="input w110 ro" [title]="r.get('key')?.value"><span class="txt mono">{{ r.get('key')?.value }}</span></div>
+        <ng-container *ngIf="!isOtherEmailVar(owner, r.get('key')?.value); else otherEmailVar">
+          <div class="input" [class.error]="!(r.get('value')?.value || '').trim()"><input [attr.data-testid]="ids.emailValue" class="txt" [formControl]="ctl(r.get('value'))" placeholder="Value"></div>
+        </ng-container>
+        <ng-template #otherEmailVar>
+          <div class="input ro"><span class="txt">{{ r.get('value')?.value }}</span><span class="badge b-err">Not in template</span></div>
+          <button [attr.data-testid]="ids.emailRemove" type="button" class="icon-btn" (click)="removeEmailRow(owner, k)" title="Remove"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
+        </ng-template>
+      </div>
+    </div>
+  </div>
+</ng-template>
+
 <div class="layout">
 
   <!-- ═══════════════ curriculum rail ═══════════════ -->
   <aside class="card rail">
     <div class="rail-label">Curriculum</div>
     <button data-testid="wc1-jump-to-set-8" type="button" class="rail-item" *ngFor="let set of challengesArray.controls; let i = index; trackBy: trackBySet"
-      [class.on]="activeSetId === setId(set)" [class.attn]="setHasUntyped(set)" (click)="jumpToSet(set)">
+      [class.on]="activeSetId === setId(set)" [class.attn]="setHasUntyped(set) || !!setProblem(set)" (click)="jumpToSet(set)">
       <span class="num">{{ i + 1 }}</span>
       <span class="n">{{ setTitle(set, i) }}</span>
       <span class="c" *ngIf="set.get('type')?.value !== 'zoomcall'">{{ getChallengeArray(set).length }}</span>
@@ -134,6 +238,7 @@
             <span class="badge b-muted" *ngIf="set.get('facilitatoronly')?.value">Facilitators only</span>
             <span class="badge b-done" *ngIf="set.get('type')?.value === 'zoomcall' && set.get('status')?.value === 'completed'">Completed</span>
             <span class="dot-err" *ngIf="setHasUntyped(set)" title="An activity has no type"></span>
+            <span class="dot-err" *ngIf="!setHasUntyped(set) && setProblem(set)" [title]="setProblem(set)"></span>
             <span class="grow"></span>
             <span class="meta"><ng-container *ngFor="let m of setMeta(set); let k = index"><span class="d" *ngIf="k">·</span><span>{{ m }}</span></ng-container></span>
             <button data-testid="wc1-event-12" type="button" class="icon-btn" (click)="$event.stopPropagation(); removeCurriculum(i)" title="Delete set"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
@@ -277,6 +382,7 @@
                       <span class="badge" [ngClass]="typeClass(act.get('type')?.value)" *ngIf="act.get('type')?.value">{{ typeLabel(act.get('type')?.value) }}</span>
                       <span class="badge b-err" *ngIf="!act.get('type')?.value">No type</span>
                       <span class="badge b-evolution" *ngIf="act.get('type')?.value === 'videoask' && act.get('finalevolution')?.value && act.get('finalevolutiontype')?.value">{{ act.get('finalevolutiontype')?.value === 'before' ? 'Before' : 'After' }}</span>
+                      <span class="dot-err" *ngIf="offerMessageProblem(act)" [title]="offerMessageProblem(act)"></span>
                       <span class="grow"></span>
                       <span class="meta" *ngIf="!isActOpen(act) && actMeta(act)"><span>{{ actMeta(act) }}</span></span>
                       <button data-testid="wc1-event-27" type="button" class="icon-btn" (click)="$event.stopPropagation(); removeSubChallenge(set, j)" title="Delete activity"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
@@ -516,6 +622,11 @@
                             <div class="field"><div class="label"><span>Reward link</span></div><div class="input"><input class="txt mono" formControlName="rewardlink" placeholder="https://…"></div>
 <div class="help">{{ h('challenges[].challenges[].rewardlink') }}</div></div>
                           </div>
+                          <!-- send message: sendmessage + offermessage on the offer; the same WhatsApp / email blocks as the popup -->
+                          <div class="input tog"><span class="tog-label">Enable send message</span><button data-testid="wc1-offer-sendmessage" type="button" class="toggle" [class.on]="act.get('sendmessage')?.value === true" (click)="toggleSendMessage(act)" aria-label="Enable send message"></button></div>
+                          <ng-container *ngIf="act.get('sendmessage')?.value === true">
+                            <ng-container [ngTemplateOutlet]="msgChannels" [ngTemplateOutletContext]="{ owner: act, ids: channelTestIds.offer }"></ng-container>
+                          </ng-container>
                         </ng-container>
 
                         <!-- note -->
@@ -632,6 +743,44 @@
                   <div class="help">Completed writes status: completed; off removes the field on save.</div>
                 </div>
               </div>
+
+              <!-- recording popup: showpopup / showpopupat on the set, the rest in the popup map -->
+              <div class="sub-title">Popup</div>
+              <div class="grid3">
+                <div class="field">
+                  <div class="label"><span>Status</span></div>
+                  <div class="input tog"><span class="tog-label light">Show popup</span><button data-testid="wc1-popup-show" type="button" class="toggle" [class.on]="set.get('showpopup')?.value === true" (click)="togglePopup(set)" aria-label="Show popup"></button></div>
+                </div>
+                <ng-container *ngIf="set.get('showpopup')?.value === true">
+                  <div class="field">
+                    <div class="label"><span>Popup at (seconds)</span></div>
+                    <div class="input" [class.error]="popupAtMissing(set)"><input data-testid="wc1-popup-at" class="txt" type="number" min="0" step="1" formControlName="showpopupat" placeholder="Seconds"><span class="clock" *ngIf="popupClock(set.get('showpopupat')?.value)">{{ popupClock(set.get('showpopupat')?.value) }}</span></div>
+                  </div>
+                  <div class="field" formGroupName="popup">
+                    <div class="label"><span>Button name</span></div>
+                    <div class="input"><input data-testid="wc1-popup-button" class="txt" formControlName="buttonname" placeholder="Enter button name"></div>
+                  </div>
+                </ng-container>
+              </div>
+              <ng-container *ngIf="set.get('showpopup')?.value === true">
+                <ng-container formGroupName="popup">
+                  <div class="grid2">
+                    <div class="field">
+                      <div class="label"><span>Title</span></div>
+                      <div class="input"><input data-testid="wc1-popup-title" class="txt" formControlName="title" placeholder="Enter title"></div>
+                    </div>
+                    <div class="field">
+                      <div class="label"><span>Link</span></div>
+                      <div class="input"><input data-testid="wc1-popup-link" class="txt mono" formControlName="link" placeholder="https://"></div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <div class="label"><span>Description</span></div>
+                    <div class="input textarea"><textarea data-testid="wc1-popup-description" class="txt" rows="3" formControlName="description" placeholder="Enter description"></textarea></div>
+                  </div>
+                  <ng-container [ngTemplateOutlet]="msgChannels" [ngTemplateOutletContext]="{ owner: set, ids: channelTestIds.popup }"></ng-container>
+                </ng-container>
+              </ng-container>
             </ng-container>
           </div>
         </section>
@@ -662,7 +811,9 @@
           <span class="help edited">{{ editedSetsText }}</span>
           <span class="help warn" *ngIf="untypedWarning">{{ untypedWarning }}</span>
           <span class="grow"></span>
-          <span class="help">Saves the whole curriculum. Enrollment and Settings save separately.</span>
+          <!-- wc1-save-scope landed with "no more Zoom attendance keys" (2026-12-01): it gates the hub's WZA spec to app
+               builds whose save no longer writes zoomattend. -->
+          <span class="help" data-testid="wc1-save-scope">Saves the whole curriculum. Enrollment and Settings save separately.</span>
           <button data-testid="wc1-discard-changes-60" type="button" class="btn btn-ghost" (click)="discardChanges()">Discard</button>
           <button data-testid="wc1-save-challenges-page-61" type="button" class="btn btn-primary" (click)="saveChallengesPage()">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"></path><path d="M8 3v5h7V3M8 21v-7h8v7"></path></svg>
