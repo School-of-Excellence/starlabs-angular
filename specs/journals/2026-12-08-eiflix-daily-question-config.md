@@ -373,3 +373,10 @@ Unit 54 → 73, all green; dev build green, no warning from these files.
     `index.emulator.js`.
   - Both were cleaned up by hand: the processes were killed, `main` was set back to `index.js`, and the CF `git diff`
     is empty.
+
+## Update 2026-12-09 (StarLabs session)
+- Hub e2e committed and pushed: `starlabs-e2e-tests` `cd5af59` (EDQ-01..10 + `support/wshop.ts` helpers +
+  `/eiflixdailyquestion` in `seed-workshops.js`).
+- The app screen is on `nanda-development` (`a3042d03`, pushed), not yet in `development`.
+- **Still the operator's, by hand:** the proposed Firestore rules and the `dashboard` route-config doc. Keep "Show in
+  app" OFF until the apps are released and the homeconfig entry exists.

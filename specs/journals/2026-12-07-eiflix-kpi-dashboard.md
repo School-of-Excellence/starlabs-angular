@@ -138,3 +138,157 @@
   Updates, Uninstalls, Active devices; Android reinstalls "*" because Play has no such number). Operator: "revert it
   i dont want". The read, engine, template, CSS and tests are back to Round 6; don't re-add it unasked.
 - **Hooks (new):** `ekd-info`, `ekd-info-text`. Hub EKD-06 checks 7 panels, focus opens, Esc closes.
+
+## Round 6 (2026-12-09): redesign request — mockup, awaiting sign-off (no app code yet)
+- **Operator asks:**
+  - remove Top cities ("we will do this later, remind me"), saved as a reminder;
+  - redesign the whole screen: "very congested", e.g. Avg watch time per user, so the UX needs fixing;
+  - add a **custom date range** after Today / Last 7 / Last 30, limited to **3 months back to today**.
+- **Mockup:** `2026-12-09-eiflix-kpi-redesign/mockup.html` (plain HTML/CSS).
+  - **Six tiles:** Sign-ups, Installs, First video within 24 h, Avg watch time per user, Completion, Day-7 retention.
+    Each shows one number and one line of context (plus a thin platform bar on the two counts).
+  - **Every Website | Android | iPhone | TV split moves into one "By platform" table:** rows are the measures, columns
+    Total + the four platforms, with a small second line (users / plays / n of m). The "phone not known" note becomes
+    the table's footnote.
+  - **Top videos:** the platform split becomes a thin stacked bar (exact hours on hover).
+  - **"How these are counted":** collapsed.
+  - **Custom range popover:** From / To fields, quick picks (Last 14 days, This month, Last month, Last 3 months), the
+    earliest allowed day stated, and an error when the start is before 3 months ago; when applied, the button shows
+    the dates.
+- **Data plan for the custom range:** reads stay 30 days on open. A range older than that reads only the missing days
+  the first time (cached), and only the cards waiting for them show Loading. A full 3 months is roughly three times
+  the 30-day reads.
+- **2026-12-09: the operator rejected this mockup** ("i want more UI"); it is superseded by Round 8 (the richer
+  `mockup-approved.html`, approved and built).
+
+## Round 8 (2026-12-09): rich redesign + custom range — built
+- **Approved mockup:** `2026-12-09-eiflix-kpi-redesign/mockup-approved.html` (+ `.png`). The operator asked for the
+  full build with no questions ("complete the entire dont ask anything in between"). Built uncommitted on
+  `nanda-development`; the operator commits.
+- **Layout (as the mockup):**
+  - header: eyebrow, title, a date line ("3 Dec – 9 Dec 2026 · India time"), segmented Today | Last 7 days |
+    Last 30 days | Custom range, "Updated HH:mm" + Refresh;
+  - row 1: a dark navy **Sign-ups hero** (big number, "new accounts", Website / Android / iPhone legend, TV only
+    when > 0, area chart with the peak marked) + **Installs** (big number, the store-lag line, stacked daily bars
+    Android green / iPhone gold, "TV n · not in total" chip);
+  - row 2: **Avg watch time** (one bar per platform with "N min / N users", the phone-not-known line) and three
+    **ring cards** (First video within 24 h, Video completion with median, Day-7 retention): % in the ring, one
+    context line, platform chips;
+  - **Top videos:** gold rank badges for the top 3, coloured gradient play tiles (no thumbnail reads), a
+    platform-segmented watch-time bar (widths relative to the #1 video), mini completion rings;
+  - "How these are counted" is a collapsed `<details>` with the same list.
+  - **Top cities is removed everywhere** (template, hooks; it was never in CARD_INFO or the notes). Reminder stays
+    in PROGRESS: build it later, once sign-ups capture a city.
+  - The mockup's yellow banner and its "Card states" strip are not in the app; the real loading / empty / failed
+    states are restyled to match (skeletons, an empty ring with "—", red message + Try again).
+- **Decisions recorded (made by the orchestrating task, not asked):**
+  1. **Allowed span:** from the same calendar day 3 months before today in India (9 Dec → 9 Sep; a missing day
+     clamps to the month's last day, 31 May → 28/29 Feb) to today. Inclusive India days. A range ending today runs
+     to the read moment, like the presets; a past range ends at 23:59:59.999 IST of its last day.
+  2. **Calendar:** two months, Monday first; first click = From, second = To (swapped when earlier). Days outside the
+     span are disabled (struck through), today has a gold dot, months step only inside the span. It opens on the
+     From month (Last month → Nov | Dec). From / To are native `<input type="date">` with min/max, kept in sync.
+     Only a start before the earliest day gets a sentence ("Pick a start on or after 9 Sep 2026."); a day after
+     today or From after To only disables Apply. Quick picks fill the draft; Apply applies. After Apply the button
+     shows "1 Nov – 30 Nov" and the date line "1 Nov – 30 Nov 2026".
+  3. **Every card keeps its meaning, generalised:** periods are `'today' | '7d' | '30d' | {from,to}`;
+     `periodRange` / `periodDays` handle both. Retention's cohort is still the range shifted back 7 days. Installs:
+     the same number of days ending on the last day both stores reported — **except** a custom range that ends on
+     or before that day, which is used exactly (`installsWindow`). The line says the days, plus ", to the latest
+     day both reported" only when the window was shifted. Presets' numbers are byte-identical (every existing engine and read
+     test passes unchanged; a custom range equal to a preset gives the same `Range`).
+  4. **Charts:** hand-rolled inline SVG (`eiflix-kpi.charts.ts`), no library. Sign-ups: Today = India hours up to
+     now, otherwise one point per day; ≤ 8 axis labels ("Thu 3" for ≤ 8 points, else "3 Nov"); peak tagged; dots
+     only up to 31 points. Installs: one stacked bar per day of the installs window. 0 / 1 / all-zero / 92-point
+     series give finite paths (unit-tested). SVGs scale uniformly (`height:auto`), so text never stretches.
+  5. **Reads:** opening reads exactly what it did before (base windows: watches/logins 30 days, sign-ups 37,
+     installs 40). A custom range that needs older days reads only the gap `[need, oldest in memory or in flight)`
+     as a chunk (`missingSpan`), once; memory counts as covered only through finished adjacent chunks
+     (`contiguousFrom`). Only cards whose sources wait for a chunk show Loading (`coverageState`); a failed chunk
+     fails only those cards and Try again re-reads it. Refresh bumps a generation counter, so a chunk that lands
+     after a newer read is dropped. The furthest read: watches / logins from the earliest day, sign-ups 7 days more
+     (the cohort), installs from the shifted window's first day. Watch and login rows are cut at the period's floor
+     (`readNeeds`), so a preset never changes because older days happen to be in memory.
+  6. **Wording:** existing labels and CARD_INFO texts kept. New words only where the mockup has them (Custom range,
+     Quick picks + the four picks, From, To, Cancel, Apply, "Earliest … · latest today", the error line, "new
+     accounts", "not in total"). Lines rephrased to the mockup's: completion "of N plays reached 90% · median M",
+     retention "n of m who joined <cohort days> came back on days 7–13", avg "across N active users (watched at
+     least one video)". "1 users" → "1 user".
+  7. **Big numbers** use Playfair Display 600 (as the mockup) with `lining-nums tabular-nums`, so Round 4's
+     old-style-digit problem does not come back.
+- **Hooks:** every existing `ekd-*` kept with its meaning, except `ekd-card-cities` (removed). New:
+  `ekd-period-custom`, `ekd-range-line`, `ekd-range-pop`, `ekd-range-quick-14d/-month/-lastmonth/-3m`,
+  `ekd-range-from`, `ekd-range-to`, `ekd-range-apply`, `ekd-range-cancel`, `ekd-range-error`, `ekd-range-earliest`,
+  `ekd-cal-prev`, `ekd-cal-next`, `ekd-cal-month`, `ekd-cal-day`, `ekd-signups-chart`, `ekd-signups-peak`,
+  `ekd-installs-chart`, `ekd-ring`, `ekd-watch-bar`, `ekd-top-rank`, `ekd-top-thumb`, `ekd-top-ring`,
+  `ekd-notes-toggle`.
+- **Hub impact (not changed here; the hub is outside this task):** EKD-01 asserts `ekd-card-cities` "Coming soon"
+  and sign-ups `ekd-what` contains "today" (now it reads "new accounts"); the split assertions expect all four
+  platforms per card, but ring chips / watch bars / the legend now show only platforms with data, Installs no longer
+  has a Website "—" cell, avg-watch values read "26 min" + "217 users" (no " · "), and EKD-06's exact Installs line
+  is now "Play Store + App Store · <days>, to the latest day both reported". Top videos' split text is kept in a
+  screen-reader span inside `ekd-top-split`. The new hooks need hub coverage before the readiness gate passes.
+- **Files:** `eiflix-kpi.engine.ts` (custom periods, `periodDays`, `istDayStart`, `daysBetween`, `addDays`,
+  `readNeeds`, `installsWindow` / `installsNeed` / `installsDaily`, `formatDayLong`, `formatRangeTitle`), new
+  `eiflix-kpi.range.ts` (span, checks, quick picks, calendar), new `eiflix-kpi.charts.ts` (series + SVG geometry),
+  `eiflix-kpi.data.ts` (bounded `installsQuery(from, to?)`, chunk helpers), component `.ts/.html/.css` rebuilt.
+- **Tests:** unit 55/55 (new `eiflix-kpi.range.unit.spec.ts`, `eiflix-kpi.charts.unit.spec.ts`, custom-range blocks
+  in the engine and data specs). `ng build --configuration development` OK (the 3 CSS warnings are in Journey files).
+- **Visual check without a server:** a temporary Karma spec rendered the real component (fake rows, global
+  Bootstrap/Material styles) and dumped HTML + styles; static screenshots at 1440 / 1280 / 1024 showed no
+  horizontal scroll and the mockup layout. The spec was deleted. Snapshots: `2026-12-09-eiflix-kpi-redesign/
+  built-render-1440.png`, `built-render-range-popover.png`, `built-render-range-error.png`. No emulator or
+  production run in this round; the live reads (incl. older-day chunks) are unverified against real data.
+- **Known look:** "Avg watch time per user" wraps to two lines ("… per / user (i)") at ≤ 1440; the mockup fits it on
+  one line only because its cards were slightly wider. The (i) stays attached to "user".
+- **Review fixes (2026-12-09, after a two-lens review; still uncommitted):**
+  - **Reads (supersedes decision 5's single-frontier gap):** memory is now a list of separate spans per collection
+    (the base read is the first, reaching up to now). Each period uses a span `[from, to)` (`readSpans`): sign-ups
+    from 7 days before its start to its end, watches from its start to 7 days after its end (the cohort's last
+    comeback day; first video's 24 h lies inside), app logins from its start to now (a phone is the LATEST app
+    sign-in, so those stay continuous). Only the uncovered parts are read (`missingSpans`); `coverageState` checks
+    the same span. An old short range (9–15 Sep) now reads 9–22 Sep of watches instead of 9 Sep–10 Nov. Presets
+    unchanged (their spans lie inside the base read). `frontier` / `contiguousFrom` / `missingSpan` removed.
+  - **No sideways scroll at 1024:** with 2 columns (641–1240) the right-hand ring cards open their (i) panel to
+    the left (hidden panels still count toward overflow).
+  - **Calendar keyboard:** the two month views are tracked by position, so Previous / Next keep focus; at the edge
+    of the span focus moves to the other arrow. Roving tabindex on the day grid (one Tab stop: the focused day,
+    else From, else the first pickable day); arrows, Home / End (week), Page Up / Down (month) move within the span
+    and step months; today has `aria-current="date"`. A day outside the span typed into a field is shown struck,
+    never as selected (no `aria-selected` + `aria-disabled` together).
+  - **Popover:** focus leaving it (Tab) closes it like an outside click; while it is open only Custom range is
+    highlighted in the segmented control (the preset's highlight comes back on Cancel). At ≤ 900 it hangs from the
+    header's right edge with `max-width: 100%`, so it never runs off-screen before the header wraps.
+  - **Charts drawn at their real width:** a ResizeObserver (browser only) sizes each viewBox to the card's content
+    width (`areaBoxFor` / `barBoxFor`), so axis text is 11 px at every width; Sign-ups 200 px tall, Installs 140 px
+    (the mockup's heights). Installs labels use "21 Sep" when the window is longer than 8 days.
+  - **Small fixes:** Top videos' (i) moved out of the `<h2>` (heading name is just "Top videos"); 20 px gap above
+    "How these are counted"; segmented watch-time bars shrink so the last (smallest) segment is never clipped;
+    avg-watch `ekd-split-value` has a screen-reader " · " so its text is "26 min · 217 users" again ("1 user"
+    singular stays); calendar / field modifiers renamed `kpi-in`, `kpi-from`, `kpi-to`, `kpi-band`, `kpi-off`,
+    `kpi-today`, `kpi-bad`.
+  - **Hub (passed on, not changed here):** delete EKD-01's `ekd-card-cities` line; Sign-ups `ekd-what` = "new
+    accounts" (period in `ekd-range-line`); expect no split cell for platforms without data; avg-watch oracle
+    "N min · M user(s)"; Installs has no Website cell; EKD-06 line suffix; new hooks need EKD-08+ coverage.
+  - Tests: unit 57/57 (span reads, `readSpans`, chart boxes); `ng build --configuration development` OK.
+- **Hub e2e (2026-12-09):** `starlabs-e2e-tests/workshops/eiflix-kpi-dashboard.spec.ts` updated (uncommitted in the
+  hub; the operator commits). EKD-01..07 adjusted only where the DOM legitimately changed (no Top cities anywhere;
+  Sign-ups `ekd-what` = "new accounts" + `ekd-range-line`; no chip for a platform without data; avg-watch
+  "N min · M user(s)"; Installs: no Website cell, TV chip "not in total", the new store-lag line). New: EKD-08 charts
+  (sign-up points read back from the SVG = the oracle's buckets, Last 7 days and Today; installs bar titles add up
+  to the card; no NaN / no sideways scroll at 1440, 1280, 1024), EKD-09 rings / avg bars / Top videos rows / folded
+  notes, EKD-10 quick picks + Last month = oracle, EKD-11 calendar (two clicks + swap, disabled days, the earliest-day
+  error, Esc / Cancel / outside click keep the period and return focus), EKD-12 an older range (70–60 days back,
+  seeded) reads exactly the missing spans per collection and nothing the second time, EKD-13 switching to Last 7
+  days while the older watch read is held shows its own numbers at once and the late read never overwrites them.
+  - **Result:** 13/13 green twice in a row on the hub emulator (app served with `--configuration emulator` on
+    :4300, scratch wrapper config; :4200 untouched). Run 1 lost EKD-11 to a spec race (stepping months while
+    reading `isEnabled`); fixed in the spec.
+  - **App fix from the screenshots:** a 0% ring (and the empty-state ring) drew a dot at 12 o'clock (round line
+    cap on a zero-length arc). The arc is now hidden at 0 (`isZeroRing`); EKD-09 asserts it. Unit 57/57 and the dev
+    build re-run after the fix.
+  - **Readiness:** `readiness.cjs --base origin/development --head HEAD` → MATCHED; with the KPI files passed
+    explicitly (`--files`) → MATCHED (26 new hooks, all referenced literally).
+  - Screenshots from the run (scratchpad, not kept in the repo): full page at 1440, the popover open, 1024 wide.
+    They match the approved mockup; no overlap, clipping or NaN. Cleanup checked: :4300 server and the emulator
+    (node + java) stopped, CF `functions/package.json` main back to `index.js`, CF tree clean.

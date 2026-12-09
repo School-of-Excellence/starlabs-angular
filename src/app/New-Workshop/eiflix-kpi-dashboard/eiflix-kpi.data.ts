@@ -174,13 +174,17 @@ const keep = <T>(rows: Array<T | null>): T[] => rows.filter((r): r is T => r !==
 
 export const INSTALLS_SELECT = ['date', 'android.newusers', 'ios.firsttimedownloads', 'androidtv.newusers'];
 
-/** The eiflixinstalls days from `fromDay` (yyyy-MM-dd) on. */
-export function installsQuery(fromDay: string): any {
+/** The eiflixinstalls days from `fromDay` (yyyy-MM-dd) on; with `toDay`, only the days before it (an older-days read). */
+export function installsQuery(fromDay: string, toDay?: string): any {
+  const gte = { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: fromDay } } };
+  const where = toDay
+    ? { compositeFilter: { op: 'AND', filters: [gte, { fieldFilter: { field: { fieldPath: 'date' }, op: 'LESS_THAN', value: { stringValue: toDay } } }] } }
+    : gte;
   return {
     structuredQuery: {
       from: [{ collectionId: 'eiflixinstalls' }],
       select: { fields: INSTALLS_SELECT.map(fieldPath => ({ fieldPath })) },
-      where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: fromDay } } },
+      where,
       orderBy: [{ field: { fieldPath: 'date' }, direction: 'ASCENDING' }],
       limit: 400,
     },
@@ -198,14 +202,14 @@ export function toInstallDay(d: RawDoc): InstallDay | null {
   return { date, android: num('android', 'newusers'), ios: num('ios', 'firsttimedownloads'), tv: num('androidtv', 'newusers') };
 }
 
-export async function readInstalls(ctx: ReadContext, fromDay: string): Promise<InstallDay[]> {
+export async function readInstalls(ctx: ReadContext, fromDay: string, toDay?: string): Promise<InstallDay[]> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PAGE_TIMEOUT_MS);
   try {
     const res = await fetch(ctx.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.token}` },
-      body: JSON.stringify(installsQuery(fromDay)),
+      body: JSON.stringify(installsQuery(fromDay, toDay)),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new Error(`eiflixinstalls read failed: HTTP ${res.status}`);
@@ -223,4 +227,43 @@ export async function readWatches(ctx: ReadContext, from: Date, to: Date): Promi
 }
 export async function readAppLogins(ctx: ReadContext, from: Date, to: Date): Promise<LoginRow[]> {
   return keep((await readRange(ctx, LOGINS, from, to, 3)).map(toAppLogin));
+}
+
+// ─────────────────────────── older days for a custom range (2026-12-09) ───────────────────────────
+// On open each collection is read for the presets' window (the "base" read, which reaches up to now). A custom range
+// that needs other days reads only the parts of its own span [from, to) that are neither in memory nor already being
+// read, each as a separate chunk [from, to). Memory is a list of separate spans (review fix 2026-12-09): an old, short
+// range reads its own days only, not every day between it and the base read.
+
+export interface Span { from: Date; to: Date; }
+export interface Chunk extends Span { state: 'loading' | 'ready' | 'failed'; }
+
+/** A span's end that means "up to now and beyond" (the base read and app logins). */
+export const OPEN_END = new Date(8.64e15);
+
+/**
+ * The parts of `need` not covered by any of `spans`, oldest first ([] when it is all covered). Called with every chunk
+ * (in memory, being read or failed) it is what to read: a failed chunk is read again only by Try again.
+ */
+export function missingSpans(need: Span, spans: readonly Span[]): Span[] {
+  const out: Span[] = [];
+  let cursor = need.from.getTime();
+  const end = need.to.getTime();
+  const sorted = spans.filter(s => s.to.getTime() > s.from.getTime()).slice().sort((a, b) => a.from.getTime() - b.from.getTime());
+  for (const s of sorted) {
+    if (cursor >= end) break;
+    if (s.to.getTime() <= cursor) continue;
+    if (s.from.getTime() > cursor) out.push({ from: new Date(cursor), to: new Date(Math.min(s.from.getTime(), end)) });
+    cursor = Math.max(cursor, s.to.getTime());
+  }
+  if (cursor < end) out.push({ from: new Date(cursor), to: new Date(end) });
+  return out.filter(g => g.to.getTime() > g.from.getTime());
+}
+
+/** Whether `need` is in memory ('ready'), still being read ('loading'), or a read it waits for failed ('failed'). */
+export function coverageState(need: Span, chunks: readonly Chunk[]): 'ready' | 'loading' | 'failed' {
+  const gaps = missingSpans(need, chunks.filter(c => c.state === 'ready'));
+  if (!gaps.length) return 'ready';
+  const overlaps = (c: Span, g: Span) => c.from.getTime() < g.to.getTime() && c.to.getTime() > g.from.getTime();
+  return chunks.some(c => c.state === 'failed' && gaps.some(g => overlaps(c, g))) ? 'failed' : 'loading';
 }
