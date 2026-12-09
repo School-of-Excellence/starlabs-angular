@@ -292,3 +292,7 @@
   - Screenshots from the run (scratchpad, not kept in the repo): full page at 1440, the popover open, 1024 wide.
     They match the approved mockup; no overlap, clipping or NaN. Cleanup checked: :4300 server and the emulator
     (node + java) stopped, CF `functions/package.json` main back to `index.js`, CF tree clean.
+  - **Pushed (2026-12-09):** hub `a1ff64c` on `main` (operator: "only push e2e tests", so no re-run). Checks
+    before the push: `--list` parses 13 cases, readiness MATCHED (with the KPI files passed too), and the 65
+    `ekd-*` hooks on the screen equal the 65 the spec references. The CI gate will report the new hooks as
+    "not landed" until the app's KPI files reach `development`.
