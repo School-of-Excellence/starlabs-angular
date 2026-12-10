@@ -2506,3 +2506,13 @@ mat-dialog-actions,
   font-size: 13px; color: var(--text, inherit); }
 :host .jcd-dlg-search:focus-within { border-color: var(--blue, #2563eb); }
 :host .jcd-cal-right .jcd-dlg-search { margin: 0 0 8px; }
+
+/* Overall Participants — coaching call running now (operator, 2026-12-10) */
+.jcd-live-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+  background: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.jcd-live-pill i { width: 7px; height: 7px; border-radius: 50%; background: #dc2626; animation: jcdLivePulse 1.4s ease-in-out infinite; }
+@keyframes jcdLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+/* Overall Participants — ⋯ beside Mark Complete / Book Again */
+.jcd-coach-menu-btn { margin-left: 6px; border: 1px solid #cbd5e1; background: transparent; color: #475569; border-radius: 6px;
+  width: 28px; height: 28px; font-size: 16px; line-height: 1; cursor: pointer; vertical-align: middle; }
+.jcd-coach-menu-btn:hover { background: #f1f5f9; }
