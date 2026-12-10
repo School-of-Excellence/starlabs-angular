@@ -46,6 +46,35 @@ is unchanged — Mark Status already sets `attended`, which is what Overall Part
   stopped early (no email/Slack); and an OpenVidu coaching for Arun Selvakumar (`nYT0hoS4Zng5oQeY76PF`, 11 Dec 09:00).
   Tester 102's onboarding is back to pending (attended false) with its journey product onboarded.
 
+## Marking a session completed before its end time (checked, no code change)
+Operator asked that any appointment can be marked completed once it has started, not only after the end time.
+The studio's "Update status" button / "Completion pending" pill are end-time based (`sas-logic.ts` `apptStatus`:
+ended + unmarked = Pending), but the detail dialog (`AppointmentDetailComponent`) already enables Update Status
+once `starttime < now`. Tested on starlabs-test: Nanda 222's Zoom coaching (`SBusGpH8NfJKqB8TcdBa`) set to run
+20:06–20:36 UTC; at 20:20 UTC, Upcoming → ⋯ → View details → Update Status → Appointment Happened Successfully →
+`attended: true`, `totalminutes: 30`; it left Upcoming. A separate "Update status" button on in-session rows was built
+and removed again on operator instruction ("no new button"); the studio files are back to the committed version.
+
+## Overall Participants: Live pill + ⋯ → View details (operator, 2026-12-10)
+Asked for after "where and what status shows while a call is live": the Journey Coach dashboard's Overall Participants
+had no live indicator (booked time + Mark Complete only), and no way to reach the appointment detail dialog.
+- **Live pill** (`jcd-span-coach-live`) under the coach button while the coaching call is running: started, not ended,
+  not attended, not cancelled — the same rule as the Specialist Appointment Studio's "In session" (`isCoachLive()`).
+  A 30 s `setInterval` → `markForCheck()` (`liveTick`, cleared in `ngOnDestroy`) because the table is OnPush and the
+  pill depends on the clock, not on data.
+- **⋯ → View details** (`jcd-btn-coach-menu`, `jcd-btn-coach-details`) beside Mark Complete / Book Again opens
+  `AppointmentDetailComponent` with the same data shape the studio's `buildMeta` gives (`openCoachDetail()`).
+  Its Update Status is on once the start time passes, so a call can be marked completed during it. Cancel is off
+  here (`disableCancel`) — cancelling stays in the studio. The appointments listener redraws the row after marking.
+- The Mark JC Complete cell is `inline-flex nowrap` so the ⋯ stays beside the button.
+- Tested on starlabs-test (:4350): gcloud auth had expired, so instead of moving a booking in the DB the in-page copy
+  of Arun Selvakumar's booked call was shifted to "started 5 min ago" — LIVE pill showed on that row only; ⋯ → View
+  details showed Update Status + Close (no Cancel); Update Status opened Mark Status for Arun Selvakumar; closed
+  without saving. The studio test earlier proved marking during a call saves.
+- e2e (hub `journey/coach-dashboards.spec.ts`): JCD-09 drives all three new hooks (`jcd-span-coach-live`,
+  `jcd-btn-coach-menu`, `jcd-btn-coach-details`) against a seeded NOW / NEXT / DONE world; JCD-08 covers Onboarded this
+  month with an upgraded product. Both green on the local emulator lane (2026-12-10).
+
 ## Revert guide (per screen)
 - **mark-appointment-status.component.ts**: delete the `// Journey onboarding marked Attended → …` block in
   `updateAppointmentStatus()` and the three imports (`firstValueFrom`, `OnboardingRemarkComponent`, the helper).
@@ -54,3 +83,8 @@ is unchanged — Mark Status already sets `attended`, which is what Overall Part
   `fetchData()` put back `this.ngOnDestroy();` (brings back the refresh bug); drop the `markForCheck` / empty-list
   lines at the end of the appointments listener; drop the helper import.
 - Delete `onboarding-remark/onboarding-remark-save.ts`.
+- **Overall Participants Live pill / ⋯ menu** (journeycoach-dashboard): html — remove the `jcd-span-coach-live`
+  span in the journeyplan cell, the ⋯ button + `mat-menu #coachMenu` in the markcoach cell, and the markcoach span's
+  inline style; ts — remove `liveTick` (field, `setInterval` in `ngOnInit`, `clearInterval` in `ngOnDestroy`),
+  `isCoachLive()`, `openCoachDetail()` and the `AppointmentDetailComponent` import; css — remove the `.jcd-live-pill`,
+  `@keyframes jcdLivePulse` and `.jcd-coach-menu-btn` block at the end.
