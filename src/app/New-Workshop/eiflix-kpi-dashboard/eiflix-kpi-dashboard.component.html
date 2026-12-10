@@ -182,7 +182,7 @@
         </div>
         <div *ngIf="cards.signups.state === 'loading'" class="kpi-skel kpi-skel--dark kpi-chart-skel"></div>
         <svg *ngIf="signupChart as g" data-testid="ekd-signups-chart" class="kpi-area" [attr.viewBox]="'0 0 ' + areaBox.w + ' ' + areaBox.h" role="img"
-             [attr.aria-label]="'Sign-ups over ' + rangeTitle">
+             [attr.aria-label]="'Sign-ups over ' + rangeTitle" (mouseleave)="hoverKey = null">
           <defs>
             <linearGradient id="ekd-signups-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#c8a96e" stop-opacity=".55"/>
@@ -198,12 +198,22 @@
           <circle *ngFor="let d of g.dots; trackBy: trackKey" [attr.cx]="d.x" [attr.cy]="d.y" r="3.2" class="kpi-dt"/>
           <g *ngIf="g.peak as p" data-testid="ekd-signups-peak">
             <circle [attr.cx]="p.x" [attr.cy]="p.y" r="5" class="kpi-pk"/>
-            <g [attr.transform]="'translate(' + p.tagX + ',' + p.tagY + ')'">
+            <g [attr.transform]="'translate(' + p.tagX + ',' + p.tagY + ')'" [style.visibility]="peakTagHidden(g) ? 'hidden' : null">
               <rect x="-22" y="-20" width="44" height="22" rx="11" class="kpi-tag"/>
               <text y="-5" text-anchor="middle" class="kpi-tagt">{{ p.text }}</text>
             </g>
           </g>
           <text *ngFor="let l of g.labels; trackBy: trackKey" [attr.x]="l.x" [attr.y]="areaBox.h - 6" class="kpi-ax" text-anchor="middle">{{ l.text }}</text>
+          <g *ngIf="hoverOf(g) as h" data-testid="ekd-signups-hover" class="kpi-hov">
+            <line [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="h.y" [attr.y2]="h.bottom" class="kpi-hov-gl"/>
+            <circle [attr.cx]="h.x" [attr.cy]="h.y" r="5" class="kpi-pk"/>
+            <g [attr.transform]="'translate(' + h.tagX + ',' + h.tagY + ')'">
+              <rect [attr.x]="h.tagL" y="-20" [attr.width]="h.tagW" height="22" rx="11" class="kpi-tag"/>
+              <text y="-5" text-anchor="middle" class="kpi-tagt"><tspan class="kpi-tagl">{{ h.label }} · </tspan>{{ h.value }}</text>
+            </g>
+          </g>
+          <rect *ngFor="let t of g.hits; trackBy: trackKey" data-testid="ekd-signups-hit" [attr.x]="t.x" y="0" [attr.width]="t.w" [attr.height]="t.h"
+                class="kpi-hit" (mouseenter)="hoverKey = t.key"/>
         </svg>
       </section>
 
@@ -332,7 +342,7 @@
                 <td class="kpi-wt">
                   <div class="kpi-wtop"><b data-testid="ekd-top-watch">{{ v.watch }}</b></div>
                   <div class="kpi-segbar" data-testid="ekd-top-split">
-                    <span *ngFor="let g of v.segs" [class]="'kpi-c-' + g.surface" [style.width]="g.width" [attr.title]="g.title"></span>
+                    <span *ngFor="let g of v.segs" [class]="'kpi-c-' + g.surface" [style.width]="g.width"><em class="kpi-segtip" data-testid="ekd-top-tip" aria-hidden="true"><i [class]="'kpi-dot kpi-c-' + g.surface"></i>{{ g.label }} · <b>{{ g.time }}</b></em></span>
                     <span class="kpi-sr">{{ v.split }}</span>
                   </div>
                 </td>
@@ -365,7 +375,7 @@
         <li><b>Completion</b>: a play counts as finished when it reached 90% of the video.</li>
         <li><b>Day-7 retention</b>: uses "watched again" for every platform, so they are measured the same way.</li>
         <li><b>Today</b>: counts from midnight (India time) up to the last refresh.</li>
-        <li><b>Installs</b>: from the Play Store and App Store reports: Android new users plus iPhone first-time downloads. TV is shown on its own and is not in the total. The stores report 1 to 4 days late, so this card covers the same number of days, ending on the last day both stores have reported.</li>
+        <li><b>Installs</b>: from the Play Store and App Store reports: Android new users plus iPhone first-time downloads. TV is shown on its own and is not in the total. The stores report 1 to 4 days late, so this card covers the same number of days, ending on the last day both stores have reported. A custom range keeps its start day and stops on that last day.</li>
       </ul>
     </details>
   </div>

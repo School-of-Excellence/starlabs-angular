@@ -401,9 +401,10 @@ export function addDays(day: string, n: number): string {
 }
 
 /**
- * The installs window: the period's number of days, ending on the latest day both stores have reported (before today).
- * A custom range that ends on or before that day is already fully reported, so it is used exactly (2026-12-09).
- * Null: no day is reported by both stores yet.
+ * The installs window. A preset: its number of days, ending on the latest day both stores have reported (before today).
+ * A custom range keeps its own start and stops at that day (operator 2026-12-09: 9 Sep – 9 Dec shows 9 Sep – 4 Dec,
+ * not 4 Sep – 4 Dec); one that ends on or before it is used exactly.
+ * Null: no day is reported by both stores yet, or a custom range lies wholly after the latest reported day.
  */
 export function installsWindow(days: readonly InstallDay[], period: Period, now: Date): { from: string; through: string } | null {
   const today = istDay(now);
@@ -411,7 +412,10 @@ export function installsWindow(days: readonly InstallDay[], period: Period, now:
   if (!complete.length) return null;
   const latest = complete[complete.length - 1];
   const chosen = periodDays(period, now);
-  if (isCustom(period) && chosen.to <= latest) return { from: chosen.from, through: chosen.to };
+  if (isCustom(period)) {
+    const through = chosen.to <= latest ? chosen.to : latest;
+    return chosen.from <= through ? { from: chosen.from, through } : null;
+  }
   return { from: addDays(latest, -daysBetween(chosen.from, chosen.to)), through: latest };
 }
 

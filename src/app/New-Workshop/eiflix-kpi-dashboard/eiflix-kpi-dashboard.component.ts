@@ -24,7 +24,7 @@ import {
   pickDay, quickPicks, ymd,
 } from './eiflix-kpi.range';
 import {
-  AREA_BOX, AreaBox, AreaGeometry, BarBox, BarGeometry, Series, areaBoxFor, areaGeometry, barBoxFor, barGeometry, ringDash,
+  AREA_BOX, AreaBox, AreaGeometry, AreaHover, BarBox, tagsOverlap, BarGeometry, Series, areaBoxFor, areaGeometry, barBoxFor, barGeometry, ringDash,
   signupSeries,
 } from './eiflix-kpi.charts';
 
@@ -53,7 +53,8 @@ export interface TopRowVm extends VideoRow {
   watch: string;
   split: string;
   completionText: string;
-  segs: Array<{ surface: Bucket; width: string; title: string }>;
+  /** One bar piece per platform; hovering a piece shows "<label> · <time>" above it (2026-12-09). */
+  segs: Array<{ surface: Bucket; width: string; label: string; time: string }>;
   ring: string;
   thumb: number;
 }
@@ -105,7 +106,7 @@ export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completi
     'Android: Google Play\'s new users, people who installed EiFlix while not having it on any device. Someone who deleted it and installed again counts too; installing on a second device does not.',
     'iPhone: first-time downloads by an Apple ID. Downloading it again is a re-download, not a new install.',
     'Total = Android + iPhone. TV (the Android TV app) is shown on its own. The website has no installs.',
-    'The stores report late (Google Play about 4 days, Apple about 1), so the period is the same number of days, ending on the last day both have reported. Today shows that day.',
+    'The stores report late (Google Play about 4 days, Apple about 1), so the period is the same number of days, ending on the last day both have reported. Today shows that day. A custom range keeps its start day and stops on that last day.',
     'App updates are never counted.',
     'An install is not a sign-up: someone can install the app and never create an account.',
   ],
@@ -169,6 +170,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
   };
   top: TopVm = { state: 'loading', rows: [] };
   signupChart: AreaGeometry | null = null;
+  /** The Sign-ups point under the pointer (its key), or null (2026-12-09: hover shows that day's / hour's count). */
+  hoverKey: string | null = null;
   installsChart: BarGeometry | null = null;
   /** The charts' viewBoxes, sized to the cards' real width in the browser so chart text is never scaled (review fix). */
   areaBox: AreaBox = AREA_BOX;
@@ -231,6 +234,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
 
   private drawCharts(): void {
     this.signupChart = this.signupData ? areaGeometry(this.signupData, this.areaBox) : null;
+    // the chart leaves the page while it reloads (Refresh) and a removed svg never gets mouseleave
+    if (!this.signupChart) this.hoverKey = null;
     this.installsChart = this.installsData ? barGeometry(this.installsData, this.barBox) : null;
   }
 
@@ -256,6 +261,7 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
   retry(): void { void this.load(true); }
 
   private periodChanged(): void {
+    this.hoverKey = null;
     this.updateRangeText();
     this.ensureOlderDays();
     this.recompute();
@@ -558,7 +564,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
             segs: order.filter(b => v.bySeconds[b] > 0).map(b => ({
               surface: b,
               width: `${(max ? (v.bySeconds[b] / max) * 100 : 0).toFixed(2)}%`,
-              title: `${name(b)} ${formatHours(v.bySeconds[b])}`,
+              label: name(b),
+              time: formatHours(v.bySeconds[b]),
             })),
             completionText: formatPct(v.completion),
             ring: ringDash(v.completion, MINI_RING_R),
@@ -766,6 +773,15 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
   trackVideo = (i: number, v: VideoRow) => v.videoid || v.name || i;
   trackKey = (_: number, x: { key: string }) => x.key;
   trackIndex = (i: number) => i;
+  /** The hovered Sign-ups point's tag, or null when nothing (or a point no longer drawn) is hovered. */
+  hoverOf(g: AreaGeometry): AreaHover | null {
+    return this.hoverKey === null ? null : g.hovers.find(h => h.key === this.hoverKey) ?? null;
+  }
+  /** The peak's tag hides only while a hover tag would sit on top of it. */
+  peakTagHidden(g: AreaGeometry): boolean {
+    const h = this.hoverOf(g);
+    return !!h && !!g.peak && tagsOverlap(h, g.peak);
+  }
   /** A ring at 0% (or with no value) draws nothing: a round line cap would otherwise leave a dot at the top (e2e review 2026-12-09). */
   isZeroRing(dash: string): boolean { return !(parseFloat(dash) > 0); }
   pctWidth(width: number): string { return `${Math.max(0, Math.min(100, width)).toFixed(2)}%`; }

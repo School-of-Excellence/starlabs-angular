@@ -127,6 +127,13 @@ export function formatDayLong(key: string): string {
   return `${WEEKDAY3[parseDay(key).getUTCDay()]}, ${formatDayShort(key)}`;
 }
 
+/** `Wed, 9 Dec` (the Responses list). */
+export function formatDayNoYear(key: string): string {
+  if (!isRealDay(key)) return '';
+  const d = parseDay(key);
+  return `${WEEKDAY3[d.getUTCDay()]}, ${d.getUTCDate()} ${MON3[d.getUTCMonth()]}`;
+}
+
 // ─────────────────────────── month grid ───────────────────────────
 
 export interface MonthRef { year: number; month: number; }   // month 1..12
@@ -190,7 +197,13 @@ export interface DailyQuestion {
  * with an equality query on the raw string, so it is never shown on that day. Its first save writes the trimmed date.
  */
 export function parseQuestion(id: string, data: unknown): DailyQuestion | null {
-  if (!id || id === RESERVED_QUESTION_ID || !isMap(data)) return null;
+  if (!id || id === RESERVED_QUESTION_ID) return null;
+  return parseQuestionData(id, data);
+}
+
+/** parseQuestion without the reserved-id rule: what Dart DailyQuestion.fromMap makes of any doc (the Streaks tab). */
+export function parseQuestionData(id: string, data: unknown): DailyQuestion | null {
+  if (!id || !isMap(data)) return null;
   const rawDate = data['date'];
   const date = dartStr(rawDate).trim();
   const question = dartStr(data['question']).trim();
@@ -371,6 +384,13 @@ export interface DraftContext {
   sameDate: DailyQuestion[];
 }
 
+/**
+ * A saved question whose day is over (dated before today, in the settings' zone): view only. No edit, no switching on or
+ * off, no move and no delete (operator 2026-12-10: "when a day completed dont allow to Edit question / delete").
+ */
+export const isDayClosed = (original: DailyQuestion | null, today: string): boolean =>
+  !!original && isRealDay(original.date) && original.date < today;
+
 export interface DraftCheck {
   questionOk: boolean;
   optionsOk: boolean;
@@ -380,6 +400,8 @@ export interface DraftCheck {
   pastBlocked: boolean;
   /** The date of an answered question was changed. */
   dateLockBroken: boolean;
+  /** The saved question's day is over: nothing can be saved (isDayClosed). */
+  dayClosed: boolean;
   /** Another ENABLED question on the same date while this one is on. */
   clash: DailyQuestion | null;
   canSave: boolean;
@@ -398,8 +420,9 @@ export function checkDraft(d: QuestionDraft, ctx: DraftContext): DraftCheck {
   const clash = dateOk && d.enabled
     ? ctx.sameDate.find(q => q.enabled && q.date === d.date && q.id !== d.id && q.id !== RESERVED_QUESTION_ID) ?? null
     : null;
-  const canSave = questionOk && optionsOk && maxLengthOk && dateOk && !pastBlocked && !dateLockBroken && !clash;
-  return { questionOk, optionsOk, maxLengthOk, dateOk, pastBlocked, dateLockBroken, clash, canSave };
+  const dayClosed = isDayClosed(o, ctx.today);
+  const canSave = questionOk && optionsOk && maxLengthOk && dateOk && !pastBlocked && !dateLockBroken && !clash && !dayClosed;
+  return { questionOk, optionsOk, maxLengthOk, dateOk, pastBlocked, dateLockBroken, dayClosed, clash, canSave };
 }
 
 /**
