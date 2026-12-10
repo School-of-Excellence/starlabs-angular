@@ -9,6 +9,8 @@ import { doc, docData, getDoc, setDoc, updateDoc, deleteField, serverTimestamp, 
 import { ReadyCheckComponent } from '../ready-check/ready-check.component';
 import { CheckItem, PrecheckRecorder, ServerState } from '../ready-check/precheck-recorder';
 import { LatestVersion, fetchLatestVersion, isOlderVersion, oldVersionMessage, webVersion } from '../ready-check/web-release';
+import { CallFeedbackAnswers, earlierAnswers, feedbackEntry, shouldAskFeedback } from '../call-feedback/call-feedback';
+import { CallFeedbackDialogComponent } from '../call-feedback/call-feedback-dialog.component';
 import { environment } from '../../../environments/environment';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthguardService } from '../../authguard.service';
@@ -138,6 +140,9 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   reconnectingOverlay = false;
   rejoinStartedAt = 0;
   private rejoinCamOn = true;
+  /** Mic / camera on or off for the FIRST join, chosen on the Ready check preview
+   *  (plan 2026-12-06-precheck-mic-cam-toggles). The automatic rejoin uses rejoinCamOn / rejoinMicOn instead. */
+  joinPrefs: { mic: boolean; cam: boolean } = { mic: true, cam: true };
   private rejoinMicOn = true;
   // Phase 4: waiting room.
   private lastRoomData: any = null;
@@ -172,6 +177,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   private releases: Record<string, any> = {};
   private oldInCallKey = '';
   private oldInCallRows: { id: string; name: string }[] = [];
+  // Specialist call feedback (plan 2026-12-05-specialist-call-feedback): first connect on this page (kept
+  // through the automatic rejoin), asked once per page, and whether it was saved (thank-you line).
+  private firstConnectedAt = 0;
+  private feedbackAsked = false;
+  feedbackSaved = false;
   private leftOnPurpose = new Set<string>();
   private static readonly GHOST_SUFFIX = ' - Ghost';
 
@@ -211,6 +221,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   private lastChecks: { checks: CheckItem[]; retries: number } = { checks: [], retries: 0 };
   // Devices picked on the Ready check, applied once the call connects.
   private prejoinMicId = '';
+  /** Camera shown on the Ready check (or in use before a rejoin); the call opens the same one. */
+  private prejoinCameraId = '';
   private prejoinSpeakerId = '';
   // Specialist's "Not joined yet" panel (call screen only).
   notJoined: { id: string; name: string; message: string; state: string; at: number; leftAt: number }[] = [];
@@ -383,7 +395,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
               if(this.provider === "do") this.onServerReady()
               else this.checkServer()
               this.startPrecheckRecord(id, data["hosts"] || [])
-              this.recordMyRelease(id, data["hosts"] || [], data["releases"] || {})
+              this.recordMyRelease(id, data["releases"] || {})
             }
 
             this.readNotJoined(data["precheck"])
@@ -408,6 +420,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
             this.precheck = null;
             this.leaveRoom(false).then(() =>{
               this.meetingRoomStatus = "ended"
+              // Another host ended the call (or this host's End call): ask for feedback once.
+              void this.askCallFeedback()
             })
           }
         })
@@ -672,6 +686,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       if (this.readyCheck) {
         this.prejoinMicId = this.readyCheck.micPicked ? this.readyCheck.selectedMicId : '';
         this.prejoinSpeakerId = this.readyCheck.selectedSpeakerId || '';
+        this.prejoinCameraId = this.readyCheck.selectedCameraId || '';
         this.readyCheck.release();
       }
       this.joinError = null;
@@ -888,6 +903,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // await ensures we wait until initial signaling is done
       await room.connect(response.url, response.token);
       this.meetingRoomStatus = "connected"
+      if (!this.firstConnectedAt) this.firstConnectedAt = Date.now();   // feedback: ≥ 1 min in the call
       this.reconnectingOverlay = false;
       this.rejoinStartedAt = 0;
       this.waitingSince = 0;
@@ -903,7 +919,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // getCameraConstraints() → capture resolution/fps; getPublishOptions() → VP8 simulcast layers.
       const cameraConstraints = this.adaptiveQuality.getCameraConstraints(initialTier);
       const publishOptions    = this.adaptiveQuality.getPublishOptions(initialTier);
-      await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+      // Camera chosen OFF on the Ready check (first join only): don't start it at all, so nobody sees even a
+      // moment of video. toggleCamera() starts it later and sets the local tile. A rejoin always starts it and
+      // then restoreAfterRejoin() puts back whatever the person had.
+      if (rejoin || this.joinPrefs.cam) {
+        await room.localParticipant.setCameraEnabled(true, this.withPrejoinCamera(cameraConstraints), publishOptions);
+      }
 
       const videoTrack = room.localParticipant.videoTrackPublications.values().next().value?.track;
       this.localParticipant.set(videoTrack);
@@ -936,6 +957,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       this.watchMicTrack();
       this.logMicProcessingState('initial mic set');
       this.startDfnBroadcast();
+      // Mic chosen OFF on the Ready check (first join only): set up as usual (noise filter included), then
+      // mute — the same way restoreAfterRejoin() restores a muted mic — so unmuting in the call just works.
+      if (!rejoin && !this.joinPrefs.mic) {
+        try { await this.getLocalTrackPublication(Track.Source.Microphone)?.mute(); }
+        catch (e: any) { console.warn('[join] mute on join failed:', e?.message || e); }
+      }
 
       // Expose this component so the audio A/B test can be driven from the console:
       //   await __lk.audioDiag()
@@ -1194,6 +1221,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     }
     if (this.selectedMicId) this.prejoinMicId = this.selectedMicId;
     if (this.selectedSpeakerId) this.prejoinSpeakerId = this.selectedSpeakerId;
+    if (this.selectedCameraId) this.prejoinCameraId = this.selectedCameraId;
     this.meetingRoomStatus = 'reconnecting';
     this.rejoinStartedAt = Date.now();
     this.markReconnectingForHost();
@@ -1273,13 +1301,41 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   }
 
   // ── Release check (plan 2026-12-02-participant-web-release) ──────────────────────────────
-  /** Participant: record the release this page runs (hosts are never recorded, like the Ready check). */
-  private recordMyRelease(roomId: string, hosts: string[], releases: Record<string, any>): void {
+  /** Record the release this page runs — participants AND hosts (operator 2026-12-05: the specialist's
+   *  version is kept too). The "old version" lines stay participant-only: they skip hosts where shown. */
+  private recordMyRelease(roomId: string, releases: Record<string, any>): void {
     const me = this.loggedinProfileid;
     const version = webVersion();   // "1.0.145" ("dev" for a local build)
-    if (!me || hosts.includes(me) || releases[me] === version) return;
+    if (!me || releases[me] === version) return;
     void updateDoc(doc(this.firestore, 'openviduroom', roomId), { [`releases.${me}`]: version })
       .catch(e => console.log('[release] write failed:', e));
+  }
+
+  // ── Specialist call feedback (plan 2026-12-05-specialist-call-feedback) ─────────────────────
+  /** After the host leaves (Leave / End call / another host ended it): rating, issues, comment → stored at
+   *  openviduroom/<roomId>.feedback.<hostId>. Room hosts only (not developer/tester roles), ≥ 1 min connected
+   *  on this page, once per page. A rejoin (page refresh) asks again with the earlier answer filled in;
+   *  Skip writes nothing, so an earlier answer stays. */
+  private async askCallFeedback(): Promise<void> {
+    const me = this.loggedinProfileid;
+    const roomId = this.roomDetail?.roomId;
+    const isRoomHost = !!me && !!this.roomDetail?.hosts?.includes(me);
+    if (this.feedbackAsked || !roomId || !shouldAskFeedback(isRoomHost, this.firstConnectedAt)) return;
+    this.feedbackAsked = true;
+    const earlier = earlierAnswers(this.lastRoomData?.["feedback"], me);
+    const ref = this.zone.run(() => this.dialog.open(CallFeedbackDialogComponent, {
+      data: { earlier }, disableClose: true, autoFocus: false, maxWidth: '95vw',
+    }));
+    const answers: CallFeedbackAnswers | null = await firstValueFrom(ref.afterClosed());
+    if (!answers) return;
+    try {
+      await updateDoc(doc(this.firestore, 'openviduroom', roomId), {
+        [`feedback.${me}`]: { ...feedbackEntry(answers, webVersion()), at: serverTimestamp() },
+      });
+      this.zone.run(() => this.feedbackSaved = true);
+    } catch (e) {
+      console.log('[feedback] write failed:', e);
+    }
   }
 
   /** Specialist: read the latest deployed release once per page. */
@@ -1605,6 +1661,8 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     if (wasConnected) await this.sendBye();
     await this.teardownRoom(false);
     this.meetingRoomStatus = "left"
+    // Leave button only (confirmLeave): a failed join, removal or closed room never asks.
+    if (confirmLeave) void this.askCallFeedback();
   }
 
   /** Everything leaving a call releases. `rejoin` keeps the blur choice for the automatic rejoin. */
@@ -1689,8 +1747,9 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
           precheck: deleteField(), waiting: deleteField(), admitted: deleteField(), denied: deleteField(),
         });
       } catch (e) { console.log('[precheck] cleanup failed:', e); }
-      this.leaveRoom(false);
+      await this.leaveRoom(false);
       progress.close()
+      void this.askCallFeedback();
     }
   }
 
@@ -1978,7 +2037,13 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       } else {
         const cameraConstraints = this.adaptiveQuality.getCameraConstraints(this.adaptiveQuality.currentTier());
         const publishOptions    = this.adaptiveQuality.getPublishOptions(this.adaptiveQuality.currentTier());
-        await room.localParticipant.setCameraEnabled(true, cameraConstraints, publishOptions);
+        // First start after joining with the camera off: open the camera picked on the Ready check.
+        const firstStart = !this.localParticipant();
+        await room.localParticipant.setCameraEnabled(true, firstStart ? this.withPrejoinCamera(cameraConstraints) : cameraConstraints, publishOptions);
+        // Joined with the camera off (Ready check): this is its first start, so give the local tile its track.
+        if (!this.localParticipant()) {
+          this.localParticipant.set(this.getLocalTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined);
+        }
 
         if (this.blurLevel !== 'none') {
           await this.applyBlur(this.blurLevel);
@@ -2599,6 +2664,12 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     const results = await Promise.allSettled(els.map(el => el.play()));
     this.resumeMicAudio();
     this.audioBlocked = results.some(r => r.status === 'rejected') || (!!room && !room.canPlaybackAudio);
+  }
+
+  /** Adds the Ready check's camera as an `ideal` device: a camera unplugged since then falls back to the
+   *  default instead of failing. */
+  private withPrejoinCamera<T extends object>(constraints: T): T {
+    return this.prejoinCameraId ? { ...constraints, deviceId: { ideal: this.prejoinCameraId } } : constraints;
   }
 
   async selectCamera(deviceId: string): Promise<void> {

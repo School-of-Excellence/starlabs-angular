@@ -68,6 +68,18 @@ export class EvolutionPrepPipelineComponent implements OnInit, OnDestroy {
     return type === 'form' || type === 'AEL' ? this.currentStage.reference?.id : null;
   }
 
+  get stageNumber(): number {
+    if (this.prep?.status === 'completed') return this.stages.length;
+    const i = this.stages.findIndex(s => s.stagename === this.prep?.currentstage);
+    return i < 0 ? 1 : i + 1;
+  }
+
+  get progressPct(): number {
+    if (this.prep?.status === 'completed') return 100;
+    if (this.stages.length < 2) return 0;
+    return Math.round(((this.stageNumber - 1) / (this.stages.length - 1)) * 100);
+  }
+
   stateOf(stage: any) {
     const done = (this.prep.completedstages || []).some((c: any) => (c.stagename || c) === stage.stagename);
     if (done || this.prep.status === 'completed') return 'done';

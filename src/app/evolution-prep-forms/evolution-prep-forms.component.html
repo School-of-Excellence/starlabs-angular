@@ -1,45 +1,65 @@
 <div class="epp" data-testid="epp-root">
-  <h1>Evolution preparation</h1>
-  <p *ngIf="variationName" class="epp-variation" data-testid="epp-variation">{{ variationName }}</p>
 
-  <div *ngIf="loading" class="epp-msg" data-testid="epp-loading">Loading your preparation…</div>
-  <div *ngIf="!loading && error" class="epp-msg epp-error" data-testid="epp-error">{{ error }}</div>
-  <div *ngIf="!loading && !error && !prep" class="epp-msg" data-testid="epp-empty">
-    Your evolution preparation has not started yet. Your coach will start it after your onboarding.
+  <div *ngIf="loading" class="epp-state" data-testid="epp-loading">
+    <div class="epp-spinner"></div>
+    <p>Loading your preparation…</p>
   </div>
 
-  <ng-container *ngIf="prep">
-    <ol class="epp-timeline" data-testid="epp-timeline">
-      <li *ngFor="let s of stages" class="epp-stage" [attr.data-state]="stateOf(s)" data-testid="epp-stage">
-        <span class="epp-dot"><mat-icon *ngIf="stateOf(s) === 'done'">check</mat-icon></span>
-        <span class="epp-stage-name" data-testid="epp-stage-name">{{ s.stagename }}</span>
-        <span *ngIf="stateOf(s) === 'current'" class="epp-stage-label">In progress</span>
-      </li>
-    </ol>
+  <div *ngIf="!loading && error" class="epp-state" data-testid="epp-error">
+    <h3>Something went wrong</h3>
+    <p>{{ error }}</p>
+  </div>
 
-    <section *ngIf="prep.status === 'completed'" class="epp-panel epp-complete" data-testid="epp-complete">
-      <mat-icon>celebration</mat-icon>
-      <h2>All stages complete</h2>
-      <p>You are ready for your Scope Enhancement.</p>
-    </section>
+  <div *ngIf="!loading && !error && !prep" class="epp-state" data-testid="epp-empty">
+    <h3>Not Started Yet</h3>
+    <p>Your evolution preparation has not started yet. Your coach will start it after your onboarding.</p>
+  </div>
 
-    <section *ngIf="currentStage" class="epp-panel" data-testid="epp-current">
-      <h2 data-testid="epp-current-name">{{ currentStage.stagename }}</h2>
+  <div *ngIf="!loading && !error && prep" class="epp-layout">
 
-      <ng-container *ngIf="formId; else coachStep">
-        <ng-container *ngIf="!showForm; else formOpen">
-          <p>Please fill in this form to move on to the next stage.</p>
-          <button type="button" class="epp-btn" data-testid="epp-open-form" (click)="showForm = true">Fill form</button>
-        </ng-container>
-        <ng-template #formOpen>
-          <app-formtemplate data-testid="epp-form" [isInline]="true" [inlineFormId]="formId" [inlineEpId]="prep.docid"
-            (formSubmitted)="showForm = false" (backClicked)="showForm = false"></app-formtemplate>
-        </ng-template>
-      </ng-container>
+    <aside class="epp-sidebar">
+      <div class="epp-sidebar-header">
+        <h2 data-testid="epp-variation">{{ variationName || 'Evolution preparation' }}</h2>
+        <p>Stage {{ stageNumber }} of {{ stages.length }} <span>{{ progressPct }}%</span></p>
+      </div>
 
-      <ng-template #coachStep>
-        <p data-testid="epp-other">Your coach will guide you through this step.</p>
-      </ng-template>
-    </section>
-  </ng-container>
+      <div data-testid="epp-timeline">
+        <div *ngFor="let s of stages" class="epp-stage" [attr.data-state]="stateOf(s)" data-testid="epp-stage">
+          <div class="epp-circle">
+            <svg *ngIf="stateOf(s) === 'done'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <i *ngIf="stateOf(s) === 'current'"></i>
+          </div>
+          <span class="epp-stage-name" data-testid="epp-stage-name">{{ s.stagename }}</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="epp-main">
+      <div class="epp-card" *ngIf="formId && showForm">
+        <app-formtemplate data-testid="epp-form" [isInline]="true" [inlineFormId]="formId" [inlineEpId]="prep.docid"
+          (formSubmitted)="showForm = false" (backClicked)="showForm = false"></app-formtemplate>
+      </div>
+
+      <div class="epp-card" *ngIf="!(formId && showForm)" [attr.data-testid]="currentStage ? 'epp-current' : 'epp-complete'">
+        <div class="epp-card-head">
+          <h3>{{ currentStage ? 'Current Activity' : 'All stages complete' }}</h3>
+          <span *ngIf="formId" class="epp-badge">Action Required</span>
+        </div>
+
+        <span class="epp-tag" data-testid="epp-current-name">{{ currentStage ? currentStage.stagename : 'Completed' }}</span>
+
+        <p class="epp-note" [attr.data-testid]="currentStage && !formId ? 'epp-other' : null">
+          {{ !currentStage ? 'You are ready for your Scope Enhancement.'
+            : formId ? 'Please fill in this form to move on to the next stage.'
+            : 'Your coach will guide you through this step.' }}
+        </p>
+
+        <button *ngIf="formId" type="button" class="epp-btn" data-testid="epp-open-form" (click)="showForm = true">
+          Click to Fill Form <span>→</span>
+        </button>
+      </div>
+    </main>
+  </div>
 </div>

@@ -301,6 +301,13 @@ export const routes: Routes = [
   {path: 'engagementdashboardv2', loadComponent: () => import('./New-Workshop/engagementdashboardv2/engagementdashboardv2.component').then(m => m.Engagementdashboardv2Component)},
   {path: 'bigengagementdashboard', loadComponent: () => import('./New-Workshop/capacity-dashboard/capacity-dashboard.component').then(m => m.CapacityDashboardComponent),canActivate:[authGuard]},
   {path: 'bigeventmentor', loadComponent: () => import('./New-Workshop/bigeventmentor/bigeventmentor.component').then(m => m.BigeventmentorComponent),canActivate:[authGuard]},
+
+  {path: 'eiflixoperationsdashboard', loadComponent: () => import('./New-Workshop/eiflixoperationsdashboard/eiflixoperationsdashboard.component').then(m => m.EiflixoperationsdashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixkpidashboard', loadComponent: () => import('./New-Workshop/eiflix-kpi-dashboard/eiflix-kpi-dashboard.component').then(m => m.EiflixKpiDashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixdailyquestion', loadComponent: () => import('./New-Workshop/eiflix-daily-question/eiflix-daily-question.component').then(m => m.EiflixDailyQuestionComponent),canActivate:[authGuard]},
+  {path: 'campaigndashboard', loadComponent: () => import('./New-Workshop/campaigndashboard/campaigndashboard.component').then(m => m.CampaigndashboardComponent)},
+  {path: 'wccalendar', loadComponent: () => import('./New-Workshop/wccalendar/wccalendar.component').then(m => m.WccalendarComponent)},
+
   // Evolution Mapping
   {path: 'evolutionmapping', loadComponent: () => import('./EvolutionMapping/evolution-mapping/evolution-mapping.component').then(m => m.EvolutionMappingComponent), canActivate:[authGuard]},
   {path: 'participant_videos_mapping', loadComponent: () => import('./EvolutionMapping/evolution-mapping-new/evolution-mapping-new.component').then(m => m.EvolutionMappingNewComponent), canActivate:[authGuard]},

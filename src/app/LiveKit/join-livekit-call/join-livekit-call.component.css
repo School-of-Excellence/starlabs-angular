@@ -1536,3 +1536,6 @@
 .wr-old { color: #b45309; font-size: 12px; margin-top: 2px; white-space: normal; }
 .nj-title.nj-sub { margin-top: 8px; }
 .nj-title.nj-sub:first-child { margin-top: 0; }
+
+/* Specialist call feedback (plan 2026-12-05-specialist-call-feedback): thank-you line after saving. */
+.lkj-feedback-saved { margin-top: 12px; font-size: 15px; font-weight: 600; color: #15803d; }

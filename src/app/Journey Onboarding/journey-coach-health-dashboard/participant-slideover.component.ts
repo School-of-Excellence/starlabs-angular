@@ -213,8 +213,8 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 
         <!-- Products -->
         <section class="so-sec" aria-live="polite">
-          <button type="button" class="so-sec-h so-sec-toggle" [attr.aria-expanded]="!isCollapsed('products')" (click)="toggleCollapsed('products')">
-            <span>Products <span class="so-count" *ngIf="!productsLoading">{{ purchases.length }}</span></span>
+          <button type="button" class="so-sec-h so-sec-toggle" data-testid="jcso-prod-toggle" [attr.aria-expanded]="!isCollapsed('products')" (click)="toggleCollapsed('products')">
+            <span>Products <span class="so-count" data-testid="jcso-prod-count" *ngIf="!productsLoading">{{ purchases.length }}</span></span>
             <mat-icon class="so-chev" [class.open]="!isCollapsed('products')">expand_more</mat-icon>
           </button>
           <div *ngIf="!isCollapsed('products')">
@@ -226,7 +226,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 
             <nav class="so-jt" aria-label="Journey timeline" *ngIf="!productsLoading && purchases.length">
               <div class="so-jt-item" *ngFor="let p of purchases">
-                <button type="button" class="so-jt-node" [class.sel]="p === openPurchase"
+                <button type="button" class="so-jt-node" data-testid="jcso-prod-node" [class.sel]="p === openPurchase"
                         [attr.data-status]="p.status" [attr.aria-expanded]="p === openPurchase"
                         (click)="togglePurchase(p)">
                   <span class="so-jt-dot"></span>
@@ -237,18 +237,22 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
                   <mat-icon class="so-chev" [class.open]="p === openPurchase">expand_more</mat-icon>
                 </button>
 
-                <div class="so-jt-detail" *ngIf="p === openPurchase">
-                  <p class="so-group-label">Consumed ({{ p.consumed }})</p>
-                  <ng-container *ngIf="p.consumedRows.length; else noCons">
-                    <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.consumedRows }"></ng-container>
-                  </ng-container>
-                  <ng-template #noCons><p class="so-empty">Nothing consumed yet.</p></ng-template>
+                <div class="so-jt-detail" data-testid="jcso-prod-detail" *ngIf="p === openPurchase">
+                  <div data-testid="jcso-prod-consumed">
+                    <p class="so-group-label">Consumed ({{ p.consumed }})</p>
+                    <ng-container *ngIf="p.consumedRows.length; else noCons">
+                      <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.consumedRows }"></ng-container>
+                    </ng-container>
+                    <ng-template #noCons><p class="so-empty">Nothing consumed yet.</p></ng-template>
+                  </div>
 
-                  <p class="so-group-label">Unconsumed ({{ p.products.length - p.consumed }})</p>
-                  <ng-container *ngIf="p.unconsumedRows.length; else noUncons">
-                    <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.unconsumedRows }"></ng-container>
-                  </ng-container>
-                  <ng-template #noUncons><p class="so-empty">Nothing left unconsumed.</p></ng-template>
+                  <div data-testid="jcso-prod-unconsumed">
+                    <p class="so-group-label">Unconsumed ({{ p.products.length - p.consumed }})</p>
+                    <ng-container *ngIf="p.unconsumedRows.length; else noUncons">
+                      <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.unconsumedRows }"></ng-container>
+                    </ng-container>
+                    <ng-template #noUncons><p class="so-empty">Nothing left unconsumed.</p></ng-template>
+                  </div>
                 </div>
               </div>
             </nav>
@@ -256,7 +260,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
             <!-- shared product row list -->
             <ng-template #prodRows let-rows>
               <ul class="so-list">
-                <li *ngFor="let r of rows" class="so-list-row">
+                <li *ngFor="let r of rows" class="so-list-row" data-testid="jcso-prod-row">
                   <span class="so-list-main">
                     {{ r.name }}<span class="so-jt-x" *ngIf="r.count > 1"> ×{{ r.count }}</span>
                     <span class="so-cat" *ngIf="r.tag">{{ r.tag }}</span>
@@ -944,7 +948,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 
     /* expanded branch */
     .so-jt-detail { padding: 0 0 8px 23px; }
-    .so-jt-detail .so-group-label:first-child { margin-top: 4px; }
+    .so-jt-detail > div:first-child .so-group-label { margin-top: 4px; }
 
     .so-group-label {
       margin: 12px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
