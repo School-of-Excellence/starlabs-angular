@@ -1,5 +1,5 @@
 import { SignupRow, periodRange, signupsKpi } from './eiflix-kpi.engine';
-import { Series, areaBoxFor, areaGeometry, barBoxFor, barGeometry, niceMax, peakIndex, ringDash, signupSeries, thinLabels } from './eiflix-kpi.charts';
+import { Series, areaBoxFor, areaGeometry, barBoxFor, barGeometry, niceMax, peakIndex, ringDash, signupSeries, tagWidth, tagsOverlap, thinLabels } from './eiflix-kpi.charts';
 
 // 9 Dec 2026, 10:30 IST = 05:00 UTC.
 const NOW = new Date(Date.UTC(2026, 11, 9, 5, 0));
@@ -87,6 +87,40 @@ describe('EiFlix KPI charts — SVG geometry never breaks', () => {
     expect(areaGeometry(series([1, 15, 4])).peak!.text).toBe('15');
     expect(areaGeometry(series([0, 0])).peak).toBeNull();
     expect(areaGeometry(series([])).peak).toBeNull();
+  });
+
+  it('hover (2026-12-09): one strip and one tag per point, strips side by side with no gap, tags inside the box', () => {
+    for (const values of [[], [5], [0, 0, 0, 0], [1, 15, 4, 0, 2, 3, 7], Array.from({ length: 92 }, (_, i) => (i * 7) % 13)]) {
+      const box = areaBoxFor(547);
+      const g = areaGeometry(series(values), box);
+      expect(g.hits.length).withContext(`${values.length} points`).toBe(values.length);
+      expect(g.hovers.map(h => h.key)).toEqual(g.hits.map(t => t.key));
+      expect(g.hovers.map(h => h.value)).toEqual(values.map(String));
+      expect(finite(JSON.stringify(g))).toBeTrue();
+      for (const t of g.hits) expect(+t.h).toBe(box.h);
+      for (let i = 1; i < g.hits.length; i++) {
+        expect(+g.hits[i].x).withContext(`strip ${i} starts where ${i - 1} ends`).toBeCloseTo(+g.hits[i - 1].x + +g.hits[i - 1].w, 0);
+      }
+      for (const h of g.hovers) {
+        expect(+h.tagX - +h.tagW / 2).toBeGreaterThanOrEqual(0);
+        expect(+h.tagX + +h.tagW / 2).toBeLessThanOrEqual(box.w);
+        expect(+h.tagL).toBeCloseTo(-(+h.tagW) / 2, 1);
+        expect(+h.tagY - 20).withContext('inside the 10px top padding').toBeGreaterThanOrEqual(-10);
+        expect(+h.tagY + 2).withContext('the tag ends above the 5px hover dot').toBeLessThanOrEqual(+h.y - 7);
+      }
+      if (values.length) {
+        expect(+g.hits[0].x).toBeLessThanOrEqual(box.left);
+        const last = g.hits[g.hits.length - 1];
+        expect(+last.x + +last.w).toBeGreaterThanOrEqual(box.right);
+      }
+    }
+    const one = areaGeometry(series([1, 15, 4]));
+    expect(one.hovers[1]).toEqual(jasmine.objectContaining({ label: 'L1', value: '15', x: one.peak!.x, y: one.peak!.y }));
+    expect(tagsOverlap(one.hovers[1], one.peak!)).withContext('hovering the peak covers its tag').toBeTrue();
+    const far = areaGeometry(series([0, 0, 0, 0, 0, 0, 9]), areaBoxFor(800));
+    expect(tagsOverlap(far.hovers[0], far.peak!)).withContext('a far, low point leaves the peak tag alone').toBeFalse();
+    expect(tagWidth('Sun 6 · 2')).toBe(83);
+    expect(tagWidth('1')).toBe(44);
   });
 
   it('installs bars: one stacked bar per day, finite for 0, all zeros and 92 days', () => {
