@@ -66,3 +66,14 @@ asked — what if no template is chosen? — and the operator answered **"Send n
 ## Before deploying the function (operator)
 Choose an Email template on every workshop that should keep sending an enrolment email — today none has one, so
 right after the deploy no enrolment email goes out anywhere.
+
+## First CI run (2026-12-10, run 48530104264) and the fix
+- 369 passed, 1 failed file: WEE. Every WEE assertion passed (the in-process trigger wrote / did not write the row
+  as expected); WEE-01/02 failed only on the console guard — 3x "Cannot read properties of undefined (reading '0')"
+  from the workshop dashboard's recalculation.
+- Cause: the WEE workshop was a copy of W_INACTIVE, which has no challenges; the Enroll dialog writes
+  `challenges: null` on the person's participant workshop and the dashboard indexes challenges unguarded
+  (`workshop-dashboard.component.ts:767` `this.workshopData?.challenges[...]`, engine `participant.challenges[...]`).
+- Test fix (hub `a18b38d`): the WEE workshop takes W_DASH's challenges. The app weakness (a challenge-less workshop
+  with an enrolment crashes the dashboard) is left for the operator — not part of this change.
+- EDQ 25/25, EKD 15/15, WME 3/3 passed on that first CI run.

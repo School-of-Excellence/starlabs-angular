@@ -42,6 +42,8 @@
 - **Emulator:** it was left running with no parent again. I stopped it and set `functions/package.json` `main` back to
   `index.js`.
 
+12. **Dashboard crash, workshop with no challenges (2026-12-10)** — guarded `workshopData.challenges[...]` reads in `workshop-dashboard.component.{html,ts}` + Move next early return + hook `wd-cur-cell`; dev build OK. Hub `a18b38d` (WEE seed) + `43d4a6f` (WNC-01..04) pushed, not run locally. Operator: push the app change. Journal `specs/journals/2026-12-10-dashboard-no-challenges-crash.md`.
+
 ## Pending
 1. **Daily Question, by hand in the console:**
    - staff read on `ciquestions/{questionId}/responses/{profileId}`;
