@@ -19,6 +19,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { OnboardingRemarkComponent } from '../onboarding-remark/onboarding-remark.component';
+import { saveOnboardingRemark } from '../onboarding-remark/onboarding-remark-save';
 import { LoadingProgressComponent } from '../../loading-progress/loading-progress.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
@@ -742,6 +743,13 @@ export class JourneycoachDashboardComponent {
             this.mapCoachAppointments = tempMap;
           }
         }
+        if (appointmentsList.length == 0) {
+          this.appointmentsData = [];
+          this.mapCoachAppointments = {};
+        }
+        // OnPush: redraw on every change so a new schedule / a session marked done elsewhere shows
+        // without a refresh (operator, 2026-12-10).
+        this.cdr.markForCheck();
       })
 
       await getDocs(collection(this.firestore, 'journey')).then(snap => {
@@ -1139,7 +1147,12 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   // Function to call all data
   fetchData() {
     // this.mark('fetchData start');
-    this.ngOnDestroy();
+    // Stop the date-scoped listeners only. 'appointments' is started once in ngOnInit and is not
+    // date-scoped; stopping it here (it used to call ngOnDestroy) killed it right after the first load,
+    // so a newly scheduled coaching call only showed after a page refresh (operator, 2026-12-10).
+    for (const key in this.subscriptions) {
+      if (key !== 'appointments') this.subscriptions[key]?.unsubscribe();
+    }
     this.isLoading = true
     this.loadingStates = {
       journeyData: true,
@@ -2655,6 +2668,11 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
             const onboardedData = onboarded[i];
             onboardedData['generalnotes'] = [null, undefined, ''].includes(this.mapMetaData[onboardedData['profileid']]) ? [] : (this.mapMetaData[onboardedData['profileid']]['generalnotes'] ?? [])
             onboardedData['delayeddays'] = this.calculateDelayedDays(onboardedData['paymentplanassureddate']?.toDate());
+            // Onboarded this month = EVERY product marked onboarded with onboardedtime in the range — no status /
+            // journey / purchase-date filter (operator, 2026-12-10: a product later set to 'upgraded' must still count).
+            if (onboardedData['onboarded'] == true && onboardedData['onboardedtime']?.toDate() >= startdate && onboardedData['onboardedtime']?.toDate() <= enddate) {
+              tempArray4.push(onboardedData);
+            }
             if (onboardedData['purchasedate']?.toDate() >= new Date('2025-01-01') && ([null, undefined, ""].includes(onboardedData['journeyref']) || onboardedData['journeyref'].id != 'InLXMl7OBAqlDTZcXwK0') && [null, 'ongoing', 'initiated'].includes(onboardedData['journeystatus'])) {
               if ([null, undefined, "", false].includes(onboardedData['onboarded'])) {
                 if (onboardedData['purchasedate']?.toDate() >= last7days) {
@@ -2663,10 +2681,6 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
                   tempArray3.push(onboardedData)
                 }
               } else if (onboardedData['onboarded'] == true) {
-                if (onboardedData['onboardedtime']?.toDate() >= startdate && onboardedData['onboardedtime']?.toDate() <= enddate) {
-                  tempArray4.push(onboardedData);
-                }
-
                 if (this.mapMetaData[onboardedData['profileid']]?.['activeproduct']?.length == 0 && this.mapMetaData[onboardedData['profileid']]?.['consumedproducts']?.length == 0) {
                   if (onboardedData['purchasedate']?.toDate() >= last30days) {
                     tempArray5.push(onboardedData);
@@ -3284,14 +3298,8 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
           data: { type: "spinner", msg: "Onboard Completing..." }
         });
 
-        let salesdata = value.salesleadsData;
-
-        delete value.salesleadsData;
-
-        await updateDoc(doc(this.firestore, 'participantjourneyproduct', element['docid']), value);
-        await updateDoc(doc(this.firestore, 'salesleads', salesdata['docid']), {
-          referral: value['referral']
-        });
+        // Shared with Mark Appointment Status (specialist side) — onboarding-remark-save.ts
+        await saveOnboardingRemark(this.firestore, element['docid'], value);
 
         if (![null, undefined, ''].includes(value['appointmentid'])) {
           await updateDoc(doc(this.firestore, "appointments", element['appointmentid']), {
