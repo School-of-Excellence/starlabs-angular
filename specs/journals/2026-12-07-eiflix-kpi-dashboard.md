@@ -296,3 +296,25 @@
     before the push: `--list` parses 13 cases, readiness MATCHED (with the KPI files passed too), and the 65
     `ekd-*` hooks on the screen equal the 65 the spec references. The CI gate will report the new hooks as
     "not landed" until the app's KPI files reach `development`.
+- **Sign-ups hover (2026-12-09, operator ask):** hovering a point on the Sign-ups curve shows "<axis label> · <count>"
+  (e.g. "Tue 8 · 1"; Today: "14:00 · 2") in a white pill above the point, with a dashed guide and the dot highlighted;
+  leaving the chart hides it. One invisible full-height strip per point (`ekd-signups-hit`, drawn last so nothing
+  swallows the pointer) — works for 92-day ranges too, where the small dots are not drawn. The peak's tag steps aside
+  only when the hover pill would cover it (`tagsOverlap`). Hover resets on a period change and when the chart leaves the
+  page during Refresh. Geometry in `areaGeometry` (`hits`, `hovers`, `tagWidth`). Unit 58/58; hub EKD-08 hovers every
+  Last-7-days point and the latest Today hour (`ekd-signups-hover`); hub file 13/13 on the emulator; readiness MATCHED.
+- **Installs for a custom range keeps its start (2026-12-09, operator ask):** 9 Sep – 9 Dec used to show 4 Sep – 4 Dec
+  (same length, slid back to the stores' latest day). Now a custom range keeps its own start and stops on the latest
+  day both stores reported → 9 Sep – 4 Dec ("…, to the latest day both reported"); a custom range wholly after that
+  day → "No store numbers yet." Presets unchanged. `installsWindow` (engine) + unit tests; the (i) text and the notes
+  got one sentence ("A custom range keeps its start day and stops on that last day."). Hub: `installsOracle` follows,
+  EKD-10 applies a 14-day range ending today (every card = oracle) and today alone (no store numbers yet).
+- **Top videos bar hover (2026-12-09, operator ask):** hovering a piece of the watch-time bar shows
+  "● <platform> · <time>" (e.g. "Website · 56 h") in a white pill above that piece (`ekd-top-tip`, CSS :hover only;
+  native `title` removed). The bar lost `overflow:hidden` (ends rounded on the first / last piece instead) and each
+  piece got a 7px taller invisible hit area (::before). Hub EKD-09 hovers every piece of the #1 row: colour class,
+  "<platform> · <time>" = the oracle, one label at a time, hidden on leave. Hub file 13/13 on the emulator.
+
+- **Peak tag e2e (2026-12-10):** EKD-14 (hovering the peak day hides its count tag; clear days leave it) and EKD-15
+  (Last 30 days, a seeded neighbour whose pill covers the peak's tag + a negative control just below). Written and
+  statically reviewed, NOT run (operator: "dont run"). Hub pushed `690c82a` with EKD-08..10.
