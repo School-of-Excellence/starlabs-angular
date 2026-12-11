@@ -59,6 +59,7 @@ describe('SpecialistAppointmentStudioComponent · shell', () => {
     expect(NAV.cw.map(n => n.tab)).toEqual(['home']);
     expect(NAV.mentor.map(n => n.tab)).toEqual(['home', 'team']);
     expect(NAV.ah.map(n => n.tab)).toEqual(['overview', 'avail', 'mentors', 'util', 'book', 'settings']);
+    expect(NAV.ah.map(n => n.label)).toEqual(['Overview', 'Specialist Calendar', 'Mentors', 'Specialists', 'Book Session', 'Delivery Type Details']);
   });
 
   it('opens A&H on Overview', async () => {
@@ -361,7 +362,10 @@ describe('HomeTab · calendar for all specialists', () => {
     h.bar.emit({ mode: 'month', from: new Date(monday.getFullYear(), monday.getMonth(), 1), to: new Date(monday.getFullYear(), monday.getMonth() + 1, 1) });
     await settle(fixture);
     const cell = h.month.find(m => m.date.getTime() === monday.getTime())!;
-    expect(cell.lines.map(l => l.label)).toEqual(['2 cancelled']);
+    // Design round 4: one dot per session instead of count lines; a no-show is grey.
+    expect(cell.lines).toEqual([]);
+    expect(cell.dots.map(d => d.color)).toEqual(['var(--bt-danger)', 'var(--bt-ink-45)']);
+    expect(cell.rows.length).toBe(2);
   });
 });
 
@@ -556,24 +560,24 @@ describe('Collaborative session pending — EI Diagnostics + EI Implementation',
   }
   const diag = { roles: { eis: true }, id: 'diag' }, impl = { roles: { eis: true }, id: 'impl' }, ah = { roles: { scheduler: true }, id: 'admin' };
 
-  it('EI Diagnostics specialist: in Past sessions as pending, and their window reads Completion pending', async () => {
+  it('EI Diagnostics specialist: in Past sessions as pending, and their window reads To close', async () => {
     const { h, day } = await homeOf(diag, raw());
     expect(h.past.map(r => r.appt.id)).toEqual(['joint']);
     expect(h.status(h.past[0])).toBe('Pending');
-    expect(day.windows.map(x => x.label)).toEqual(['Completion pending']);
+    expect(day.windows.map(x => x.label)).toEqual(['To close']);
     expect(h.hostLine(h.past[0], 'diag')).toBe('Joint · with Impl Specialist');
   });
 
   it('EI Implementation specialist: the same', async () => {
     const { h, day } = await homeOf(impl, raw());
     expect(h.past.map(r => r.appt.id)).toEqual(['joint']);
-    expect(day.windows.map(x => x.label)).toEqual(['Completion pending']);
+    expect(day.windows.map(x => x.label)).toEqual(['To close']);
     expect(h.hostLine(h.past[0], 'impl')).toBe('Joint · with Diag Specialist');
   });
 
-  it('A&H Overview: both windows read Completion pending, the session is drawn once, listed once', async () => {
+  it('A&H Overview: both windows read To close, the session is drawn once, listed once', async () => {
     const { h, day } = await homeOf(ah, raw());
-    expect(day.windows.map(x => [x.w.profileId, x.label])).toEqual([['diag', 'Completion pending'], ['impl', 'Completion pending']]);
+    expect(day.windows.map(x => [x.w.profileId, x.label])).toEqual([['diag', 'To close'], ['impl', 'To close']]);
     expect(day.windows.flatMap(x => x.cards).length).toBe(1);
     expect(h.past.length).toBe(1);
   });
@@ -591,12 +595,12 @@ describe('Collaborative session pending — EI Diagnostics + EI Implementation',
   it('second specialist only under hostRole: A&H sees it pending for both; that specialist\'s own Home cannot find it', async () => {
     const d = raw({ hosts: [ref('impl')] });                                  // diag is only in hostRole
     const overview = await homeOf(ah, d);
-    expect(overview.day.windows.map(x => x.label)).toEqual(['Completion pending', 'Completion pending']);
+    expect(overview.day.windows.map(x => x.label)).toEqual(['To close', 'To close']);
     TestBed.resetTestingModule();
     // A specialist's sessions are queried by `hosts`, so diag's Home never receives it (known limit, journal).
     const forDiag = await homeOf(diag, d);
     expect(forDiag.h.past.length).toBe(0);
-    expect(forDiag.day.windows[0].label).not.toBe('Completion pending');
+    expect(forDiag.day.windows[0].label).not.toBe('To close');
     TestBed.resetTestingModule();
     const forImpl = await homeOf(impl, d);
     expect(forImpl.h.past.length).toBe(1);
@@ -683,7 +687,8 @@ describe('Searchable dropdowns', () => {
   it('every dropdown filters its options by the typed text', async () => {
     const { c } = await make(fakeSvc(), { template: '', init: false });
     c.q['role'] = 'special';
-    expect(c.ROLE_OPTIONS.filter(o => c.hit('role', o.label)).map(o => o.value)).toEqual(['cw']);
+    expect(c.hit('role', 'CW specialists')).toBeTrue();
+    expect(c.hit('role', 'Mentors')).toBeFalse();
     const fb = new FilterBar(fakeSvc(), 'all', 'me', () => {});
     expect(fb.hit('lead', 'Leadership')).toBeTrue();
     expect(fb.hit('lead', 'Wellbeing')).toBeFalse();
@@ -855,6 +860,59 @@ describe('AddDialog', () => {
     expect(out[2].s.getHours()).toBe(11);
   });
 
+  it('bulk add: untouched preview saves Auto; a time left out saves the kept slots as Static (design round 4)', () => {
+    const d = tomorrow(), d2 = new Date(d); d2.setDate(d2.getDate() + 1);
+    a.toggleType(a.types[0]);                      // Consultation, 60 min
+    a.pickDay(d); a.pickDay(d2);
+    a.startTime = '09:00'; a.endTime = '11:00';    // starts 9:00, 9:30, 10:00
+    expect(a.edited).toBeFalse();
+    expect(a.intervals().map(x => x.typePath)).toEqual(['', '']);   // one Auto window per date
+    expect(a.autoSlotTotal()).toBe(6);
+    const [s0, s1] = a.preview()[0].starts;
+    a.toggleDrop(a.types[0], s1);                  // leave out 9:30
+    expect(a.edited).toBeTrue();
+    expect(a.autoSlotTotal()).toBe(4);
+    const out = a.intervals();
+    expect(out.length).toBe(4);
+    expect(out.every(x => x.typePath === 'appointmenttype/a')).toBeTrue();
+    expect(out.map(x => x.s.getHours() * 60 + x.s.getMinutes())).toEqual([540, 600, 540, 600]);
+    a.toggleDrop(a.types[0], s1);                  // tap again: back to Auto
+    expect(a.edited).toBeFalse();
+    expect(s0.getHours()).toBe(9);
+  });
+
+  it('bulk add: only a date left out stays Auto for the kept dates', () => {
+    const d = tomorrow(), d2 = new Date(d); d2.setDate(d2.getDate() + 1);
+    a.toggleType(a.types[0]);
+    a.pickDay(d); a.pickDay(d2);
+    a.startTime = '09:00'; a.endTime = '11:00';
+    a.toggleDay(d);
+    expect(a.edited).toBeFalse();
+    expect(a.anySkipped).toBeTrue();
+    const out = a.intervals();
+    expect(out.length).toBe(1);
+    expect(out[0].typePath).toBe('');
+    expect(out[0].s.getDate()).toBe(d2.getDate());
+  });
+
+  it('bulk add: overlapping kept slots, every time or every date left out are refused', async () => {
+    const d = tomorrow(), d2 = new Date(d); d2.setDate(d2.getDate() + 1);
+    a.toggleType(a.types[0]);
+    a.pickDay(d); a.pickDay(d2);
+    a.startTime = '09:00'; a.endTime = '11:00';
+    const starts = a.preview()[0].starts;
+    a.toggleDrop(a.types[0], starts[2]);           // keep 9:00 and 9:30: they overlap
+    await a.save();
+    expect(a.error).toContain('overlap');
+    starts.forEach((s, i) => { if (!a.isDropped(a.types[0], s)) a.toggleDrop(a.types[0], s); });
+    await a.save();
+    expect(a.error).toContain('Every time is left out');
+    a.resetLeftOut();
+    a.toggleDay(d); a.toggleDay(d2);
+    await a.save();
+    expect(a.error).toContain('Every date is left out');
+  });
+
   it('a range calendar pick sets start then end', () => {
     const x = tomorrow(), y = new Date(x); y.setDate(y.getDate() + 3);
     a.pickDay(x);
@@ -910,7 +968,7 @@ describe('AddDialog · rendered', () => {
 
 /* ================================================================ Availability details dialog */
 describe('WindowDialog', () => {
-  const at = (hr: number) => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(hr, 0, 0, 0); return d; };
+  const at = (hr: number) => { const d = new Date(); d.setDate(d.getDate() + 2); d.setHours(hr, 0, 0, 0); return d; };
   const slot = (typeId: string, hr: number, booked = false) => ({ typeId, start: at(hr), end: at(hr + 1), booked, available: !booked });
   const w = (booked: boolean): AvailWindow => ({ id: 'w', profileId: 'anita', start: at(9), end: at(12), typeIds: ['a', 'b'],
     slots: [slot('a', 9, booked), slot('a', 10), slot('b', 9)] });
@@ -929,6 +987,11 @@ describe('WindowDialog', () => {
   it('offers Delete only while nothing is booked', () => {
     expect(new WindowDialog(c, w(false), []).canDelete).toBeTrue();
     expect(new WindowDialog(c, w(true), []).canDelete).toBeFalse();
+  });
+
+  it('lets an unbooked window be deleted any time before it starts (12-hour rule dropped, operator 2026-12-11)', () => {
+    const soon = new Date(Date.now() + 2 * 3600000);
+    expect(new WindowDialog(c, { ...w(false), start: soon, end: new Date(soon.getTime() + 3 * 3600000) }, []).canDelete).toBeTrue();
   });
 });
 
@@ -1103,6 +1166,9 @@ describe('Design round 3', () => {
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, windows, pastBetween,
       specialists: () => Promise.resolve([{ profileId: 's1', name: 'Disha', role: 'cw', productowner: [] }]) }));
     await settle(fixture);
+    expect(c.home!.mode).toBe('all');
+    expect(c.home!.picker).toBeNull();                    // Overview is always the whole team (operator 2026-12-11)
+    expect(c.home!.allMode).toBeTrue();
     windows.calls.reset(); pastBetween.calls.reset();     // A&H opens on Overview first
     c.go('avail');
     await settle(fixture);
@@ -1274,28 +1340,81 @@ describe('Design round 3', () => {
     expect(d.keptNote(d.kept[0])).toBe('Also offers Consultation');
   });
 
-  it('Utilisation: choose specialists, saved filters in local storage, No-show hours', async () => {
-    localStorage.removeItem('sas-util-saved-filters');
+  it('Specialists › Hours: choose specialists, the six cards, No-show hours', async () => {
     const sp = (profileId: string, role: 'mentor' | 'cw') => ({ profileId, name: profileId, role, productowner: [] });
     const { c } = await make(fakeSvc({ roles: { scheduler: true },
       specialists: () => Promise.resolve([sp('m1', 'mentor'), sp('c1', 'cw'), sp('c2', 'cw')]),
+      windows: () => Promise.resolve([{ ...win('w1'), profileId: 'c1' }]),
       appointments: () => Promise.resolve([appt('ns', { hostIds: ['c1'], cancelled: true, cancelledReason: NO_SHOW_REASON })]) }), { template: '' });
     const u = new UtilTab(c);
     await u.init();
-    expect(u.mentorOptions.map(s => s.profileId)).toEqual(['m1']);
-    expect(u.cwOptions.map(s => s.profileId)).toEqual(['c1', 'c2']);
+    expect(u.cwOptions.map(s => s.profileId)).toEqual(['c1', 'c2']);   // mentors are on the Mentors tab
+    expect(u.shown.map(r => r.s.profileId)).toEqual(['c1', 'c2']);
     u.setSpecialists(['c1']);
     expect(u.shown.map(r => r.s.profileId)).toEqual(['c1']);
     expect(u.total.noShowMin).toBe(60);
-    spyOn(window, 'prompt').and.returnValue('EI team');
-    u.saveFilter();
-    expect(JSON.parse(localStorage.getItem('sas-util-saved-filters')!)[0].specialistIds).toEqual(['c1']);
-    u.clearSpecialists();
-    expect(u.isApplied(u.saved[0])).toBeFalse();
-    u.applySaved(u.saved[0]);
+    expect(u.cards.totalMin).toBe(180);
+    expect(u.cards.cancelledMin).toBe(60);
+  });
+
+  it('Specialist groups: shared or only me, saved to availability_studio_filters, creator deletes', async () => {
+    const sp = (profileId: string) => ({ profileId, name: profileId, role: 'cw', productowner: [] });
+    let groups: any[] = [{ id: 'g1', name: 'EI team', team: true, specialistIds: ['c1', 'gone'], createdBy: 'other', createdByName: 'Asha', mine: false }];
+    const saveSpecialistGroup = jasmine.createSpy('save').and.callFake((name: string, ids: string[], team: boolean, id: string | null) => {
+      groups = [...groups.filter(g => g.id !== id), { id: id ?? 'g2', name, team, specialistIds: ids, createdBy: 'me', createdByName: 'me', mine: true }];
+      return Promise.resolve(id ?? 'g2');
+    });
+    const deleteSpecialistGroup = jasmine.createSpy('delete').and.returnValue(Promise.resolve());
+    const { c } = await make(fakeSvc({ roles: { scheduler: true }, specialists: () => Promise.resolve([sp('c1'), sp('c2')]),
+      specialistGroups: () => Promise.resolve(groups), saveSpecialistGroup, deleteSpecialistGroup }), { template: '' });
+    const u = new UtilTab(c);
+    await u.init();
+    await u.loadGroups();
+    // A group picks its specialists that are still listed; clicking it again clears it.
+    u.applyGroup(u.groups[0]);
     expect(u.specialistIds).toEqual(['c1']);
-    expect(u.isApplied(u.saved[0])).toBeTrue();
-    u.deleteSaved(u.saved[0]);
-    expect(UtilTab.readSaved()).toEqual([]);
+    expect(u.isApplied(u.groups[0])).toBeTrue();
+    expect(u.canSave).toBeFalse();               // a group is on: nothing new to save
+    expect(u.groupTitle(u.groups[0])).toBe('Shared with the A&H team, saved by Asha');
+    u.applyGroup(u.groups[0]);
+    expect(u.specialistIds).toEqual([]);
+    // Save a new "Only me" group.
+    u.setSpecialists(['c2']);
+    u.openSave();
+    u.groupForm!.name = '  ';
+    await u.saveGroup();
+    expect(u.groupForm!.error).toContain('Name');
+    u.groupForm!.name = 'Mine'; u.groupForm!.team = false;
+    await u.saveGroup();
+    expect(saveSpecialistGroup).toHaveBeenCalledWith('Mine', ['c2'], false, null);
+    expect(u.groupForm).toBeNull();
+    // Saving the same name (any case) updates it.
+    u.setSpecialists(['c1', 'c2']);
+    u.openSave(); u.groupForm!.name = 'mine';
+    await u.saveGroup();
+    expect(saveSpecialistGroup.calls.mostRecent().args[3]).toBe('g2');
+    // Only the creator deletes.
+    spyOn(window, 'confirm').and.returnValue(true);
+    await u.deleteGroup(u.groups.find(g => g.id === 'g1')!);
+    expect(deleteSpecialistGroup).not.toHaveBeenCalled();
+    await u.deleteGroup(u.groups.find(g => g.id === 'g2')!);
+    expect(deleteSpecialistGroup).toHaveBeenCalledWith('g2');
+  });
+
+  it('Overview month: one dot per session, at most 12, and a day lists its sessions', async () => {
+    const many = Array.from({ length: 14 }, (_, i) => appt('a' + i, { start: at(0, 9, i * 2), end: at(0, 10, i * 2) }));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, appointments: () => Promise.resolve(many) }));
+    const h = c.home!;
+    expect(h.allMode).toBeTrue();
+    h.bar.emit({ mode: 'month', from: new Date(monday.getFullYear(), monday.getMonth(), 1), to: new Date(monday.getFullYear(), monday.getMonth() + 1, 1) });
+    await settle(fixture);
+    const cell = h.month.find(m => m.date.getTime() === monday.getTime())!;
+    expect(cell.dots.length).toBe(12);
+    expect(cell.moreDots).toBe(2);
+    h.pickMonthDay(cell);
+    expect(h.dayList?.rows.length).toBe(14);
+    expect(h.dayList?.rows[0].appt.id).toBe('a0');
+    h.pickMonthDay(cell);
+    expect(h.dayList).toBeNull();
   });
 });

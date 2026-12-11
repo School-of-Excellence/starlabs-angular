@@ -79,20 +79,20 @@ export function windowLabel(w: AvailWindow, now: Date): string {
 }
 
 /* A window's status from its bookings (operator rules, 2026-09-29), first match wins:
-   1. a live booking whose time has passed and is not marked       → Completion pending
+   1. a live booking whose time has passed and is not marked       → To close
    2. window over, every live booking marked completed             → Completed
    3. window over, no live booking: some were cancelled → Cancelled, none at all → Unused
    4. window not over: bookable time left → Partly booked (has bookings) / Open for booking;
       nothing bookable left → Fully booked (has bookings) / Unused
    "Live" = not cancelled. */
 export const WINDOW_STATUSES = [
-  'Open for booking', 'Partly booked', 'Fully booked', 'Completion pending', 'Completed', 'Cancelled', 'Unused',
+  'Open for booking', 'Partly booked', 'Fully booked', 'To close', 'Completed', 'Cancelled', 'Unused',
 ] as const;
 export type WindowStatus = typeof WINDOW_STATUSES[number];
 
 export function windowStatus(w: AvailWindow, sessions: Appt[], now: Date): WindowStatus {
   const live = sessions.filter(a => !a.cancelled);
-  if (live.some(a => a.end <= now && !a.attended)) return 'Completion pending';
+  if (live.some(a => a.end <= now && !a.attended)) return 'To close';
   if (w.end <= now) {
     if (live.length) return 'Completed';
     return sessions.length ? 'Cancelled' : 'Unused';
@@ -233,7 +233,7 @@ export const CAL_STATUSES: { key: CalStatus; label: string; color: string }[] = 
   { key: 'booked', label: 'Booked', color: 'var(--bt-primary)' },
   { key: 'live', label: 'In session', color: 'var(--bt-primary-deep)' },
   { key: 'done', label: 'Completed', color: 'var(--bt-success-deep)' },
-  { key: 'pending', label: 'Completion pending', color: 'var(--bt-warning)' },
+  { key: 'pending', label: 'To close', color: 'var(--bt-warning)' },
   { key: 'cancel', label: 'Cancelled', color: 'var(--bt-danger)' },
   { key: 'unused', label: 'Unused', color: 'var(--bt-ink-25)' },
 ];

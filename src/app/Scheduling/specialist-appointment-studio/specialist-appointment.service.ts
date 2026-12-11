@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import {
   Firestore, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, QueryConstraint, DocumentReference,
-  QueryDocumentSnapshot, runTransaction, getCountFromServer,
+  QueryDocumentSnapshot, runTransaction, getCountFromServer, addDoc, updateDoc, deleteDoc, serverTimestamp,
 } from '@angular/fire/firestore';
 import { AuthguardService } from '../../authguard.service';
 import {
@@ -508,4 +508,41 @@ export class SpecialistAppointmentService {
     const d = s.docs[0].data();
     return d['cancelled'] || d['attended'] ? null : (this.mapAppointment[d['appointment']?.id] ?? 'an appointment');
   }
+
+  /* ---------- Specialist groups (design round 4, operator 2026-12-11) ----------
+     availability_studio_filters/{id}: { name, specialists: profile refs, team: boolean, createdBy: profile ref, created }.
+     team = every A&H member sees it; otherwise only its creator does. Only the creator changes or deletes it. */
+  async specialistGroups(): Promise<SpecialistGroup[]> {
+    await this.init();
+    const col = collection(this.firestore, GROUPS);
+    const [team, mine] = await Promise.all([
+      getDocs(query(col, where('team', '==', true))),
+      this.profileId ? getDocs(query(col, where('createdBy', '==', this.profileRef(this.profileId)))) : Promise.resolve(null),
+    ]);
+    const byId = new Map<string, SpecialistGroup>();
+    for (const x of [...team.docs, ...(mine?.docs ?? [])]) {
+      const d = x.data(), by = d['createdBy']?.id ?? '';
+      byId.set(x.id, {
+        id: x.id, name: d['name'] ?? '', team: d['team'] === true, createdBy: by, createdByName: this.name(by),
+        specialistIds: (d['specialists'] ?? []).map((r: any) => r?.id).filter(Boolean), mine: by === this.profileId,
+      });
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /* Saving under a name the user already used updates that group; anything else adds one. */
+  async saveSpecialistGroup(name: string, specialistIds: string[], team: boolean, existingId: string | null): Promise<string> {
+    await this.init();
+    const data = { name, team, specialists: specialistIds.map(id => this.profileRef(id)) };
+    if (existingId) { await updateDoc(doc(this.firestore, GROUPS + '/' + existingId), { ...data, updated: serverTimestamp() }); return existingId; }
+    const ref = await addDoc(collection(this.firestore, GROUPS), { ...data, createdBy: this.profileRef(this.profileId), created: serverTimestamp() });
+    return ref.id;
+  }
+
+  deleteSpecialistGroup(id: string) { return deleteDoc(doc(this.firestore, GROUPS + '/' + id)); }
+}
+
+export const GROUPS = 'availability_studio_filters';
+export interface SpecialistGroup {
+  id: string; name: string; team: boolean; specialistIds: string[]; createdBy: string; createdByName: string; mine: boolean;
 }

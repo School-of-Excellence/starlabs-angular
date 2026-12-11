@@ -21,6 +21,7 @@ import {
 import {
   SpecialistAppointmentService, ApptRow, Specialist, Team, TypeOption, ProductBreakdown, TypeBreakdown,
   FilterProduct, FilterType, QueueHold, CancelRequest,
+  SpecialistGroup,
 } from './specialist-appointment.service';
 import {
   ViewRole, VIEW_LABEL, ownsProduct, AvailWindow, AvailStatus, Hours, Interval, Period, PeriodMode, ApptStatus,
@@ -51,9 +52,11 @@ export const NAV: Record<Exclude<ViewRole, null>, NavItem[]> = {
   mentor: [{ tab: 'home', label: 'Home', icon: 'home' }, { tab: 'team', label: 'My Team', icon: 'group' }],
   ah: [
     { tab: 'overview', label: 'Overview', icon: 'dashboard' },
-    { tab: 'avail', label: 'Specialist Availability', icon: 'event_note' },   // design round 3, operator 2026-12-04
+    // Design round 4 (operator 2026-12-11): Specialist Availability → Specialist Calendar (with its own Book session
+    // button); Utilisation → Specialists (Hours). Load is held, so Specialists shows Hours only.
+    { tab: 'avail', label: 'Specialist Calendar', icon: 'event_note' },
     { tab: 'mentors', label: 'Mentors', icon: 'supervisor_account' },
-    { tab: 'util', label: 'Utilisation', icon: 'insights' },
+    { tab: 'util', label: 'Specialists', icon: 'insights' },
     { tab: 'book', label: 'Book Session', icon: 'event_available' },
     { tab: 'settings', label: 'Delivery Type Details', icon: 'tune' },
   ],
@@ -66,7 +69,7 @@ const APPT_CHIP: Record<ApptStatus, string> = {
   Completed: 'st-done', Cancelled: 'st-cancel', 'In session': 'st-live', Pending: 'st-warn', Booked: 'st-booked',
 };
 const WINDOW_PILL: Record<WindowStatus, string> = {
-  'Open for booking': 'is-success', 'Partly booked': 'is-success', 'Fully booked': '', 'Completion pending': 'is-warning',
+  'Open for booking': 'is-success', 'Partly booked': 'is-success', 'Fully booked': '', 'To close': 'is-warning',
   Completed: 'is-success', Cancelled: 'is-neutral', Unused: 'is-neutral',
 };
 const STATE_DOT: Record<WindowState, string> = { open: 'var(--bt-success)', full: 'var(--bt-primary)', ended: 'var(--bt-ink-25)', unused: 'var(--bt-ink-25)' };
@@ -240,7 +243,7 @@ export class ParticipantLookup {
     return s.stepStatus === 'ready' ? 'Ready to book' : s.stepStatus === 'completed' ? 'Step completed' : 'Not ready yet (earlier steps first)';
   }
   canBookStep(s: StepRow) { return this.canBook && s.state === 'Not booked' && s.stepStatus === 'ready'; }
-  historyStatus(r: ApptRow) { const st = apptStatus(r.appt, new Date()); return st === 'Pending' ? 'Completion pending' : st; }
+  historyStatus(r: ApptRow) { const st = apptStatus(r.appt, new Date()); return st === 'Pending' ? 'To close' : st; }
   historyPill(r: ApptRow) { return APPT_PILL[apptStatus(r.appt, new Date())]; }
 }
 
@@ -262,15 +265,16 @@ type CalWin = { w: AvailWindow; state: WindowState; label: string; sessions: App
 interface CalDay { date: Date; windows: CalWin[]; loose: ApptRow[]; items?: { key: string; x?: CalWin; r?: ApptRow }[]; }
 /* joint: "2 bookable · 1 booked" for the day's joint delivery types, or null when it has none.
    ink = a session count line (e.g. "1 cancelled"), drawn bold in its status colour. */
-interface MonthCell { date: Date; out: boolean; lines: { label: string; color: string; ink?: string }[]; more: number; joint: string | null; }
-const MONTH_LINE: Partial<Record<CalStatus, string>> = {
-  booked: 'booked', live: 'in session', done: 'completed', pending: 'pending', cancel: 'cancelled',
-};
-const MONTH_INK: Partial<Record<CalStatus, string>> = {
-  booked: 'var(--bt-primary-deep)', live: 'var(--bt-primary-deep)', done: 'var(--bt-success-deep)',
-  pending: 'var(--bt-warning-deep)', cancel: 'var(--bt-danger-deep)',
-};
-
+interface MonthCell {
+  date: Date; out: boolean; lines: { label: string; color: string; ink?: string }[]; more: number; joint: string | null;
+  /* One dot per session (design round 4): at most MONTH_DOTS, then "+N". rows = the day's sessions in time order. */
+  dots: MonthDot[]; moreDots: number; rows: ApptRow[];
+}
+interface MonthDot { key: string; color: string; title: string; }
+const MONTH_DOTS = 12;
+/* Dot colour per session status; a no-show is grey, not red (write-up, 8–9 Dec). */
+const DOT_ORDER: CalStatus[] = ['done', 'live', 'booked', 'pending', 'cancel'];
+const NO_SHOW_DOT = 'var(--bt-ink-45)';
 export class HomeTab {
   readonly bar: PeriodBar;
   readonly filterBar: FilterBar;
@@ -360,8 +364,9 @@ export class HomeTab {
       this.subtitle = all ? 'Every specialist\'s availability, sessions and utilisation.'
                           : 'Pick a specialist to see and manage their availability on the calendar.';
       this.specialists = await this.svc.specialists();
-      this.picker = new PersonPicker(this.specialists.map(s => ({ id: s.profileId, name: s.name, sub: roleLabel(s) })), all ? '' : null,
-        v => { this.specialistId = v || ''; this.load(); }, all ? 'All specialists' : 'Choose a specialist', 'Specialist', all ? 'All specialists' : null);
+      // Overview is always the whole team; one specialist at a time is Specialist Calendar (operator, 2026-12-11).
+      if (!all) this.picker = new PersonPicker(this.specialists.map(s => ({ id: s.profileId, name: s.name, sub: roleLabel(s) })), null,
+        v => { this.specialistId = v || ''; this.load(); }, 'Choose a specialist', 'Specialist', null);
     } else {
       const owned: string[] = this.svc.roles['productowner'] ?? [];
       this.subtitle = this.svc.viewRole === 'mentor'
@@ -375,7 +380,7 @@ export class HomeTab {
   get hostIds(): string[] | null {
     if (this.mode === 'self') return [this.svc.profileId];
     if (this.mode === 'one') return this.specialistId ? [this.specialistId] : [];
-    return this.specialistId ? [this.specialistId] : null;
+    return null;
   }
   get allMode() { return this.hostIds === null; }
   /* Specialist Availability before a specialist is picked: nothing is read. */
@@ -442,6 +447,8 @@ export class HomeTab {
     this.upcoming = this.raw.up.filter(r => !r.appt.cancelled && !r.appt.attended && r.appt.end > this.now && apptMatches(r.appt, f));
     // Booked / Not booked narrows the calendar only; Not booked hides the sessions.
     this.buildCalendar(wins.filter(w => windowMatchesBooked(w, f.booked, this.now)), f.booked === 'open' ? [] : appts, p);
+    // An open day list follows the filter; it closes when its day is no longer on the calendar.
+    if (this.dayList) { const c = this.allMode ? this.month.find(x => sameDay(x.date, this.dayList!.date)) : null; this.dayList = c ? { date: c.date, rows: c.rows } : null; }
     this.slotMode = this.filterActive || (p.mode === 'week' && this.showBy !== 'avail');
     const all = appts.map(r => r.appt);
     this.dayCols = p.mode === 'day' ? this.slotCols(p.from, pWins, pAppts) : [];
@@ -541,7 +548,12 @@ export class HomeTab {
         if (i >= 35 && d.getMonth() !== mo) break;
         const day = dayOf(d, d.getMonth() === mo);
         const lines = this.monthLines(day);
-        this.month.push({ date: d, out: d.getMonth() !== mo, lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), joint: this.dayJoint(day) });
+        const rows = [...day.windows.flatMap(x => x.cards), ...day.loose].sort(byStart);
+        const dots = this.monthDots(rows);
+        this.month.push({
+          date: d, out: d.getMonth() !== mo, lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), joint: this.dayJoint(day),
+          dots: dots.slice(0, MONTH_DOTS), moreDots: Math.max(0, dots.length - MONTH_DOTS), rows,
+        });
       }
       this.days = [];
     }
@@ -551,26 +563,36 @@ export class HomeTab {
   /* Month cell: the windows that get a card (time and open / unused), then one count per session status,
      e.g. "1 cancelled" in red. Everyone at once: a window summary instead of every window. */
   private monthLines(day: CalDay): { label: string; color: string; ink?: string }[] {
-    const lines: { label: string; color: string; ink?: string }[] = [];
-    const shown = day.windows.filter(x => x.shown);
-    if (this.allMode) {
-      if (shown.length) {
-        const people = new Set(shown.map(x => x.w.profileId)).size;
-        lines.push({ label: `${people} specialist${people === 1 ? '' : 's'} · ${shown.length} window${shown.length === 1 ? '' : 's'}`, color: STATE_DOT.open });
-      }
-    } else {
-      shown.forEach(x => lines.push({
-        label: `${this.h.t(x.w.start)}–${this.h.t(x.w.end)} ${x.state === 'open' ? 'open' : x.w.end > this.now ? 'no open times' : 'unused'}`,
-        color: STATE_DOT[x.state],
-      }));
-    }
-    const n: Partial<Record<CalStatus, number>> = {};
-    [...day.windows.flatMap(x => x.cards), ...day.loose].forEach(r => { const c = sessionCal(r.appt, this.now); n[c] = (n[c] ?? 0) + 1; });
-    CAL_STATUSES.forEach(s => {
-      if (n[s.key] && MONTH_LINE[s.key]) lines.push({ label: `${n[s.key]} ${MONTH_LINE[s.key]}`, color: s.color, ink: MONTH_INK[s.key] });
-    });
-    return lines;
+    // Everyone at once (Overview): dots only. One specialist: their windows (time and open / unused).
+    if (this.allMode) return [];
+    return day.windows.filter(x => x.shown).map(x => ({
+      label: `${this.h.t(x.w.start)}–${this.h.t(x.w.end)} ${x.state === 'open' ? 'open' : x.w.end > this.now ? 'no open times' : 'unused'}`,
+      color: STATE_DOT[x.state],
+    }));
   }
+
+  /* Design round 4 (operator 2026-12-11): one dot per session on every month calendar, replacing the
+     "N booked / N cancelled" count lines. Order: completed, in session, booked, to close, cancelled. */
+  private monthDots(rows: ApptRow[]): MonthDot[] {
+    const col = new Map(CAL_STATUSES.map(s => [s.key, s] as const));
+    return rows.map(r => {
+      const c = sessionCal(r.appt, this.now), ns = isNoShow(r.appt);
+      return { r, c, key: r.appt.id, color: ns ? NO_SHOW_DOT : col.get(c)!.color,
+        title: `${this.h.t(r.appt.start)} · ${this.svc.name(r.appt.participantId)} · ${ns ? 'No-show' : col.get(c)!.label}` };
+    }).sort((a, b) => DOT_ORDER.indexOf(a.c) - DOT_ORDER.indexOf(b.c) || a.r.appt.start.getTime() - b.r.appt.start.getTime())
+      .map(({ key, color, title }) => ({ key, color, title }));
+  }
+
+  /* Overview month: clicking a day lists its sessions under the calendar (design round 4); elsewhere it opens the day. */
+  dayList: { date: Date; rows: ApptRow[] } | null = null;
+  pickMonthDay(c: MonthCell) {
+    if (!this.allMode) { this.gotoDay(c.date); return; }
+    this.dayList = this.dayList && sameDay(this.dayList.date, c.date) ? null : { date: c.date, rows: c.rows };
+    if (this.dayList) this.scrollTo('sas-home-daylist');
+  }
+  isPicked(c: MonthCell) { return !!this.dayList && sameDay(this.dayList.date, c.date); }
+  dayRowStatus(r: ApptRow): string { return isNoShow(r.appt) ? 'No-show' : this.cardStatus(r); }
+  dayRowColor(r: ApptRow): string { return isNoShow(r.appt) ? NO_SHOW_DOT : CAL_STATUSES.find(s => s.key === sessionCal(r.appt, this.now))!.color; }
 
   /* Select a status to show only it; select it again (or Show all) to clear. No reads: the data is in memory. */
   setCalF(c: CalStatus | '') {
@@ -603,11 +625,11 @@ export class HomeTab {
   get calFiltered() { return !this.slotMode && this.period.mode !== 'day'; }
   /* Week column: anything left to draw after the each-once rule and the status filter. */
   dayHasCards(d: CalDay) { return d.loose.length > 0 || d.windows.some(x => x.shown || x.cards.length > 0); }
-  /* A session card's status line: who cancelled, and "Completion pending" for an ended, unmarked session. */
+  /* A session card's status line: who cancelled, and "To close" for an ended, unmarked session. */
   cardStatus(r: ApptRow): string {
     if (r.appt.cancelled) return cancelLabel(r.appt, id => this.svc.name(id));
     const s = this.status(r);
-    return s === 'Pending' ? 'Completion pending' : s;
+    return s === 'Pending' ? 'To close' : s;
   }
 
   isToday(d: Date) { return sameDay(d, this.now); }
@@ -617,7 +639,7 @@ export class HomeTab {
   chipClass(r: ApptRow) { return APPT_CHIP[this.status(r)]; }
   hostNames(r: ApptRow) { return r.appt.hostIds.map(id => this.svc.name(id)).join(', '); }
 
-  /* Past sessions' status group: Completed · Cancelled (no-shows included) · Completion pending (ended, not marked). */
+  /* Past sessions' status group: Completed · Cancelled (no-shows included) · To close (ended, not marked). */
   private pastGroup(r: ApptRow): Exclude<PastFilter, ''> | null {
     const s = this.status(r);
     return s === 'Completed' ? 'completed' : s === 'Cancelled' ? 'cancelled' : s === 'Pending' ? 'pending' : null;
@@ -673,6 +695,7 @@ export class HomeTab {
 
   /* A date picked in Month view or a day header in Week view opens that day (operator, 2026-10-01). */
   gotoDay(d: Date) { this.bar.period = periodOf('day', d); this.load(); }
+  bookSession() { this.h.go('book'); }
 
   /* ---------- Day view / filtered Week entries ---------- */
   entryRow(e: DayEntry): ApptRow | null { return e.appt ? this.raw.appts.find(r => r.appt.id === e.appt!.id) ?? null : null; }
@@ -680,7 +703,7 @@ export class HomeTab {
     if (!e.booked) return this.waiting(e) ? 'Waiting for a partner' : 'Open';
     if (!e.appt) return 'Booked';
     const s = apptStatus(e.appt, this.now);
-    return s === 'Pending' ? 'Completion pending' : s === 'Cancelled' ? cancelLabel(e.appt, id => this.svc.name(id)) : s;
+    return s === 'Pending' ? 'To close' : s === 'Cancelled' ? cancelLabel(e.appt, id => this.svc.name(id)) : s;
   }
   entryClass(e: DayEntry) {
     if (!e.booked) return this.waiting(e) ? 'sas-slot s-wait' : 'sas-slot s-open';
@@ -766,7 +789,8 @@ export class HomeTab {
   /* Remove availability for a date range (design round 3, operator 2026-12-04). */
   removeAvailability() {
     const profileId = this.mode === 'self' ? this.svc.profileId : (this.specialistId || null);
-    this.h.openRemove({ profileId, specialists: this.mode !== 'self' ? this.specialists : [] }).then(n => { if (n) this.load(); });
+    // Closing the dialog clears the rows ticked in the Availability list (operator, 2026-12-11).
+    this.h.openRemove({ profileId, specialists: this.mode !== 'self' ? this.specialists : [] }).then(n => { this.selected = new Set(); if (n) this.load(); });
   }
 
   /* ---------- Cancel and Reschedule (design round 3, operator 2026-12-04) ----------
@@ -949,7 +973,7 @@ export class TeamTable {
   filteredAvail(r: TeamRow): AvailEntry[] { return this.availFilter ? r.avail.filter(a => a.status === this.availFilter) : r.avail; }
   statusCount(r: TeamRow, st: WindowStatus) { return r.avail.filter(a => a.status === st).length; }
   apptPill(r: ApptRow) { return APPT_PILL[apptStatus(r.appt, new Date())]; }
-  apptLabel(r: ApptRow) { const s = apptStatus(r.appt, new Date()); return s === 'Pending' ? 'Completion pending' : s; }
+  apptLabel(r: ApptRow) { const s = apptStatus(r.appt, new Date()); return s === 'Pending' ? 'To close' : s; }
 }
 
 /* ======================================================================================
@@ -1063,13 +1087,8 @@ export class MentorsTab {
    A&H · Utilisation: per-specialist hours with date, role, product and search filters. Same formulas as
    Home. Product = products.atcmodel; it keeps the EIS on that product's team.
    ====================================================================================== */
-/* Saved Utilisation filters live in this browser only (operator, 2026-12-04: local storage). */
-export interface UtilSaved { name: string; role: '' | 'mentor' | 'cw'; product: string; specialistIds: string[]; }
-const UTIL_SAVED_KEY = 'sas-util-saved-filters';
-
 export class UtilTab {
   readonly bar: PeriodBar;
-  role: '' | 'mentor' | 'cw' = '';
   product = '';
   productTeam: Set<string> | null = null;
   q = '';
@@ -1079,27 +1098,31 @@ export class UtilTab {
   /* Choose specialists (design round 3): empty = everyone. Grouped Mentors / CW specialists in the picker. */
   specialistIds: string[] = [];
   qs = '';
-  saved: UtilSaved[] = [];
+  /* Specialist groups (design round 4): shared through availability_studio_filters, replacing the browser-only
+     saved filters of round 3 (those are not carried over). */
+  groups: SpecialistGroup[] = [];
+  groupForm: { name: string; team: boolean; saving: boolean; error: string } | null = null;
   specialists: Specialist[] = [];
-  private rows: { s: Specialist; h: Hours }[] = [];
+  private rows: { s: Specialist; h: Hours; sm: SummaryHours }[] = [];
 
   constructor(private h: SpecialistAppointmentStudioComponent) {
     this.bar = new PeriodBar(periodOf('month', new Date()), () => this.load());
   }
 
   async init() {
-    this.saved = UtilTab.readSaved();
-    [this.specialists, this.products] = await Promise.all([this.h.svc.specialists(), this.h.svc.atcModels()]);
+    const [all, products] = await Promise.all([this.h.svc.specialists(), this.h.svc.atcModels()]);
+    // CW specialists only: mentors have their own Mentors tab (operator, 2026-12-11).
+    this.specialists = all.filter(s => s.role === 'cw');
+    this.products = products;
+    this.loadGroups();
     await this.load();
   }
 
   /* ---------- Choose specialists ---------- */
-  private pickable(role: 'mentor' | 'cw') {
+  get cwOptions() {
     const q = this.qs.trim().toLowerCase();
-    return this.specialists.filter(s => s.role === role && (!q || s.name.toLowerCase().includes(q)));
+    return this.specialists.filter(s => !q || s.name.toLowerCase().includes(q));
   }
-  get mentorOptions() { return this.pickable('mentor'); }
-  get cwOptions() { return this.pickable('cw'); }
   setSpecialists(v: (string | undefined)[]) { this.specialistIds = (v ?? []).filter((x): x is string => !!x); }
   clearSpecialists() { this.specialistIds = []; }
   get specialistLabel() {
@@ -1107,34 +1130,48 @@ export class UtilTab {
     return !n ? 'All specialists' : n === 1 ? this.h.svc.name(this.specialistIds[0]) : `${n} specialists`;
   }
 
-  /* ---------- Saved filters (local storage; a private window or blocked storage just has none) ---------- */
-  static readSaved(): UtilSaved[] {
-    try { const v = JSON.parse(localStorage.getItem(UTIL_SAVED_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  /* ---------- Specialist groups ---------- */
+  async loadGroups() {
+    try { this.groups = await this.h.svc.specialistGroups(); }
+    catch (e) { console.error('Specialist appointment studio: specialist groups failed', e); this.groups = []; }
   }
-  private writeSaved() {
-    try { localStorage.setItem(UTIL_SAVED_KEY, JSON.stringify(this.saved)); }
-    catch { this.h.snack.open('This browser could not save the filter.', 'OK', { duration: 4000 }); }
+  get canSave() { return this.specialistIds.length > 0 && !this.activeGroup; }
+  get activeGroup(): SpecialistGroup | null { return this.groups.find(g => this.isApplied(g)) ?? null; }
+  isApplied(g: SpecialistGroup) {
+    const live = new Set(this.specialists.map(s => s.profileId));
+    return [...g.specialistIds].filter(id => live.has(id)).sort().join(',') === [...this.specialistIds].sort().join(',') && this.specialistIds.length > 0;
   }
-  get canSave() { return !!this.role || !!this.product || this.specialistIds.length > 0; }
-  saveFilter() {
-    if (!this.canSave) return;
-    const name = (prompt('Name this filter') ?? '').trim();
-    if (!name) return;
-    const f: UtilSaved = { name, role: this.role, product: this.product, specialistIds: [...this.specialistIds] };
-    this.saved = [...this.saved.filter(x => x.name !== name), f];
-    this.writeSaved();
+  /* Clicking the group that is on clears it; otherwise it picks its specialists (ones no longer listed are dropped). */
+  applyGroup(g: SpecialistGroup) {
+    if (this.isApplied(g)) { this.specialistIds = []; return; }
+    const live = new Set(this.specialists.map(s => s.profileId));
+    this.specialistIds = g.specialistIds.filter(id => live.has(id));
   }
-  applySaved(f: UtilSaved) {
-    this.role = f.role ?? '';
-    this.specialistIds = [...(f.specialistIds ?? [])];
-    this.product = f.product ?? '';
-    this.onProduct();
+  groupTitle(g: SpecialistGroup) { return (g.team ? 'Shared with the A&H team' : 'Only you') + ', saved by ' + (g.mine ? 'you' : g.createdByName || 'someone'); }
+  openSave() { this.groupForm = { name: '', team: true, saving: false, error: '' }; }
+  cancelSave() { this.groupForm = null; }
+  async saveGroup() {
+    const f = this.groupForm;
+    if (!f || f.saving) return;
+    const name = f.name.trim();
+    if (!name) { f.error = 'Name the group.'; return; }
+    if (!this.specialistIds.length) { f.error = 'Choose the specialists first.'; return; }
+    const same = this.groups.find(g => g.mine && g.name.toLowerCase() === name.toLowerCase());
+    f.saving = true; f.error = '';
+    try {
+      await this.h.svc.saveSpecialistGroup(name, [...this.specialistIds], f.team, same?.id ?? null);
+      this.groupForm = null;
+      this.h.snack.open(same ? `Group "${name}" updated.` : `Group "${name}" saved.`, undefined, { duration: 3000 });
+      await this.loadGroups();
+    } catch (e: any) {
+      console.error('Specialist appointment studio: save group failed', e);
+      f.error = 'Could not save the group. ' + (e?.message ?? ''); f.saving = false;
+    }
   }
-  deleteSaved(f: UtilSaved) { this.saved = this.saved.filter(x => x !== f); this.writeSaved(); }
-  /* The saved filter the screen shows right now (same role, product and specialists). */
-  isApplied(f: UtilSaved) {
-    const ids = [...(f.specialistIds ?? [])].sort().join(','), cur = [...this.specialistIds].sort().join(',');
-    return (f.role ?? '') === this.role && (f.product ?? '') === this.product && ids === cur;
+  async deleteGroup(g: SpecialistGroup) {
+    if (!g.mine || !confirm(`Delete the group "${g.name}"?`)) return;
+    try { await this.h.svc.deleteSpecialistGroup(g.id); this.groups = this.groups.filter(x => x.id !== g.id); }
+    catch (e) { console.error('Specialist appointment studio: delete group failed', e); this.h.snack.open('Could not delete the group. Try again.', 'OK', { duration: 5000 }); }
   }
 
   /* One pass: group the period's windows and appointments by specialist, then summarise each. */
@@ -1145,11 +1182,14 @@ export class UtilTab {
     const w = new Map<string, AvailWindow[]>(), a = new Map<string, ApptRow[]>();
     wins.forEach(x => w.set(x.profileId, [...(w.get(x.profileId) ?? []), x]));
     appts.forEach(x => x.appt.hostIds.forEach(id => a.set(id, [...(a.get(id) ?? []), x])));
-    this.rows = this.specialists.map(s => ({ s, h: hoursSummary(w.get(s.profileId) ?? [], (a.get(s.profileId) ?? []).map(r => r.appt)) }));
+    const now = new Date();
+    this.rows = this.specialists.map(s => {
+      const ws = w.get(s.profileId) ?? [], as = (a.get(s.profileId) ?? []).map(r => r.appt);
+      return { s, h: hoursSummary(ws, as), sm: summaryHours(ws, as, now) };
+    });
     this.loading = false;
   }
 
-  setRole(v: '' | 'mentor' | 'cw' | undefined) { if (v !== undefined) this.role = v; }
   setProduct(v: string | undefined) { if (v === undefined) return; this.product = v; this.onProduct(); }
 
   async onProduct() {
@@ -1159,11 +1199,22 @@ export class UtilTab {
     this.productLoading = false;
   }
 
-  get shown(): { s: Specialist; h: Hours }[] {
+  get shown(): { s: Specialist; h: Hours; sm: SummaryHours }[] {
     const q = this.q.trim().toLowerCase();
     return this.rows.filter(({ s }) =>
-      (!this.role || s.role === this.role) && (!this.productTeam || this.productTeam.has(s.profileId)) && (!q || s.name.toLowerCase().includes(q))
+      (!this.productTeam || this.productTeam.has(s.profileId)) && (!q || s.name.toLowerCase().includes(q))
       && (!this.specialistIds.length || this.specialistIds.includes(s.profileId)));
+  }
+
+  /* The six top cards (design round 4) for the shown specialists: their summaries added up. */
+  get cards(): SummaryHours {
+    const t: SummaryHours = { totalMin: 0, bookedMin: 0, booked: 0, pendingMin: 0, pending: 0, notBookedMin: 0, deliveredMin: 0, completed: 0, cancelledMin: 0, cancelled: 0, pct: 0 };
+    for (const { sm } of this.shown) {
+      t.totalMin += sm.totalMin; t.bookedMin += sm.bookedMin; t.booked += sm.booked; t.pendingMin += sm.pendingMin; t.pending += sm.pending;
+      t.notBookedMin += sm.notBookedMin; t.deliveredMin += sm.deliveredMin; t.completed += sm.completed; t.cancelledMin += sm.cancelledMin; t.cancelled += sm.cancelled;
+    }
+    t.pct = t.totalMin ? (t.deliveredMin / t.totalMin) * 100 : 0;
+    return t;
   }
 
   /* Sum of the shown rows; utilisation recomputed from the summed hours. */
@@ -1356,6 +1407,12 @@ export class AddDialog {
   saving = false;
   today = new Date(new Date().setHours(0, 0, 0, 0));
   private dayRows = new Map<string, StaticRow[]>();
+  /* Bulk add, design round 4 (operator 2026-12-11): any time or date can be left out of the Auto preview.
+     Saved untouched = Auto (one window per date, as before). A time left out = the kept slots are saved as Static,
+     one availability per slot. Only dates left out = still Auto, one window per kept date: as Static, Auto's
+     30-minute-step starts would overlap and could both be booked. Keys: dropped "typePath@HH:MM", skippedDays dayKey. */
+  dropped = new Set<string>();
+  skippedDays = new Set<string>();
 
   constructor(private h: SpecialistAppointmentStudioComponent, public data: AddAvailabilityData) {
     this.profileId = data.profileId;
@@ -1444,6 +1501,24 @@ export class AddDialog {
   slotCount() { return this.dates().reduce((a, d) => a + this.rowsFor(d).length, 0); }
   private dayLabel(d: Date) { return d.toDateString().slice(0, 10); }
 
+  /* ---------- Auto preview: leave a time or a date out ---------- */
+  private hhmm(d: Date) { return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+  dropKey(t: TypeOption, s: Date) { return t.path + '@' + this.hhmm(s); }
+  isDropped(t: TypeOption, s: Date) { return this.dropped.has(this.dropKey(t, s)); }
+  toggleDrop(t: TypeOption, s: Date) { const k = this.dropKey(t, s); this.dropped.has(k) ? this.dropped.delete(k) : this.dropped.add(k); this.error = ''; }
+  isSkipped(d: Date) { return this.skippedDays.has(this.dayKey(d)); }
+  toggleDay(d: Date) { const k = this.dayKey(d); this.skippedDays.has(k) ? this.skippedDays.delete(k) : this.skippedDays.add(k); this.error = ''; }
+  keptDates(): Date[] { return this.dates().filter(d => !this.isSkipped(d)); }
+  /* A time shown in the preview was left out: the save turns into Static slots. */
+  get edited(): boolean {
+    return this.mode === 'auto' && this.preview().some(p => p.starts.some(s => this.isDropped(p.t, s)));
+  }
+  get anySkipped(): boolean { return this.mode === 'auto' && this.dates().some(d => this.isSkipped(d)); }
+  keptStarts(p: { t: TypeOption; starts: Date[] }) { return p.starts.filter(s => !this.isDropped(p.t, s)); }
+  autoSlotsPerDay() { return this.preview().reduce((a, p) => a + this.keptStarts(p).length, 0); }
+  autoSlotTotal() { return this.autoSlotsPerDay() * this.keptDates().length; }
+  resetLeftOut() { this.dropped.clear(); this.skippedDays.clear(); this.error = ''; }
+
   /* The start times computeSlot will cut for one day (same every day of the range). */
   preview(): { t: TypeOption; starts: Date[]; fits: boolean }[] {
     const base = this.from ?? this.today, s = this.at(base, this.startTime), e = this.at(base, this.endTime);
@@ -1455,8 +1530,15 @@ export class AddDialog {
   intervals(): { d: Date; s: Date; e: Date; typePath: string; n: number }[] {
     const out: { d: Date; s: Date; e: Date; typePath: string; n: number }[] = [];
     for (const d of this.dates()) {
-      if (this.mode === 'auto') {
-        if (this.pickedTypes().length) out.push({ d, s: this.at(d, this.startTime), e: this.at(d, this.endTime), typePath: '', n: 0 });
+      if (this.mode === 'auto' && this.edited) {
+        if (this.isSkipped(d)) continue;
+        let n = 0;
+        for (const p of this.preview()) for (const st of this.keptStarts(p)) {
+          const s = this.at(d, this.hhmm(st));
+          out.push({ d, s, e: new Date(s.getTime() + p.t.duration * 60000), typePath: p.t.path, n: ++n });
+        }
+      } else if (this.mode === 'auto') {
+        if (this.pickedTypes().length && !this.isSkipped(d)) out.push({ d, s: this.at(d, this.startTime), e: this.at(d, this.endTime), typePath: '', n: 0 });
       } else {
         this.rowsFor(d).forEach((r, i) => {
           const t = this.typeOf(r);
@@ -1490,7 +1572,21 @@ export class AddDialog {
     if (this.mode === 'auto') {
       if (this.windowMin() <= 0) return 'The end time must be after the start time.';
       const longest = Math.max(...this.pickedTypes().map(t => t.duration));
-      if (this.windowMin() < longest) return `${longest} Minutes difference required for the selected delivery types.`;
+      if (!this.edited && this.windowMin() < longest) return `${longest} Minutes difference required for the selected delivery types.`;
+      if (!this.keptDates().length) return 'Every date is left out. Keep at least one date.';
+      if (this.edited) {
+        if (!this.autoSlotsPerDay()) return 'Every time is left out. Keep at least one slot.';
+        // Kept slots become separate availabilities; booking one only closes slots inside its own availability,
+        // so two kept slots that overlap could both be booked. Same rule as Static.
+        const day = this.intervals().filter(x => sameDay(x.d, this.keptDates()[0]));
+        for (let i = 0; i < day.length; i++) for (let j = i + 1; j < day.length; j++) {
+          const a = day[i], b = day[j];
+          if (a.s < b.e && b.s < a.e) {
+            const nm = (x: typeof a) => `${this.types.find(t => t.path === x.typePath)?.name ?? ''} ${x.s.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+            return `${nm(a)} and ${nm(b)} overlap. As separate slots both could be booked, so leave one of them out.`;
+          }
+        }
+      }
     }
     const all = this.intervals();
     const past = all.find(x => x.s <= new Date());
@@ -1514,9 +1610,9 @@ export class AddDialog {
         const id = doc(collection(fs, 'availability')).id;
         batch.set(doc(fs, 'availability/' + id), { id, profileref, ...data });
       };
-      if (this.mode === 'auto') {
+      if (this.mode === 'auto' && !this.edited) {
         const appointments = this.pickedTypes().map(t => doc(fs, t.path));
-        for (const d of this.dates()) put({ starttime: this.at(d, this.startTime), endtime: this.at(d, this.endTime), appointments });
+        for (const d of this.keptDates()) put({ starttime: this.at(d, this.startTime), endtime: this.at(d, this.endTime), appointments });
       } else {
         // One doc per slot, holding only its own type, window = one duration: computeSlot writes exactly that slot.
         for (const x of this.intervals()) put({ starttime: x.s, endtime: x.e, appointments: [doc(fs, x.typePath)] });
@@ -1555,7 +1651,7 @@ export class WindowDialog {
     this.canDelete = w.start > this.now && !w.slots.some(s => s.booked) && !holds.length;
   }
 
-  statusOf(r: ApptRow) { const s = apptStatus(r.appt, this.now); return s === 'Pending' ? 'Completion pending' : s; }
+  statusOf(r: ApptRow) { const s = apptStatus(r.appt, this.now); return s === 'Pending' ? 'To close' : s; }
 }
 
 /* Book a participant into a calendar slot. Only participants with the product active and this delivery
@@ -1726,7 +1822,7 @@ export class RemoveDialog {
         });
         removed += res.n; skipped += res.k;
       }
-      if (skipped) this.h.snack.open(`${skipped} window${skipped === 1 ? ' was' : 's were'} booked meanwhile and kept.`, 'OK', { duration: 6000 });
+      if (skipped) this.h.snack.open(`${skipped} window${skipped === 1 ? ' was' : 's were'} kept: booked meanwhile or now inside the 12-hour cut-off.`, 'OK', { duration: 6000 });
       this.ref?.close(removed);
     } catch (e: any) {
       console.error('Specialist appointment studio: remove availability failed', e);
@@ -1824,7 +1920,6 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
   readonly WINDOW_STATUSES = WINDOW_STATUSES;
   readonly WINDOW_PILL = WINDOW_PILL;
   readonly fmtHours = fmtHours;
-  readonly ROLE_OPTIONS = [{ value: '', label: 'Mentors and CWs' }, { value: 'mentor', label: 'Mentors' }, { value: 'cw', label: 'CW specialists' }];
   /* Search text per dropdown (every dropdown is searchable, operator 2026-10-07). */
   q: Record<string, string> = {};
   hit(key: string, label: string) { const t = (this.q[key] ?? '').trim().toLowerCase(); return !t || label.toLowerCase().includes(t); }

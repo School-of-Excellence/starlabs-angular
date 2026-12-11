@@ -171,9 +171,9 @@ describe('sas-logic', () => {
       { typeId: 'a', start: T(9), end: T(10), booked: true, available: false },
       { typeId: 'a', start: T(10), end: T(11), booked: false, available: true },
     ] });
-    it('marks a past, booked, unmarked session as Completion pending', () => {
-      expect(windowStatus(w(11), [appt()], T(12))).toBe('Completion pending');
-      expect(windowStatus(w(12), [appt()], T(10, 30))).toBe('Completion pending');
+    it('marks a past, booked, unmarked session as To close', () => {
+      expect(windowStatus(w(11), [appt()], T(12))).toBe('To close');
+      expect(windowStatus(w(12), [appt()], T(10, 30))).toBe('To close');
     });
     it('is Completed when every live booking is marked completed', () => {
       expect(windowStatus(w(11), [appt({ attended: true }), appt({ id: 'c', cancelled: true })], T(12))).toBe('Completed');
@@ -185,7 +185,7 @@ describe('sas-logic', () => {
     it('reads the booking state of a window that is still running or ahead', () => {
       expect(windowStatus(w(11), [appt()], T(8))).toBe('Partly booked');
       expect(windowStatus(w(11), [], T(8))).toBe('Open for booking');
-      expect(windowStatus(w(11), [appt({ start: T(9), end: T(10) })], T(10, 15))).toBe('Completion pending');
+      expect(windowStatus(w(11), [appt({ start: T(9), end: T(10) })], T(10, 15))).toBe('To close');
     });
   });
 
