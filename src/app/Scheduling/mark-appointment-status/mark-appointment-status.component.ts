@@ -18,8 +18,7 @@ import { SpecialistAppointmentService } from '../specialist-appointment-studio/s
 import { whoDataFor } from '../cancel-session/ask-who-cancelled';
 import { CancelWhoComponent, CancelWhoData } from '../cancel-session/cancel-who.component';
 import { CancelRequest } from '../specialist-appointment-studio/specialist-appointment.service';
-import { OnboardingRemarkComponent } from '../../Journey Onboarding/onboarding-remark/onboarding-remark.component';
-import { buildOnboardingRemarkData, saveOnboardingRemark } from '../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
+import { askOnboardingReport } from '../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
 
 @Component({
   selector: 'app-mark-appointment-status',
@@ -277,38 +276,9 @@ export class MarkAppointmentStatusComponent implements OnInit {
     // To Be Onboarded "Mark Onboard" opens; it marks the journey product onboarded (operator, 2026-12-10).
     // Report closed without submitting → nothing is saved, the appointment stays pending.
     if (this.attended && this.data['onboarding'] == true) {
-      const pjpId = this.data['participantjourneyproductid'] ?? this.data['participantjourneyproduct'];
-      const remarkData = pjpId ? await buildOnboardingRemarkData(this.firestore, pjpId) : null;
-      if (!remarkData) {
-        alert("This onboarding has no journey product linked — mark it from the Journey Coach dashboard.");
-        return;
-      }
-      const value = await firstValueFrom(this.dialog.open(OnboardingRemarkComponent, {
-        data: remarkData,
-        disableClose: false,
-        panelClass: 'custom-dialog-container'
-      }).afterClosed());
-      if ([null, undefined, ''].includes(value)) {
-        this.guard.openSnackBar("Onboarding report not submitted — nothing saved", "OK", 2000);
-        return;
-      }
-      await saveOnboardingRemark(this.firestore, pjpId, value);
-    }
-
-    if(!this.attended){
-      // The journey product id may be a string, a reference, or missing on older Journey Coaching bookings;
-      // doc() with undefined threw "reading 'indexOf'" and stopped the save (2026-12-11).
-      const pjp = this.data['participantjourneyproductid'] ?? this.data['participantjourneyproduct']
-      const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
-      if ((this.data['journeycoach'] == true || this.data['onboarding'] == true) && pjpId) {
-        const Ref = doc(this.firestore, 'participantjourneyproduct', pjpId)
-        updateDoc(Ref, {
-          onboardingscheduled: null,
-          onreschedule: true,
-        }).catch((e)=>{
-          console.error('Error updating document:', e);
-        });
-      }
+      const report = await askOnboardingReport(this.dialog, this.firestore, this.data);
+      if (report === 'missing') { alert("This onboarding has no journey product linked — mark it from the Journey Coach dashboard."); return; }
+      if (report === 'skipped') { this.guard.openSnackBar("Onboarding report not submitted — nothing saved", "OK", 2000); return; }
     }
 
     if (this.attended && !this.data['journeycoach'] && !this.data['onboarding']) {
@@ -325,6 +295,9 @@ export class MarkAppointmentStatusComponent implements OnInit {
     })
     var apptStatus = this.attended ? "completed" : "ready"
     await this.guard.updateDeliveryStatus(doc(this.firestore, "appointments/"+this.data["bookingid"]).path, apptStatus, {eventRequestRef: null})
+    // Journey Coaching / onboarding that didn't happen: the same follow-ups as the Journey Coach dashboard's cancel —
+    // journey product back to "to schedule", journey coach date recomputed (operator, 2026-12-11).
+    if (!this.attended) await this.guard.journeyCallNotHeld(this.data)
 
     var batch = writeBatch(this.firestore)
     for (let i = 0; i < this.completedProcedure.length; i++) {

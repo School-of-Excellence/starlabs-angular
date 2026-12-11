@@ -1282,7 +1282,7 @@ export class BookTab {
   days: { date: Date; groups: BookGroup[] }[] = [];
   /* Per picked type with nothing to book in the period: why, naming the roles it needs (operator, 2026-10-05). */
   gaps: string[] = [];
-  /* A Journey Coaching / onboarding type was picked: it is dropped and the screen says where to book it
+  /* A Journey Coaching / onboarding type was picked: the screen shows only where to book it, nothing else
      (operator, 2026-12-11). */
   jcBlocked = false;
   private slots: { typeId: string; slot: BookSlot }[] = [];
@@ -1296,7 +1296,7 @@ export class BookTab {
     this.lookup = new ParticipantLookup(h, () => this.bar.period, true);
   }
 
-  get ready() { return !!this.filter.productId && !!this.filter.typeIds?.length; }
+  get ready() { return !this.jcBlocked && !!this.filter.productId && !!this.filter.typeIds?.length; }
 
   /* Journey Coaching / onboarding delivery types (appointmenttype journeycoach / productonboarding / onboardingcall). */
   private jcIds: string[] | null = null;
@@ -1869,7 +1869,6 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
   readonly WINDOW_PILL = WINDOW_PILL;
   readonly fmtHours = fmtHours;
   readonly JC_BOOK_MSG = JC_BOOK_MSG;
-  openJcDashboard() { this.router.navigateByUrl('/journey-coach-health'); }
   /* Search text per dropdown (every dropdown is searchable, operator 2026-10-07). */
   q: Record<string, string> = {};
   hit(key: string, label: string) { const t = (this.q[key] ?? '').trim().toLowerCase(); return !t || label.toLowerCase().includes(t); }

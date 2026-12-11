@@ -18,6 +18,7 @@ import { SpecialistAppointmentService } from '../../specialist-appointment-studi
 import { whoDataFor } from '../../cancel-session/ask-who-cancelled';
 import { CancelWhoComponent, CancelWhoData } from '../../cancel-session/cancel-who.component';
 import { CancelRequest } from '../../specialist-appointment-studio/specialist-appointment.service';
+import { askOnboardingReport } from '../../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
 
 @Component({
   selector: 'app-appointment-status-update',
@@ -202,6 +203,16 @@ export class AppointmentStatusUpdateComponent {
       cancelFields = this.sas.cancelFields(this.whoReq, new Date())
     }
 
+    // Journey onboarding marked Attended → the onboarding report the Journey Coach dashboard's Mark Onboard opens
+    // (operator, 2026-12-11). Closed without submitting → nothing is saved.
+    if (this.attended && this.appointmentData['onboarding'] == true) {
+      const report = await askOnboardingReport(this.dialog, this.firestore, this.appointmentData);
+      if (report !== 'saved') {
+        alert(report === 'missing' ? "This onboarding has no journey product linked — mark it from the Journey Coach dashboard." : "Onboarding report not submitted — nothing saved.");
+        this.isUpdating = false; this.loading = false; return
+      }
+    }
+
     var appointmentDoc = doc(this.firestore, "appointments/"+this.appointmentData["docid"])
     await updateDoc(appointmentDoc, {
       attended: this.attended,
@@ -210,6 +221,8 @@ export class AppointmentStatusUpdateComponent {
       appointmentend: newEnd,
       totalminutes: totalMinutes
     })
+    // Journey Coaching / onboarding that didn't happen: the same follow-ups as the Journey Coach dashboard's cancel.
+    if (!this.attended) await this.guard.journeyCallNotHeld(this.appointmentData)
     var apptStatus = this.attended ? "completed" : "ready"
     await this.guard.updateDeliveryStatus(doc(this.firestore, "appointments/"+this.appointmentData["docid"]).path, apptStatus, {eventRequestRef: null}).then(()=> {
       alert("status updated successfully")

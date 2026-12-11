@@ -1271,7 +1271,7 @@ describe('Design round 3', () => {
     expect(snack.calls.mostRecent().args[0]).toContain('Journey Coach dashboard');
   });
 
-  it('Book Session drops Journey Coaching and onboarding types and says where to book them', async () => {
+  it('Book Session shows only where to book when Journey Coaching or onboarding is picked', async () => {
     const { c } = await make(fakeSvc({ roles: { scheduler: true },
       mapAppointmentData: { jc: { journeycoach: true }, ob: { onboardingcall: true }, t: {} } }), { template: '' });
     c.go('book');
@@ -1280,8 +1280,10 @@ describe('Design round 3', () => {
     expect(b.jcBlocked).toBeTrue();
     expect(b.filter.typeIds).toEqual(['t']);
     expect(b.jcTypeIds).toEqual(['jc', 'ob']);
+    expect(b.ready).toBeFalse();
     b.setFilter({ productId: 'prod', typeIds: ['t'], booked: 'all' });
     expect(b.jcBlocked).toBeFalse();
+    expect(b.ready).toBeTrue();
   });
 
   it('Cancel is refused for a session booked through the Queue Planner', async () => {

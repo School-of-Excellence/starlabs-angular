@@ -1096,20 +1096,32 @@ export class AuthguardService {
       return false
     }
 
-    const journeycoach = (raw['journeycoach'] ?? apptData.journeycoach) == true
-    const onboarding = (raw['onboarding'] ?? apptData.onboarding) == true
-    const pjp = apptData['participantjourneyproductid'] ?? apptData['participantjourneyproduct'] ?? raw['participantjourneyproductid'] ?? raw['participantjourneyproduct']
-    const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
-    if ((journeycoach || onboarding) && pjpId) {
-      updateDoc(doc(this.participantjourneyproductRefs, pjpId), { onboardingscheduled: null, onreschedule: true })
-        .catch(err => console.error('cancelAppointment: journey product update failed', err))
-    }
-    if (journeycoach) {
-      this.updateJourneyCoach({ profileid: row.appt.participantId, participantjourneyid: apptData.participantjourneyid ?? raw['participantjourneyid'] ?? null })
+    const merged = { ...apptData, ...raw }
+    if (isJourneyCallDoc(merged)) {
+      this.journeyCallNotHeld(merged)
     } else {
       this.updateDeliveryStatus(doc(this.appointmentsRefs, id).path, "ready")
     }
     return true
+  }
+
+  /* A Journey Coaching / onboarding call that won't happen (cancelled, or marked "didn't happen" in Update Status):
+     the journey product goes back to "to schedule", and for Journey Coaching the last journey coach date on the
+     profile and the participant journey is recomputed. Same steps as the Journey Coach dashboard's cancel
+     (operator, 2026-12-11). Call it after the appointment is saved as cancelled. Never throws. */
+  async journeyCallNotHeld(appt: any): Promise<void> {
+    if (!appt) return
+    const pjp = appt['participantjourneyproductid'] ?? appt['participantjourneyproduct']
+    const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
+    if ((appt['journeycoach'] == true || appt['onboarding'] == true) && pjpId) {
+      await updateDoc(doc(this.participantjourneyproductRefs, pjpId), { onboardingscheduled: null, onreschedule: true })
+        .catch(err => console.error('journeyCallNotHeld: journey product update failed', err))
+    }
+    const profileid = appt['bookedby']?.id ?? appt['profileid']
+    if (appt['journeycoach'] == true && profileid) {
+      await this.updateJourneyCoach({ profileid, participantjourneyid: appt['participantjourneyid'] ?? null })
+        .catch(err => console.error('journeyCallNotHeld: journey coach date update failed', err))
+    }
   }
 
   async getSlotBookings(apptTypeRef, slots: { id: string, index: number }[]) {
@@ -1856,4 +1868,9 @@ export class AuthguardService {
     }
   }
 
+}
+
+/* The appointment is a Journey Coaching or journey onboarding call. */
+export function isJourneyCallDoc(appt: any): boolean {
+  return appt?.['journeycoach'] == true || appt?.['onboarding'] == true
 }

@@ -802,9 +802,8 @@
     </div>
   </div>
   @if (b.jcBlocked) {
-    <div class="sas-note" role="status" data-testid="sas-book-jc-blocked"><mat-icon>info</mat-icon>
-      <span>{{ JC_BOOK_MSG }} <a href="/journey-coach-health" data-testid="sas-book-jc-link" (click)="$event.preventDefault(); openJcDashboard()">Open the Journey Coach dashboard</a></span></div>
-  }
+    <div class="sas-note" role="status" data-testid="sas-book-jc-blocked"><mat-icon>info</mat-icon><span>{{ JC_BOOK_MSG }}</span></div>
+  } @else {
   <div class="sas-book-card"><ng-container *ngTemplateOutlet="lookupTpl; context: { $implicit: b.lookup, mode: b.bar.period.mode }" /></div>
   @if (b.mode === 'calendar') {
     <section class="sas-card sas-book-card" data-testid="sas-bookcal">
@@ -870,6 +869,7 @@
       <app-book-appointment [filterProductId]="b.filter.productId" [filterTypeIds]="b.filter.typeIds" [participantId]="b.participantId" [excludeTypeIds]="b.jcTypeIds"
         [rescheduleFrom]="b.rescheduleFrom" (booked)="b.rescheduleFrom = null; b.rescheduleNote = ''" />
     </section>
+  }
   }
 </ng-template>
 

@@ -83,3 +83,16 @@ session says who cancelled it: Appointment details shows "Cancelled By: <name> (
 and the note; the Journey Coach dashboard's day schedule shows the same line under a cancelled row. One helper,
 `cancelledByText` in sas-logic (`hostIdsOf` moved there too, re-exported by the service). Sessions cancelled before
 this with nothing recorded say "Not recorded".
+Then: picking Journey Coaching / onboarding in Book Session now shows only the "book from the Journey Coach
+dashboard" line, no participant lookup, slots or form below it, and no link (operator: plain message only).
+
+**Update Status now matches the Journey Coach dashboard for journey calls (operator, same day).** Two gaps, both
+older than this work: (1) "didn't happen" in Update Status (Appointment details and the end-of-call screen) didn't
+recompute the last journey coach date, and the end-of-call one didn't send the journey product back to "to schedule";
+(2) the end-of-call screen marked an onboarding attended without the onboarding report, so the journey product was
+never marked onboarded. Fix: `guard.journeyCallNotHeld(appt)` holds the dashboard-cancel follow-ups (journey product
+reset + `updateJourneyCoach`), used by cancelAppointment and both Update Status screens after the appointment is
+saved (updateJourneyCoach reads non-cancelled sessions, so it must run after). `askOnboardingReport` in
+onboarding-remark-save opens and saves the same report the dashboard's Mark Onboard does; both Update Status
+screens use it, and it now accepts the journey product id as text or a reference. Studio `afterCancel` still has
+its own copy of the same steps (its spec fakes the guard). Not checked live: it needs a real status save.
