@@ -187,14 +187,14 @@
       </div>
       <div class="v3-strip" data-testid="ddc-strip">
         <button class="v3-pcard" type="button" data-testid="ddc-strip-all" [class.is-sel]="isStripAllSelected"
-          (click)="selectProductFromStrip(null)">
+          (click)="v3PickProduct(null)">
           <span class="v3-pcard__nm">All products</span>
           <span class="v3-pcard__v">{{ kpiOngoingTotal | number }}</span>
         </button>
         <button class="v3-pcard" type="button" data-testid="ddc-strip-chip"
           *ngFor="let cardId of visibleCardIds; trackBy: trackByCardId" [class.is-sel]="isStripSelected(cardId)"
           [class.is-zero]="ongoingByCard(cardId) === 0" [title]="getCardName(cardId)"
-          (click)="selectProductFromStrip(cardId)">
+          (click)="v3PickProduct(cardId)">
           <span class="v3-pcard__nm">{{ getCardName(cardId) }}</span>
           <span class="v3-pcard__v" (click)="$event.stopPropagation(); openCardFunnelModal(cardId, 'ongoing', $event)">{{ ongoingByCard(cardId) | number }}</span>
         </button>

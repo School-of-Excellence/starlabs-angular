@@ -9264,6 +9264,12 @@ export class DeliveryDashboardClone2Component {
         setTimeout(() => pass('smooth', true), 320);
         setTimeout(() => pass('auto', true), 900);
     }
+    /** Ongoing-by-product card: filter the screen to that product (null = all), then show the list below. */
+    async v3PickProduct(cardId: string | null) {
+        this.v3ScrollToTabs();
+        await this.selectProductFromStrip(cardId);
+        this.v3ScrollToTabs();
+    }
     /** Nearest ancestor that actually scrolls; falls back to the page. */
     private v3ScrollParent(el: HTMLElement): HTMLElement {
         for (let p = el.parentElement; p; p = p.parentElement) {
