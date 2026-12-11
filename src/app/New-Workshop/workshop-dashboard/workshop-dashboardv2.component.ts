@@ -45,6 +45,7 @@ import {
   evergreenWorkshopDays, filterTableParticipants, filteredProgressListForChallenge, formatDate,
   groupProgressStat, hasAccessToChallenge, headlineMetrics, isChallengeVisibleForCategory,
   moveButtonText, moveButtonTooltip, neverStartedIds, normalizeSubChallengeStatus, oldResultTooltip,
+  completedSubChallengeFrom,
   overallProgressLabel, participantTypeClass, participantTypeLabel
 } from './workshop-dashboard.engine';
 
@@ -1850,9 +1851,9 @@ export class WorkshopDashboardV2Component implements OnInit, OnDestroy {
     while (subChallenges.length <= participant.currentSubChallengeIndex) subChallenges.push({});
 
     const workshopSubChallenge = workshopChallenge.challenges![participant.currentSubChallengeIndex];
-    subChallenges[participant.currentSubChallengeIndex] = {
-      ...workshopSubChallenge, status: 'completed', completed: now, manualcompletion: true
-    };
+    // Keeps the person's `claimed: true` (offer "Enable send message"), or their next tap re-sends — see the engine.
+    subChallenges[participant.currentSubChallengeIndex] =
+      completedSubChallengeFrom(workshopSubChallenge, subChallenges[participant.currentSubChallengeIndex], now);
     currentChallenge.challenges = subChallenges;
 
     const totalSubChallenges = workshopChallenge.challenges!.length;

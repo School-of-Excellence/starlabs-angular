@@ -191,6 +191,40 @@
             </div>
           </section>
 
+          <!-- 0b. HTML page (operator 2026-12-03): the toggle is detailpage.htmlpage; while it is on, the page link and its
+               two switches are detailpage.pagelink { link, showenrollbutton, showtop }. Off keeps them saved. -->
+          <section class="card html-page-card" id="sec-htmlpage" data-testid="wc2-html-page-section"
+                   [class.attn]="pageLinkMissing && (pageLinkCtrl('link').touched || submitAttempted)">
+            <div class="type-row">
+              <div class="type-text">
+                <div class="eyebrow">HTML page</div>
+                <div class="type-title" data-testid="wc2-html-page-state">{{ ctrl('htmlpage').value ? 'On' : 'Off' }}</div>
+                <div class="help">Turn on to set a page link for this workshop.</div>
+              </div>
+              <button data-testid="wc2-html-page-toggle" type="button" class="toggle" [class.on]="ctrl('htmlpage').value"
+                      (click)="toggleControl(ctrl('htmlpage'))" aria-label="HTML page"></button>
+            </div>
+            <div class="html-page-body" formGroupName="pagelink" *ngIf="ctrl('htmlpage').value" data-testid="wc2-html-page-fields">
+              <div class="field">
+                <div class="label"><span>Page link</span></div>
+                <div class="input"><input data-testid="wc2-html-page-link" class="txt mono" formControlName="link" placeholder="https://"></div>
+                <div class="err" data-testid="wc2-html-page-link-error" *ngIf="pageLinkMissing && (pageLinkCtrl('link').touched || submitAttempted)"><ng-container [ngTemplateOutlet]="icAlert"></ng-container>Page link is required while HTML page is on</div>
+              </div>
+              <div class="html-page-switches">
+                <div class="hrow" style="gap:10px;">
+                  <span class="toggle-label">Show enroll button</span>
+                  <button data-testid="wc2-html-page-enroll" type="button" class="toggle" [class.on]="pageLinkCtrl('showenrollbutton').value"
+                          (click)="toggleControl(pageLinkCtrl('showenrollbutton'))" aria-label="Show enroll button"></button>
+                </div>
+                <div class="hrow" style="gap:10px;">
+                  <span class="toggle-label">Show top</span>
+                  <button data-testid="wc2-html-page-top" type="button" class="toggle" [class.on]="pageLinkCtrl('showtop').value"
+                          (click)="toggleControl(pageLinkCtrl('showtop'))" aria-label="Show top"></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <!-- 1. Workshop information -->
           <section class="card" id="sec-info">
             <div data-testid="wc2-toggle-section-15" class="sec-head" [class.closed]="isCollapsed('info')" (click)="toggleSection('info')">

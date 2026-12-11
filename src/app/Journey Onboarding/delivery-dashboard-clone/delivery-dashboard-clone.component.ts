@@ -1764,8 +1764,9 @@ export class DeliveryDashboardCloneComponent {
         } else if (product === 'CTD D&I (Appointment)') {
             this.selectedColumns = this.ctdColumns();
             await this.loadCtdVideoAsk(productId);
+            await this.loadCtdVideoAskStatus(productId);   // before the build: placement reads the delivery sequence
             await this.filterProductData('ctdAppointment', product, productId);
-            await this.loadCtdVideoAskStatus();
+            this.computeCtdReadyForDiagnostics();
             await this.filterStageData('ctdAppointment');
         }
         if (runId !== this.selectRunId) return;
@@ -1973,7 +1974,7 @@ export class DeliveryDashboardCloneComponent {
                         productData.eiCustomSolutions.totalEligible.push(mergedData);
                     } else if (this.selectedProductType === 'ctdAppointment') {
                         // No form / appointment yet, but a VideoAsk may already be answered.
-                        const step = this.ctdFurthestStep([], this.ctdVideoAnswersFor(data));
+                        const step = this.ctdFurthestStep([], this.ctdVaProgress(data));
                         (step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible).push({ ...mergedData, enrolmentid: data.docid });
                     }
                 }
@@ -2102,7 +2103,7 @@ export class DeliveryDashboardCloneComponent {
                     // Furthest done step wins, in the cycle's delivery order: 4 forms (submitted), then
                     // Diagnostics, Implementation ×2, Review (attended). Alias types fold in via ctdStageType.
                     else if (this.selectedProductType === 'ctdAppointment') {
-                        const step = this.ctdFurthestStep(attendedAppointments, this.ctdVideoAnswersFor(data));
+                        const step = this.ctdFurthestStep(attendedAppointments, this.ctdVaProgress(data));
                         const target = step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible;
                         // The form / appointment spread overwrites docid with ITS id — keep the enrolment's (enrolmentid),
                         // which the VideoAsk status and Diagnostics Waiting look up (operator 2026-12-01, Nitish Nischal).
@@ -2608,11 +2609,12 @@ export class DeliveryDashboardCloneComponent {
      * participantdeliverysequence/<profile>.products[participantproductid].delivery[] holds {sequenceref, status};
      * sequenceref → deliverables/<id>, whose deliveryref is the arenavideoask step. Read only for those cards.
      */
-    private async loadCtdVideoAskStatus(): Promise<void> {
-        const ctd = this.productData?.ctdAppointment || {};
-        // Impact Valuation cards are read too: their sequence decides whether they wait for Pre Video Ask or Diagnostics.
-        const cards = [...(ctd.impactValuation || []), ...(ctd.preVideoAsk || []), ...(ctd.postVideoAsk || [])];
-        const docids = Array.from(new Set(cards.map((c: any) => this.ctdEnrolmentId(c)).filter(Boolean))) as string[];
+    private async loadCtdVideoAskStatus(productId: string): Promise<void> {
+        // Every ongoing CTD enrolment (both cycles): where a card sits now depends on its delivery sequence
+        // (operator 2026-12-05, Prakash Reddy: Post VideoAsk "ready" but shown nowhere).
+        const cards = (this.allMatchedProductsRaw || []).filter((r: any) =>
+            r?.productref?.id === productId && (r?.status || '').toString().toLowerCase().trim() === 'ongoing');
+        const docids = Array.from(new Set(cards.map((c: any) => c?.docid).filter(Boolean))) as string[];
         this.ctdVaRowsCache.clear();
         if (!docids.length) { this.ctdVideoAskStatus = new Map(); return; }
         try {
@@ -2659,25 +2661,45 @@ export class DeliveryDashboardCloneComponent {
             }));
             this.ctdVideoAskStatus = out;
             this.ctdVaRowsCache.clear();
-
-            // Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish
-            // Nischal: Pre Video Ask "ready" yet listed as waiting for Diagnostics):
-            //  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
-            //    with Pre VideoAsks in its sequence, its next step is Pre Video Ask, not Diagnostics.
-            //  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
-            const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
-            const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
-            ctd.readyForDiagnostics = [
-                ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
-                ...(ctd.preVideoAsk || []).filter((c: any) => {
-                    const ids = preSteps(c);
-                    return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
-                }),
-            ];
-            this.cdr.detectChanges();
         } catch (err) {
             console.error('CTD VideoAsk delivery status load failed:', err);
         }
+    }
+
+    /**
+     * Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish Nischal):
+     *  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
+     *  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
+     */
+    private computeCtdReadyForDiagnostics(): void {
+        const ctd = this.productData?.ctdAppointment;
+        if (!ctd) return;
+        const out = this.ctdVideoAskStatus;
+        const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
+        const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
+        ctd.readyForDiagnostics = [
+            ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
+            ...(ctd.preVideoAsk || []).filter((c: any) => {
+                const ids = preSteps(c);
+                return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
+            }),
+        ];
+        this.cdr.detectChanges();
+    }
+
+    /**
+     * VideoAsks this enrolment has REACHED: answered, or its delivery-sequence step is ready / ongoing / completed.
+     * Drives which column a CTD card sits in (the card's ticks still show answers only). Operator 2026-12-05: the
+     * sequence turns Post VideoAsk 01 "ready" once Review is done — that participant belongs in Post Video Ask.
+     */
+    private ctdVaProgress(item: any): { pre: Set<string>; post: Set<string> } {
+        const answered = this.ctdVideoAnswersFor(item);
+        const steps = this.ctdVideoAskStatus.get(this.ctdEnrolmentId(item));
+        const reached = (id: string) => ['ready', 'ongoing', 'completed'].includes((steps?.get(id) || '').toLowerCase());
+        return {
+            pre: new Set([...answered.pre, ...Array.from(this.ctdVideoAskIds?.pre || []).filter(reached)]),
+            post: new Set([...answered.post, ...Array.from(this.ctdVideoAskIds?.post || []).filter(reached)]),
+        };
     }
 
     /**
@@ -7907,12 +7929,12 @@ export class DeliveryDashboardCloneComponent {
             "my evolution wishlist": "My Evolution Wishlist (1st Cycle) — \"ongoing\" 1st Cycle products whose furthest step is a submitted My Evolution Wishlist form. One per product.",
             "my pocket atc": "My Pocket ATC (Next Cycle) — \"ongoing\" Next Cycle products whose furthest step is a submitted My Pocket ATC form. One per product.",
             "impact valuation activity": "Impact Valuation Activity — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD – Impact Valuation Activity form. One per product.",
-            "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have answered at least one of the CTD Pre VideoAsks (the VideoAsks placed before CTD Diagnostics in the delivery sequence) and attended no CTD appointment yet. Answers from participantvideoask, any date. One per product.",
+            "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Pre VideoAsks (the VideoAsks before CTD Diagnostics) and attended no CTD appointment yet. Reached = a Pre VideoAsk step is ready / ongoing / completed in the participant's delivery sequence, or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
             "diagnostics": "Diagnostics — \"ongoing\" products on the selected cycle whose furthest step is an attended CTD Diagnostics appointment this calendar month. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "implementation 1": "Implementation 1 — \"ongoing\" products on the selected cycle with one attended CTD Implementation (or CTD Implementation Appointment) this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "implementation 2": "Implementation 2 — \"ongoing\" products on the selected cycle with two or more attended CTD Implementation appointments this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "review": "Review — \"ongoing\" products on the selected cycle with an attended CTD Review (or CTD Review/Validation) appointment this calendar month and no CTD Post VideoAsk answered yet. One per product. The cards below follow the All / Scheduled / Waiting tab.",
-            "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have answered at least one of the CTD Post VideoAsks (the VideoAsks placed after CTD Review in the delivery sequence). Answers from participantvideoask, any date. One per product.",
+            "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Post VideoAsks (the VideoAsks after CTD Review): a Post VideoAsk step is ready / ongoing / completed in the participant's delivery sequence (it turns ready once Review is done), or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
             "completion": "Completion — CTD D&I (Appointment) products on the selected cycle with status \"completed\", completed within the selected period. One per product.",
         },
     };

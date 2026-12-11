@@ -1,6 +1,6 @@
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, Inject, ViewChild } from '@angular/core';
-import { addDoc, collection, collectionSnapshots, deleteDoc, doc, Firestore, getDoc, getDocs, getFirestore, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from '@angular/fire/firestore';
+import { addDoc, collection, collectionSnapshots, deleteDoc, doc, Firestore, getDoc, getDocs, getFirestore, limit, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from '@angular/fire/firestore';
 import { MAT_DIALOG_DATA, MatDialogRef, MatDialog } from '@angular/material/dialog';
 import { MatPaginator } from '@angular/material/paginator';
 import { MatTableDataSource } from '@angular/material/table';
@@ -553,19 +553,66 @@ export class ScheduleDialogComponent {
         console.log("Required", requiredRoles)
         console.log("Host Roles", hostRole)
         console.log("Slot Data", selectedSlot.docdata)
-        var selectedAppointment = this.selectedAppointment.id
-        for (let i = 0; i < selectedSlot.docdata.length; i++) {
-          const slotDoc = selectedSlot.docdata[i];
-          getDoc(doc(this.firestore, "availability", slotDoc.id)).then(available => {
-            var chosenAppointment = available.data()
-            for (let j = 0; j < chosenAppointment["appointments"].length; j++) {
-              const chosenelement = chosenAppointment["appointments"][j];
-              var computedSlots = chosenAppointment[chosenelement.id]
-              if (computedSlots != null || computedSlots != undefined) {
+        const selectedAppointment = this.selectedAppointment.id
+        const pjp = this.participantjourneyproduct
+        /* Booking is all-or-nothing (2026-12-08): the slot marks, the appointment and the journey-product
+           update commit in one transaction. Before, the slot marks were fire-and-forget writes sent BEFORE the
+           appointment was built, so any error after them (e.g. an add-on journey product with no journeyref)
+           left a booked slot with no appointment behind it. */
+        try {
+          const hostRef = hosts.map(h => doc(this.firestore, h))
+          for (const role of this.appointmentRoles) {
+            hostRole[role] = (hostRole[role] || []).map(p => doc(this.firestore, p))
+          }
+
+          const map = {
+            starttime: selectedSlot.start,
+            endtime: selectedSlot.end,
+            appointment: doc(this.firestore, "appointmenttype", selectedAppointment),
+            appointmentrole: requiredRoles,
+            bookedby: doc(this.firestore, "profile_data", pjp.profileid),
+            hosts: hostRef,
+            hostRole,
+            slotdata: selectedSlot.docdata,
+            attended: false,
+            cancelled: false,
+            created: new Date(),
+            loggedid: this.loggedinPID ?? null,
+            // Add-on journey products carry journeyref: null.
+            journeyid: pjp.calltype == 'onboarding' ? (pjp['journeyref']?.id ?? null) : null,
+            participantjourneyproductid: pjp.calltype == 'onboarding' ? pjp['docid'] : null,
+            journeycoach: true,
+            platform: this.selectedPlatform ?? null
+          }
+
+          if (pjp.calltype == 'onboarding') {
+            map['onboarding'] = true;
+          } else if (pjp.calltype == 'productonboarding') {
+            map['productonboarding'] = true;
+            map['participantproductid'] = pjp['participantsproductid'] ?? null;
+          }
+
+          const newDocRef = doc(collection(this.firestore, "appointments"));
+          map['docid'] = newDocRef.id;
+
+          await runTransaction(this.firestore, async (tx) => {
+            const snaps: any[] = []
+            for (const slotDoc of selectedSlot.docdata) {
+              snaps.push(await tx.get(doc(this.firestore, "availability", slotDoc.id)))
+            }
+            snaps.forEach((available, i) => {
+              const slotDoc = selectedSlot.docdata[i]
+              const chosenAppointment: any = available.data()
+              if (!chosenAppointment) throw new Error('slot-taken')
+              const picked = chosenAppointment[selectedAppointment]?.[slotDoc.index]
+              if (picked && (picked.booked || !picked.available)) throw new Error('slot-taken')
+              for (const chosenelement of chosenAppointment["appointments"] || []) {
+                const computedSlots = chosenAppointment[chosenelement.id]
+                if (!computedSlots) continue
                 for (let k = 0; k < computedSlots.length; k++) {
                   const slotelement = computedSlots[k];
-                  var slotStart: any = new Date(slotelement.slotstart.toDate())
-                  var slotEnd: any = new Date(slotelement.slotend.toDate())
+                  const slotStart: any = new Date(slotelement.slotstart.toDate())
+                  const slotEnd: any = new Date(slotelement.slotend.toDate())
                   if ((slotStart >= selectedSlot.start && slotStart < selectedSlot.end) || (slotEnd > selectedSlot.start && slotEnd < selectedSlot.end) || (selectedSlot.start >= slotStart && selectedSlot.start < slotEnd)) {
                     if (!slotelement.booked) {
                       slotelement.available = false
@@ -576,78 +623,26 @@ export class ScheduleDialogComponent {
                   }
                 }
               }
-            }
-            updateDoc(available.ref, chosenAppointment).catch(err => {
-              console.log(slotDoc.id)
+              tx.update(available.ref, chosenAppointment)
             })
-          }).catch(err => {
-            console.log(err)
-          })
-        }
 
-        var hostRef = []
-        hosts.forEach(data => {
-          hostRef.push(doc(this.firestore, data))
-        })
+            tx.set(newDocRef, map)
 
-        for (let i = 0; i < this.appointmentRoles.length; i++) {
-          const element1 = this.appointmentRoles[i];
-          var list = []
-          hostRole[element1].forEach(people => {
-            list.push(doc(this.firestore, people))
-          })
-          hostRole[element1] = list
-        }
-
-        var map = {
-          starttime: selectedSlot.start,
-          endtime: selectedSlot.end,
-          appointment: doc(this.firestore, "appointmenttype", this.selectedAppointment.id),
-          appointmentrole: requiredRoles,
-          bookedby: doc(this.firestore, "profile_data", this.participantjourneyproduct.profileid),
-          hosts: hostRef,
-          hostRole,
-          slotdata: selectedSlot.docdata,
-          attended: false,
-          cancelled: false,
-          created: new Date(),
-          loggedid: this.loggedinPID,
-          journeyid: this.participantjourneyproduct.calltype == 'onboarding' ? this.participantjourneyproduct['journeyref'].id : null,
-          participantjourneyproductid: this.participantjourneyproduct.calltype == 'onboarding' ? this.participantjourneyproduct['docid'] : null,
-          journeycoach: true,
-          platform: this.selectedPlatform
-        }
-
-        if (this.participantjourneyproduct.calltype == 'onboarding') {
-          map['onboarding'] = true;
-        } else if (this.participantjourneyproduct.calltype == 'productonboarding') {
-          map['productonboarding'] = true;
-          map['participantproductid'] = this.participantjourneyproduct['participantsproductid'];
-        }
-
-        try {
-          const newDocRef = doc(collection(this.firestore, "appointments"));
-          map['docid'] = newDocRef.id;
-          await setDoc(newDocRef, map);
-
-          if (this.participantjourneyproduct.calltype == 'onboarding') {
-            await updateDoc(doc(this.firestore, "participantjourneyproduct", this.participantjourneyproduct['docid']),
-              {
+            if (pjp.calltype == 'onboarding') {
+              tx.update(doc(this.firestore, "participantjourneyproduct", pjp['docid']), {
                 onboardingscheduled: new Date(selectedSlot.start),
                 onboardedby: hostRef,
-                appointmentid: newDocRef.id, 
+                appointmentid: newDocRef.id,
                 orientationstatus: "scheduled"
-              }
-            );
-          } else if (this.participantjourneyproduct.calltype == 'productonboarding') {
-            await updateDoc(doc(this.firestore, "participantsproduct", this.participantjourneyproduct['docid']),
-              {
+              });
+            } else if (pjp.calltype == 'productonboarding') {
+              tx.update(doc(this.firestore, "participantsproduct", pjp['docid']), {
                 productonboardingscheduled: new Date(selectedSlot.start),
                 productonboardedby: hostRef,
                 productonboarding: true,
-              }
-            );
-          }
+              });
+            }
+          })
 
           this.dialog.closeAll();
           this.selectedAppointment = null;
@@ -661,15 +656,16 @@ export class ScheduleDialogComponent {
           }
 
         } catch (err) {
-          alert('Failed to book appointment. Please try again.');
-
-          if (dialogRef) {
-            dialogRef.close();
-          }
+          console.error('confirmSlot booking failed', err)
+          alert((err as any)?.message === 'slot-taken'
+            ? "Oop! The selected slot is no longer available. Try again"
+            : 'Failed to book appointment. Please try again.');
+        } finally {
+          dialogRef.close()
         }
-        dialogRef.close()
       }
       else {
+        dialogRef.close()
         alert("Oop! The selected slot is no longer available. Try again")
       }
     }

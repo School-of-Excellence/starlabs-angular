@@ -6,14 +6,33 @@
   <!-- ── Media column ─────────────────────────────────────────────────────── -->
   <section class="rck-media">
     <div class="rck-preview">
-      <video #preview class="rck-video" [class.rck-hidden]="!hasStream" playsinline muted autoplay data-testid="rck-preview"></video>
+      <video #preview class="rck-video" [class.rck-hidden]="!hasStream || !joinCamOn" playsinline muted autoplay data-testid="rck-preview"></video>
       <div class="rck-video-off" *ngIf="!hasStream">
         <span class="material-icons">videocam_off</span>
         <span>{{ requesting ? 'Starting your camera…' : 'Camera is off' }}</span>
       </div>
-      <div class="rck-overlay" *ngIf="hasStream">
-        <span class="material-icons rck-overlay-mic">mic</span>
+      <!-- Camera tested but switched off for joining (plan 2026-12-06-precheck-mic-cam-toggles). -->
+      <div class="rck-video-off rck-join-cam-off" *ngIf="hasStream && !joinCamOn" data-testid="rck-join-cam-off">
+        <span class="material-icons">videocam_off</span>
+        <span>Camera off — you'll join with video off</span>
+      </div>
+      <!-- Join with mic / camera on or off: shown once the camera and mic checks have passed. -->
+      <div class="rck-join-toggles" *ngIf="showJoinToggles()">
+        <button type="button" class="rck-join-btn" [class.off]="!joinMicOn" (click)="toggleJoinMic()"
+                [attr.aria-pressed]="!joinMicOn" [attr.aria-label]="joinMicOn ? 'Join with microphone off' : 'Join with microphone on'"
+                data-testid="rck-join-mic-toggle">
+          <span class="material-icons">{{ joinMicOn ? 'mic' : 'mic_off' }}</span>
+        </button>
+        <button type="button" class="rck-join-btn" [class.off]="!joinCamOn" (click)="toggleJoinCam()"
+                [attr.aria-pressed]="!joinCamOn" [attr.aria-label]="joinCamOn ? 'Join with camera off' : 'Join with camera on'"
+                data-testid="rck-join-cam-toggle">
+          <span class="material-icons">{{ joinCamOn ? 'videocam' : 'videocam_off' }}</span>
+        </button>
+      </div>
+      <div class="rck-overlay" *ngIf="hasStream" [class.rck-muted]="!joinMicOn">
+        <span class="material-icons rck-overlay-mic">{{ joinMicOn ? 'mic' : 'mic_off' }}</span>
         <div class="rck-meter" data-testid="rck-mic-meter"><div class="rck-meter-fill" [style.width.%]="micLevel * 100"></div></div>
+        <span class="rck-muted-note" *ngIf="!joinMicOn" data-testid="rck-join-muted-note">You'll join muted</span>
       </div>
     </div>
   </section>
@@ -37,7 +56,7 @@
       <div class="rck-body">
         <div class="rck-label">Camera</div>
         <div class="rck-msg">{{ checks.camera.message }}</div>
-        <label class="rck-device" *ngIf="hasStream && cameras.length > 1">
+        <label class="rck-device" *ngIf="hasStream && cameras.length > 0 && checks.camera.state === 'ok'">
           <span class="material-icons">videocam</span>
           <select [value]="selectedCameraId" (change)="pickCamera($any($event.target).value)" data-testid="rck-camera-select" aria-label="Camera">
             <option *ngFor="let c of cameras" [value]="c.deviceId">{{ c.label || 'Camera' }}</option>

@@ -26,8 +26,13 @@ export interface SeTranscriptData {
   row: EpisodeRow;
   /** The saved transcript on the episode doc, or null. Injected — no Firestore handle here. */
   load: () => Promise<SeTranscriptDoc | null>;
-  /** Merges the transcript (+ checked video link, or null) into the episode's own doc. */
-  save: (text: string, video: VideoLinkCheck | null) => Promise<void>;
+  /**
+   * Merges the transcript into the episode's own doc. The video link is written only when
+   * `videoChanged` (then it becomes a MANUAL link; null = clear it).
+   */
+  save: (text: string, video: VideoLinkCheck | null, videoChanged: boolean) => Promise<void>;
+  /** Confirmation before a changed link is saved as manual; `to` describes the new link. */
+  confirmVideo: (to: string) => Promise<boolean>;
   /** Clears the saved transcript + video link from the episode doc (episode itself stays). */
   remove: () => Promise<void>;
 }
@@ -75,10 +80,11 @@ export interface SeTranscriptData {
           <label class="lbl" for="sem-video">Video link (Dropbox, optional)</label>
           <input id="sem-video" data-testid="sem-tx-video-input" class="video-input" [(ngModel)]="video" autocomplete="off"
                  placeholder="https://www.dropbox.com/scl/fi/…/recording.mp4?rlkey=…&dl=0">
-          <div class="video-check bad" data-testid="sem-tx-video-error" *ngIf="video.trim() && !videoCheck.ok">
+          <div class="video-check bad" data-testid="sem-tx-video-error" *ngIf="videoChanged && video.trim() && !videoCheck.ok">
             <mat-icon>error_outline</mat-icon> {{ videoCheck.error }}
           </div>
-          <div class="video-check ok" data-testid="sem-tx-video-ok" *ngIf="videoCheck.ok">
+          <div class="sub" data-testid="sem-tx-video-unchanged" *ngIf="!videoChanged && video.trim()">Saved link — unchanged.</div>
+          <div class="video-check ok" data-testid="sem-tx-video-ok" *ngIf="videoChanged && videoCheck.ok">
             <mat-icon>check_circle</mat-icon>
             <span>Video file <strong>{{ videoCheck.fileName }}</strong> — direct download:
               <span class="mono">{{ videoCheck.directUrl }}</span></span>
@@ -176,8 +182,17 @@ export class SeTranscriptDialog implements OnInit {
 
   get check() { return validateTranscript(this.text); }
   get videoCheck(): VideoLinkCheck { return checkVideoLink(this.video); }
-  /** A transcript, a video link, or both — at least one; whatever is filled in must be valid. */
-  get canSave(): boolean { return checkEntry(this.text, this.video).ok; }
+  /** The link input differs from what is saved (a manual change). */
+  get videoChanged(): boolean { return this.video.trim() !== (this.existing?.videoShared ?? '').trim(); }
+  /**
+   * A transcript, a video link, or both — at least one; whatever is filled in must be valid. An unchanged
+   * saved link is not re-checked (an auto link from /participant_videos_mapping may not be Dropbox).
+   */
+  get canSave(): boolean {
+    if (this.videoChanged) return checkEntry(this.text, this.video).ok;
+    if (!this.text.trim()) return !!this.video.trim();
+    return validateTranscript(this.text).ok;
+  }
 
   /** Edit both fields, pre-filled — so the link can be added/changed without re-pasting the transcript. */
   startEdit(): void {
@@ -208,10 +223,15 @@ export class SeTranscriptDialog implements OnInit {
     if (!this.canSave || this.saving) return;
     if (this.existing?.text && !this.text.trim()
         && !confirm('The transcript box is empty — save only the video link and remove the saved transcript?')) return;
+    const changed = this.videoChanged;
+    if (changed) {
+      const to = this.video.trim() ? `${this.videoCheck.fileName ?? this.video.trim()} (manual)` : 'no link (manual)';
+      if (!(await this.d.confirmVideo(to))) return;
+    }
     this.saving = true;
     this.saveError = null;
     try {
-      await this.d.save(this.text, this.video.trim() ? this.videoCheck : null);
+      await this.d.save(this.text, changed && this.video.trim() ? this.videoCheck : null, changed);
       this.ref.close(true);
     } catch (e: any) {
       const msg = safeErrorMessage(e);
