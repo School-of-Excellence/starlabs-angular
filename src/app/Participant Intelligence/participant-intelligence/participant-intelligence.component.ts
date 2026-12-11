@@ -27,7 +27,6 @@ import * as XLSX from 'xlsx';
 
 import { environment } from '../../../environments/environment';
 import { AuthguardService } from '../../authguard.service';
-import { CPM_PRODUCT_IDS, UP_LIVE_PRODUCT_IDS } from '../../Participants Profile Management/participants-analytics/participants-analytics.engine';
 import { EmailInputComponent } from '../../Participants Profile Management/participants-analytics/email-input/email-input.component';
 import { WatiInputComponent } from '../../Participants Profile Management/participants-analytics/wati-input/wati-input.component';
 import { SendInterimReportComponent } from '../../Participants Profile Management/participants-analytics/send-interim-report/send-interim-report.component';
@@ -42,398 +41,101 @@ import { SendmessagesComponent } from '../../New-Workshop/workshop-dashboard/sen
 import { WhatsAppProgressData, WhatsappProgressDialogComponent } from '../../New-Workshop/whatsapp-progress-dialog.component';
 import { AddPendingActionComponent } from '../../AppEngagement/app-action-pending/add-pending-action/add-pending-action.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
+import {
+  Audience,
+  AudienceKind,
+  CHECK_GROUPS,
+  COUNT_OPS,
+  CheckGroup,
+  ColumnDef,
+  CountCondition,
+  CountOp,
+  DatedRef,
+  Dict,
+  EVENT_DETAIL_GROUPS,
+  EventDetailData,
+  EventStatus,
+  FilterChip,
+  FilterContext,
+  FilterDiff,
+  FilterModel,
+  FinancialStatus,
+  HEAVY_PRODUCT_RELATIONS,
+  NO_ZONE,
+  Participant,
+  PipelineMatch,
+  ProductCountRule,
+  ProductSubscriptionDoc,
+  ProductSubscriptionFilter,
+  QueueMembers,
+  QueueStatus,
+  ReferenceData,
+  Remark,
+  RuleMatch,
+  SUBSCRIPTION_RELATIONS,
+  SubscriptionRelation,
+  Tag,
+  VENUE_FEE_LABELS,
+  VenueFeeStatus,
+  ageActive,
+  ageRangeError,
+  applyFilters,
+  arr,
+  assembleContext,
+  buildEventLookups,
+  canonicalId,
+  chunk,
+  conditionActive,
+  conditionError,
+  dayKey,
+  deriveChips,
+  describeRange,
+  emptyCondition,
+  emptyEventDetails,
+  emptyFilter,
+  filterDiff,
+  filterSignature,
+  filterTouched,
+  formatDay,
+  groupReady,
+  includedEvents,
+  includedQueues,
+  isCount,
+  lastEventMap,
+  lastEventRangeError,
+  legacySubscriptionEnd,
+  mapSavedFilter,
+  mapValues,
+  mergeEventDetails,
+  nameGroups,
+  namedEvents,
+  normalizeFilter,
+  num,
+  pipelineColumns,
+  productRuleActive,
+  productSubscriptionActive,
+  productSubscriptionKey,
+  queueSets,
+  range,
+  ruleCondition,
+  segmentSets,
+  subscriptionActive,
+  subscriptionFilterError,
+  toDay,
+  toNameMap,
+  tsToIso,
+  uniquePipelineNames,
+  withLastEvents,
+  loadEventDetails,
+  loadParticipants,
+  loadProductSubscriptions,
+  loadQueueTokens,
+  loadReference,
+} from '../audience-engine';
+import { webDb } from '../audience-web-db';
 
-// ================================================================================================
-// Models
-// ================================================================================================
-
-// Field names mirror the `participant metadata` Firestore document.
-
-export type CustomerStatus =
-  | 'active'
-  | 'non active'
-  | 'discontinued'
-  | 'late'
-  | 'banned'
-  | 'none';
-
-// Watson status; values are matched exactly.
-export type FinancialStatus =
-  | 'regular'
-  | 'fully paid'
-  | 'locked'
-  | 'defaulted'
-  | 'late'
-  | 'discontinued'
-  | 'banned'
-  | 'none';
-
-export type EmiStatus = 'on-track' | 'overdue' | 'completed' | 'none';
-
-export type SupportStatus = 'Open' | 'Closed' | 'none';
-
-export interface Remark {
-  date: string; // ISO
-  note: string;
-  givenby: string;
-}
-
-// One row in the table. Id fields resolve to names through ReferenceData.
-export interface Participant {
-  profileid: string;
-  name: string;
-  email: string;
-  phonenumber: string;
-  countrycode: string;
-  registered: boolean;
-  participantmode: string;
-  customerstatus: CustomerStatus;
-  financialstatus: FinancialStatus;
-  activejourney: string | null;
-  lastcompletedjourney: string | null;
-  higherorderpurchase: string | null;
-  activeproduct: string[];
-  consumedproducts: string[];
-  unconsumedproducts: string[];
-  addons: string[];
-  gifts: string[];
-  bonus: string[];
-  tier: string[];
-  profiletags: string[];
-  atccount: number | null; // null when the field is missing, so "no data" never reads as 0
-  customersupport: { status: SupportStatus; category: string | null };
-  remarks: Remark[];
-  // the subscription for the participant's status: non active / discontinued → the last one, others → the current one
-  subscriptionstart: string | null;
-  subscriptionend: string | null;
-  isLastSubscription: boolean; // subscriptionstart / subscriptionend come from lastsubscription*
-  currentSubscriptionStart: string | null; // subscriptionstart as stored
-  currentSubscriptionEnd: string | null;
-  lastSubscriptionStart: string | null; // lastsubscriptionstart as stored
-  lastSubscriptionEnd: string | null;
-  lastpaymentdate: string | null;
-  purchasedate: string | null;
-  dateofbirth: string | null;
-  age: number | null;
-  // currentjourneyonboarded: true / false as stored, null when never set
-  onboarded: boolean | null;
-  // journey for the participant's status: active → current, non active → last completed,
-  // discontinued → last subscribed (cancelled); null otherwise
-  journey: string | null;
-  upcount: number; // consumed uP! products
-  cpmcount: number; // consumed CPM products
-  purchasevalue: number | null;
-  paid: number | null;
-  balance: number | null; // purchasevalue − paid
-  paymentplan: string | null;
-  emiStatus: EmiStatus;
-  productevent: Record<string, string[]>; // productId -> event ids
-  queueevent: Record<string, string[]>; // productId -> queue ids
-  // the latest event in productevent by its start day; set once events and participants are loaded
-  lastevent: string | null;
-  lasteventdate: string | null;
-  // participantjourneyproduct doc that holds the subscription: purchaseref (active) or
-  // lastsubscribedpurchaseref (non active); null for any other status
-  subscriptionPurchaseId: string | null;
-  // recommended playlists (ids resolved through the playlist collections)
-  eiflix: string[];
-  solarvoice: string[];
-  generalcontent: string[];
-  // the untouched participant metadata doc — the analytics dialogs reused here expect it
-  raw: Dict;
-}
-
-export interface NamedRef {
-  id: string;
-  name: string;
-}
-
-export interface Tag {
-  id: string;
-  name: string;
-  tagsfor: string[];
-  isActive: boolean;
-}
-
-export interface ProductRef extends NamedRef {
-  type: string | null; // products.type, e.g. 'DFU'
-}
-
-// An event (start_date) or queue (created date). Names repeat; the date only orders same-name ones.
-export interface DatedRef extends NamedRef {
-  date: string | null;
-  stages?: string[]; // queues only: queue generation.stages, in order
-}
-
-// A live segment board segment and its last saved member list (segmentboardlist).
-export interface JourneySegment extends NamedRef {
-  profileIds: string[];
-  lastupdated: string | null;
-}
-
-// Lookup tables loaded once; the table and filters resolve ids to names through these.
-export interface ReferenceData {
-  journeys: NamedRef[];
-  products: ProductRef[];
-  modes: NamedRef[];
-  tiers: NamedRef[];
-  tags: Tag[];
-  events: DatedRef[]; // name A–Z, then newest first
-  queues: DatedRef[]; // name A–Z, then newest first
-  journeySegments: JourneySegment[]; // board display order
-  queueProductIds: string[]; // products on a queue that is ongoing or upcoming
-}
-
-// Count conditions (uP! / CPM / ATC counts and product-count rules); both numbers are inclusive.
-export type CountOp = 'atLeast' | 'atMost' | 'exact' | 'between';
-
-export const COUNT_OPS: { value: CountOp; label: string }[] = [
-  { value: 'atLeast', label: 'At least' },
-  { value: 'atMost', label: 'At most' },
-  { value: 'exact', label: 'Exact' },
-  { value: 'between', label: 'Is between' },
-];
-const isCountOp = (v: unknown): v is CountOp => COUNT_OPS.some((o) => o.value === v);
-
-// `b` is only used by 'between'.
-export interface CountCondition {
-  op: CountOp;
-  a: number | null;
-  b: number | null;
-}
-
-export interface ProductCountRule {
-  productId: string;
-  comparison: CountOp;
-  count: number | null;
-  count2?: number | null; // upper bound for 'between'
-}
-
-// How a subscription (S = start, E = end) relates to the From–To range; day precision, inclusive.
-export type SubscriptionRelation =
-  | 'startBetween'
-  | 'endBetween'
-  | 'within'
-  | 'startInEndAfter'
-  | 'startBeforeEndIn'
-  | 'throughout'
-  | 'anyTime'
-  | 'notActive';
-
-export const SUBSCRIPTION_RELATIONS: { value: SubscriptionRelation; label: string }[] = [
-  { value: 'startBetween', label: 'Start between' },
-  { value: 'endBetween', label: 'End between' },
-  { value: 'within', label: 'Start and end in range' },
-  { value: 'startInEndAfter', label: 'Start in range, end after it' },
-  { value: 'startBeforeEndIn', label: 'Start before range, end in it' },
-  { value: 'throughout', label: 'Active throughout' },
-  { value: 'anyTime', label: 'Active at any time' },
-  { value: 'notActive', label: 'Not active in the range' },
-];
-
-// from / to are yyyy-mm-dd; a missing side is unbounded.
-export interface SubscriptionFilter {
-  relation: SubscriptionRelation;
-  from: string | null;
-  to: string | null;
-}
-
-// A subscription window on one product, matched against that product's participantsproduct docs.
-export interface ProductSubscriptionFilter extends SubscriptionFilter {
-  productId: string | null;
-}
-
-// One participantsproduct doc as the filter needs it (start / end as yyyy-mm-dd). Cancelled and
-// shifted docs are dropped when loaded.
-export interface ProductSubscriptionDoc {
-  profileid: string;
-  start: string | null;
-  end: string | null;
-}
-
-export type RegisteredFilter = 'registered' | 'non-registered';
-
-export type UpStatus = 'new' | 'returning';
-
-// attended = participant metadata.productevent; requested / confirmed = event participation requests
-// with status 'requested' / 'approved' (loaded by the section's Fetch button)
-export type EventStatus = 'attended' | 'requested' | 'confirmed';
-
-// e-ticket eligibility of a person's request: exempted, else venue_fee_paid (as the event funnel)
-export type VenueFeeStatus = 'paid' | 'notpaid' | 'exempted';
-
-// Event "Details" groups: built from the Fetch of the included events, applied only once they are fetched
-export const EVENT_DETAIL_GROUPS = ['venuefee', 'eventcohorts', 'eventzones', 'childevents'] as const;
-export type EventDetailGroup = (typeof EVENT_DETAIL_GROUPS)[number];
-// zone option for people with no zone allocation in the included events
-export const NO_ZONE = 'nozone';
-
-// active + approved queue_token: completed = currentstage 'Completed'; live = any other stage
-export type QueueStatus = 'completed' | 'live';
-
-// Checkbox sections: each supports include (OR within the group) and exclude.
-export const CHECK_GROUPS = [
-  'customerstatus',
-  'financialstatus',
-  'registered',
-  'customersupport',
-  'activejourney',
-  'lastcompletedjourney',
-  'activeproduct',
-  'tier',
-  'participantmode',
-  'profiletags',
-  'addons',
-  'gifts',
-  'bonus',
-  'events',
-  'queues',
-  'upStatus',
-  'journeysegments',
-  ...EVENT_DETAIL_GROUPS,
-  'queuestages',
-  'lastevent',
-] as const;
-export type CheckGroup = (typeof CHECK_GROUPS)[number];
-
-// The single source of truth for what the user has filtered by.
-export interface FilterModel {
-  search: string;
-  participantmode: string[];
-  customerstatus: CustomerStatus[];
-  financialstatus: FinancialStatus[];
-  activejourney: string[];
-  lastcompletedjourney: string[];
-  activeproduct: string[];
-  addons: string[];
-  gifts: string[];
-  bonus: string[];
-  events: string[];
-  queues: string[];
-  profiletags: string[];
-  tier: string[];
-  registered: RegisteredFilter[];
-  customersupport: SupportStatus[];
-  journeysegments: string[]; // segment board segment ids
-  venuefee: VenueFeeStatus[];
-  eventcohorts: string[]; // big cohorts doc ids
-  eventzones: string[]; // event zones doc ids, or NO_ZONE
-  childevents: string[]; // `${arenaId}:eligible` / `${arenaId}:notrequested`
-  queuestages: string[]; // stage names (Live only)
-  lastevent: string[]; // event option ids (same-name events are one option)
-  lastEventRange: { from: string | null; to: string | null }; // local days, the last attended event's date
-  atcCount: CountCondition;
-  upCount: CountCondition;
-  cpmCount: CountCondition;
-  upStatus: UpStatus[];
-  ageMin: number | null;
-  ageMax: number | null;
-  eventStatus: EventStatus;
-  queueStatus: QueueStatus;
-  exclude: Partial<Record<CheckGroup, string[]>>;
-  subscription: SubscriptionFilter;
-  productSubscription: ProductSubscriptionFilter;
-  consumed: ProductCountRule[];
-  unconsumed: ProductCountRule[];
-  // how several rules of one kind combine: 'all' = every rule must match (AND), 'any' = at least one (OR)
-  consumedMatch: RuleMatch;
-  unconsumedMatch: RuleMatch;
-}
-
-export type RuleMatch = 'all' | 'any';
-
-export function emptyCondition(): CountCondition {
-  return { op: 'atLeast', a: null, b: null };
-}
-
-export function emptyFilter(): FilterModel {
-  return {
-    search: '',
-    participantmode: [],
-    customerstatus: [],
-    financialstatus: [],
-    activejourney: [],
-    lastcompletedjourney: [],
-    activeproduct: [],
-    addons: [],
-    gifts: [],
-    bonus: [],
-    events: [],
-    queues: [],
-    profiletags: [],
-    tier: [],
-    registered: [],
-    customersupport: [],
-    journeysegments: [],
-    venuefee: [],
-    eventcohorts: [],
-    eventzones: [],
-    childevents: [],
-    queuestages: [],
-    lastevent: [],
-    lastEventRange: { from: null, to: null },
-    atcCount: emptyCondition(),
-    upCount: emptyCondition(),
-    cpmCount: emptyCondition(),
-    upStatus: [],
-    ageMin: null,
-    ageMax: null,
-    eventStatus: 'attended',
-    queueStatus: 'completed',
-    exclude: {},
-    subscription: { relation: 'startBetween', from: null, to: null },
-    productSubscription: { productId: null, relation: 'startBetween', from: null, to: null },
-    consumed: [],
-    unconsumed: [],
-    consumedMatch: 'all',
-    unconsumedMatch: 'all',
-  };
-}
-
-// Unified "audience" — collapses the old saved-filters, lists and segments into one concept.
-export type AudienceKind = 'filter' | 'list' | 'segment';
-
-export interface Audience {
-  id: string;
-  name: string;
-  kind: AudienceKind;
-  createdBy: string;
-  createdDate: string;
-  filter?: FilterModel; // kind === 'filter'
-  // kind === 'filter': an end range saved next to a start range (by analytics or before relations).
-  // This screen applies one relation, so it isn't applied here, and saving leaves it in place for analytics.
-  legacySubscriptionEnd?: { from: string | null; to: string | null };
-  profileIds?: string[]; // kind === 'list'
-  memberAudienceIds?: string[]; // kind === 'segment'
-  live?: boolean; // lists only
-}
-
-export type ColumnType =
-  | 'name'
-  | 'text'
-  | 'date'
-  | 'number'
-  | 'money'
-  | 'array'
-  | 'tags'
-  | 'status'
-  | 'remarks';
-
-export interface ColumnDef {
-  key: string;
-  label: string;
-  type: ColumnType;
-  // how to resolve array/id columns to display text
-  resolve?: 'journey' | 'product' | 'tag' | 'tier' | 'mode' | 'playlist' | 'event';
-}
-
-// A removable filter pill shown above the table.
-export interface FilterChip {
-  group: keyof FilterModel;
-  label: string;
-  value: string; // identifies the specific value to remove (or '' for whole-group resets)
-  exclude?: boolean;
-}
+// Everything the filter engine exports, re-exported so code that imports it from this file keeps working.
+export * from '../audience-engine';
 
 // ================================================================================================
 // Column catalog
@@ -530,766 +232,6 @@ function writeColumnLayout(layout: ColumnLayout): void {
   } catch {
     // storage full or blocked: the layout just isn't remembered
   }
-}
-
-// ================================================================================================
-// Filter engine
-// ================================================================================================
-
-// Pure AND-combination filter over the loaded participants.
-
-// Values of a productId -> ids map, flattened. Map values may be a single id or a list, so they are
-// concatenated the way the analytics screen does.
-function mapValues(map: Record<string, string[] | string> | undefined): string[] {
-  return map ? ([] as string[]).concat(...Object.values(map)) : [];
-}
-
-// The ticked (included) events / queues, each widened to every id with its name.
-export function includedEvents(f: FilterModel, ctx: FilterContext): string[] {
-  return [...new Set(f.events.flatMap((v) => ctx.eventGroups?.[v] ?? [v]))];
-}
-export function includedQueues(f: FilterModel, ctx: FilterContext): string[] {
-  return [...new Set(f.queues.flatMap((v) => ctx.queueGroups?.[v] ?? [v]))];
-}
-// Every event the Event section names (included or excluded), widened by name.
-export function namedEvents(f: FilterModel, ctx: FilterContext): string[] {
-  return [...new Set([...f.events, ...(f.exclude.events ?? [])].flatMap((v) => ctx.eventGroups?.[v] ?? [v]))];
-}
-
-// Whether a group's data is loaded. A group that isn't is left out of applyFilters (its chip says
-// "fetch to apply"), so ticking never narrows the table to nobody while nothing has been fetched.
-export function groupReady(g: CheckGroup, f: FilterModel, ctx: FilterContext): boolean {
-  const fetched = (ids: string[]) => ids.length > 0 && ids.every((id) => !!ctx.fetchedEvents?.has(id));
-  if (g === 'events') return f.eventStatus === 'attended' || fetched(namedEvents(f, ctx));
-  if ((EVENT_DETAIL_GROUPS as readonly string[]).includes(g)) return fetched(includedEvents(f, ctx));
-  if (g === 'queues') return !!ctx.queuesLoaded;
-  if (g === 'queuestages') return !!ctx.queuesLoaded && f.queueStatus === 'live' && f.queues.length > 0;
-  return true;
-}
-
-// Event participation request statuses a venue fee is read for (a revoked / unattended one is over)
-const VENUE_FEE_REQUEST_STATUSES = new Set(['requested', 'approved', 'attended']);
-
-export function venueFeeStatus(eligibility: Dict | undefined): VenueFeeStatus {
-  if (!eligibility) return 'notpaid';
-  if (eligibility['exempted'] === true) return 'exempted';
-  return eligibility['venue_fee_paid'] === true ? 'paid' : 'notpaid';
-}
-
-// ---- event details: what the Event section's Fetch loads, and the lookups the filters use ----
-
-export interface EventRequestDoc {
-  docid: string;
-  eventId: string;
-  profileid: string;
-  status: string;
-  arenaeventid: string | null;
-}
-export interface EventCohortDoc {
-  id: string;
-  name: string;
-  eventId: string | null; // big cohorts.eventref; null when only an arena's eligibility names it
-  members: string[];
-}
-export interface EventZoneDoc {
-  id: string;
-  name: string;
-  eventId: string;
-}
-export interface ZoneAllocationDoc {
-  eventId: string;
-  profileid: string;
-  zoneId: string;
-}
-// A sub-event (arena events doc). Owners = participantsproduct holders of its product (status null),
-// loaded for child (non-hero) arenas only.
-export interface ArenaDoc {
-  id: string;
-  eventId: string;
-  title: string;
-  heroevent: boolean;
-  productId: string | null;
-  eligibility: ArenaEligibility;
-  owners: string[];
-}
-export interface ArenaEligibility {
-  journeyid: string[];
-  customerstatus: string[];
-  cohortid: string[];
-  productconsumption: { productid: string; operator: string; count: number }[];
-}
-export interface EventDetailData {
-  eventIds: string[]; // the events this load covers
-  requests: EventRequestDoc[];
-  eligibility: Record<string, Dict>; // eventparticipationid -> e-ticket eligibility doc
-  cohorts: EventCohortDoc[];
-  zones: EventZoneDoc[];
-  allocations: ZoneAllocationDoc[];
-  arenas: ArenaDoc[];
-}
-
-export function emptyEventDetails(): EventDetailData {
-  return { eventIds: [], requests: [], eligibility: {}, cohorts: [], zones: [], allocations: [], arenas: [] };
-}
-
-// Adds a fresh load to what is already loaded; events in the new load replace their old data.
-export function mergeEventDetails(old: EventDetailData, next: EventDetailData): EventDetailData {
-  const fresh = new Set(next.eventIds);
-  const keep = <T extends { eventId: string | null }>(list: T[]) => list.filter((x) => !x.eventId || !fresh.has(x.eventId));
-  const cohorts = new Map(keep(old.cohorts).map((c) => [c.id, c]));
-  for (const c of next.cohorts) cohorts.set(c.id, c);
-  return {
-    eventIds: [...new Set([...old.eventIds, ...next.eventIds])],
-    requests: [...keep(old.requests), ...next.requests],
-    eligibility: { ...old.eligibility, ...next.eligibility },
-    cohorts: [...cohorts.values()],
-    zones: [...keep(old.zones), ...next.zones],
-    allocations: [...keep(old.allocations), ...next.allocations],
-    arenas: [...keep(old.arenas), ...next.arenas],
-  };
-}
-
-// The event funnel's eligibility bucket (product-funnel.participantBucket) for one requester of a
-// child sub-event, from their participant metadata doc.
-export type ChildBucket = 'eligible' | 'upgrade' | 'addon' | 'continuity' | 'noteligible';
-export function childEventBucket(pid: string, meta: Dict | undefined, isOwner: boolean, rules: ArenaEligibility, cohortParticipants: Set<string>): ChildBucket {
-  if (!meta) return 'noteligible';
-  const journey = meta['activejourney'] ?? meta['lastcompletedjourney'] ?? null;
-  const status = meta['customerstatus'] ?? null;
-  const consumed: Record<string, number> = {};
-  for (const id of Array.isArray(meta['consumedproducts']) ? meta['consumedproducts'] : []) consumed[id] = (consumed[id] ?? 0) + 1;
-  const journeyMatch = rules.journeyid.length === 0 || rules.journeyid.includes(journey);
-  const cohortMatch = rules.cohortid.length === 0 || cohortParticipants.has(pid);
-  const consumptionMatch = rules.productconsumption.every((r) => {
-    const n = consumed[r.productid] ?? 0;
-    if (r.operator === '==') return n === r.count;
-    if (r.operator === '>=') return n >= r.count;
-    if (r.operator === '<=') return n <= r.count;
-    return false;
-  });
-  if (status === 'active') {
-    if (!consumptionMatch || !cohortMatch) return 'noteligible';
-    if (!journeyMatch) return 'upgrade';
-    if (!isOwner) return 'addon';
-    return 'eligible';
-  }
-  if (status === 'non active') {
-    if (rules.customerstatus.includes('non active') && isOwner) return 'eligible';
-    if (journeyMatch) return 'continuity';
-    return 'upgrade';
-  }
-  return 'noteligible';
-}
-
-export interface EventDetailLookups {
-  requestedByEvent: Record<string, Set<string>>;
-  confirmedByEvent: Record<string, Set<string>>;
-  venueFeeByEvent: Record<string, Record<string, Set<VenueFeeStatus>>>;
-  cohortMembers: Record<string, Set<string>>;
-  zoneMembers: Record<string, Set<string>>;
-  zonedByEvent: Record<string, Set<string>>;
-  childMembers: Record<string, Set<string>>;
-}
-
-// Turns the loaded docs into the member sets the filters read. metaById = participant metadata by
-// profile id (the funnel's eligibility rules read it).
-export function buildEventLookups(data: EventDetailData, metaById: Record<string, Dict>): EventDetailLookups {
-  const add = (map: Record<string, Set<string>>, key: string, pid: string) => (map[key] ??= new Set()).add(pid);
-  const out: EventDetailLookups = {
-    requestedByEvent: {},
-    confirmedByEvent: {},
-    venueFeeByEvent: {},
-    cohortMembers: {},
-    zoneMembers: {},
-    zonedByEvent: {},
-    childMembers: {},
-  };
-  for (const id of data.eventIds) {
-    out.requestedByEvent[id] ??= new Set();
-    out.confirmedByEvent[id] ??= new Set();
-  }
-  const requestsByArena: Record<string, Map<string, EventRequestDoc[]>> = {};
-  for (const r of data.requests) {
-    if (r.status === 'requested') add(out.requestedByEvent, r.eventId, r.profileid);
-    if (r.status === 'approved') add(out.confirmedByEvent, r.eventId, r.profileid);
-    if (VENUE_FEE_REQUEST_STATUSES.has(r.status)) {
-      const byPid = (out.venueFeeByEvent[r.eventId] ??= {});
-      (byPid[r.profileid] ??= new Set()).add(venueFeeStatus(data.eligibility[r.docid]));
-    }
-    if (r.arenaeventid) {
-      const byPid = (requestsByArena[r.arenaeventid] ??= new Map());
-      byPid.set(r.profileid, [...(byPid.get(r.profileid) ?? []), r]);
-    }
-  }
-  for (const c of data.cohorts) out.cohortMembers[c.id] = new Set(c.members);
-  for (const a of data.allocations) {
-    add(out.zoneMembers, a.zoneId, a.profileid);
-    add(out.zonedByEvent, a.eventId, a.profileid);
-  }
-  for (const arena of data.arenas) {
-    if (arena.heroevent) continue;
-    const owners = new Set(arena.owners);
-    const cohortParticipants = new Set(arena.eligibility.cohortid.flatMap((id) => [...(out.cohortMembers[id] ?? [])]));
-    const requests = requestsByArena[arena.id] ?? new Map<string, EventRequestDoc[]>();
-    const eligible = (out.childMembers[`${arena.id}:eligible`] = new Set());
-    const notRequested = (out.childMembers[`${arena.id}:notrequested`] = new Set());
-    // as the funnel: a 'requested' request whose bucket is eligible; owners with no request at all
-    for (const [pid, reqs] of requests) {
-      if (reqs.some((r) => r.status === 'requested') && childEventBucket(pid, metaById[pid], owners.has(pid), arena.eligibility, cohortParticipants) === 'eligible')
-        eligible.add(pid);
-    }
-    for (const pid of owners) if (!requests.has(pid)) notRequested.add(pid);
-  }
-  return out;
-}
-
-// The latest event in productevent, by the event's start day (events with no date come last).
-export function lastAttendedEvent(p: Participant, eventDays: Record<string, string | null>): { id: string; day: string | null } | null {
-  let best: { id: string; day: string | null } | null = null;
-  for (const id of new Set(mapValues(p.productevent))) {
-    if (!(id in eventDays)) continue;
-    const day = eventDays[id];
-    if (!best || (day ?? '') > (best.day ?? '')) best = { id, day };
-  }
-  return best;
-}
-
-// Data that doesn't live on the participant record, used by the event / queue / journey segment filters.
-export interface FilterContext {
-  fetchedEvents?: Set<string>; // event ids whose requests / details the Event section's Fetch loaded
-  requestedByEvent?: Record<string, Set<string>>; // eventId -> profile ids with a 'requested' request
-  confirmedByEvent?: Record<string, Set<string>>; // eventId -> profile ids with an approved request
-  venueFeeByEvent?: Record<string, Record<string, Set<VenueFeeStatus>>>; // eventId -> pid -> venue fee statuses of their requests
-  cohortMembers?: Record<string, Set<string>>; // big cohorts id -> participantidlist
-  zoneMembers?: Record<string, Set<string>>; // event zones id -> profile ids allocated to it
-  zonedByEvent?: Record<string, Set<string>>; // eventId -> profile ids with any zone allocation
-  childMembers?: Record<string, Set<string>>; // `${arenaId}:eligible|notrequested` -> profile ids
-  lastEventByPid?: Record<string, { id: string; day: string | null }>; // last attended event (productevent + event dates)
-  queuesLoaded?: boolean; // the Queue section's Fetch loaded the tokens
-  stageByQueue?: Record<string, Record<string, Set<string>>>; // queueId -> currentstage -> profile ids (active, approved tokens)
-  completedByQueue?: Record<string, Set<string>>; // queueId -> profile ids whose active, approved token is at 'Completed'
-  liveByQueue?: Record<string, Set<string>>; // queueId -> profile ids whose active, approved token is at any other stage
-  segmentMembers?: Record<string, Set<string>>; // journey segment id -> profile ids in its saved list
-  eventGroups?: Record<string, string[]>; // event id -> every event id with the same name (nameGroups)
-  queueGroups?: Record<string, string[]>; // queue id -> every queue id with the same name
-  productSubscriptions?: Record<string, ProductSubscriptionDoc[]>; // productSubscriptionKey -> the docs its query returned (loaded on demand)
-}
-
-// Does participant p have value v in a checkbox group?
-function hasValue(p: Participant, f: FilterModel, g: CheckGroup, v: string, ctx: FilterContext): boolean {
-  switch (g) {
-    case 'registered':
-      return v === (p.registered ? 'registered' : 'non-registered');
-    case 'customersupport':
-      return p.customersupport.status === v;
-    case 'upStatus':
-      return v === (p.upcount > 0 ? 'returning' : 'new');
-    // a ticked event / queue stands for every event / queue with its name
-    case 'events': {
-      const ids = ctx.eventGroups?.[v] ?? [v];
-      if (f.eventStatus === 'confirmed') return ids.some((id) => !!ctx.confirmedByEvent?.[id]?.has(p.profileid));
-      if (f.eventStatus === 'requested') return ids.some((id) => !!ctx.requestedByEvent?.[id]?.has(p.profileid));
-      const attended = mapValues(p.productevent);
-      return ids.some((id) => attended.includes(id));
-    }
-    case 'queues': {
-      const members = f.queueStatus === 'live' ? ctx.liveByQueue : ctx.completedByQueue;
-      return (ctx.queueGroups?.[v] ?? [v]).some((id) => !!members?.[id]?.has(p.profileid));
-    }
-    // venue fee of the person's request(s) for the included events
-    case 'venuefee':
-      return includedEvents(f, ctx).some((id) => !!ctx.venueFeeByEvent?.[id]?.[p.profileid]?.has(v as VenueFeeStatus));
-    case 'eventcohorts':
-      return !!ctx.cohortMembers?.[v]?.has(p.profileid);
-    case 'eventzones':
-      if (v === NO_ZONE) return !includedEvents(f, ctx).some((id) => ctx.zonedByEvent?.[id]?.has(p.profileid));
-      return !!ctx.zoneMembers?.[v]?.has(p.profileid);
-    case 'childevents':
-      return !!ctx.childMembers?.[v]?.has(p.profileid);
-    // a live token at the stage in one of the included queues
-    case 'queuestages':
-      return includedQueues(f, ctx).some((id) => !!ctx.stageByQueue?.[id]?.[v]?.has(p.profileid));
-    case 'lastevent': {
-      const last = ctx.lastEventByPid?.[p.profileid];
-      return !!last && (ctx.eventGroups?.[v] ?? [v]).includes(last.id);
-    }
-    case 'journeysegments':
-      return !!ctx.segmentMembers?.[v]?.has(p.profileid);
-    default: {
-      const value = p[g];
-      return Array.isArray(value) ? value.includes(v) : value === v;
-    }
-  }
-}
-
-// ---- validation: an invalid or incomplete condition is ignored by applyFilters and gets no chip ----
-
-const isCount = (n: number | null): boolean => n == null || (Number.isInteger(n) && n >= 0);
-
-// Why a count condition can't be applied, or null. Blank isn't an error: the condition is simply off.
-export function conditionError(c: CountCondition): string | null {
-  if (!isCount(c.a) || (c.op === 'between' && !isCount(c.b))) return 'Use whole numbers, 0 or more.';
-  if (c.op !== 'between') return null;
-  if ((c.a == null) !== (c.b == null)) return 'Enter both numbers.';
-  return c.a != null && c.b != null && c.a > c.b ? 'The first number is larger than the second.' : null;
-}
-
-// Filters only when complete and valid; "at least 0" matches everyone, so it counts as off too.
-export function conditionActive(c: CountCondition): boolean {
-  return c.a != null && (c.op !== 'between' || c.b != null) && !conditionError(c) && !(c.op === 'atLeast' && c.a === 0);
-}
-
-export function ruleCondition(r: ProductCountRule): CountCondition {
-  return { op: r.comparison, a: r.count, b: r.count2 ?? null };
-}
-
-// A product rule applies once it names a product and its condition is active.
-export function productRuleActive(r: ProductCountRule): boolean {
-  return !!r.productId && conditionActive(ruleCondition(r));
-}
-
-export function ageRangeError(min: number | null, max: number | null): string | null {
-  if (!isCount(min) || !isCount(max)) return 'Use whole numbers, 0 or more.';
-  return min != null && max != null && min > max ? 'Min is larger than max.' : null;
-}
-
-function ageActive(f: FilterModel): boolean {
-  return (f.ageMin != null || f.ageMax != null) && !ageRangeError(f.ageMin, f.ageMax);
-}
-
-export function subscriptionFilterError(s: SubscriptionFilter): string | null {
-  return s.from && s.to && s.from > s.to ? 'The start date is after the end date.' : null;
-}
-
-function subscriptionActive(s: SubscriptionFilter): boolean {
-  return !!(s.from || s.to) && !subscriptionFilterError(s);
-}
-
-export function productSubscriptionActive(s: ProductSubscriptionFilter): boolean {
-  return !!s.productId && subscriptionActive(s);
-}
-
-export function lastEventRangeError(f: FilterModel): string | null {
-  const r = f.lastEventRange;
-  return r.from && r.to && r.from > r.to ? 'The start date is after the end date.' : null;
-}
-
-export function lastEventRangeActive(f: FilterModel): boolean {
-  return !!(f.lastEventRange.from || f.lastEventRange.to) && !lastEventRangeError(f);
-}
-
-// Anything entered in the rail, including input the engine ignores (a reversed range, a half-filled
-// "Is between", a rule without a number) and a changed switch, so Reset can clear it. The top search
-// has its own clear. Checked field by field: cycling an option off leaves an empty exclude list behind.
-export function filterTouched(f: FilterModel): boolean {
-  const blank = emptyFilter();
-  const cond = (c: CountCondition) => c.op !== blank.atcCount.op || c.a != null || c.b != null;
-  return (
-    CHECK_GROUPS.some((g) => (f[g] as string[]).length || f.exclude[g]?.length) ||
-    cond(f.atcCount) ||
-    cond(f.upCount) ||
-    cond(f.cpmCount) ||
-    f.ageMin != null ||
-    f.ageMax != null ||
-    !!f.subscription.from ||
-    !!f.subscription.to ||
-    f.subscription.relation !== blank.subscription.relation ||
-    !!f.productSubscription.productId ||
-    !!f.productSubscription.from ||
-    !!f.productSubscription.to ||
-    f.productSubscription.relation !== blank.productSubscription.relation ||
-    f.eventStatus !== blank.eventStatus ||
-    f.queueStatus !== blank.queueStatus ||
-    !!f.lastEventRange.from ||
-    !!f.lastEventRange.to ||
-    f.consumed.length > 0 ||
-    f.unconsumed.length > 0 ||
-    f.consumedMatch !== blank.consumedMatch ||
-    f.unconsumedMatch !== blank.unconsumedMatch
-  );
-}
-
-// ---- matching ----
-
-// A missing value (e.g. no atccount) never matches an active condition.
-function matchesCount(value: number | null, c: CountCondition): boolean {
-  if (value == null) return false;
-  const a = c.a ?? 0;
-  switch (c.op) {
-    case 'atLeast':
-      return value >= a;
-    case 'atMost':
-      return value <= a;
-    case 'exact':
-      return value === a;
-    case 'between':
-      return value >= a && value <= (c.b ?? a);
-  }
-}
-
-// How many times the product appears in the participant's consumed / unconsumed list.
-function matchesProductCount(products: string[], rule: ProductCountRule): boolean {
-  return matchesCount(products.filter((id) => id === rule.productId).length, ruleCondition(rule));
-}
-
-// The active rules of one kind, AND'd ('all') or OR'd ('any'). No active rule never narrows.
-function matchesRules(products: string[], rules: ProductCountRule[], match: RuleMatch): boolean {
-  if (!rules.length) return true;
-  return match === 'any' ? rules.some((r) => matchesProductCount(products, r)) : rules.every((r) => matchesProductCount(products, r));
-}
-
-// Local calendar day as yyyy-mm-dd: subscription dates compare by day, not by time of day. A bare day
-// string is kept as it is; new Date() would read it as UTC midnight, the previous day west of UTC.
-function dayKey(value: string | Date | null): string | null {
-  if (!value) return null;
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return null;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// How the participant's subscription (S, E) relates to the From–To range, by day and inclusive.
-// A missing date never matches; an open side of the range is unbounded.
-function matchesSubscription(p: Participant, s: SubscriptionFilter): boolean {
-  return matchesWindow(dayKey(p.subscriptionstart), dayKey(p.subscriptionend), s);
-}
-
-// The same relations on any start / end days (a participant's subscription, or one product doc).
-function matchesWindow(start: string | null, end: string | null, s: SubscriptionFilter): boolean {
-  const from = s.from ?? '0000-01-01';
-  const to = s.to ?? '9999-12-31';
-  const inRange = (day: string) => from <= day && day <= to;
-  if (s.relation === 'startBetween') return !!start && inRange(start);
-  if (s.relation === 'endBetween') return !!end && inRange(end);
-  if (!start || !end) return false;
-  switch (s.relation) {
-    case 'within':
-      return inRange(start) && inRange(end);
-    case 'startInEndAfter':
-      return inRange(start) && end > to;
-    case 'startBeforeEndIn':
-      return start < from && inRange(end);
-    case 'throughout':
-      return start <= from && end >= to;
-    case 'anyTime':
-      return start <= to && end >= from;
-    case 'notActive':
-      return end < from || start > to;
-  }
-}
-
-// The participantsproduct docs a product subscription filter needs are fetched with the range in the
-// query, so only docs near it are downloaded. Firestore takes a range on one field here (productref ==
-// plus subscriptionstart or subscriptionend, each with its own composite index); the other condition
-// is checked afterwards by productSubscriptionMembers, so a loose bound never changes the result.
-// Bounds are local days: from = 00:00 that day, to = the end of that day.
-export interface ProductSubscriptionQuery {
-  field: 'subscriptionstart' | 'subscriptionend' | null; // null = every doc of the product
-  min: Date | null;
-  max: Date | null;
-  empty?: boolean; // the relation can match nobody (e.g. "Active throughout" with no From)
-}
-
-const dayStart = (day: string): Date => new Date(`${day}T00:00:00`);
-const dayEnd = (day: string): Date => new Date(`${day}T23:59:59.999`);
-
-export function productSubscriptionQuery(s: SubscriptionFilter): ProductSubscriptionQuery {
-  const min = s.from ? dayStart(s.from) : null;
-  const max = s.to ? dayEnd(s.to) : null;
-  switch (s.relation) {
-    case 'startBetween':
-    case 'within':
-    case 'startInEndAfter':
-      return { field: 'subscriptionstart', min, max };
-    case 'endBetween':
-    case 'startBeforeEndIn':
-      return { field: 'subscriptionend', min, max };
-    case 'throughout': // start on or before From (end after To is checked afterwards)
-      return s.from ? { field: 'subscriptionstart', min: null, max: dayEnd(s.from) } : { field: null, min: null, max: null, empty: true };
-    case 'anyTime': // ends on or after From, or (no From) starts on or before To
-      return s.from ? { field: 'subscriptionend', min, max: null } : { field: 'subscriptionstart', min: null, max };
-    case 'notActive': // has to see every doc to know none is active
-      return { field: null, min: null, max: null };
-  }
-}
-
-// options whose query can still return most of a product's docs
-export const HEAVY_PRODUCT_RELATIONS = new Set<SubscriptionRelation>(['throughout', 'anyTime', 'notActive']);
-
-// one cache entry per product + relation + range
-export function productSubscriptionKey(s: ProductSubscriptionFilter): string {
-  return [s.productId, s.relation, s.from ?? '', s.to ?? ''].join('|');
-}
-
-// Profile ids whose docs for the product fit the window — a Set, so someone holding the product more
-// than once counts once. Any matching doc is enough, except "Not active in the range": there no doc
-// may be active in it (an expired copy must not match someone whose current one is active).
-export function productSubscriptionMembers(docs: ProductSubscriptionDoc[], s: SubscriptionFilter): Set<string> {
-  if (s.relation !== 'notActive') return new Set(docs.filter((d) => matchesWindow(d.start, d.end, s)).map((d) => d.profileid));
-  const dated = new Set(docs.filter((d) => d.start && d.end).map((d) => d.profileid));
-  const active = productSubscriptionMembers(docs, { ...s, relation: 'anyTime' });
-  return new Set([...dated].filter((id) => !active.has(id)));
-}
-
-function matchesSearch(p: Participant, term: string): boolean {
-  if (!term.trim()) return true;
-  const t = term.trim().toLowerCase();
-  return (
-    p.name.toLowerCase().includes(t) ||
-    p.email.toLowerCase().includes(t) ||
-    p.phonenumber.includes(t) ||
-    p.profileid.toLowerCase().includes(t)
-  );
-}
-
-// Checkbox groups: included values are OR'd, excluded values remove matches. Then the count, age,
-// date and product-count rules that are active are AND'd on top.
-export function applyFilters(participants: Participant[], f: FilterModel, ctx: FilterContext = {}): Participant[] {
-  const groups = CHECK_GROUPS.map((g) => ({ g, inc: f[g] as string[], exc: f.exclude[g] ?? [] })).filter(
-    (x) => (x.inc.length || x.exc.length) && groupReady(x.g, f, ctx)
-  );
-  const lastRange = lastEventRangeActive(f) ? f.lastEventRange : null;
-  const counts = [
-    { value: (p: Participant) => p.atccount, c: f.atcCount },
-    { value: (p: Participant) => p.upcount, c: f.upCount },
-    { value: (p: Participant) => p.cpmcount, c: f.cpmCount },
-  ].filter((x) => conditionActive(x.c));
-  const age = ageActive(f);
-  const subscription = subscriptionActive(f.subscription);
-  const ps = f.productSubscription;
-  // not fetched yet = not applied (its chip says "fetch to apply"), like the event and queue groups
-  const psDocs = productSubscriptionActive(ps) ? ctx.productSubscriptions?.[productSubscriptionKey(ps)] : undefined;
-  const productSub = psDocs ? productSubscriptionMembers(psDocs, ps) : null;
-  const consumed = f.consumed.filter(productRuleActive);
-  const unconsumed = f.unconsumed.filter(productRuleActive);
-  return participants.filter((p) => {
-    if (!matchesSearch(p, f.search)) return false;
-    for (const { g, inc, exc } of groups) {
-      if (inc.length && !inc.some((v) => hasValue(p, f, g, v, ctx))) return false;
-      if (exc.some((v) => hasValue(p, f, g, v, ctx))) return false;
-    }
-    for (const { value, c } of counts) if (!matchesCount(value(p), c)) return false;
-    if (age) {
-      if (p.age == null) return false;
-      if (f.ageMin != null && p.age < f.ageMin) return false;
-      if (f.ageMax != null && p.age > f.ageMax) return false;
-    }
-    if (subscription && !matchesSubscription(p, f.subscription)) return false;
-    if (productSub && !productSub.has(p.profileid)) return false;
-    if (lastRange) {
-      const day = ctx.lastEventByPid?.[p.profileid]?.day ?? null;
-      if (!day || (lastRange.from && day < lastRange.from) || (lastRange.to && day > lastRange.to)) return false;
-    }
-    if (!matchesRules(p.consumedproducts, consumed, f.consumedMatch)) return false;
-    if (!matchesRules(p.unconsumedproducts, unconsumed, f.unconsumedMatch)) return false;
-    return true;
-  });
-}
-
-function describeCondition(c: CountCondition): string {
-  switch (c.op) {
-    case 'atLeast':
-      return `at least ${c.a}`;
-    case 'atMost':
-      return `at most ${c.a}`;
-    case 'exact':
-      return `exactly ${c.a}`;
-    case 'between':
-      return `between ${c.a} and ${c.b}`;
-  }
-}
-
-const formatDay = (day: string): string =>
-  new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-
-// Events / queues that share a name are one filter option. Maps every id to all the ids with its
-// name (trimmed, case-insensitive), in list order; the first (newest) id is the option's value.
-export function nameGroups(items: NamedRef[]): Record<string, string[]> {
-  const byName = new Map<string, string[]>();
-  for (const { id, name } of items) {
-    const key = String(name).trim().toLowerCase();
-    const ids = byName.get(key);
-    ids ? ids.push(id) : byName.set(key, [id]);
-  }
-  const out: Record<string, string[]> = {};
-  for (const ids of byName.values()) for (const id of ids) out[id] = ids;
-  return out;
-}
-
-// The option value an id is ticked under: the first id with its name (the id itself when unknown).
-export const canonicalId = (groups: Record<string, string[]>, id: string): string => groups[id]?.[0] ?? id;
-
-const EVENT_STATUS_CHIP: Record<EventStatus, string> = { attended: 'Attended', requested: 'Requested for', confirmed: 'Confirmed for' };
-export const VENUE_FEE_LABELS: Record<VenueFeeStatus, string> = { paid: 'Paid', notpaid: 'Not paid', exempted: 'Exempted' };
-
-// A From–To day range in words; a missing side is open.
-function describeRange(from: string | null, to: string | null): string {
-  if (from && to) return `${formatDay(from)} – ${formatDay(to)}`;
-  return from ? `from ${formatDay(from)}` : `until ${formatDay(to ?? '')}`;
-}
-
-// Builds the removable pills shown above the table from the current filter model. Conditions that
-// applyFilters ignores (invalid, incomplete, no-op) get no pill.
-// names = labels of options that aren't in ReferenceData (fetched cohorts, zones, child sub-events);
-// ctx, when given, marks a chip whose data isn't fetched yet.
-export function deriveChips(f: FilterModel, ref: ReferenceData, names: Record<string, string> = {}, ctx?: FilterContext): FilterChip[] {
-  const chips: FilterChip[] = [];
-  const journeyName = (id: string) => ref.journeys.find((j) => j.id === id)?.name ?? id;
-  const productName = (id: string) => ref.products.find((p) => p.id === id)?.name ?? id;
-  const tierName = (id: string) => ref.tiers.find((t) => t.id === id)?.name ?? id;
-  const tagName = (id: string) => ref.tags.find((t) => t.id === id)?.name ?? id;
-  const eventName = (id: string) => ref.events.find((e) => e.id === id)?.name ?? id;
-  const queueName = (id: string) => ref.queues.find((q) => q.id === id)?.name ?? id;
-  const segmentName = (id: string) => ref.journeySegments.find((s) => s.id === id)?.name ?? id;
-
-  const addEach = (group: CheckGroup, values: string[], prefix: string, fmt: (v: string) => string = (v) => v) => {
-    const pending = ctx && !groupReady(group, f, ctx) ? ' (fetch to apply)' : '';
-    for (const v of values) chips.push({ group, value: v, label: `${prefix}: ${fmt(v)}${pending}` });
-    for (const v of f.exclude[group] ?? []) chips.push({ group, value: v, label: `${prefix}: not ${fmt(v)}${pending}`, exclude: true });
-  };
-  const named = (v: string) => names[v] ?? v;
-
-  addEach('customerstatus', f.customerstatus, 'Status');
-  addEach('financialstatus', f.financialstatus, 'Financial');
-  addEach('participantmode', f.participantmode, 'Mode', (v) => (v === 'none' ? 'None' : v));
-  addEach('activejourney', f.activejourney, 'Journey', journeyName);
-  addEach('lastcompletedjourney', f.lastcompletedjourney, 'Completed', journeyName);
-  addEach('journeysegments', f.journeysegments, 'Journey segment', segmentName);
-  addEach('activeproduct', f.activeproduct, 'Product', productName);
-  addEach('addons', f.addons, 'Add-on', productName);
-  addEach('gifts', f.gifts, 'Gift', productName);
-  addEach('bonus', f.bonus, 'Bonus', productName);
-  addEach('events', f.events, EVENT_STATUS_CHIP[f.eventStatus], eventName);
-  addEach('venuefee', f.venuefee, 'Venue fee', (v) => VENUE_FEE_LABELS[v as VenueFeeStatus] ?? v);
-  addEach('eventcohorts', f.eventcohorts, 'Event cohort', named);
-  addEach('eventzones', f.eventzones, 'Zone', (v) => (v === NO_ZONE ? 'No zone' : named(v)));
-  addEach('childevents', f.childevents, 'Child event', named);
-  addEach('queues', f.queues, f.queueStatus === 'live' ? 'Live in queue' : 'Completed queue', queueName);
-  addEach('queuestages', f.queuestages, 'Queue stage');
-  addEach('lastevent', f.lastevent, 'Last event', eventName);
-  if (lastEventRangeActive(f)) chips.push({ group: 'lastEventRange', value: '', label: `Last event: ${describeRange(f.lastEventRange.from, f.lastEventRange.to)}` });
-  addEach('tier', f.tier, 'Tier', tierName);
-  addEach('profiletags', f.profiletags, 'Tag', tagName);
-  addEach('registered', f.registered, 'Registered');
-  addEach('customersupport', f.customersupport, 'Support');
-  addEach('upStatus', f.upStatus, 'uP!', (v) => (v === 'new' ? 'New' : 'Already attended'));
-
-  const addCount = (group: 'atcCount' | 'upCount' | 'cpmCount', label: string) => {
-    if (conditionActive(f[group])) chips.push({ group, value: '', label: `${label}: ${describeCondition(f[group])}` });
-  };
-  addCount('atcCount', 'ATC count');
-  addCount('upCount', 'uP! count');
-  addCount('cpmCount', 'CPM count');
-
-  if (ageActive(f)) {
-    const age =
-      f.ageMin != null && f.ageMax != null ? `${f.ageMin}–${f.ageMax}` : f.ageMin != null ? `${f.ageMin} or older` : `${f.ageMax} or younger`;
-    chips.push({ group: 'ageMin', value: '', label: `Age: ${age}` });
-  }
-
-  const s = f.subscription;
-  if (subscriptionActive(s)) {
-    const relation = SUBSCRIPTION_RELATIONS.find((r) => r.value === s.relation)?.label ?? s.relation;
-    chips.push({ group: 'subscription', value: '', label: `Subscription · ${relation}: ${describeRange(s.from, s.to)}` });
-  }
-  const ps = f.productSubscription;
-  if (productSubscriptionActive(ps)) {
-    const relation = SUBSCRIPTION_RELATIONS.find((r) => r.value === ps.relation)?.label ?? ps.relation;
-    const waiting = ctx && !ctx.productSubscriptions?.[productSubscriptionKey(ps)] ? ' (fetch to apply)' : '';
-    chips.push({ group: 'productSubscription', value: '', label: `${productName(ps.productId!)} · ${relation}: ${describeRange(ps.from, ps.to)}${waiting}` });
-  }
-
-  // value = the rule's index, so two rules on the same product are removed one at a time
-  // with "any" and more than one active rule, each chip says it is one of several alternatives
-  const addRules = (group: 'consumed' | 'unconsumed', prefix: string) => {
-    const any = (group === 'consumed' ? f.consumedMatch : f.unconsumedMatch) === 'any' && f[group].filter(productRuleActive).length > 1;
-    f[group].forEach((r, i) => {
-      if (productRuleActive(r))
-        chips.push({ group, value: String(i), label: `${prefix}${any ? ' (any)' : ''} ${productName(r.productId)}: ${describeCondition(ruleCondition(r))}` });
-    });
-  };
-  addRules('consumed', 'Consumed');
-  addRules('unconsumed', 'Unconsumed');
-
-  return chips;
-}
-
-// What a filter actually applies, independent of order: tells whether a loaded saved filter was
-// modified. Search, switched-off conditions and an event / queue switch with nothing ticked don't count.
-export function filterSignature(f: FilterModel): string {
-  const sorted = (values: string[] = []) => [...values].sort();
-  const cond = (c: CountCondition) => (conditionActive(c) ? [c.op, c.a, c.op === 'between' ? c.b : null] : null);
-  const rules = (list: ProductCountRule[]) =>
-    list
-      .filter(productRuleActive)
-      .map((r) => JSON.stringify([r.productId, cond(ruleCondition(r))]))
-      .sort();
-  const s = f.subscription;
-  return JSON.stringify([
-    CHECK_GROUPS.map((g) => [sorted(f[g] as string[]), sorted(f.exclude[g])]),
-    f.events.length || f.exclude.events?.length ? f.eventStatus : null,
-    f.queues.length || f.exclude.queues?.length ? f.queueStatus : null,
-    lastEventRangeActive(f) ? [f.lastEventRange.from, f.lastEventRange.to] : null,
-    [cond(f.atcCount), cond(f.upCount), cond(f.cpmCount)],
-    ageActive(f) ? [f.ageMin, f.ageMax] : null,
-    subscriptionActive(s) ? [s.relation, s.from, s.to] : null,
-    productSubscriptionActive(f.productSubscription)
-      ? [f.productSubscription.productId, f.productSubscription.relation, f.productSubscription.from, f.productSubscription.to]
-      : null,
-    rules(f.consumed),
-    rules(f.unconsumed),
-    // the match mode only changes the result once two rules of the kind apply
-    f.consumed.filter(productRuleActive).length > 1 ? f.consumedMatch : null,
-    f.unconsumed.filter(productRuleActive).length > 1 ? f.unconsumedMatch : null,
-  ]);
-}
-
-// What updating a saved filter changes, by chip label: kept, added (only in after), removed (only in before).
-export interface FilterDiff {
-  kept: string[];
-  added: string[];
-  removed: string[];
-}
-
-export function filterDiff(before: string[], after: string[]): FilterDiff {
-  const b = new Set(before);
-  const a = new Set(after);
-  return { kept: before.filter((l) => a.has(l)), added: after.filter((l) => !b.has(l)), removed: before.filter((l) => !a.has(l)) };
-}
-
-// Pipelines view: 'all' = everyone in each pipeline, 'every' = only names in every pipeline,
-// 'notEvery' = names in some pipelines but missing from at least one (each still under the ones it's in).
-export type PipelineMatch = 'all' | 'every' | 'notEvery';
-
-export function pipelineColumns<T extends { profileid: string }>(members: T[][], mode: PipelineMatch): T[][] {
-  if (mode === 'all' || !members.length) return members;
-  const seen = new Map<string, number>();
-  for (const list of members) for (const id of new Set(list.map((p) => p.profileid))) seen.set(id, (seen.get(id) ?? 0) + 1);
-  const inEvery = (p: T) => seen.get(p.profileid) === members.length;
-  return members.map((list) => list.filter((p) => (mode === 'every' ? inEvery(p) : !inEvery(p))));
-}
-
-// The pipelines view's unique-name list ("in every" / "not in every"): each person once, with the
-// pipelines they are in, A–Z. cols are the pipelines after pipelineColumns.
-export function uniquePipelineNames<T extends { profileid: string; name: string }>(
-  cols: { name: string; people: T[] }[]
-): { person: T; pipelines: string[] }[] {
-  const byId = new Map<string, { person: T; pipelines: string[] }>();
-  for (const col of cols) {
-    for (const p of col.people) {
-      const row = byId.get(p.profileid) ?? { person: p, pipelines: [] };
-      if (!row.pipelines.includes(col.name)) row.pipelines.push(col.name);
-      byId.set(p.profileid, row);
-    }
-  }
-  return [...byId.values()].sort((a, b) => a.person.name.localeCompare(b.person.name, undefined, { sensitivity: 'base', numeric: true }));
-}
-
-// id -> name lookup for a reference list.
-function toNameMap(items: { id: string; name: string }[]): Record<string, string> {
-  const m: Record<string, string> = {};
-  for (const i of items) m[i.id] = i.name;
-  return m;
 }
 
 // ================================================================================================
@@ -1695,53 +637,17 @@ const CHECKLISTS: ChecklistDef[] = [
   { id: 'journey-onboarding', label: 'Journey onboarding', description: 'From participant journey products.', wired: false, note: NOT_WIRED },
 ];
 
-export type Dict = Record<string, any>;
-
-// Id lists: blank and non-string entries are dropped so they never count as a product / tag / member.
-const arr = (x: unknown): string[] =>
-  Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
-const tsToIso = (x: any): string | null => {
-  if (!x) return null;
-  if (typeof x?.toDate === 'function') return x.toDate().toISOString();
-  if (typeof x === 'string') return x;
-  if (x instanceof Date) return x.toISOString();
-  return null;
-};
-// A saved date as yyyy-mm-dd: day strings are kept as they are, timestamps and ISO strings become their local day.
-const toDay = (x: unknown): string | null => dayKey(tsToIso(x));
-// participantsproduct docs -> what the product subscription filter needs; cancelled / shifted (any
-// case) and docs without a profile id are dropped.
-const SKIPPED_PRODUCT_STATUSES = new Set(['cancelled', 'shifted']);
-export function toProductSubscriptionDocs(raw: Dict[]): ProductSubscriptionDoc[] {
-  return raw
-    .filter((d) => typeof d['profileid'] === 'string' && d['profileid'] && !SKIPPED_PRODUCT_STATUSES.has(String(d['status'] ?? '').toLowerCase()))
-    .map((d) => ({ profileid: d['profileid'], start: toDay(d['subscriptionstart']), end: toDay(d['subscriptionend']) }));
-}
-const num = (x: unknown): number | null => (x == null || x === '' || Number.isNaN(Number(x)) ? null : Number(x));
-const ageFrom = (iso: string | null): number | null => {
-  if (!iso) return null;
-  const dob = new Date(iso);
-  const now = new Date();
-  let age = now.getFullYear() - dob.getFullYear();
-  if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age--;
-  return age >= 0 && age < 130 ? age : null;
-};
 
 // ================================================================================================
 // Data service
 // ================================================================================================
 
-// queueId -> profile ids with an active, approved queue token, by whether the token's stage is 'Completed'.
-interface QueueMembers {
-  completed: Record<string, string[]>;
-  live: Record<string, string[]>;
-  byStage: Record<string, Record<string, string[]>>; // queueId -> currentstage -> profile ids (live tokens)
-}
 
 // Reads and writes the participant collections in the configured Firebase project's Firestore.
 @Injectable()
 export class ParticipantDataService {
   private readonly firestore = inject(Firestore);
+  private readonly db = webDb(this.firestore);
   private readonly authguard = inject(AuthguardService);
   private loggedInProfileId = '';
 
@@ -1768,195 +674,13 @@ export class ParticipantDataService {
   getAudiences(): Observable<Audience[]> {
     return from(this.loadAudiences());
   }
-  private async loadReference(): Promise<ReferenceData> {
-    const col = (name: string) => getDocs(collection(this.firestore, name)).catch(() => null);
-    const [journeys, products, modes, tiers, tags, events, queues, segmentConfigs, segmentLists, queueProducts] = await Promise.all([
-      col('journey'),
-      col('products'),
-      col('modes'),
-      col('tier'),
-      col('participant tags'),
-      col('event collection'),
-      col('queue generation'),
-      col('segmentboardconfig'),
-      col('segmentboardlist'),
-      getDocs(query(collection(this.firestore, 'arena events'), where('type', '==', 'queue'))).catch(() => null),
-    ]);
-    const named = (snap: any, field: string): NamedRef[] =>
-      snap ? snap.docs.map((d: any) => ({ id: d.id, name: d.data()[field] ?? d.id })) : [];
-    // event / queue names repeat, so options are listed by name, then newest first
-    const dated = (snap: any, nameField: string, dateField: string): DatedRef[] =>
-      (snap ? snap.docs : [])
-        .map((d: any) => ({ id: d.id, name: d.data()[nameField] ?? d.id, date: tsToIso(d.data()[dateField]) }))
-        .sort((a: DatedRef, b: DatedRef) => String(a.name).localeCompare(String(b.name)) || (b.date ?? '').localeCompare(a.date ?? ''));
-    const tagList: Tag[] = tags
-      ? tags.docs.map((d: any) => {
-          const data = d.data();
-          return { id: d.id, name: data['name'] ?? d.id, tagsfor: arr(data['tagsfor']), isActive: data['isActive'] !== false };
-        })
-      : [];
-    return {
-      journeys: named(journeys, 'journey'),
-      products: products ? products.docs.map((d: any) => ({ id: d.id, name: d.data()['product'] ?? d.id, type: d.data()['type'] ?? null })) : [],
-      // participant metadata stores the mode NAME, so the name is also the id
-      modes: modes ? [...new Set<string>(modes.docs.map((d: any) => String(d.data()['mode'] ?? '')).filter(Boolean))].map((m) => ({ id: m, name: m })) : [],
-      tiers: named(tiers, 'tier'),
-      tags: tagList,
-      events: dated(events, 'name', 'start_date'),
-      queues: dated(queues, 'queuename', 'created').map((q) => ({ ...q, stages: this.queueStages(queues, q.id) })),
-      journeySegments: this.journeySegments(segmentConfigs, segmentLists),
-      queueProductIds: this.queueProductIds(queueProducts),
-    };
+  // reads go through the audience engine's loaders (the same ones Cloud Functions run)
+  private loadReference(): Promise<ReferenceData> {
+    return loadReference(this.db);
   }
 
-  // queue generation.stages as stored (stage names, in order)
-  private queueStages(snap: QuerySnapshot | null, id: string): string[] {
-    const d = snap?.docs.find((x) => x.id === id);
-    return d ? arr(d.data()['stages']) : [];
-  }
-
-  // Products on a queue that is ongoing or upcoming: arena events of type 'queue', not deleted, whose
-  // end day is today or later (the start can be past or future). Dates are checked here, so the query
-  // needs no composite index.
-  private queueProductIds(snap: QuerySnapshot | null): string[] {
-    const today = dayKey(new Date()) ?? '';
-    const ids = new Set<string>();
-    for (const d of snap?.docs ?? []) {
-      const data = d.data() as Dict;
-      const end = toDay(data['enddate']);
-      const id = data['productref']?.id;
-      if (data['delete'] !== true && id && end && end >= today) ids.add(id);
-    }
-    return [...ids];
-  }
-
-  // Live segment board segments in board order (as the segment board), each with its saved member list.
-  // Archived and inactive segments are left out: the board places no one in an inactive segment, even
-  // though its segmentboardlist doc can still hold the last refreshed list.
-  private journeySegments(configs: QuerySnapshot | null, lists: QuerySnapshot | null): JourneySegment[] {
-    if (!configs) return [];
-    const saved = new Map<string, Dict>();
-    for (const d of lists?.docs ?? []) saved.set(d.data()['segmentid'] ?? d.id, d.data());
-    return configs.docs
-      .map((d) => ({ id: d.id, data: d.data() }))
-      .filter(({ data }) => !data['archived'] && data['status'] !== 'inactive')
-      .sort(
-        (a, b) =>
-          (a.data['displayIndex'] ?? 1e9) - (b.data['displayIndex'] ?? 1e9) || String(a.data['name'] ?? '').localeCompare(String(b.data['name'] ?? ''))
-      )
-      .map(({ id, data }) => {
-        const list = saved.get(id);
-        return { id, name: data['name'] ?? id, profileIds: arr(list?.['profilelist']), lastupdated: tsToIso(list?.['lastupdated']) };
-      });
-  }
-
-  private async loadParticipants(): Promise<Participant[]> {
-    const snap = await getDocs(query(collection(this.firestore, 'participant metadata'), orderBy('name')));
-    return snap.docs.map((d) => this.mapParticipant(d.id, d.data() as Dict));
-  }
-
-  private mapParticipant(id: string, d: Dict): Participant {
-    const status = (d['customerstatus'] ?? 'none') as CustomerStatus;
-    // status-conditional subscription window (mirrors the original screen)
-    const useLast = status === 'discontinued' || status === 'non active';
-    const current = { start: tsToIso(d['subscriptionstart']), end: tsToIso(d['subscriptionend']) };
-    const last = { start: tsToIso(d['lastsubscriptionstart']), end: tsToIso(d['lastsubscriptionend']) };
-    const sub = useLast ? last : current;
-    const consumed = arr(d['consumedproducts']);
-    const dob = tsToIso(d['dateofbirth']);
-    const purchasevalue = num(d['pp_totalpurchasevalue']);
-    const paid = num(d['pp_totalpaid']);
-    const journey =
-      status === 'active' ? d['activejourney'] : status === 'non active' ? d['lastcompletedjourney'] : status === 'discontinued' ? d['lastsubscribedjourney'] : null;
-
-    return {
-      profileid: d['profileid'] ?? id,
-      name: d['name'] ?? '(no name)',
-      email: d['email'] ?? '',
-      phonenumber: d['phonenumber'] != null ? String(d['phonenumber']) : '',
-      countrycode: d['countryCode'] ?? d['countrycode'] ?? '',
-      registered: d['firebaseuserref'] != null,
-      participantmode: d['participantmode'] || 'none',
-      customerstatus: status,
-      financialstatus: this.normFinancial(d['financialstatus']),
-      activejourney: d['activejourney'] ?? null,
-      lastcompletedjourney: d['lastcompletedjourney'] ?? null,
-      higherorderpurchase: d['higherorderpurchase'] ?? null,
-      activeproduct: arr(d['activeproduct']),
-      consumedproducts: consumed,
-      unconsumedproducts: arr(d['unconsumedproducts']),
-      addons: arr(d['addons']),
-      gifts: arr(d['gifts']),
-      bonus: arr(d['bonus']),
-      tier: arr(d['tier']),
-      profiletags: arr(d['profiletags']),
-      atccount: num(d['atccount']),
-      customersupport: this.collapseSupport(d['customersupport']),
-      remarks: this.mapRemarks(d['remarks']),
-      subscriptionstart: sub.start,
-      subscriptionend: sub.end,
-      isLastSubscription: useLast,
-      currentSubscriptionStart: current.start,
-      currentSubscriptionEnd: current.end,
-      lastSubscriptionStart: last.start,
-      lastSubscriptionEnd: last.end,
-      lastpaymentdate: tsToIso(d['lastpaymentdate']),
-      purchasedate: tsToIso(d['purchasedate']),
-      dateofbirth: dob,
-      age: ageFrom(dob),
-      onboarded: typeof d['currentjourneyonboarded'] === 'boolean' ? d['currentjourneyonboarded'] : null,
-      journey: journey ?? null,
-      upcount: consumed.filter((id) => UP_LIVE_PRODUCT_IDS.includes(id)).length,
-      cpmcount: consumed.filter((id) => CPM_PRODUCT_IDS.includes(id)).length,
-      purchasevalue,
-      paid,
-      balance: purchasevalue == null ? null : purchasevalue - (paid ?? 0),
-      paymentplan: d['paymentplan'] ? String(d['paymentplan']) : null,
-      emiStatus: this.mapEmi(d['financedata']?.['paymentstatus']),
-      productevent: d['productevent'] && typeof d['productevent'] === 'object' ? d['productevent'] : {},
-      queueevent: d['queueevent'] && typeof d['queueevent'] === 'object' ? d['queueevent'] : {},
-      lastevent: null,
-      lasteventdate: null,
-      subscriptionPurchaseId:
-        (status === 'active' ? d['purchaseref']?.id : status === 'non active' ? d['lastsubscribedpurchaseref']?.id : null) ?? null,
-      eiflix: arr(d['eiflix']),
-      solarvoice: arr(d['solarvoice']),
-      generalcontent: arr(d['generalcontent']),
-      raw: d,
-    };
-  }
-
-  private normFinancial(v: unknown): FinancialStatus {
-    const s = (v ?? '').toString();
-    const allowed: FinancialStatus[] = ['regular', 'fully paid', 'locked', 'defaulted', 'late', 'discontinued', 'banned'];
-    return allowed.includes(s as FinancialStatus) ? (s as FinancialStatus) : 'none';
-  }
-
-  private collapseSupport(map: unknown): { status: SupportStatus; category: string | null } {
-    if (!map || typeof map !== 'object') return { status: 'none', category: null };
-    const tickets = Object.values(map as Dict);
-    if (!tickets.length) return { status: 'none', category: null };
-    const hasOpen = tickets.some((t: any) => t?.status === 'Open' || t?.status === 'open');
-    const first = tickets[0] as any;
-    return { status: hasOpen ? 'Open' : 'Closed', category: first?.category ?? null };
-  }
-
-  private mapRemarks(remarks: unknown): Remark[] {
-    if (!Array.isArray(remarks)) return [];
-    return remarks.map((r: any) => ({
-      date: tsToIso(r?.date) ?? new Date().toISOString(),
-      note: r?.note ?? '',
-      givenby: r?.givenby ?? '',
-    }));
-  }
-
-  private mapEmi(v: unknown): EmiStatus {
-    const s = (v ?? '').toString().toLowerCase();
-    if (!s) return 'none';
-    if (s.includes('overdue') || s.includes('default') || s.includes('late')) return 'overdue';
-    if (s.includes('complete') || s.includes('paid') || s.includes('closed')) return 'completed';
-    if (s.includes('regular') || s.includes('active') || s.includes('track') || s.includes('ongoing')) return 'on-track';
-    return 'none';
+  private loadParticipants(): Promise<Participant[]> {
+    return loadParticipants(this.db);
   }
 
   private async loadAudiences(): Promise<Audience[]> {
@@ -1970,7 +694,7 @@ export class ParticipantDataService {
     const live = (docs: typeof filters.docs) => docs.filter((d) => d.data()['isdeleted'] !== true);
     live(filters.docs).forEach((d) => {
       const data = d.data() as Dict;
-      const filter = this.mapSavedFilter(data);
+      const filter = mapSavedFilter(data);
       out.push({
         id: data['docid'] ?? d.id,
         name: data['label'] ?? 'Saved filter',
@@ -1978,7 +702,7 @@ export class ParticipantDataService {
         createdBy: data['createdby'] ?? '',
         createdDate: '',
         filter,
-        legacySubscriptionEnd: this.legacySubscriptionEnd(data, filter),
+        legacySubscriptionEnd: legacySubscriptionEnd(data, filter),
       });
     });
     live(lists.docs).forEach((d) => {
@@ -2027,108 +751,6 @@ export class ParticipantDataService {
 
   // The analytics keys sit at the top level of the doc; everything only this screen filters on is in pifilter.
   // Mode, add-ons, gifts and bonus are analytics keys too; docs this screen saved earlier have them in pifilter.
-  private mapSavedFilter(d: Dict): FilterModel {
-    const f = emptyFilter();
-    f.customerstatus = arr(d['customerstatus']) as CustomerStatus[];
-    f.financialstatus = arr(d['financialstatus']) as FinancialStatus[];
-    f.activejourney = arr(d['activejourney']);
-    f.lastcompletedjourney = arr(d['lastcompletedjourney']);
-    f.activeproduct = arr(d['activeproduct']);
-    f.profiletags = arr(d['profiletags']);
-    f.tier = arr(d['tier']);
-    f.registered = arr(d['registereduser']) as FilterModel['registered'];
-    const pi = (d['pifilter'] ?? {}) as Dict;
-    f.participantmode = arr(pi['participantmode'] ?? d['participantmode']);
-    f.addons = arr(pi['addons'] ?? d['addons']);
-    f.gifts = arr(pi['gifts'] ?? d['gifts']);
-    f.bonus = arr(pi['bonus'] ?? d['bonus']);
-    f.queues = arr(pi['queues']);
-    f.customersupport = arr(pi['customersupport']) as SupportStatus[];
-    f.journeysegments = arr(pi['journeysegments']);
-    // Before count conditions: this screen saved the top-level atccount as a minimum (its docs have a
-    // pifilter), analytics saves it as an exact count; upCountMin / cpmCountMin were minimums.
-    const atc = num(d['atccount']);
-    f.atcCount = this.countCondition(pi['atcCount']) ?? { op: d['pifilter'] ? 'atLeast' : 'exact', a: atc, b: null };
-    f.upCount = this.countCondition(pi['upCount']) ?? { op: 'atLeast', a: num(pi['upCountMin']), b: null };
-    f.cpmCount = this.countCondition(pi['cpmCount']) ?? { op: 'atLeast', a: num(pi['cpmCountMin']), b: null };
-    f.upStatus = arr(pi['upStatus']) as UpStatus[];
-    f.ageMin = num(pi['ageMin']);
-    f.ageMax = num(pi['ageMax']);
-    f.events = arr(pi['events']);
-    f.eventStatus = pi['eventStatus'] === 'confirmed' || pi['eventStatus'] === 'requested' ? pi['eventStatus'] : 'attended';
-    f.queueStatus = pi['queueStatus'] === 'live' ? 'live' : 'completed';
-    f.venuefee = arr(pi['venuefee']).filter((v): v is VenueFeeStatus => v in VENUE_FEE_LABELS);
-    f.eventcohorts = arr(pi['eventcohorts']);
-    f.eventzones = arr(pi['eventzones']);
-    f.childevents = arr(pi['childevents']);
-    f.queuestages = arr(pi['queuestages']);
-    f.lastevent = arr(pi['lastevent']);
-    const lr = (pi['lastEventRange'] ?? {}) as Dict;
-    f.lastEventRange = { from: typeof lr['from'] === 'string' ? lr['from'] : null, to: typeof lr['to'] === 'string' ? lr['to'] : null };
-    f.exclude = (pi['exclude'] && typeof pi['exclude'] === 'object' ? pi['exclude'] : {}) as FilterModel['exclude'];
-    f.subscription = this.subscriptionFilter(pi['subscription'], d);
-    f.productSubscription = this.productSubscriptionFilter(pi['productSubscription']);
-    f.consumed = this.productRules(pi['consumed']);
-    f.unconsumed = this.productRules(pi['unconsumed']);
-    f.consumedMatch = pi['consumedMatch'] === 'any' ? 'any' : 'all';
-    f.unconsumedMatch = pi['unconsumedMatch'] === 'any' ? 'any' : 'all';
-    return f;
-  }
-
-  // A saved {op, a, b}, or null when the doc predates count conditions.
-  private countCondition(x: unknown): CountCondition | null {
-    if (!x || typeof x !== 'object') return null;
-    const c = x as Dict;
-    return { op: isCountOp(c['op']) ? c['op'] : 'atLeast', a: num(c['a']), b: num(c['b']) };
-  }
-
-  // Comparisons saved as 'gte' / 'lte' / 'eq' read as at least / at most / exact.
-  private productRules(x: unknown): ProductCountRule[] {
-    const legacy: Record<string, CountOp> = { gte: 'atLeast', lte: 'atMost', eq: 'exact' };
-    return (Array.isArray(x) ? (x as Dict[]) : [])
-      .filter((r) => r && typeof r['productId'] === 'string')
-      .map((r) => ({
-        productId: r['productId'],
-        comparison: legacy[r['comparison']] ?? (isCountOp(r['comparison']) ? r['comparison'] : 'atLeast'),
-        count: num(r['count']),
-        count2: num(r['count2']),
-      }));
-  }
-
-  // pifilter keeps the relation. Older docs (and analytics) only have the start / end ranges, read back
-  // as "Start between" or, when only the end range is set, "End between".
-  private productSubscriptionFilter(saved: unknown): ProductSubscriptionFilter {
-    const s = (saved && typeof saved === 'object' ? saved : {}) as Dict;
-    const relation = SUBSCRIPTION_RELATIONS.some((r) => r.value === s['relation']) ? (s['relation'] as SubscriptionRelation) : 'startBetween';
-    const productId = typeof s['productId'] === 'string' && s['productId'] ? s['productId'] : null;
-    return { productId, relation, from: toDay(s['from']), to: toDay(s['to']) };
-  }
-
-  private subscriptionFilter(saved: unknown, d: Dict): SubscriptionFilter {
-    if (saved && typeof saved === 'object') {
-      const s = saved as Dict;
-      const relation = SUBSCRIPTION_RELATIONS.some((r) => r.value === s['relation']) ? (s['relation'] as SubscriptionRelation) : 'startBetween';
-      return { relation, from: toDay(s['from']), to: toDay(s['to']) };
-    }
-    const start = this.range(d['subscriptionstart']);
-    const end = this.range(d['subscriptionend']);
-    return !start.from && !start.to && (end.from || end.to) ? { relation: 'endBetween', ...end } : { relation: 'startBetween', ...start };
-  }
-
-  // This screen writes subscriptionend only for "End between", so an end range under any other relation
-  // was saved by analytics, or before relations, next to a start range.
-  private legacySubscriptionEnd(d: Dict, f: FilterModel): Audience['legacySubscriptionEnd'] {
-    const end = this.range(d['subscriptionend']);
-    return f.subscription.relation !== 'endBetween' && (end.from || end.to) ? end : undefined;
-  }
-
-  private range(x: unknown): { from: string | null; to: string | null } {
-    if (!x || typeof x !== 'object') return { from: null, to: null };
-    const r = x as Dict;
-    return { from: toDay(r['start']), to: toDay(r['end']) };
-  }
-
-  // ---------- writes (safe set: tags, remarks, audiences, lists) ----------
   private chunk<T>(items: T[], size: number): T[][] {
     const out: T[][] = [];
     for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
@@ -2287,119 +909,20 @@ export class ParticipantDataService {
 
   // Active + approved queue tokens (as analytics), queueId -> profile ids, split by stage: currentstage
   // 'Completed' finished the queue (as analytics' Queue Event checklist), any other stage is still live.
-  async loadQueueTokens(): Promise<QueueMembers> {
-    const snap = await getDocs(
-      query(collection(this.firestore, 'queue_token'), where('stagestatus', '==', 'Approved'), where('tokenstatus', '==', 'Active'))
-    );
-    const out: QueueMembers = { completed: {}, live: {}, byStage: {} };
-    for (const d of snap.docs) {
-      const data = d.data() as Dict;
-      const queueId = data['queueref']?.id;
-      const completed = data['currentstage'] === 'Completed';
-      const byQueue = completed ? out.completed : out.live;
-      if (!queueId || !data['profile_id']) continue;
-      (byQueue[queueId] ??= []).push(data['profile_id']);
-      if (!completed && data['currentstage']) ((out.byStage[queueId] ??= {})[data['currentstage']] ??= []).push(data['profile_id']);
-    }
-    return out;
+  loadQueueTokens(): Promise<QueueMembers> {
+    return loadQueueTokens(this.db);
   }
 
-  // The product's participantsproduct docs near the filter's range (productSubscriptionQuery), minus
-  // cancelled / shifted. Needs the (productref, subscriptionstart) / (productref, subscriptionend)
-  // composite indexes; without them Firestore rejects it with failed-precondition.
-  async loadProductSubscriptions(s: ProductSubscriptionFilter): Promise<ProductSubscriptionDoc[]> {
-    const plan = productSubscriptionQuery(s);
-    if (plan.empty || !s.productId) return [];
-    const parts = [where('productref', '==', doc(this.firestore, 'products', s.productId))];
-    if (plan.field && plan.min) parts.push(where(plan.field, '>=', plan.min));
-    if (plan.field && plan.max) parts.push(where(plan.field, '<=', plan.max));
-    const snap = await getDocs(query(collection(this.firestore, 'participantsproduct'), ...parts));
-    return toProductSubscriptionDocs(snap.docs.map((d) => d.data() as Dict));
+  // Needs the (productref, subscriptionstart) / (productref, subscriptionend) composite indexes;
+  // without them Firestore rejects it with failed-precondition.
+  loadProductSubscriptions(s: ProductSubscriptionFilter): Promise<ProductSubscriptionDoc[]> {
+    return loadProductSubscriptions(this.db, s);
   }
 
-  // Everything the Event section's Fetch needs for the given events, read-only. `in` takes at most 30
-  // values. Child (non-hero) sub-events also get their product's holders (participantsproduct,
-  // status null), as the event funnel's "potential".
-  async loadEventDetails(eventIds: string[]): Promise<EventDetailData> {
-    const out = emptyEventDetails();
-    out.eventIds = [...eventIds];
-    const eventRef = (id: string) => doc(this.firestore, 'event collection', id);
-    const groups = this.chunk(eventIds, 30);
-    const each = (name: string, field: string, value: (ids: string[]) => unknown[]) =>
-      Promise.all(groups.map((ids) => getDocs(query(collection(this.firestore, name), where(field, 'in', value(ids))))));
-    const refs = (ids: string[]) => ids.map(eventRef);
-    const [requestSnaps, eligibilitySnaps, cohortSnaps, zoneSnaps, allocationSnaps, arenaSnaps] = await Promise.all([
-      each('event participation request', 'eventref', refs),
-      each('e-ticket eligibility', 'eventid', (ids) => ids),
-      each('big cohorts', 'eventref', refs),
-      each('event zones', 'eventref', refs),
-      each('event participant zones', 'eventref', refs),
-      each('arena events', 'eventref', refs),
-    ]);
-    const docs = (snaps: QuerySnapshot[]) => snaps.flatMap((x) => x.docs);
-    for (const d of docs(requestSnaps)) {
-      const x = d.data() as Dict;
-      const eventId = x['eventref']?.id;
-      if (!eventId || typeof x['profileid'] !== 'string' || !x['profileid']) continue;
-      out.requests.push({ docid: x['docid'] ?? d.id, eventId, profileid: x['profileid'], status: String(x['status'] ?? ''), arenaeventid: x['arenaeventid'] ?? null });
-    }
-    for (const d of docs(eligibilitySnaps)) {
-      const x = d.data() as Dict;
-      if (x['eventparticipationid']) out.eligibility[x['eventparticipationid']] = x;
-    }
-    const cohort = (id: string, x: Dict): EventCohortDoc => ({ id, name: x['name'] ?? id, eventId: x['eventref']?.id ?? null, members: arr(x['participantidlist']) });
-    for (const d of docs(cohortSnaps)) out.cohorts.push(cohort(d.id, d.data() as Dict));
-    for (const d of docs(zoneSnaps)) {
-      const x = d.data() as Dict;
-      if (x['eventref']?.id) out.zones.push({ id: d.id, name: x['zonename'] ?? d.id, eventId: x['eventref'].id });
-    }
-    for (const d of docs(allocationSnaps)) {
-      const x = d.data() as Dict;
-      if (x['eventref']?.id && x['profileid'] && x['selectedzone'])
-        out.allocations.push({ eventId: x['eventref'].id, profileid: x['profileid'], zoneId: x['selectedzone'] });
-    }
-    const productRefs = new Map<string, unknown>(); // arena id -> its productref as stored
-    for (const d of docs(arenaSnaps)) {
-      const x = d.data() as Dict;
-      if (x['delete'] === true || !x['eventref']?.id) continue;
-      if (x['productref']) productRefs.set(x['docid'] ?? d.id, x['productref']);
-      const e = (x['eligibility'] ?? {}) as Dict;
-      out.arenas.push({
-        id: x['docid'] ?? d.id,
-        eventId: x['eventref'].id,
-        title: x['title'] ?? x['eventname'] ?? d.id,
-        heroevent: x['heroevent'] === true,
-        productId: x['productref']?.id ?? null,
-        eligibility: {
-          journeyid: arr(e['journeyid']),
-          customerstatus: arr(e['customerstatus']),
-          cohortid: arr(e['cohortid']),
-          productconsumption: Array.isArray(e['productconsumption'])
-            ? e['productconsumption'].map((r: Dict) => ({ productid: String(r?.['productid'] ?? ''), operator: String(r?.['operator'] ?? ''), count: Number(r?.['count'] ?? 0) }))
-            : [],
-        },
-        owners: [],
-      });
-    }
-    // cohorts an arena's eligibility names but that aren't tied to the event by eventref
-    const known = new Set(out.cohorts.map((c) => c.id));
-    const extra = [...new Set(out.arenas.flatMap((a) => a.eligibility.cohortid))].filter((id) => !known.has(id));
-    const children = out.arenas.filter((a) => !a.heroevent && a.productId);
-    const [extraSnaps, ownerSnaps] = await Promise.all([
-      Promise.all(this.chunk(extra, 30).map((ids) => getDocs(query(collection(this.firestore, 'big cohorts'), where('docid', 'in', ids))))),
-      Promise.all(
-        children.map((a) =>
-          getDocs(query(collection(this.firestore, 'participantsproduct'), where('productref', '==', productRefs.get(a.id)), where('status', '==', null)))
-        )
-      ),
-    ]);
-    for (const d of docs(extraSnaps)) out.cohorts.push({ ...cohort(d.id, d.data() as Dict), eventId: null });
-    children.forEach((a, i) => {
-      a.owners = [...new Set(ownerSnaps[i].docs.map((d) => (d.data() as Dict)['profileid']).filter((x): x is string => typeof x === 'string' && !!x))];
-    });
-    return out;
+  // Everything the Event section's Fetch needs for the given events, read-only.
+  loadEventDetails(eventIds: string[]): Promise<EventDetailData> {
+    return loadEventDetails(this.db, eventIds);
   }
-
 
   // Delete keeps the doc: it is flagged isdeleted (with who / when) and skipped on load.
   async softDeleteAudience(aud: Audience): Promise<void> {
@@ -2560,9 +1083,6 @@ export interface AudienceLabel {
   refinement: string | null;
 }
 
-const toSets = (byId: Record<string, string[]>): Record<string, Set<string>> =>
-  Object.fromEntries(Object.entries(byId).map(([id, ids]) => [id, new Set(ids)]));
-
 @Injectable()
 export class ParticipantStore {
   private readonly data = inject(ParticipantDataService);
@@ -2631,37 +1151,29 @@ export class ParticipantStore {
   private readonly metaById = computed<Record<string, Dict>>(() => Object.fromEntries(this.all().map((p) => [p.profileid, p.raw])));
   readonly eventLookups = computed(() => buildEventLookups(this.eventDetails(), this.metaById()));
   private readonly fetchedEvents = computed(() => new Set(this.eventDetails().eventIds));
-  private readonly queueSets = computed(() => {
-    const tokens = this.queueTokens();
-    const byStage: Record<string, Record<string, Set<string>>> = {};
-    for (const [q, stages] of Object.entries(tokens.byStage)) byStage[q] = toSets(stages);
-    return { completed: toSets(tokens.completed), live: toSets(tokens.live), byStage };
-  });
+  private readonly queueSets = computed(() => queueSets(this.queueTokens()));
   // last attended event per participant (set on each row when the page loads)
-  readonly lastEventByPid = computed<Record<string, { id: string; day: string | null }>>(() => {
-    const out: Record<string, { id: string; day: string | null }> = {};
-    for (const p of this.all()) if (p.lastevent) out[p.profileid] = { id: p.lastevent, day: p.lasteventdate };
-    return out;
-  });
-  private readonly segmentSets = computed(() => toSets(Object.fromEntries(this.reference().journeySegments.map((s) => [s.id, s.profileIds]))));
+  readonly lastEventByPid = computed(() => lastEventMap(this.all()));
+  private readonly segmentSets = computed(() => segmentSets(this.reference()));
 
   // same-name events / queues are one filter option
   readonly eventGroups = computed(() => nameGroups(this.reference().events));
   readonly queueGroups = computed(() => nameGroups(this.reference().queues));
 
-  readonly filterContext = computed<FilterContext>(() => ({
-    ...this.eventLookups(),
-    fetchedEvents: this.fetchedEvents(),
-    lastEventByPid: this.lastEventByPid(),
-    queuesLoaded: this.queueTokensLoaded(),
-    stageByQueue: this.queueSets().byStage,
-    completedByQueue: this.queueSets().completed,
-    liveByQueue: this.queueSets().live,
-    segmentMembers: this.segmentSets(),
-    eventGroups: this.eventGroups(),
-    queueGroups: this.queueGroups(),
-    productSubscriptions: this.productSubDocs(),
-  }));
+  // built by the audience engine's assembleContext, exactly as resolveAudience builds it server-side
+  readonly filterContext = computed<FilterContext>(() =>
+    assembleContext({
+      eventLookups: this.eventLookups(),
+      fetchedEvents: this.fetchedEvents(),
+      lastEventByPid: this.lastEventByPid(),
+      queuesLoaded: this.queueTokensLoaded(),
+      queueSets: this.queueSets(),
+      segmentMembers: this.segmentSets(),
+      eventGroups: this.eventGroups(),
+      queueGroups: this.queueGroups(),
+      productSubscriptions: this.productSubDocs(),
+    })
+  );
 
   private readonly signalContext = computed<SignalContext>(() => {
     const ref = this.reference();
@@ -2909,13 +1421,7 @@ export class ParticipantStore {
     }).subscribe({
       next: ({ reference, participants }) => {
         this.reference.set(reference);
-        const days: Record<string, string | null> = Object.fromEntries(reference.events.map((e) => [e.id, dayKey(e.date)]));
-        this.all.set(
-          participants.map((p) => {
-            const last = lastAttendedEvent(p, days);
-            return last ? { ...p, lastevent: last.id, lasteventdate: last.day } : p;
-          })
-        );
+        this.all.set(withLastEvents(participants, reference));
         this.loading.set(false);
       },
       error: (e) => {
@@ -3097,24 +1603,7 @@ export class ParticipantStore {
   // any same-name id) and tags that no longer exist dropped. Skipped while the tag list is empty
   // (not loaded or failed), so a load error never strips tags.
   private normalizeSaved(saved: FilterModel): FilterModel {
-    const f = structuredClone(saved);
-    const ref = this.reference();
-    const canon = (ids: string[] | undefined, groups: Record<string, string[]>) => [...new Set((ids ?? []).map((id) => canonicalId(groups, id)))];
-    f.events = canon(f.events, this.eventGroups());
-    f.queues = canon(f.queues, this.queueGroups());
-    f.lastevent = canon(f.lastevent, this.eventGroups());
-    f.exclude = {
-      ...f.exclude,
-      events: canon(f.exclude.events, this.eventGroups()),
-      queues: canon(f.exclude.queues, this.queueGroups()),
-      lastevent: canon(f.exclude.lastevent, this.eventGroups()),
-    };
-    if (ref.tags.length) {
-      const known = new Set(ref.tags.map((t) => t.id));
-      f.profiletags = f.profiletags.filter((id) => known.has(id));
-      f.exclude = { ...f.exclude, profiletags: (f.exclude.profiletags ?? []).filter((id) => known.has(id)) };
-    }
-    return f;
+    return normalizeFilter(saved, this.reference());
   }
 
   // Names are unique within their own kind (case-insensitive, trimmed).

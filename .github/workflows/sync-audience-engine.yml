@@ -1,0 +1,74 @@
+# sync-audience-engine — keeps Cloud Functions on the same participant filter code as the Angular app.
+#
+# The audience engine's source lives only in starlabs-angular
+# (src/app/Participant Intelligence/audience-engine). When a push to `development` changes it, this job:
+#   1. packs it (scripts/pack-audience-engine.mjs) into starlabs-cloud-function/functions/vendor
+#      and points functions/package.json at it (@starlabs/audience-engine)
+#   2. commits and pushes that to starlabs-cloud-function `development`
+# That push touches functions/**, so the functions repo's own deploy-functions.yml runs and deploys
+# the functions to starlabs-test. Production stays its manual workflow_dispatch, as today.
+#
+# Needs the repo secret FUNCTIONS_REPO_TOKEN: a fine-grained token with Contents: read & write on
+# School-of-Excellence/starlabs-cloud-function only. (The default GITHUB_TOKEN cannot push to another
+# repo, and a push made with it would not start that repo's deploy workflow.)
+name: sync-audience-engine
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'src/app/Participant Intelligence/audience-engine/**'
+      - 'src/app/Participants Profile Management/participants-analytics/participants-analytics.engine.ts'
+      - 'scripts/pack-audience-engine.mjs'
+      - '.github/workflows/sync-audience-engine.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-audience-engine
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out starlabs-angular
+        uses: actions/checkout@v4
+        with:
+          path: angular
+
+      - name: Check out starlabs-cloud-function (development)
+        uses: actions/checkout@v4
+        with:
+          repository: School-of-Excellence/starlabs-cloud-function
+          ref: development
+          token: ${{ secrets.FUNCTIONS_REPO_TOKEN }}
+          path: fn
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: angular/package-lock.json
+
+      - name: Install Angular dependencies (esbuild + typescript)
+        working-directory: angular
+        run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: Pack the engine into functions/vendor
+        working-directory: angular
+        run: node scripts/pack-audience-engine.mjs ../fn/functions
+
+      - name: Commit and push to starlabs-cloud-function (starts its deploy)
+        working-directory: fn
+        run: |
+          git add functions/vendor functions/package.json functions/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Engine copy unchanged — nothing to push, no deploy."
+            exit 0
+          fi
+          git config user.name  "audience-engine-sync"
+          git config user.email "audience-engine-sync@users.noreply.github.com"
+          git commit -m "chore(engine): audience-engine from starlabs-angular ${GITHUB_SHA::8}" \
+                     -m "Packed by starlabs-angular sync-audience-engine.yml, run ${GITHUB_RUN_ID}. Do not edit vendor/ by hand; change the source in starlabs-angular."
+          git push origin HEAD:development

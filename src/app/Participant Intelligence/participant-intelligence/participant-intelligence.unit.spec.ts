@@ -13,6 +13,7 @@
 // NOT COVERED HERE: the table's blanks-last comparator (#16) lives in ParticipantTableComponent's `rows`
 // computed and needs the store, so only its header tooltip (sortBasis) is checked. The queue_token split
 // itself (#11) is a Firestore read; the FilterContext maps it produces are what is tested.
+import { mapParticipant, mapSavedFilter, queueProductIds } from '../audience-engine';
 import {
   CountCondition,
   Dict,
@@ -171,11 +172,13 @@ const signal = (id: string) => {
   return s;
 };
 
-// The data service's pure record mappers, without constructing the service (see the header).
-const mapper = Object.create(ParticipantDataService.prototype) as {
-  mapParticipant(id: string, d: Dict): Participant;
-  mapSavedFilter(d: Dict): FilterModel;
-  queueProductIds(snap: unknown): string[];
+// The pure record mappers. They moved from the data service into the audience engine (2026-12-11);
+// queueProductIds now takes engine rows, so the snapshot-shaped fixtures are converted here.
+const mapper = {
+  mapParticipant: (id: string, d: Dict): Participant => mapParticipant(id, d),
+  mapSavedFilter: (d: Dict): FilterModel => mapSavedFilter(d),
+  queueProductIds: (snap: { docs: { data(): Dict }[] } | null): string[] =>
+    queueProductIds(snap ? snap.docs.map((d, i) => ({ id: String(i), data: d.data() })) : null),
 };
 
 describe('Participant Intelligence', () => {
