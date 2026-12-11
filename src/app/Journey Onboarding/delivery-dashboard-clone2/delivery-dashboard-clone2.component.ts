@@ -8395,7 +8395,18 @@ export class DeliveryDashboardClone2Component {
                 productIds.has(item?.productref?.id) && item?.statusdate?.initiated
             );
             const docIds = participantProducts.map(item => item.docid);
-            const appointmentsByProduct = await this.fetchAppointments(docIds);
+            // v3: reuse appointments the dashboard already loaded; fetch only the rest, and keep them for next time.
+            const missing = docIds.filter(id => id && !this.v3ApptDone.has(id));
+            if (missing.length) {
+                const fetched = await this.fetchAppointments(missing);
+                for (const id of missing) {
+                    this.v3Appts.set(id, fetched.get(id) || []);
+                    this.v3ApptDone.add(id);
+                    this.v3ApptRequested.add(id);
+                }
+                this.v3ApptVersion++;
+            }
+            const appointmentsByProduct = new Map<string, any[]>(docIds.map(id => [id, this.v3Appts.get(id) || []] as [string, any[]]));
 
             this.weeklyReportParticipants = participantProducts.map(item => this.weeklyParticipants(item, appointmentsByProduct));
             this.applyWeeklyFilters();
@@ -9004,11 +9015,18 @@ export class DeliveryDashboardClone2Component {
     /** Appointments per enrolment (participantproductid), cancelled ones included. */
     private v3Appts = new Map<string, any[]>();
     private v3ApptRequested = new Set<string>();
+    /** Enrolments whose appointments are fully loaded into v3Appts. */
+    private v3ApptDone = new Set<string>();
     private v3ApptRunning = false;
     private v3ApptRerun = false;
     v3ApptVersion = 0;
     v3ApptLoading = false;
     v3ApptError: string | null = null;
+
+    /** trackBy for the v3 lists, so a refresh reuses existing DOM rows instead of rebuilding them. */
+    v3TrackRow = (_: number, r: any) => (r.ppid || r.key || r.name) + '|' + (r.status || '');
+    v3TrackKey = (_: number, x: any) => x.key ?? x.id ?? x.label ?? x.name;
+    v3TrackAppt = (i: number, a: any) => (a.name || '') + '|' + (a.start?.getTime?.() ?? i) + '|' + (a.statusKey || '');
 
     /** Small identity-keyed cache: recomputes when any dependency object/number changes. */
     private v3Cache = new Map<string, { deps: any[]; value: any }>();
@@ -9080,12 +9098,15 @@ export class DeliveryDashboardClone2Component {
                 try {
                     const snap = await runInInjectionContext(this.injector, () =>
                         getDocs(query(collection(this.firestore, 'appointments'), where('participantproductid', 'in', chunk))));
+                    // Replace (not append) each enrolment's list, so a parallel Weekly Report fetch can't double it.
+                    const got = new Map<string, any[]>();
                     for (const d of snap.docs) {
                         const a = d.data();
                         const pp = a['participantproductid'];
-                        if (!this.v3Appts.has(pp)) this.v3Appts.set(pp, []);
-                        this.v3Appts.get(pp)!.push(a);
+                        if (!got.has(pp)) got.set(pp, []);
+                        got.get(pp)!.push(a);
                     }
+                    for (const id of chunk) { this.v3Appts.set(id, got.get(id) || []); this.v3ApptDone.add(id); }
                 } catch (err) {
                     console.error('v3: appointment lookup failed', err);
                     this.v3ApptError = 'Some appointment data could not be loaded, so specialist, session and hours figures may be incomplete.';
@@ -9157,7 +9178,8 @@ export class DeliveryDashboardClone2Component {
 
     // ----- funnel ---------------------------------------------------------------------------
 
-    get v3StartedTotal(): number {
+    get v3StartedTotal(): number { return this.v3Memo('v3StartedTotal', this.v3Deps, () => this.v3StartedTotalCalc()); }
+    private v3StartedTotalCalc(): number {
         return this.v3AllCardIds.reduce((s, id) => s + (this.getCardFunnel(id).started?.length || 0), 0);
     }
     get v3DnITotal(): number { return Math.max(0, this.kpiOngoingTotal - this.v3StartedTotal); }
@@ -9296,27 +9318,47 @@ export class DeliveryDashboardClone2Component {
         const stages = this.v3YetToStart(cardId) + this.v3PreProcess(cardId) + this.v3DnI(cardId) + this.v3Completed(cardId);
         return stages !== this.getCardGroupedFiltered(cardId).length;
     }
+    /**
+     * Every figure on one Product pipeline row, worked out once per data change (not on every
+     * screen refresh — each getCardGrouped* / getCardFunnel call re-collects the product's records).
+     */
+    v3CardStats(cardId: string): any {
+        const all = this.v3Memo('cardStats', this.v3Deps, () => new Map<string, any>());
+        let st = all.get(cardId);
+        if (st) return st;
+        const f = this.getCardFunnel(cardId);
+        const n = (a: any[]) => a?.length || 0;
+        const eligible = n(this.getCardGroupedFiltered(cardId));
+        const yetToStart = n(f.awaiting) + n(f.initiated);
+        const preProcess = n(f.started);
+        const dni = Math.max(0, n(f.ongoing) - n(f.started));
+        const completed = n(f.completed);
+        const stages = yetToStart + preProcess + dni + completed;
+        const subNames = this.getCardSubNames(cardId);
+        st = {
+            name: this.getCardName(cardId), subNames, subLine: subNames.join(' · '),
+            hidden: this.hiddenCardIds.includes(cardId),
+            total: n(this.getCardGroupedAll(cardId)), notEligible: n(this.getCardGroupedNotEligible(cardId)), eligible,
+            purchased: n(this.getCardGroupedPurchased(cardId)), bonus: n(this.getCardGroupedBonus(cardId)),
+            addon: n(this.getCardGroupedAddons(cardId)),
+            yetToStart, preProcess, dni, completed, stages, mismatch: stages !== eligible,
+            initToStart: this.getCardAvgInitToStart(cardId), startToDone: this.getCardAvgStartToComplete(cardId),
+            ending90: this.v3CardEnding90(cardId), ended: n(this.getCardGroupedNonActive(cardId)),
+        };
+        all.set(cardId, st);
+        return st;
+    }
+
     get v3PipelineCardIds(): string[] {
         return this.showHiddenProducts ? this.v3AllCardIds : this.visibleCardIds;
     }
     get v3PipelineTotals() {
         return this.v3Memo('pipeTotals', this.v3Deps, () => {
             const ids = this.v3PipelineCardIds;
-            const sum = (fn: (id: string) => number) => ids.reduce((s, id) => s + fn(id), 0);
-            return {
-                total: sum(id => this.getCardGroupedAll(id).length),
-                notEligible: sum(id => this.getCardGroupedNotEligible(id).length),
-                eligible: sum(id => this.getCardGroupedFiltered(id).length),
-                purchased: sum(id => this.getCardGroupedPurchased(id).length),
-                bonus: sum(id => this.getCardGroupedBonus(id).length),
-                addon: sum(id => this.getCardGroupedAddons(id).length),
-                yetToStart: sum(id => this.v3YetToStart(id)),
-                preProcess: sum(id => this.v3PreProcess(id)),
-                dni: sum(id => this.v3DnI(id)),
-                completed: sum(id => this.v3Completed(id)),
-                ending90: sum(id => this.v3CardEnding90(id)),
-                ended: sum(id => this.getCardGroupedNonActive(id).length),
-            };
+            const keys = ['total', 'notEligible', 'eligible', 'purchased', 'bonus', 'addon', 'yetToStart', 'preProcess', 'dni', 'completed', 'ending90', 'ended'];
+            const out: any = {};
+            for (const k of keys) out[k] = ids.reduce((sum, id) => sum + (this.v3CardStats(id)[k] || 0), 0);
+            return out;
         });
     }
 
@@ -9365,11 +9407,36 @@ export class DeliveryDashboardClone2Component {
         }
     }
 
+    /**
+     * Period buttons. Recomputing the screen for a new period is one long synchronous block, so calling it
+     * straight from the click froze the page before the button could even highlight — it looked ignored and
+     * got clicked again, queueing more work. Now: highlight + "Updating…" paint first, rapid clicks collapse
+     * into one recompute for the last choice, and re-clicking the current period does nothing.
+     */
+    v3Busy = false;
+    private v3PeriodTimer: any = null;
+    v3SetPeriod(filter: 'all' | 'thismonth' | '30days') {
+        if (filter === this.selectedTimeFilter && !this.v3PeriodTimer) return;
+        this.selectedTimeFilter = filter;
+        this.v3Busy = true;
+        clearTimeout(this.v3PeriodTimer);
+        this.v3PeriodTimer = setTimeout(() => {
+            this.v3PeriodTimer = null;
+            try {
+                this.onFilterClick(filter);
+            } finally {
+                // let the recomputed screen render, then drop the indicator
+                setTimeout(() => { if (!this.v3PeriodTimer) { this.v3Busy = false; this.cdr.markForCheck(); } }, 0);
+            }
+        }, 60);
+    }
+
     // ----- "Do this next" bell -----------------------------------------------------------------------
 
     v3BellOpen = false;
     readonly V3_LONG_WAIT_DAYS = 14;
-    get v3BellItems(): { n: number; label: string; action: () => void }[] {
+    get v3BellItems(): { n: number; label: string; action: () => void }[] { return this.v3Memo('v3BellItems', this.v3Deps, () => this.v3BellItemsCalc()); }
+    private v3BellItemsCalc(): { n: number; label: string; action: () => void }[] {
         const longWaiters = (this.originalData['readyForInitiation'].data || [])
             .filter((r: any) => (r.waitingperiod ?? 0) >= this.V3_LONG_WAIT_DAYS).length;
         const noSlot = this.v3SpecialistParticipants.filter(p => !p.next).length;
@@ -9382,7 +9449,7 @@ export class DeliveryDashboardClone2Component {
             { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.v3SpecProduct = ''; this.v3SpecSearch = ''; this.outerTabIndex = this.V3_TAB.specialists; this.v3ScrollToTabs(); } },
         ];
     }
-    get v3BellCount(): number { return this.v3BellItems.reduce((s, i) => s + i.n, 0); }
+    get v3BellCount(): number { return this.v3Memo('v3BellCount', [this.v3BellItems], () => this.v3BellItems.reduce((s, i) => s + i.n, 0)); }
     v3BellGo(item: { action: () => void }) { this.v3BellOpen = false; item.action(); }
 
     // =====================================================================================
@@ -9506,7 +9573,8 @@ export class DeliveryDashboardClone2Component {
     v3ChipCount(chip: string): number { return this.v3ChipRows(chip).length; }
 
     /** Awaiting initiation whose payment is not cleared. */
-    get v3PaymentFollowUp(): any[] {
+    get v3PaymentFollowUp(): any[] { return this.v3Memo('v3PaymentFollowUp', this.v3Deps, () => this.v3PaymentFollowUpCalc()); }
+    private v3PaymentFollowUpCalc(): any[] {
         return (this.originalData['awaitingInitiation'].data || []).filter((p: any) => p.financialdata !== 'Cleared');
     }
 
@@ -9550,7 +9618,8 @@ export class DeliveryDashboardClone2Component {
         });
     }
 
-    get v3Tiles(): { label: string; n: number; alert?: boolean }[] {
+    get v3Tiles(): { label: string; n: number; alert?: boolean }[] { return this.v3Memo('v3Tiles', this.v3Deps, () => this.v3TilesCalc()); }
+    private v3TilesCalc(): { label: string; n: number; alert?: boolean }[] {
         const rows = this.v3ParticipantRows;
         const n = (fn: (r: any) => boolean) => rows.filter(fn).length;
         return [
@@ -9581,8 +9650,9 @@ export class DeliveryDashboardClone2Component {
         return this.v3FilteredRows.slice(start, start + this.v3PPageSize);
     }
     get v3PPages(): number { return Math.max(1, Math.ceil(this.v3FilteredRows.length / this.v3PPageSize)); }
-    get v3ProductOptions(): string[] { return [...new Set(this.v3ParticipantRows.map(r => r.product))].sort(); }
-    get v3SpecialistOptions(): string[] {
+    get v3ProductOptions(): string[] { return this.v3Memo('v3ProductOptions', this.v3Deps, () => [...new Set(this.v3ParticipantRows.map(r => r.product))].sort()); }
+    get v3SpecialistOptions(): string[] { return this.v3Memo('v3SpecialistOptions', this.v3Deps, () => this.v3SpecialistOptionsCalc()); }
+    private v3SpecialistOptionsCalc(): string[] {
         return [...new Set(this.v3ParticipantRows.flatMap(r => (r.specialist || '').split(', ').filter(Boolean)))].sort();
     }
     readonly V3_STATUSES = ['Yet to start', 'No status', 'Not eligible', 'Initiated', 'Pre-process', 'D&I', 'Completed'];
@@ -9700,7 +9770,8 @@ export class DeliveryDashboardClone2Component {
         });
     }
 
-    get v3SpecialistRowsFiltered(): any[] {
+    get v3SpecialistRowsFiltered(): any[] { return this.v3Memo('v3SpecialistRowsFiltered', [...this.v3Deps, this.v3SpecSearch, this.v3SpecProduct, this.v3SpecFilter], () => this.v3SpecialistRowsFilteredCalc()); }
+    private v3SpecialistRowsFilteredCalc(): any[] {
         const q = this.v3SpecSearch.trim().toLowerCase();
         return this.v3SpecialistRows.filter(s =>
             (!this.v3SpecProduct || s.products.some((p: any) => p.name === this.v3SpecProduct))
@@ -9708,11 +9779,12 @@ export class DeliveryDashboardClone2Component {
             && (!q || s.name.toLowerCase().includes(q) || s.people.some((p: any) => (p.name || '').toLowerCase().includes(q))));
     }
     v3SpecPeople(s: any): any[] {
-        return s.people.filter((p: any) =>
+        return this.v3Memo('specPeople:' + s.id, [s, this.v3SpecProduct, this.v3SpecFilter], () => s.people.filter((p: any) =>
             (!this.v3SpecProduct || p.product === this.v3SpecProduct)
-            && (this.v3SpecFilter === 'all' || (this.v3SpecFilter === 'notbooked' ? !p.next : p.stuck)));
+            && (this.v3SpecFilter === 'all' || (this.v3SpecFilter === 'notbooked' ? !p.next : p.stuck))));
     }
-    get v3SpecTotals() {
+    get v3SpecTotals() { return this.v3Memo('v3SpecTotals', this.v3Deps, () => this.v3SpecTotalsCalc()); }
+    private v3SpecTotalsCalc() {
         const people = this.v3SpecialistParticipants;
         const hours = [...this.v3WeekHours.values()].reduce((s, h) => s + h, 0);
         return {
@@ -9723,13 +9795,14 @@ export class DeliveryDashboardClone2Component {
             hours: Math.round(hours * 10) / 10,
         };
     }
-    get v3SpecProductChips(): { name: string; n: number }[] {
+    get v3SpecProductChips(): { name: string; n: number }[] { return this.v3Memo('v3SpecProductChips', this.v3Deps, () => this.v3SpecProductChipsCalc()); }
+    private v3SpecProductChipsCalc(): { name: string; n: number }[] {
         const m = new Map<string, number>();
         this.v3SpecialistParticipants.forEach(p => m.set(p.product, (m.get(p.product) || 0) + 1));
         return [...m.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n);
     }
-    v3MaxHours(): number { return Math.max(1, ...this.v3SpecialistRows.map(s => s.hoursWeek)); }
-    v3MaxPersonHours(s: any): number { return Math.max(1, ...s.people.map((p: any) => p.hours)); }
+    v3MaxHours(): number { return this.v3Memo('v3MaxHours', this.v3Deps, () => Math.max(1, ...this.v3SpecialistRows.map(s => s.hoursWeek))); }
+    v3MaxPersonHours(s: any): number { return this.v3Memo('maxPH:' + s.id, [s], () => Math.max(1, ...s.people.map((p: any) => p.hours))); }
     v3Ago(d: Date | null): string {
         if (!d) return '';
         const months = Math.floor((Date.now() - d.getTime()) / (30.44 * 86400000));
@@ -9766,10 +9839,12 @@ export class DeliveryDashboardClone2Component {
         }
     }
 
-    get v3WeekRows(): any[] {
+    get v3WeekRows(): any[] { return this.v3Memo('v3WeekRows', [this.weeklyReportRows], () => this.v3WeekRowsCalc()); }
+    private v3WeekRowsCalc(): any[] {
         return (this.weeklyReportRows || []).filter(r => r.start instanceof Date);
     }
-    get v3WeekKpis() {
+    get v3WeekKpis() { return this.v3Memo('v3WeekKpis', [this.weeklyReportRows], () => this.v3WeekKpisCalc()); }
+    private v3WeekKpisCalc() {
         const rows = this.v3WeekRows;
         const now = Date.now();
         return {
@@ -9779,7 +9854,8 @@ export class DeliveryDashboardClone2Component {
             bookedAhead: rows.filter(r => r.statusKey === 'booked' && r.start.getTime() > now).length,
         };
     }
-    get v3WeekDays(): { day: Date; label: string; summary: string; rows: any[] }[] {
+    get v3WeekDays(): { day: Date; label: string; summary: string; rows: any[] }[] { return this.v3Memo('v3WeekDays', [this.weeklyReportRows], () => this.v3WeekDaysCalc()); }
+    private v3WeekDaysCalc(): { day: Date; label: string; summary: string; rows: any[] }[] {
         const groups = new Map<string, any[]>();
         for (const r of [...this.v3WeekRows].sort((a, b) => a.start.getTime() - b.start.getTime())) {
             const k = r.start.toDateString();
@@ -9805,7 +9881,8 @@ export class DeliveryDashboardClone2Component {
     /** Day-wise (sessions under each day) or Specialist-wise (sessions under each specialist). */
     v3WeekView: 'day' | 'specialist' = 'day';
 
-    get v3WeekBySpecialist(): { name: string; summary: string; rows: any[] }[] {
+    get v3WeekBySpecialist(): { name: string; summary: string; rows: any[] }[] { return this.v3Memo('v3WeekBySpecialist', [this.weeklyReportRows], () => this.v3WeekBySpecialistCalc()); }
+    private v3WeekBySpecialistCalc(): { name: string; summary: string; rows: any[] }[] {
         const groups = new Map<string, any[]>();
         for (const r of [...this.v3WeekRows].sort((a, b) => a.start.getTime() - b.start.getTime())) {
             const k = r.apptSpecialist || 'Not assigned';

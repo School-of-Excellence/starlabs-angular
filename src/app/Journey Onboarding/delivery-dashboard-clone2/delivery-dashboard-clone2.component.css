@@ -19644,3 +19644,11 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
   .v3-wk-scroll { max-height: 70vh; }
   .v3-tabs-row .v3-tabs { max-width: 100%; }
 }
+
+/* ---- v3 busy state while a new period is computed -------------------------------- */
+.v3-updating { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--v3-blue); }
+.v3-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #bfdbfe; border-top-color: var(--v3-blue-2); animation: v3spin .7s linear infinite; }
+@keyframes v3spin { to { transform: rotate(360deg); } }
+.v3-hero { transition: opacity .15s ease; }
+.v3-hero.is-busy { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .v3-spin { animation-duration: 2s; } }

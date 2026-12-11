@@ -24,11 +24,11 @@
       <div class="v3-head__controls">
         <div class="v3-seg" role="group" aria-label="Period">
           <button data-testid="ddc-btn-001" type="button" class="v3-seg__btn" [class.is-active]="selectedTimeFilter === 'all'"
-            (click)="onFilterClick('all')">All time</button>
+            (click)="v3SetPeriod('all')">All time</button>
           <button data-testid="ddc-btn-006" type="button" class="v3-seg__btn" [class.is-active]="selectedTimeFilter === 'thismonth'"
-            (click)="onFilterClick('thismonth')">This month</button>
+            (click)="v3SetPeriod('thismonth')">This month</button>
           <button data-testid="ddc-btn-005" type="button" class="v3-seg__btn" [class.is-active]="selectedTimeFilter === '30days'"
-            (click)="onFilterClick('30days')">Last 30 days</button>
+            (click)="v3SetPeriod('30days')">Last 30 days</button>
           <button data-testid="ddc-btn-002" type="button" class="v3-seg__btn"
             [class.is-active]="selectedTimeFilter !== 'all' && selectedTimeFilter !== 'thismonth' && selectedTimeFilter !== '30days'"
             (click)="picker.open()">
@@ -43,6 +43,7 @@
           </button>
         </div>
 
+        <span class="v3-updating" *ngIf="v3Busy" role="status"><i class="v3-spin"></i>Updating…</span>
         <button data-testid="ddc-btn-007" class="dd-pfilter v3-pfilter" type="button">
           <span class="dd-pfilter__body">
             <span class="dd-pfilter__lbl">Product</span>
@@ -79,7 +80,7 @@
           <div class="v3-bell-scrim" *ngIf="v3BellOpen" (click)="v3BellOpen = false"></div>
           <div class="v3-bell-menu" *ngIf="v3BellOpen" data-testid="ddc-v3-bell-menu">
             <div class="v3-bell-menu__title">Do this next</div>
-            <button type="button" class="v3-bell-item" *ngFor="let it of v3BellItems" (click)="v3BellGo(it)" [class.is-zero]="it.n === 0">
+            <button type="button" class="v3-bell-item" *ngFor="let it of v3BellItems; trackBy: v3TrackKey" (click)="v3BellGo(it)" [class.is-zero]="it.n === 0">
               <span class="v3-bell-item__n">{{ it.n | number }}</span>
               <span class="v3-bell-item__t">{{ it.label }}</span>
               <span class="v3-bell-item__go">›</span>
@@ -90,7 +91,7 @@
     </header>
 
     <!-- v3 DELIVERY FUNNEL ===================================== -->
-    <section class="v3-hero" data-testid="ddc-funnel">
+    <section class="v3-hero" data-testid="ddc-funnel" [class.is-busy]="v3Busy">
       <div class="v3-hero__eyebrow">Delivery funnel</div>
       <p class="v3-hero__cap">
         Where everyone sits right now, from payment to delivered, across {{ visibleCardIds.length }} active products.
@@ -279,44 +280,46 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let cardId of v3PipelineCardIds; trackBy: trackByCardId" [class.is-hidden]="hiddenCardIds.includes(cardId)"
+                  <tr *ngFor="let cardId of v3PipelineCardIds; trackBy: trackByCardId" [class.is-hidden]="v3CardStats(cardId).hidden"
                     [class.is-sel]="isStripSelected(cardId)">
+                    <ng-container *ngIf="v3CardStats(cardId) as s">
                     <td class="v3-pipe__prod">
                       <button type="button" class="v3-prodname" (click)="selectProductFromStrip(cardId)"
-                        [title]="getCardName(cardId) + (getCardSubNames(cardId).length ? '\n' + getCardSubNames(cardId).join(' · ') : '')">{{ getCardName(cardId) }}</button>
-                      <span class="v3-warnicon" *ngIf="v3StagesMismatch(cardId)"
-                        matTooltip="The stages ({{ v3YetToStart(cardId) + v3PreProcess(cardId) + v3DnI(cardId) + v3Completed(cardId) }}) don't add up to Eligible ({{ getCardGroupedFiltered(cardId).length }}). Use Why not here? to check one person."
+                        [title]="s.name + (s.subLine ? '\n' + s.subLine : '')">{{ s.name }}</button>
+                      <span class="v3-warnicon" *ngIf="s.mismatch"
+                        matTooltip="The stages ({{ s.stages }}) don't add up to Eligible ({{ s.eligible }}). Use Why not here? to check one person."
                         [matTooltipShowDelay]="250">⚠</span>
-                      <span class="v3-tag" *ngIf="hiddenCardIds.includes(cardId)">Hidden</span>
-                      <div class="v3-prodsub" *ngIf="getCardSubNames(cardId).length">{{ getCardSubNames(cardId).join(' · ') }}</div>
+                      <span class="v3-tag" *ngIf="s.hidden">Hidden</span>
+                      <div class="v3-prodsub" *ngIf="s.subLine">{{ s.subLine }}</div>
                     </td>
-                    <td><button data-testid="ddc-div-021" type="button" class="v3-num" (click)="openCardModal(cardId, 'all')">{{ getCardGroupedAll(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-022" type="button" class="v3-num v3-num--soft" (click)="openCardModal(cardId, 'noteligible')">{{ getCardGroupedNotEligible(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-020" type="button" class="v3-num v3-num--strong" (click)="openCardModal(cardId, 'filtered')">{{ getCardGroupedFiltered(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-023" type="button" class="v3-num" (click)="openCardModal(cardId, 'purchased')">{{ getCardGroupedPurchased(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-024" type="button" class="v3-num" (click)="openCardModal(cardId, 'bonus')">{{ getCardGroupedBonus(cardId).length | number }}</button></td>
-                    <td class="v3-gend"><button data-testid="ddc-chip-addon" type="button" class="v3-num" (click)="openCardModal(cardId, 'addons')">{{ getCardGroupedAddons(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-025" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'yettostart', $event)">{{ v3YetToStart(cardId) | number }}</button></td>
-                    <td><button data-testid="ddc-div-027" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'started', $event)">{{ v3PreProcess(cardId) | number }}</button></td>
-                    <td><button data-testid="ddc-div-028" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'dni', $event)">{{ v3DnI(cardId) | number }}</button></td>
+                    <td><button data-testid="ddc-div-021" type="button" class="v3-num" (click)="openCardModal(cardId, 'all')">{{ s.total | number }}</button></td>
+                    <td><button data-testid="ddc-div-022" type="button" class="v3-num v3-num--soft" (click)="openCardModal(cardId, 'noteligible')">{{ s.notEligible | number }}</button></td>
+                    <td><button data-testid="ddc-div-020" type="button" class="v3-num v3-num--strong" (click)="openCardModal(cardId, 'filtered')">{{ s.eligible | number }}</button></td>
+                    <td><button data-testid="ddc-div-023" type="button" class="v3-num" (click)="openCardModal(cardId, 'purchased')">{{ s.purchased | number }}</button></td>
+                    <td><button data-testid="ddc-div-024" type="button" class="v3-num" (click)="openCardModal(cardId, 'bonus')">{{ s.bonus | number }}</button></td>
+                    <td class="v3-gend"><button data-testid="ddc-chip-addon" type="button" class="v3-num" (click)="openCardModal(cardId, 'addons')">{{ s.addon | number }}</button></td>
+                    <td><button data-testid="ddc-div-025" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'yettostart', $event)">{{ s.yetToStart | number }}</button></td>
+                    <td><button data-testid="ddc-div-027" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'started', $event)">{{ s.preProcess | number }}</button></td>
+                    <td><button data-testid="ddc-div-028" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'dni', $event)">{{ s.dni | number }}</button></td>
                     <td class="v3-na">—</td>
-                    <td class="v3-gend"><button data-testid="ddc-div-029" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'completed', $event)">{{ v3Completed(cardId) | number }}</button></td>
+                    <td class="v3-gend"><button data-testid="ddc-div-029" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'completed', $event)">{{ s.completed | number }}</button></td>
                     <td class="v3-gend v3-fast">
                       <div class="v3-fast__row">
                         <span class="v3-mini">Init → start</span>
-                        <button data-testid="ddc-div-030" type="button" class="v3-fast__v" *ngIf="getCardAvgInitToStart(cardId) > 0"
-                          (click)="openCardAvgModal(cardId, 'initToStart', $event)">{{ getCardAvgInitToStart(cardId) }}d</button>
-                        <span class="v3-muted" *ngIf="!(getCardAvgInitToStart(cardId) > 0)">No dates</span>
+                        <button data-testid="ddc-div-030" type="button" class="v3-fast__v" *ngIf="s.initToStart > 0"
+                          (click)="openCardAvgModal(cardId, 'initToStart', $event)">{{ s.initToStart }}d</button>
+                        <span class="v3-muted" *ngIf="!(s.initToStart > 0)">No dates</span>
                       </div>
                       <div class="v3-fast__row">
                         <span class="v3-mini">Start → done</span>
-                        <button data-testid="ddc-div-031" type="button" class="v3-fast__v" *ngIf="getCardAvgStartToComplete(cardId) > 0"
-                          (click)="openCardAvgModal(cardId, 'startToComplete', $event)">{{ getCardAvgStartToComplete(cardId) }}d</button>
-                        <span class="v3-muted" *ngIf="!(getCardAvgStartToComplete(cardId) > 0)">No dates</span>
+                        <button data-testid="ddc-div-031" type="button" class="v3-fast__v" *ngIf="s.startToDone > 0"
+                          (click)="openCardAvgModal(cardId, 'startToComplete', $event)">{{ s.startToDone }}d</button>
+                        <span class="v3-muted" *ngIf="!(s.startToDone > 0)">No dates</span>
                       </div>
                     </td>
-                    <td><button data-testid="ddc-v3-ending90" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'ending90', $event)">{{ v3CardEnding90(cardId) | number }}</button></td>
-                    <td><button data-testid="ddc-btn-033" type="button" class="v3-num" (click)="openCardModal(cardId, 'nonactive')">{{ getCardGroupedNonActive(cardId).length | number }}</button></td>
+                    <td><button data-testid="ddc-v3-ending90" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'ending90', $event)">{{ s.ending90 | number }}</button></td>
+                    <td><button data-testid="ddc-btn-033" type="button" class="v3-num" (click)="openCardModal(cardId, 'nonactive')">{{ s.ended | number }}</button></td>
+                    </ng-container>
                   </tr>
                   <tr *ngIf="v3PipelineCardIds.length === 0">
                     <td colspan="15" class="v3-empty">No DFU participants found for this filter.</td>
@@ -1122,7 +1125,7 @@
             </div>
 
             <div class="v3-chips">
-              <button type="button" class="v3-chip" *ngFor="let c of V3_CHIPS" [class.is-active]="v3Chip === c.key"
+              <button type="button" class="v3-chip" *ngFor="let c of V3_CHIPS; trackBy: v3TrackKey" [class.is-active]="v3Chip === c.key"
                 (click)="v3SetChip(c.key)">{{ c.label }} <span class="v3-chip__n">{{ v3ChipCount(c.key) | number }}</span></button>
               <span class="v3-chip is-active v3-chip--focus" *ngIf="V3_FOCUS_LABELS[v3Chip]">
                 {{ V3_FOCUS_LABELS[v3Chip] }} <span class="v3-chip__n">{{ v3ChipCount(v3Chip) | number }}</span>
@@ -1131,7 +1134,7 @@
             </div>
 
             <div class="v3-tiles">
-              <div class="v3-tile" *ngFor="let t of v3Tiles" [class.is-alert]="t.alert && t.n > 0">
+              <div class="v3-tile" *ngFor="let t of v3Tiles; trackBy: v3TrackKey" [class.is-alert]="t.alert && t.n > 0">
                 <span class="v3-tile__n">{{ t.n | number }}</span><span class="v3-tile__l">{{ t.label }}</span>
               </div>
             </div>
@@ -1169,7 +1172,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let r of v3PagedRows">
+                  <tr *ngFor="let r of v3PagedRows; trackBy: v3TrackRow">
                     <td class="v3-strong">{{ r.name }}</td>
                     <td>{{ r.product }}</td>
                     <td>{{ r.how }}</td>
@@ -1250,9 +1253,9 @@
                     <tr><th>Time</th><th>Participant name</th><th>Session name / status</th><th>Specialist name</th><th>Initiated date</th><th>Ongoing days</th></tr>
                   </thead>
                   <tbody>
-                    <ng-container *ngFor="let d of v3WeekDays">
+                    <ng-container *ngFor="let d of v3WeekDays; trackBy: v3TrackKey">
                       <tr class="v3-wday"><td colspan="6"><strong>{{ d.label }}</strong> · {{ d.summary }}</td></tr>
-                      <tr *ngFor="let a of d.rows">
+                      <tr *ngFor="let a of d.rows; trackBy: v3TrackAppt">
                         <td class="v3-strong v3-nowrap">{{ a.start | date:'HH:mm' }}</td>
                         <td class="v3-strong">{{ a.name }}</td>
                         <td>
@@ -1277,8 +1280,8 @@
                     <tr><th>Specialist name</th><th>Participant name</th><th>Session name / status</th><th>Initiated date</th><th>Ongoing days</th></tr>
                   </thead>
                   <tbody>
-                    <ng-container *ngFor="let g of v3WeekBySpecialist">
-                      <tr *ngFor="let a of g.rows; let first = first" [class.v3-wgroup-start]="first">
+                    <ng-container *ngFor="let g of v3WeekBySpecialist; trackBy: v3TrackKey">
+                      <tr *ngFor="let a of g.rows; let first = first; trackBy: v3TrackAppt" [class.v3-wgroup-start]="first">
                         <td *ngIf="first" [attr.rowspan]="g.rows.length" class="v3-wspec">
                           <div class="v3-strong">{{ g.name }}</div>
                           <div class="v3-muted">{{ g.summary }}</div>
@@ -1332,7 +1335,7 @@
             </div>
             <div class="v3-chips">
               <button type="button" class="v3-chip" [class.is-active]="!v3SpecProduct" (click)="v3SpecProduct = ''">All products</button>
-              <button type="button" class="v3-chip" *ngFor="let p of v3SpecProductChips" [class.is-active]="v3SpecProduct === p.name"
+              <button type="button" class="v3-chip" *ngFor="let p of v3SpecProductChips; trackBy: v3TrackKey" [class.is-active]="v3SpecProduct === p.name"
                 (click)="v3SpecProduct = v3SpecProduct === p.name ? '' : p.name">{{ p.name }} <span class="v3-chip__n">{{ p.n }}</span></button>
             </div>
 
@@ -1342,7 +1345,7 @@
                   <tr><th>Specialist</th><th>Ongoing</th><th>Products</th><th>Hours this week</th><th>Not booked</th><th>Stuck</th><th>Availability</th></tr>
                 </thead>
                 <tbody>
-                  <ng-container *ngFor="let s of v3SpecialistRowsFiltered">
+                  <ng-container *ngFor="let s of v3SpecialistRowsFiltered; trackBy: v3TrackKey">
                     <tr class="v3-srow" [class.is-open]="v3SpecOpen === s.id" [class.is-unassigned]="s.unassigned"
                       (click)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id">
                       <td class="v3-strong"><span class="v3-caret">{{ v3SpecOpen === s.id ? '▾' : '▸' }}</span> {{ s.name }}</td>
@@ -1361,7 +1364,7 @@
                         <table class="v3-table v3-subtable">
                           <thead><tr><th>Participant</th><th>Product</th><th>Initiated</th><th>Hours used</th><th>Next session</th></tr></thead>
                           <tbody>
-                            <tr *ngFor="let p of v3SpecPeople(s)">
+                            <tr *ngFor="let p of v3SpecPeople(s); trackBy: v3TrackRow">
                               <td>{{ p.name }}</td>
                               <td>{{ p.product }}</td>
                               <td>{{ p.initiated ? (p.initiated | date:'dd MMM yyyy') : '—' }} <span class="v3-muted" *ngIf="p.initiated">({{ v3Ago(p.initiated) }})</span></td>
