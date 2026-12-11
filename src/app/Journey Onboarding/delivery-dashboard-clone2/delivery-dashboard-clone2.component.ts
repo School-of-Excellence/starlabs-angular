@@ -9242,9 +9242,35 @@ export class DeliveryDashboardClone2Component {
         this.funnelModalOpen = true;
     }
 
-    /** Bring the tab strip (and the list under it) into view after a count is clicked. */
+    /**
+     * Bring the tab strip (and the list under it) to the top of the screen after a count is clicked.
+     *
+     * The app scrolls inside the shell's mat-drawer-content, not the window, and switching tabs swaps the long
+     * Overview for a shorter list while the tab animates (200ms) — that height change cancels a smooth
+     * scrollIntoView. So: scroll the real scroll container directly, once right away and once after the
+     * tab animation, snapping on the second pass if the first did not land.
+     */
     v3ScrollToTabs() {
-        setTimeout(() => document.getElementById('v3-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        const pass = (behavior: ScrollBehavior, onlyIfOff: boolean) => {
+            const el = document.getElementById('v3-tabs');
+            if (!el) return;
+            const scroller = this.v3ScrollParent(el);
+            const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+            const delta = el.getBoundingClientRect().top - top - 8;
+            if (onlyIfOff && Math.abs(delta) < 24) return;
+            scroller.scrollTo({ top: scroller.scrollTop + delta, behavior });
+        };
+        setTimeout(() => pass('smooth', false), 30);
+        setTimeout(() => pass('smooth', true), 320);
+        setTimeout(() => pass('auto', true), 900);
+    }
+    /** Nearest ancestor that actually scrolls; falls back to the page. */
+    private v3ScrollParent(el: HTMLElement): HTMLElement {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+            const oy = getComputedStyle(p).overflowY;
+            if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight) return p;
+        }
+        return (document.scrollingElement as HTMLElement) || document.documentElement;
     }
 
     // ----- product pipeline -------------------------------------------------------------------
