@@ -131,7 +131,7 @@ interface UtilizationRow {
 }
 
 @Component({
-    selector: 'app-delivery-dashboard-new',
+    selector: 'app-delivery-dashboard-clone2',
     imports: [
         CommonModule,
         FormsModule,
@@ -152,12 +152,12 @@ interface UtilizationRow {
         SpecialistAppointmentSlotsComponent   
     ],
     providers: [DatePipe],
-    templateUrl: './delivery-dashboard-new.component.html',
-    styleUrl: './delivery-dashboard-new.component.css'
+    templateUrl: './delivery-dashboard-clone2.component.html',
+    styleUrl: './delivery-dashboard-clone2.component.css'
 })
 
 
-export class DeliveryDashboardNewComponent {
+export class DeliveryDashboardClone2Component {
     @ViewChild('tabGroup') tabGroup: any;
     @ViewChild('formOverlay') formOverlay: FormOverlayViewComponent;
 
