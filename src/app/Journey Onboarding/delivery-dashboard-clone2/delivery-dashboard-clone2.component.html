@@ -229,22 +229,22 @@
     <div class="v3-tabs-row" id="v3-tabs">
       <div class="v3-tabs">
         <button data-testid="ddc-btn-015" type="button" class="v3-tab" [class.is-active]="outerTabIndex === V3_TAB.overview"
-          (click)="outerTabIndex = V3_TAB.overview">Overview <span class="v3-tab__n">{{ visibleCardIds.length }}</span></button>
+          (click)="v3SelectTab(V3_TAB.overview)">Overview <span class="v3-tab__n">{{ visibleCardIds.length }}</span></button>
         <button data-testid="ddc-btn-017" type="button" class="v3-tab" [class.is-active]="outerTabIndex === V3_TAB.participants"
-          (click)="outerTabIndex = V3_TAB.participants">Participants <span class="v3-tab__n">{{ v3ParticipantRows.length | number }}</span></button>
+          (click)="v3SelectTab(V3_TAB.participants)">Participants <span class="v3-tab__n">{{ v3ParticipantRows.length | number }}</span></button>
         <button data-testid="ddc-v3-tab-specialists" type="button" class="v3-tab" [class.is-active]="outerTabIndex === V3_TAB.specialists"
-          (click)="outerTabIndex = V3_TAB.specialists">Specialist load</button>
+          (click)="v3SelectTab(V3_TAB.specialists)">Specialist load</button>
         <button data-testid="ddc-btn-130" type="button" class="v3-tab" [class.is-active]="outerTabIndex === V3_TAB.weekly"
-          (click)="outerTabIndex = V3_TAB.weekly">Weekly Report</button>
+          (click)="v3SelectTab(V3_TAB.weekly)">Weekly Report</button>
       </div>
       <span class="v3-scope">{{ v3ScopeLabel }}</span>
     </div>
 
 
-    <mat-tab-group class="dd-tab-group" animationDuration="200ms" dynamicHeight [(selectedIndex)]="outerTabIndex"
-      (selectedTabChange)="onOuterTabChange($event)">
-      <mat-tab label="Overview">
-        <ng-template matTabContent>
+    <!-- v3: plain tab panels instead of mat-tab-group. Material attaches lazy matTabContent outside Angular's
+         zone, so clicks inside the tabs never triggered a screen refresh. The v3 tab strip above drives outerTabIndex. -->
+    <div class="v3-tabpanels">
+      <ng-container *ngIf="outerTabIndex === V3_TAB.overview">
           <!-- ========== v3 PRODUCT PIPELINE ========== -->
           <section class="v3-panel v3-pipe" data-testid="ddc-v3-pipeline">
             <div class="v3-panel__head">
@@ -1110,11 +1110,9 @@
           <!-- ========== SPECIALIST APPOINTMENT SLOTS ========== -->
           <app-specialist-appointment-slots></app-specialist-appointment-slots>
 
-        </ng-template>
-      </mat-tab>
+      </ng-container>
 
-      <mat-tab label="Participants">
-        <ng-template matTabContent>
+      <ng-container *ngIf="outerTabIndex === V3_TAB.participants">
           <!-- ========== v3 PARTICIPANTS: one list, status chips ========== -->
           <section class="v3-panel" data-testid="ddc-v3-participants">
             <div class="v3-panel__head">
@@ -1204,11 +1202,9 @@
               <button type="button" class="v3-btn" [disabled]="v3PPage >= v3PPages" (click)="v3PPage = v3PPage + 1">Next ›</button>
             </div>
           </section>
-        </ng-template>
-      </mat-tab>
+      </ng-container>
 
-      <mat-tab label="Weekly Report">
-        <ng-template matTabContent>
+      <ng-container *ngIf="outerTabIndex === V3_TAB.weekly">
           <!-- ========== v3 WEEKLY REPORT ========== -->
           <section class="v3-panel" data-testid="ddc-v3-weekly">
             <div class="v3-wk-bar">
@@ -1302,11 +1298,9 @@
               </div>
             </ng-container>
           </section>
-        </ng-template>
-      </mat-tab>
+      </ng-container>
 
-      <mat-tab label="Specialist load">
-        <ng-template matTabContent>
+      <ng-container *ngIf="outerTabIndex === V3_TAB.specialists">
           <!-- ========== v3 SPECIALIST LOAD ========== -->
           <section class="v3-panel" data-testid="ddc-v3-specialists">
             <div class="v3-panel__head">
@@ -1393,9 +1387,8 @@
             <p class="v3-foot">Hours = attended sessions this week (Mon–Sun); a session with no end time counts as 1 h.
               Stuck = no next session booked and last session more than {{ V3_STUCK_DAYS }} days ago. Availability and utilisation need a data source; they show — for now.</p>
           </section>
-        </ng-template>
-      </mat-tab>
-    </mat-tab-group>
+      </ng-container>
+    </div>
   </div><!-- /.dd-app -->
   <!-- VideoAsk viewer (2026-12-03): the question (image / video) next to the participant's recorded answer -->
   <div data-testid="ddc-va-overlay" class="modal-overlay dd-va-overlay" *ngIf="videoAskView" (click)="closeVideoAskView()">

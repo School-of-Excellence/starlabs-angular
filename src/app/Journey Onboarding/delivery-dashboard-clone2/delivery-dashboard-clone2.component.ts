@@ -9012,6 +9012,13 @@ export class DeliveryDashboardClone2Component {
     /** Outer tab indices after the v3 tab set: Overview · Participants · Weekly Report · Specialist load. */
     readonly V3_TAB = { overview: 0, participants: 1, weekly: 2, specialists: 3 } as const;
 
+    /** Show a tab and load what it needs (replaces mat-tab-group's selectedTabChange). */
+    v3SelectTab(index: number) {
+        this.outerTabIndex = index;
+        if (index === this.V3_TAB.weekly) this.v3EnsureWeekly();
+        if (index === this.V3_TAB.specialists) this.v3EnsureAppointments();
+    }
+
     /** Appointments per enrolment (participantproductid), cancelled ones included. */
     private v3Appts = new Map<string, any[]>();
     private v3ApptRequested = new Set<string>();
@@ -9446,7 +9453,7 @@ export class DeliveryDashboardClone2Component {
             { n: care30, label: 'Care Queue: ends within 30 days', action: () => this.v3OpenParticipants('care30') },
             { n: longWaiters, label: 'Initiate long waiters (' + this.V3_LONG_WAIT_DAYS + '+ days)', action: () => this.v3OpenParticipants('ready') },
             { n: this.kpiInitiatedNotConsuming, label: 'Nudge the not-consuming', action: () => this.v3OpenParticipants('idle') },
-            { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.v3SpecProduct = ''; this.v3SpecSearch = ''; this.outerTabIndex = this.V3_TAB.specialists; this.v3ScrollToTabs(); } },
+            { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.v3SpecProduct = ''; this.v3SpecSearch = ''; this.v3SelectTab(this.V3_TAB.specialists); this.v3ScrollToTabs(); } },
         ];
     }
     get v3BellCount(): number { return this.v3Memo('v3BellCount', [this.v3BellItems], () => this.v3BellItems.reduce((s, i) => s + i.n, 0)); }
@@ -9662,7 +9669,7 @@ export class DeliveryDashboardClone2Component {
     v3OpenParticipants(chip: string) {
         this.v3SetChip(chip);
         this.v3PSearch = ''; this.v3PProduct = ''; this.v3PHow = ''; this.v3PStatus = ''; this.v3PSpecialist = '';
-        this.outerTabIndex = this.V3_TAB.participants;
+        this.v3SelectTab(this.V3_TAB.participants);
         this.v3ScrollToTabs();
     }
     v3StatusClass(status: string): string {
