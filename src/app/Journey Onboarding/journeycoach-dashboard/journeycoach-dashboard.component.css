@@ -391,6 +391,9 @@
 .js-badge.active { background:#d1fae5;color:var(--success); }
 .js-badge.non-active { background:#fef3c7;color:var(--warning); }
 .js-badge.discontinued { background:#fee2e2;color:var(--danger); }
+.js-badge.sv-badge { margin-left:4px; }
+.js-badge.sv-asv { background:#dbeafe;color:#1d4ed8; }
+.js-badge.sv-gsv { background:#f1f5f9;color:#475569; }
 
 /* All Months overlay */
 .months-dialog { max-width:900px !important;max-height:90vh !important; }
@@ -1198,6 +1201,20 @@ mat-dialog-actions,
 .jcd-pg-active { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
 .jcd-pg-size { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--mut); font-weight: 500; }
 .jcd-pg-size .jcd-ff-select { min-width: 65px; height: 30px; font-size: 11px; }
+
+/* Multi-select Journey (Subscription End) — styled to sit with the native selects */
+.jcd-ff-mselect {
+  display: flex;
+  align-items: center;
+  min-width: 170px;
+  max-width: 260px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 12px;
+}
 
 /* Empty state */
 .jcd-empty { text-align: center; padding: 48px 24px; color: var(--text-muted); }

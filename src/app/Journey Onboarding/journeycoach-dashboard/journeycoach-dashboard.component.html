@@ -182,19 +182,24 @@
   </div>
 </div>
 <div class="card span4">
-  <div class="ch"><span class="ct">Customer Status &middot; {{ getJourneyStatusGrandTotal() }}</span><span class="clink" data-testid="jcd-a-069" (click)="openJourneyStatusDialog(nullStatusProfiles,'No Status Profiles')">No status &middot; {{ nullStatusProfiles.length }} &rsaquo;</span></div>
+  <div class="ch"><span class="ct">Customer Status &middot; {{ getJourneyStatusGrandTotal() }}</span><span class="clink" data-testid="jcd-a-069" (click)="openJourneyStatusDialog(filteredNullStatusProfiles,'No Status Profiles')">No status &middot; {{ filteredNullStatusProfiles.length }} &rsaquo;</span></div>
   <div class="cbody">
     <div class="tabs">
       <span class="tab2" data-testid="jcd-span-061" [class.on]="journeyTypeFilter==='all'" (click)="journeyTypeFilter='all'">All</span>
       <span class="tab2" data-testid="jcd-span-062" [class.on]="journeyTypeFilter==='ecosystem'" (click)="journeyTypeFilter='ecosystem'">Ecosystem</span>
       <span class="tab2" data-testid="jcd-span-063" [class.on]="journeyTypeFilter==='dfu'" (click)="journeyTypeFilter='dfu'">DFU</span>
     </div>
+    <div class="tabs" data-testid="jcd-sv-tabs" matTooltip="ASV = assured sale (payment plan set) · GSV = gross sale, not assured yet">
+      <span class="tab2" data-testid="jcd-sv-all" [class.on]="saleValueFilter==='all'" (click)="setSaleValueFilter('all')">ASV + GSV</span>
+      <span class="tab2" data-testid="jcd-sv-asv" [class.on]="saleValueFilter==='asv'" (click)="setSaleValueFilter('asv')">ASV &middot; {{ getSaleValueCount('ASV') }}</span>
+      <span class="tab2" data-testid="jcd-sv-gsv" [class.on]="saleValueFilter==='gsv'" (click)="setSaleValueFilter('gsv')">GSV &middot; {{ getSaleValueCount('GSV') }}</span>
+    </div>
     <div class="tabs">
       <span class="tab2" data-testid="jcd-span-064" [class.on]="activeStatusTab==='all'" (click)="activeStatusTab='all'">All &middot; {{ getJourneyStatusGrandTotal() }}</span>
       <span class="tab2" data-testid="jcd-span-065" [class.on]="activeStatusTab==='active'" (click)="activeStatusTab='active'">Active &middot; {{ getTotalForStatus('active') }}</span>
       <span class="tab2" data-testid="jcd-span-066" [class.on]="activeStatusTab==='non active'" (click)="activeStatusTab='non active'">Non-act &middot; {{ getTotalForStatus('non active') }}</span>
       <span class="tab2" data-testid="jcd-span-067" [class.on]="activeStatusTab==='discontinued'" (click)="activeStatusTab='discontinued'">Disc. &middot; {{ getTotalForStatus('discontinued') }}</span>
-      <span class="tab2" data-testid="jcd-span-068" [class.on]="activeStatusTab==='null'" (click)="activeStatusTab='null'">No status &middot; {{ nullStatusProfiles.length }}</span>
+      <span class="tab2" data-testid="jcd-span-068" [class.on]="activeStatusTab==='null'" (click)="activeStatusTab='null'">No status &middot; {{ filteredNullStatusProfiles.length }}</span>
     </div>
     <table class="mx" *ngIf="activeStatusTab !== 'null' && filteredJourneyStatusMatrix.length > 0">
       <thead>
@@ -402,6 +407,53 @@
               <option *ngFor="let journey of journeyList" [value]="journey">{{ journey }}</option>
             </select>
             <svg class="jcd-ff-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </div>
+
+        <!-- Journey (multi-select) — Subscription End tables -->
+        <div class="jcd-filter-field jcd-filter-multi" *ngIf="currentTableConfig?.filters?.includes('journeyMulti')">
+          <span class="jcd-ff-label">Journey</span>
+          <mat-select data-testid="jcd-sel-journey-multi" class="jcd-ff-mselect" formControlName="journeys" multiple placeholder="All Journeys"
+            panelClass="jcd-ff-mselect-panel" (selectionChange)="filterTableData(filterForm.value)">
+            <mat-option *ngFor="let journey of journeyList" [value]="journey">{{ journey }}</mat-option>
+          </mat-select>
+        </div>
+
+        <!-- Upgraded From — Assured Sales tables (pair with Journey = the journey they upgraded TO) -->
+        <div class="jcd-filter-field" *ngIf="currentTableConfig?.filters?.includes('upgradeFrom')">
+          <span class="jcd-ff-label">Upgraded From</span>
+          <div class="jcd-ff-select-inner">
+            <select data-testid="jcd-sel-upgrade-from" class="jcd-ff-select" formControlName="upgradeFrom" (change)="filterTableData(filterForm.value)">
+              <option value="">Any</option>
+              <option *ngFor="let journey of upgradeFromList" [value]="journey">{{ journey }}</option>
+            </select>
+            <svg class="jcd-ff-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </div>
+
+        <!-- Subscription Start Date — Subscription End tables -->
+        <div class="jcd-filter-field jcd-filter-date" *ngIf="currentTableConfig?.filters?.includes('subStartDate')">
+          <span class="jcd-ff-label">Start Date</span>
+          <div class="jcd-ff-date-inner">
+            <mat-date-range-input [rangePicker]="pickerSubStart" style="font-size:12px;color:#1e293b">
+              <input data-testid="jcd-inp-sub-start-from" matStartDate formControlName="subStartFrom" placeholder="From" />
+              <input data-testid="jcd-inp-sub-start-to" matEndDate formControlName="subStartTo" placeholder="To" />
+            </mat-date-range-input>
+            <mat-datepicker-toggle [for]="pickerSubStart" class="jcd-date-toggle"></mat-datepicker-toggle>
+            <mat-date-range-picker #pickerSubStart (closed)="filterTableData(filterForm.value)"></mat-date-range-picker>
+          </div>
+        </div>
+
+        <!-- Subscription End Date — Subscription End tables -->
+        <div class="jcd-filter-field jcd-filter-date" *ngIf="currentTableConfig?.filters?.includes('subEndDate')">
+          <span class="jcd-ff-label">End Date</span>
+          <div class="jcd-ff-date-inner">
+            <mat-date-range-input [rangePicker]="pickerSubEnd" style="font-size:12px;color:#1e293b">
+              <input data-testid="jcd-inp-sub-end-from" matStartDate formControlName="subEndFrom" placeholder="From" />
+              <input data-testid="jcd-inp-sub-end-to" matEndDate formControlName="subEndTo" placeholder="To" />
+            </mat-date-range-input>
+            <mat-datepicker-toggle [for]="pickerSubEnd" class="jcd-date-toggle"></mat-datepicker-toggle>
+            <mat-date-range-picker #pickerSubEnd (closed)="filterTableData(filterForm.value)"></mat-date-range-picker>
           </div>
         </div>
 
@@ -851,7 +903,7 @@
           Export
         </button><button data-testid="jcd-btn-181" class="close-btn" (click)="closeJourneyStatusDialog()">✕</button></div></div>
     <div class="jcd-dlg-search" data-testid="jcd-dlg-search-wrap-status" (click)="$event.stopPropagation()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" data-testid="jcd-inp-dlg-search-status" [(ngModel)]="dlgQuery" placeholder="Search name" aria-label="Search name" autocomplete="off"></div>
-    <div class="dlg-body"><div data-testid="jcd-div-182" class="participant-row" *ngFor="let p of journeyStatusDialogProfiles | nameSearch:dlgQuery:dlgNameOfDoc" (click)="navigatetoprofile(p['profileid'])"><div class="par-av nc">{{ getInitials(mapprofile[p['profileid']]||p['profileid']) }}</div><div style="flex:1;min-width:0;"><div class="par-name">{{ mapprofile[p['profileid']]||p['profileid'] }}</div><div class="par-id">{{ p['customerstatus']||'No status' }}</div></div><div class="par-right"><span class="js-badge" [ngClass]="getStatusClass(p['customerstatus'])">{{ p['customerstatus']||'null' }}</span><span class="par-arrow">›</span></div></div></div>
+    <div class="dlg-body"><div data-testid="jcd-div-182" class="participant-row" *ngFor="let p of journeyStatusDialogProfiles | nameSearch:dlgQuery:dlgNameOfDoc" (click)="navigatetoprofile(p['profileid'])"><div class="par-av nc">{{ getInitials(mapprofile[p['profileid']]||p['profileid']) }}</div><div style="flex:1;min-width:0;"><div class="par-name">{{ mapprofile[p['profileid']]||p['profileid'] }}</div><div class="par-id">{{ p['customerstatus']||'No status' }}</div></div><div class="par-right"><span class="js-badge" [ngClass]="getStatusClass(p['customerstatus'])">{{ p['customerstatus']||'null' }}</span><span class="js-badge sv-badge" data-testid="jcd-sv-badge" [class.sv-asv]="saleValueOf(p)==='ASV'" [class.sv-gsv]="saleValueOf(p)==='GSV'">{{ saleValueOf(p) }}</span><span class="par-arrow">›</span></div></div></div>
   </div>
 </div>
 

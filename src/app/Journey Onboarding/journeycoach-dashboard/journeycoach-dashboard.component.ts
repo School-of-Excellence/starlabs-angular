@@ -621,6 +621,21 @@ export class JourneycoachDashboardComponent {
   journeyStatusDialogTitle = '';
   journeyStatusDialogProfiles: any[] = [];
   activeStatusTab: string = 'all';
+
+  // ASV / GSV split on the Customer Status card. ASV = the participant's journey product for the
+  // journey their customer status points at has a payment plan (assured); GSV = it does not (yet).
+  // Fed by the 'paymentplan != null' participantjourneyproduct subscription (journeyproduct2).
+  saleValueFilter: 'all' | 'asv' | 'gsv' = 'all';
+  private assuredProfileJourneys = new Set<string>();   // `${profileid}|${journeyId}`
+  private assuredProfilesNoJourney = new Set<string>(); // assured product with no journeyref recorded
+  private assuredProfilesAny = new Set<string>();       // any assured product (for no-status profiles)
+  private assuredVersion = 0;
+  private statusViewCache: { key: string; matrix: any[]; nullProfiles: any[]; src: any[]; nsrc: any[] } | null = null;
+  private readonly statusJourneyField: Record<string, string> = {
+    'active': 'activejourney',
+    'non active': 'lastcompletedjourney',
+    'discontinued': 'lastsubscribedjourney'
+  };
   expandedEpProfile: string | null = null;
 
   healthKeyData: {
@@ -689,7 +704,13 @@ export class JourneycoachDashboardComponent {
       assured: ['',],
       status: ['',],
       saleType: ['',],
-      customerStatus: ['',]
+      customerStatus: ['',],
+      upgradeFrom: ['',],
+      journeys: [[] as string[]],
+      subStartFrom: ['',],
+      subStartTo: ['',],
+      subEndFrom: ['',],
+      subEndTo: ['',]
     })
 
     this.currentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -1298,6 +1319,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       { key: 'purchasedate', header: 'Purchase Date', width: '10%', type: 'date', format: 'dd-MMM-yyyy' },
       { key: 'waitingperiod', header: 'Waiting Period', width: '5%', type: 'number' },
       { key: 'journey', header: 'Journey', width: '7%', type: 'mapped', mapData: this.mapjourneyname },
+      { key: 'upgradefromjourney', header: 'Upgraded From', width: '7%', type: 'mapped', mapData: this.mapjourneyname },
       { key: 'totalpurchasevalue', header: 'Purchase Value', width: '7%', type: 'currency', prefix: '₹' },
       { key: 'preinstallmentamount', header: 'Previous Payment Plan', width: '7%', type: 'currency', prefix: '₹' },
       { key: 'installmentamount', header: 'Current payment plan', width: '7%', type: 'currency', prefix: '₹' },
@@ -1316,8 +1338,9 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       { key: 'email', header: 'Email', width: '15%', type: 'text' },
       { key: 'activejourney', header: 'Journey', width: '14%', type: 'mapped', mapData: this.mapjourneyname },
       { key: 'financialstatus', header: 'Finance', width: '14%', type: 'number' },
-      { key: 'purchasedate', header: 'Purchase Date', width: '14%', type: 'date', format: 'dd-MMM-yyyy' },
-      { key: 'subscriptionend', header: 'End Date', width: '14%', type: 'date', format: 'dd-MMM-yyyy' },
+      { key: 'purchasedate', header: 'Purchase Date', width: '12%', type: 'date', format: 'dd-MMM-yyyy' },
+      { key: 'subscriptionstart', header: 'Start Date', width: '12%', type: 'date', format: 'dd-MMM-yyyy' },
+      { key: 'subscriptionend', header: 'End Date', width: '12%', type: 'date', format: 'dd-MMM-yyyy' },
     ]
 
     this.customerStatusColumns = [
@@ -1441,6 +1464,14 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     this.loadTableConfig();
   }
 
+  /** Copy of a sales column list with an 'Upgraded From' column right after Journey (Assured Sales). */
+  private withUpgradedFromColumn(cols: any[]): any[] {
+    const out = [...cols];
+    const at = out.findIndex(c => c.key === 'journey');
+    out.splice(at < 0 ? out.length : at + 1, 0, { key: 'upgradefromjourney', header: 'Upgraded From', width: '7%', type: 'mapped', mapData: this.mapjourneyname });
+    return out;
+  }
+
   // Function to load table config
   loadTableConfig() {
     this.tableConfigs = {
@@ -1453,10 +1484,10 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       },
       assuredSales: {
         title: 'Assured Sales',
-        columns: this.salesLeadsColumns,
+        columns: this.withUpgradedFromColumn(this.salesLeadsColumns),
         data: [],
         dataKey: 'assuredsale',
-        filters: ['search', 'purchasedate', 'journey', 'saleType']
+        filters: ['search', 'purchasedate', 'journey', 'upgradeFrom', 'saleType']
       },
       grossCancelledSales: {
         title: 'Gross Cancelled Sales',
@@ -1534,7 +1565,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
         columns: this.upgradeSalesColumns,
         data: [],
         dataKey: 'assuredupgradesale',
-        filters: ['search', 'purchasedate', 'journey']
+        filters: ['search', 'purchasedate', 'journey', 'upgradeFrom']
       },
       assuredAddonSales: {
         title: 'Assured Add-on Sales',
@@ -1548,28 +1579,28 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
         columns: this.subscriptionColumns,
         data: [],
         dataKey: 'currentMonth',
-        filters: ['search', 'purchasedate', 'journey']
+        filters: ['search', 'purchasedate', 'journeyMulti', 'subStartDate', 'subEndDate']
       },
       nextMonthEnd: {
         title: 'Subscription End - Next Month',
         columns: this.subscriptionColumns,
         data: [],
         dataKey: 'nextMonth',
-        filters: ['search', 'purchasedate', 'journey']
+        filters: ['search', 'purchasedate', 'journeyMulti', 'subStartDate', 'subEndDate']
       },
       previousMonthEnd: {
         title: 'Subscription End - Previous Month',
         columns: this.subscriptionColumns,
         data: [],
         dataKey: 'lastMonth',
-        filters: ['search', 'purchasedate', 'journey']
+        filters: ['search', 'purchasedate', 'journeyMulti', 'subStartDate', 'subEndDate']
       },
       overallEnd: {
         title: 'Subscription End - Total',
         columns: this.subscriptionColumns,
         data: [],
         dataKey: 'totalMonth',
-        filters: ['search', 'purchasedate', 'journey']
+        filters: ['search', 'purchasedate', 'journeyMulti', 'subStartDate', 'subEndDate']
       },
       regularStatus: {
         title: 'Customer Status - Regular',
@@ -1956,10 +1987,11 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
         // Prefetch every "upgrade from" sale in batched queries instead of one getDoc per sale.
         const fromIds = [...new Set(salesData.filter(s => s['journeytype'] == 'upgrade').map(s => s['upgradefromdocid']?.id ?? s['upgradefromdocid']).filter(id => ![null, undefined, ''].includes(id)))] as string[];
         const fromEmiMap = new Map<string, number>();
+        const fromJourneyMap = new Map<string, string>(); // upgrade-from sale id → the journey it was on
         const idChunks: string[][] = [];
         for (let c = 0; c < fromIds.length; c += 30) idChunks.push(fromIds.slice(c, c + 30));
         await Promise.all(idChunks.map(ids =>
-          getDocs(query(collection(this.firestore, 'salesleads'), where(documentId(), 'in', ids))).then(s => s.forEach(d => fromEmiMap.set(d.id, d.data()['installmentamount'] || 0)))
+          getDocs(query(collection(this.firestore, 'salesleads'), where(documentId(), 'in', ids))).then(s => s.forEach(d => { fromEmiMap.set(d.id, d.data()['installmentamount'] || 0); const fj = d.data()['journey']; if (fj) fromJourneyMap.set(d.id, fj); }))
         ));
         // this.mark('upgrade prefetch done', { fromIds: fromIds.length });
 
@@ -1972,6 +2004,10 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
             // }
 
             salesLeadsData['generalnotes'] = [null, undefined, ''].includes(this.mapMetaData[salesLeadsData['profileid']]) ? [] : (this.mapMetaData[salesLeadsData['profileid']]['generalnotes'] ?? [])
+            if (salesLeadsData['journeytype'] == 'upgrade') {
+              const fromId = salesLeadsData['upgradefromdocid']?.id ?? salesLeadsData['upgradefromdocid'];
+              salesLeadsData['upgradefromjourney'] = fromJourneyMap.get(fromId) ?? null;
+            }
             if (salesLeadsData['journey'] != 'InLXMl7OBAqlDTZcXwK0' && salesLeadsData['status']?.toLowerCase() != 'rejected') {
               // if (['new', 'upgrade', 'addons'].includes(salesLeadsData['journeytype']) && salesLeadsData['purchasedate']?.toDate() >= startdate && salesLeadsData['purchasedate']?.toDate() <= enddate) {
               if (salesLeadsData['purchasedate']?.toDate() >= startdate && salesLeadsData['purchasedate']?.toDate() <= enddate) {
@@ -2697,10 +2733,22 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       });
 
       this.subscriptions['journeyproduct2'] = collectionData(query(collection(this.firestore, "participantjourneyproduct"), where("paymentplan", "!=", null))).subscribe((onboarded) => {
+        const assuredPJ = new Set<string>();
+        const assuredNoJ = new Set<string>();
+        const assuredAny = new Set<string>();
         onboarded.forEach((d: any) => {
           const sid = d['salesleadsref']?.id;
           if (sid && d['productref']) this.saleProductRefs[sid] = d['productref'];
+          const pid = d['profileid'];
+          if ([null, undefined, ''].includes(pid) || [null, undefined, ''].includes(d['paymentplan'])) return;
+          assuredAny.add(pid);
+          const jid = d['journeyref']?.id ?? (typeof d['journey'] === 'string' ? d['journey'] : null);
+          if (jid) assuredPJ.add(`${pid}|${jid}`); else assuredNoJ.add(pid);
         });
+        this.assuredProfileJourneys = assuredPJ;
+        this.assuredProfilesNoJourney = assuredNoJ;
+        this.assuredProfilesAny = assuredAny;
+        this.assuredVersion++;
         this.cdr.markForCheck();
         if (onboarded.length != 0) {
           // last 30days
@@ -3164,8 +3212,15 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     const selectedStatusData = value.status;
     const selectedSaleTypeData = value.saleType;
     const selectedCustomerStatus = value.customerStatus;
+    const selectedUpgradeFrom: string = value.upgradeFrom || '';
+    const selectedJourneys: string[] = Array.isArray(value.journeys) ? value.journeys : [];
+    const subStartRange = this.dayRange(value.subStartFrom, value.subStartTo);
+    const subEndRange = this.dayRange(value.subEndFrom, value.subEndTo);
 
     this.hasActiveFilters = !!(
+      selectedUpgradeFrom.trim() ||
+      selectedJourneys.length > 0 ||
+      subStartRange || subEndRange ||
       searchTerm.trim() ||
       selectedJourney.length > 0 ||
       selectedJourneyCoach.trim() ||
@@ -3296,6 +3351,21 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
           matchesCustomerStatus = (rowStatus === 'late');
         }
       }
+
+      // Assured Sales: who upgraded FROM the picked journey (pair with Journey = the journey they moved TO).
+      if (selectedUpgradeFrom.trim()) {
+        if (row['journeytype'] !== 'upgrade' || this.mapjourneyname[row['upgradefromjourney']] !== selectedUpgradeFrom) return false;
+      }
+
+      // Subscription End: multi-select Journey (exact name match against the table's Journey column).
+      if (selectedJourneys.length > 0) {
+        const journeyColumn = this.currentTableConfig.columns.find(col => col.header.toLowerCase() === 'journey');
+        if (journeyColumn && !selectedJourneys.includes(this.formatCellValue(row, journeyColumn))) return false;
+      }
+
+      // Subscription End: Start Date / End Date ranges (each bound optional; a row with no date drops out).
+      if (subStartRange && !this.inDayRange(this.subStartOf(row), subStartRange)) return false;
+      if (subEndRange && !this.inDayRange(this.subEndOf(row), subEndRange)) return false;
 
       return matchesSearch && matchesJourney && matchesJourneyCoach && matchesPurchaseDate && matchesAssured && matchesStatus && matchesSaleType && matchesCustomerStatus;
     });
@@ -3518,6 +3588,39 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     }
   }
 
+  /** Subscription start/end with the same fallback the End Date cell already uses:
+   *  current subscription first, else the last completed one. */
+  subStartOf(row: any): Date | null {
+    return this.toJsDate(![null, undefined, ''].includes(row?.['subscriptionstart']) ? row['subscriptionstart'] : row?.['lastsubscriptionstart']);
+  }
+
+  subEndOf(row: any): Date | null {
+    return this.toJsDate(![null, undefined, ''].includes(row?.['subscriptionend']) ? row['subscriptionend'] : row?.['lastsubscriptionend']);
+  }
+
+  private toJsDate(v: any): Date | null {
+    if ([null, undefined, ''].includes(v)) return null;
+    const d = typeof v?.toDate === 'function' ? v.toDate() : v instanceof Date ? v : new Date(v);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  /** Inclusive whole-day range from the date pickers; null when neither bound is set. */
+  private dayRange(from: any, to: any): { from: number; to: number } | null {
+    const f = this.toJsDate(from), t = this.toJsDate(to);
+    if (!f && !t) return null;
+    return {
+      from: f ? new Date(f.getFullYear(), f.getMonth(), f.getDate()).getTime() : -Infinity,
+      to: t ? new Date(t.getFullYear(), t.getMonth(), t.getDate(), 23, 59, 59, 999).getTime() : Infinity,
+    };
+  }
+
+  private inDayRange(d: Date | null, r: { from: number; to: number }): boolean {
+    return !!d && d.getTime() >= r.from && d.getTime() <= r.to;
+  }
+
+  /** Journeys participants upgraded FROM, among the rows of the open table (Upgraded From dropdown). */
+  upgradeFromList: string[] = [];
+
   // Function to refresh filter
   refreshFilter() {
     this.filterForm.controls['search'].setValue('');
@@ -3529,6 +3632,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     this.filterForm.controls['status'].setValue('');
     this.filterForm.controls['saleType'].setValue('');
     this.filterForm.controls['customerStatus'].setValue('');
+    this.filterForm.patchValue({ upgradeFrom: '', journeys: [], subStartFrom: '', subStartTo: '', subEndFrom: '', subEndTo: '' });
 
     this.filterTableData(this.filterForm.value);
   }
@@ -3801,6 +3905,13 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     });
 
     this.journeyList = tempJourney;
+
+    const fromNames = new Set<string>();
+    configData['data'].forEach((row) => {
+      const n = row?.['journeytype'] === 'upgrade' ? this.mapjourneyname[row['upgradefromjourney']] : null;
+      if (n) fromNames.add(n);
+    });
+    this.upgradeFromList = [...fromNames].sort();
   }
 
   // Calculate total pages
@@ -3996,7 +4107,9 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
 
   // Function to format each cell value in table
   formatCellValue(row: any, column: ColumnConfig): string {
-    const value = row[column.key];
+    let value = row[column.key];
+    if (column.key === 'subscriptionstart' && [null, undefined, ''].includes(value)) value = row['lastsubscriptionstart'];
+    if (column.key === 'subscriptionend' && [null, undefined, ''].includes(value)) value = row['lastsubscriptionend'];
 
     if (['journeyref', 'journey'].includes(column.key) && [null, undefined, ''].includes(value)) {
       return this.getProductName(row);
@@ -5656,10 +5769,62 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   }
 
   // Computed filtered matrix
+  /** 'ASV' when the participant's journey product for the journey their customer status points at
+   *  (active → activejourney, non active → lastcompletedjourney, discontinued → lastsubscribedjourney)
+   *  has a payment plan; otherwise 'GSV'. A no-status profile is ASV if any of their products is assured. */
+  saleValueOf(p: any): 'ASV' | 'GSV' {
+    const pid = p?.['profileid'];
+    if (!pid) return 'GSV';
+    const field = this.statusJourneyField[p['customerstatus']];
+    const jid = field ? p[field] : null;
+    if (!jid) return this.assuredProfilesAny.has(pid) ? 'ASV' : 'GSV';
+    return this.assuredProfileJourneys.has(`${pid}|${jid}`) || this.assuredProfilesNoJourney.has(pid) ? 'ASV' : 'GSV';
+  }
+
+  setSaleValueFilter(v: 'all' | 'asv' | 'gsv'): void {
+    this.saleValueFilter = v;
+    this.cdr.markForCheck();
+  }
+
+  /** Journey-type + ASV/GSV filtered matrix, cached so the OnPush template doesn't re-filter every
+   *  profile on each change-detection pass. Rebuilt only when an input changes. */
+  private get statusView(): { matrix: any[]; nullProfiles: any[] } {
+    const key = `${this.journeyTypeFilter}|${this.saleValueFilter}|${this.assuredVersion}`;
+    const c = this.statusViewCache;
+    if (c && c.key === key && c.src === this.journeyStatusMatrix && c.nsrc === this.nullStatusProfiles) return c;
+    const type = this.journeyTypeFilter === 'ecosystem' ? 'Eco system' : this.journeyTypeFilter === 'dfu' ? 'DFU' : null;
+    const byType = type ? this.journeyStatusMatrix.filter(j => j.journeyType === type) : this.journeyStatusMatrix;
+    const want = this.saleValueFilter === 'asv' ? 'ASV' : this.saleValueFilter === 'gsv' ? 'GSV' : null;
+    const keep = (arr: any[]) => want ? arr.filter(p => this.saleValueOf(p) === want) : arr;
+    const matrix = !want ? byType : byType.map(j => {
+      const statuses: Record<string, { status: string; profiles: any[] }> = {};
+      Object.entries(j.statuses).forEach(([k, s]) => statuses[k] = { status: s.status, profiles: keep(s.profiles) });
+      return { ...j, statuses, total: Object.values(statuses).reduce((a, s) => a + s.profiles.length, 0) };
+    }).filter(j => j.total > 0);
+    const view = { key, matrix, nullProfiles: keep(this.nullStatusProfiles), src: this.journeyStatusMatrix, nsrc: this.nullStatusProfiles };
+    this.statusViewCache = view;
+    return view;
+  }
+
   get filteredJourneyStatusMatrix() {
-    if (this.journeyTypeFilter === 'all') return this.journeyStatusMatrix;
-    const type = this.journeyTypeFilter === 'ecosystem' ? 'Eco system' : 'DFU';
-    return this.journeyStatusMatrix.filter(j => j.journeyType === type);
+    return this.statusView.matrix;
+  }
+
+  /** No-status profiles after the ASV/GSV filter (the card's "No status" link + tab). */
+  get filteredNullStatusProfiles(): any[] {
+    return this.statusView.nullProfiles;
+  }
+
+  /** ASV / GSV tab counts — journey-type filtered, every customer status (incl. no status on 'All'). */
+  getSaleValueCount(kind: 'ASV' | 'GSV'): number {
+    const type = this.journeyTypeFilter === 'ecosystem' ? 'Eco system' : this.journeyTypeFilter === 'dfu' ? 'DFU' : null;
+    let n = 0;
+    for (const j of this.journeyStatusMatrix) {
+      if (type && j.journeyType !== type) continue;
+      for (const s of Object.values(j.statuses)) n += s.profiles.reduce((a, p) => a + (this.saleValueOf(p) === kind ? 1 : 0), 0);
+    }
+    if (!type) n += this.nullStatusProfiles.reduce((a, p) => a + (this.saleValueOf(p) === kind ? 1 : 0), 0);
+    return n;
   }
 
   // Update getTotalForStatus to use filtered matrix
@@ -5670,7 +5835,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
 
   getJourneyStatusGrandTotal(): number {
     const matrixTotal = this.filteredJourneyStatusMatrix.reduce((a, j) => a + j.total, 0);
-    return matrixTotal + (this.journeyTypeFilter === 'all' ? this.nullStatusProfiles.length : 0);
+    return matrixTotal + (this.journeyTypeFilter === 'all' ? this.filteredNullStatusProfiles.length : 0);
   }
 
   // ── Calendar ──
@@ -5809,8 +5974,8 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   }
 
   exportJourneyStatusDialogData(): void {
-    const rows = [['Name', 'Profile ID', 'Status']];
-    nameSearch(this.journeyStatusDialogProfiles, this.dlgQuery, this.dlgNameOfDoc).forEach(p => rows.push([this.mapprofile[p['profileid']] || p['profileid'], p['profileid'], p['customerstatus'] || 'No status']));
+    const rows = [['Name', 'Profile ID', 'Status', 'ASV / GSV']];
+    nameSearch(this.journeyStatusDialogProfiles, this.dlgQuery, this.dlgNameOfDoc).forEach(p => rows.push([this.mapprofile[p['profileid']] || p['profileid'], p['profileid'], p['customerstatus'] || 'No status', this.saleValueOf(p)]));
     this.exportToXlsx(rows, `JourneyStatus_${this.journeyStatusDialogTitle}`);
   }
 
