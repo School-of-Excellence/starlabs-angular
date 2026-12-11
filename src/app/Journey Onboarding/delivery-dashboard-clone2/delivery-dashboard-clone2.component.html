@@ -99,48 +99,52 @@
       </p>
 
       <div class="v3-funnel">
-        <div class="v3-fcard" [class.is-zero]="kpiAwaitingTotal === 0">
+        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-awaiting" role="button" tabindex="0" [class.is-zero]="kpiAwaitingTotal === 0"
+          (click)="navToAttention('awaiting')" (keydown.enter)="navToAttention('awaiting')" (keydown.space)="$event.preventDefault(); navToAttention('awaiting')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Awaiting initiation
-              <i class="v3-info" [matTooltip]="logicTip.awaiting" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
+              <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.awaiting" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
           <div class="v3-fcard__val">{{ kpiAwaitingTotal | number }}</div>
           <div class="v3-fcard__sub">Product not initiated yet. Payment status shown per person.</div>
-          <button data-testid="ddc-btn-012" type="button" class="v3-fcard__link" (click)="navToAttention('awaiting')">Open list ▾</button>
+          <button data-testid="ddc-btn-012" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); navToAttention('awaiting')">Open list ▾</button>
         </div>
 
-        <div class="v3-fcard" [class.is-zero]="kpiReadyToInitiate === 0">
+        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-ready" role="button" tabindex="0" [class.is-zero]="kpiReadyToInitiate === 0"
+          (click)="navToAttention('ready')" (keydown.enter)="navToAttention('ready')" (keydown.space)="$event.preventDefault(); navToAttention('ready')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Ready to start
-              <i class="v3-info" [matTooltip]="logicTip.ready" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
+              <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.ready" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
           <div class="v3-fcard__val">{{ kpiReadyToInitiate | number }}</div>
           <div class="v3-fcard__sub">Payment cleared, initiate now</div>
-          <button data-testid="ddc-btn-013" type="button" class="v3-fcard__link" (click)="navToAttention('ready')">Open list ▾</button>
+          <button data-testid="ddc-btn-013" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); navToAttention('ready')">Open list ▾</button>
         </div>
 
-        <div class="v3-fcard" [class.is-zero]="kpiOngoingTotal === 0">
+        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-indelivery" role="button" tabindex="0" [class.is-zero]="kpiOngoingTotal === 0"
+          (click)="v3OpenParticipants('indelivery')" (keydown.enter)="v3OpenParticipants('indelivery')" (keydown.space)="$event.preventDefault(); v3OpenParticipants('indelivery')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">In delivery
-              <i class="v3-info" [matTooltip]="logicTip.inDelivery" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
+              <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.inDelivery" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
           <div class="v3-fcard__val">{{ kpiOngoingTotal | number }}</div>
           <div class="v3-fcard__sub">{{ v3StartedTotal | number }} started · {{ v3DnITotal | number }} ongoing</div>
-          <button data-testid="ddc-funnel-indelivery" type="button" class="v3-fcard__link" (click)="v3OpenParticipants('indelivery')">See who →</button>
+          <button data-testid="ddc-funnel-indelivery" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenParticipants('indelivery')">See who →</button>
         </div>
 
-        <div class="v3-fcard v3-fcard--light" [class.is-zero]="kpiCompletedTotal === 0">
+        <div class="v3-fcard v3-fcard--light v3-fcard--click" data-testid="ddc-v3-fcard-delivered" role="button" tabindex="0" [class.is-zero]="kpiCompletedTotal === 0"
+          (click)="v3OpenParticipants('completed')" (keydown.enter)="v3OpenParticipants('completed')" (keydown.space)="$event.preventDefault(); v3OpenParticipants('completed')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Delivered
-              <i class="v3-info" [matTooltip]="logicTip.delivered" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
+              <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.delivered" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
             <span class="v3-badge v3-badge--period">In period</span>
           </div>
           <div class="v3-fcard__val">{{ kpiCompletedTotal | number }}</div>
           <div class="v3-fcard__sub">Completed in this period, by completion date</div>
-          <button data-testid="ddc-funnel-delivered" type="button" class="v3-fcard__link" (click)="v3OpenParticipants('completed')">See who →</button>
+          <button data-testid="ddc-funnel-delivered" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenParticipants('completed')">See who →</button>
         </div>
       </div>
 

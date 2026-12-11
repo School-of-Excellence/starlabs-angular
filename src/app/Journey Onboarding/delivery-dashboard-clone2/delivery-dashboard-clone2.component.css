@@ -19591,3 +19591,11 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
   .v3-ptable, .v3-stable { font-size: 12.5px; }
   .v3-sdetail > td { padding-left: 0 !important; }
 }
+
+/* ---- v3 funnel blocks: the whole block opens its list ---------------------------- */
+.v3-fcard--click { cursor: pointer; transition: transform .15s ease, background-color .15s ease, box-shadow .15s ease; }
+.v3-fcard--click:hover { transform: translateY(-2px); background: rgba(255, 255, 255, .2); box-shadow: 0 8px 20px rgba(15, 23, 42, .18); }
+.v3-fcard--light.v3-fcard--click:hover { background: #fff; }
+.v3-fcard--click:active { transform: translateY(0); }
+.v3-fcard--click:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
+@media (hover: none) { .v3-fcard--click:hover { transform: none; } }
