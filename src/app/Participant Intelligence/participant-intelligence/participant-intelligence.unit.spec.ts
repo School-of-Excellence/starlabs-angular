@@ -35,6 +35,9 @@ import {
   conditionActive,
   conditionError,
   deriveChips,
+  extendAttention,
+  extendedEnd,
+  localDayEnd,
   emptyFilter,
   filterSignature,
   filterDiff,
@@ -47,6 +50,16 @@ import {
   filterTouched,
   productRuleActive,
   subscriptionFilterError,
+  ArenaDoc,
+  EventDetailData,
+  NO_ZONE,
+  buildEventLookups,
+  childEventBucket,
+  emptyEventDetails,
+  groupReady,
+  lastAttendedEvent,
+  mergeEventDetails,
+  venueFeeStatus,
 } from './participant-intelligence.component';
 
 // ---- fixtures ----
@@ -98,6 +111,8 @@ function mk(over: Partial<Participant> = {}): Participant {
     emiStatus: 'none',
     productevent: {},
     queueevent: {},
+    lastevent: null,
+    lasteventdate: null,
     subscriptionPurchaseId: null,
     eiflix: [],
     solarvoice: [],
@@ -222,7 +237,7 @@ describe('Participant Intelligence', () => {
       // queueevent names q1, but the filter no longer reads it
       mk({ profileid: 'c', queueevent: { prod: ['q1'] } }),
     ];
-    const ctx: FilterContext = { completedByQueue: { q1: new Set(['a']) }, liveByQueue: { q1: new Set(['b']) } };
+    const ctx: FilterContext = { queuesLoaded: true, completedByQueue: { q1: new Set(['a']) }, liveByQueue: { q1: new Set(['b']) } };
 
     it('Completed matches only tokens at the Completed stage', () => {
       expect(ids(applyFilters(people, withFilter({ queues: ['q1'], queueStatus: 'completed' }), ctx))).toEqual(['a']);
@@ -237,8 +252,9 @@ describe('Participant Intelligence', () => {
       expect(ids(applyFilters(people, withFilter({ exclude: { queues: ['q1'] }, queueStatus: 'live' }), ctx))).toEqual(['a', 'c']);
     });
 
-    it('does not use participant queueevent and matches nobody before the tokens load', () => {
-      expect(ids(applyFilters(people, withFilter({ queues: ['q1'] }), {}))).toEqual([]);
+    it('does not use participant queueevent; before the Queue Fetch the queue filter is not applied', () => {
+      expect(ids(applyFilters(people, withFilter({ queues: ['q1'] }), { ...ctx, queuesLoaded: false }))).toEqual(['a', 'b', 'c']);
+      expect(ids(applyFilters(people, withFilter({ queues: ['q1'] }), { completedByQueue: {}, queuesLoaded: true }))).toEqual([]);
     });
 
     it('R5-2 chips the queue with the switch and its name only (no date)', () => {
@@ -252,7 +268,7 @@ describe('Participant Intelligence', () => {
         mk({ profileid: 'b', productevent: { prod2: 'e1' } as unknown as Record<string, string[]> }),
         mk({ profileid: 'c' }),
       ];
-      const evCtx: FilterContext = { confirmedByEvent: { e1: new Set(['c']) } };
+      const evCtx: FilterContext = { fetchedEvents: new Set(['e1']), confirmedByEvent: { e1: new Set(['c']) } };
       expect(ids(applyFilters(evPeople, withFilter({ events: ['e1'], eventStatus: 'attended' }), evCtx))).toEqual(['a', 'b']);
       expect(ids(applyFilters(evPeople, withFilter({ events: ['e1'], eventStatus: 'confirmed' }), evCtx))).toEqual(['c']);
       expect(labels(withFilter({ events: ['e1'], eventStatus: 'confirmed' }))).toEqual(['Confirmed for: B!G Accelerator']);
@@ -285,7 +301,7 @@ describe('Participant Intelligence', () => {
         mk({ profileid: 'b', productevent: { x: ['e3'] } }),
         mk({ profileid: 'c', productevent: { x: ['e2'] } }),
       ];
-      const ctx: FilterContext = { eventGroups: groups, confirmedByEvent: { e1: new Set(['c']), e3: new Set(['a']) } };
+      const ctx: FilterContext = { eventGroups: groups, fetchedEvents: new Set(['e1', 'e3']), confirmedByEvent: { e1: new Set(['c']), e3: new Set(['a']) } };
       expect(ids(applyFilters(people, withFilter({ events: ['e3'], eventStatus: 'attended' }), ctx))).toEqual(['a', 'b']);
       // an older saved filter holding the other id matches the same people
       expect(ids(applyFilters(people, withFilter({ events: ['e1'], eventStatus: 'attended' }), ctx))).toEqual(['a', 'b']);
@@ -299,8 +315,156 @@ describe('Participant Intelligence', () => {
         { id: 'q1', name: 'Morning Queue', date: null },
       ];
       const people = [mk({ profileid: 'a' }), mk({ profileid: 'b' }), mk({ profileid: 'c' })];
-      const ctx: FilterContext = { queueGroups: nameGroups(queues), completedByQueue: { q1: new Set(['a']), q2: new Set(['b']) } };
+      const ctx: FilterContext = { queueGroups: nameGroups(queues), queuesLoaded: true, completedByQueue: { q1: new Set(['a']), q2: new Set(['b']) } };
       expect(ids(applyFilters(people, withFilter({ queues: ['q2'], queueStatus: 'completed' }), ctx))).toEqual(['a', 'b']);
+    });
+  });
+
+  // =============================================================================================
+  // 2026-12-08 — event Details (requested, venue fee, cohort, zone, child event), queue stage,
+  // last event attended, and the Fetch gate (plan: specs/plans/2026-12-08-pi-event-queue-filters.md)
+  // =============================================================================================
+  describe('2026-12-08 event and queue Fetch filters', () => {
+    const RULES = { journeyid: [] as string[], customerstatus: [] as string[], cohortid: [] as string[], productconsumption: [] as ArenaDoc['eligibility']['productconsumption'] };
+    const arena = (over: Partial<ArenaDoc>): ArenaDoc => ({ id: 'ar1', eventId: 'e1', title: 'Day 2', heroevent: false, productId: 'x', eligibility: RULES, owners: [], ...over });
+    const data = (over: Partial<EventDetailData>): EventDetailData => ({ ...emptyEventDetails(), eventIds: ['e1'], ...over });
+    const req = (docid: string, profileid: string, status: string, arenaeventid: string | null = null) => ({ docid, eventId: 'e1', profileid, status, arenaeventid });
+    const people = ['a', 'b', 'c', 'd'].map((id) => mk({ profileid: id }));
+    // the Details narrow the event switch's people, so here everyone attended e1
+    const attendees = ['a', 'b', 'c', 'd'].map((id) => mk({ profileid: id, productevent: { x: ['e1'] } }));
+    const ctxFor = (d: EventDetailData, meta: Record<string, Dict> = {}): FilterContext => ({ fetchedEvents: new Set(d.eventIds), ...buildEventLookups(d, meta) });
+
+    it('Requested reads requests with status requested, Confirmed only approved ones', () => {
+      const ctx = ctxFor(data({ requests: [req('r1', 'a', 'requested'), req('r2', 'b', 'approved'), req('r3', 'c', 'attended')] }));
+      expect(ids(applyFilters(people, withFilter({ events: ['e1'], eventStatus: 'requested' }), ctx))).toEqual(['a']);
+      expect(ids(applyFilters(people, withFilter({ events: ['e1'], eventStatus: 'confirmed' }), ctx))).toEqual(['b']);
+      expect(labels(withFilter({ events: ['e1'], eventStatus: 'requested' }))).toEqual(['Requested for: B!G Accelerator']);
+    });
+
+    it('Requested / Confirmed and the Details are not applied until their events are fetched', () => {
+      const f = withFilter({ events: ['e1'], eventStatus: 'requested', venuefee: ['paid'] });
+      expect(groupReady('events', f, {})).toBeFalse();
+      expect(groupReady('venuefee', f, {})).toBeFalse();
+      expect(ids(applyFilters(people, f, {}))).toEqual(['a', 'b', 'c', 'd']);
+      // Attended never waits for a Fetch
+      expect(groupReady('events', withFilter({ events: ['e1'] }), {})).toBeTrue();
+      // a chip says it waits
+      expect(deriveChips(f, REF, {}, {}).map((c) => c.label)).toEqual(['Requested for: B!G Accelerator (fetch to apply)', 'Venue fee: Paid (fetch to apply)']);
+    });
+
+    it('venue fee: exempted first, then venue_fee_paid; no eligibility doc is Not paid; revoked requests are ignored', () => {
+      expect(venueFeeStatus({ exempted: true, venue_fee_paid: false })).toBe('exempted');
+      expect(venueFeeStatus({ venue_fee_paid: true })).toBe('paid');
+      expect(venueFeeStatus(undefined)).toBe('notpaid');
+      const ctx = ctxFor(
+        data({
+          requests: [req('r1', 'a', 'approved'), req('r2', 'b', 'requested'), req('r3', 'c', 'attended'), req('r4', 'd', 'revoked')],
+          eligibility: { r1: { venue_fee_paid: true }, r3: { exempted: true }, r4: { venue_fee_paid: true } },
+        })
+      );
+      const fee = (v: string) => ids(applyFilters(attendees, withFilter({ events: ['e1'], venuefee: [v as 'paid'] }), ctx));
+      expect(fee('paid')).toEqual(['a']);
+      expect(fee('notpaid')).toEqual(['b']);
+      expect(fee('exempted')).toEqual(['c']);
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], exclude: { venuefee: ['notpaid'] } }), ctx))).toEqual(['a', 'c', 'd']);
+    });
+
+    it('cohort and zone: members of the cohort / zone; No zone = no allocation in the ticked events', () => {
+      const ctx = ctxFor(
+        data({
+          cohorts: [{ id: 'co1', name: 'Batch A', eventId: 'e1', members: ['a', 'b'] }],
+          zones: [{ id: 'z1', name: 'Zone Red', eventId: 'e1' }],
+          allocations: [
+            { eventId: 'e1', profileid: 'a', zoneId: 'z1' },
+            { eventId: 'e1', profileid: 'c', zoneId: 'z2' },
+          ],
+        })
+      );
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], eventcohorts: ['co1'] }), ctx))).toEqual(['a', 'b']);
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], eventzones: ['z1'] }), ctx))).toEqual(['a']);
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], eventzones: [NO_ZONE] }), ctx))).toEqual(['b', 'd']);
+      expect(deriveChips(withFilter({ eventzones: ['z1', NO_ZONE] }), REF, { z1: 'Zone Red' }).map((c) => c.label)).toEqual(['Zone: Zone Red', 'Zone: No zone']);
+    });
+
+    it('child event: Eligible = requested + funnel bucket eligible; Not requested = owners with no request', () => {
+      const meta: Record<string, Dict> = {
+        a: { profileid: 'a', customerstatus: 'active', activejourney: 'j1' },
+        b: { profileid: 'b', customerstatus: 'active', activejourney: 'j2' }, // journey mismatch -> upgrade
+        c: { profileid: 'c', customerstatus: 'active', activejourney: 'j1' },
+      };
+      const d = data({
+        requests: [req('r1', 'a', 'requested', 'ar1'), req('r2', 'b', 'requested', 'ar1'), req('r3', 'c', 'approved', 'ar1')],
+        arenas: [arena({ eligibility: { ...RULES, journeyid: ['j1'] }, owners: ['a', 'b', 'c', 'd'] }), arena({ id: 'hero', heroevent: true, owners: ['a'] })],
+      });
+      const ctx = ctxFor(d, meta);
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], childevents: ['ar1:eligible'] }), ctx))).toEqual(['a']);
+      expect(ids(applyFilters(attendees, withFilter({ events: ['e1'], childevents: ['ar1:notrequested'] }), ctx))).toEqual(['d']);
+      // the hero sub-event gets no child options
+      expect(ctx.childMembers?.['hero:eligible']).toBeUndefined();
+    });
+
+    it('childEventBucket follows the event funnel rules', () => {
+      const rules = { ...RULES, journeyid: ['j1'] };
+      expect(childEventBucket('a', { customerstatus: 'active', activejourney: 'j1' }, true, rules, new Set())).toBe('eligible');
+      expect(childEventBucket('a', { customerstatus: 'active', activejourney: 'j1' }, false, rules, new Set())).toBe('addon');
+      expect(childEventBucket('a', { customerstatus: 'active', activejourney: 'j2' }, true, rules, new Set())).toBe('upgrade');
+      expect(childEventBucket('a', { customerstatus: 'active', activejourney: 'j1' }, true, { ...rules, cohortid: ['co1'] }, new Set(['b']))).toBe('noteligible');
+      expect(
+        childEventBucket('a', { customerstatus: 'active', activejourney: 'j1', consumedproducts: ['x'] }, true, { ...rules, productconsumption: [{ productid: 'x', operator: '>=', count: 2 }] }, new Set())
+      ).toBe('noteligible');
+      expect(childEventBucket('a', { customerstatus: 'non active', lastcompletedjourney: 'j1' }, true, { ...rules, customerstatus: ['non active'] }, new Set())).toBe('eligible');
+      expect(childEventBucket('a', { customerstatus: 'non active', lastcompletedjourney: 'j1' }, true, rules, new Set())).toBe('continuity');
+      expect(childEventBucket('a', undefined, true, rules, new Set())).toBe('noteligible');
+    });
+
+    it('a refetch replaces the event data it covers and keeps the rest', () => {
+      const old = data({ eventIds: ['e1', 'e2'], requests: [req('r1', 'a', 'requested'), { ...req('r2', 'b', 'requested'), eventId: 'e2' }] });
+      const merged = mergeEventDetails(old, data({ eventIds: ['e1'], requests: [req('r9', 'c', 'approved')] }));
+      expect(merged.eventIds).toEqual(['e1', 'e2']);
+      expect(merged.requests.map((r) => r.docid)).toEqual(['r2', 'r9']);
+    });
+
+    it('queue stage: live tokens at the stage in the ticked queues, only in Live and after the Fetch', () => {
+      const ctx: FilterContext = { queuesLoaded: true, liveByQueue: { q1: new Set(['a', 'b']) }, stageByQueue: { q1: { Intake: new Set(['a']), Review: new Set(['b']) } } };
+      expect(ids(applyFilters(people, withFilter({ queues: ['q1'], queueStatus: 'live', queuestages: ['Intake'] }), ctx))).toEqual(['a']);
+      expect(ids(applyFilters(people, withFilter({ queues: ['q1'], queueStatus: 'live', queuestages: ['Intake', 'Review'] }), ctx))).toEqual(['a', 'b']);
+      expect(groupReady('queuestages', withFilter({ queues: ['q1'], queueStatus: 'completed', queuestages: ['Intake'] }), ctx)).toBeFalse();
+      expect(groupReady('queuestages', withFilter({ queues: ['q1'], queueStatus: 'live', queuestages: ['Intake'] }), { ...ctx, queuesLoaded: false })).toBeFalse();
+    });
+
+    it('last event attended: the latest productevent event by start day; filter by event and by day range', () => {
+      const days = { e1: '2026-03-12', e2: '2026-06-01', e9: null };
+      expect(lastAttendedEvent(mk({ productevent: { x: ['e1', 'e2'] } }), days)).toEqual({ id: 'e2', day: '2026-06-01' });
+      expect(lastAttendedEvent(mk({ productevent: { x: ['e9', 'e1'] } }), days)).toEqual({ id: 'e1', day: '2026-03-12' });
+      expect(lastAttendedEvent(mk({ productevent: { x: ['gone'] } }), days)).toBeNull();
+      const ctx: FilterContext = { lastEventByPid: { a: { id: 'e2', day: '2026-06-01' }, b: { id: 'e1', day: '2026-03-12' } } };
+      expect(ids(applyFilters(people, withFilter({ lastevent: ['e1'] }), ctx))).toEqual(['b']);
+      expect(ids(applyFilters(people, withFilter({ lastEventRange: { from: '2026-05-01', to: null } }), ctx))).toEqual(['a']);
+      expect(ids(applyFilters(people, withFilter({ lastEventRange: { from: '2026-07-01', to: '2026-06-01' } }), ctx))).toEqual(['a', 'b', 'c', 'd']);
+      expect(labels(withFilter({ lastEventRange: { from: '2026-05-01', to: null } }))).toEqual(['Last event: from 01 May 2026']);
+    });
+
+    it('signature and touched see the new fields; saved filters round-trip them', () => {
+      const base = emptyFilter();
+      expect(filterTouched({ ...base, lastEventRange: { from: '2026-05-01', to: null } })).toBeTrue();
+      expect(filterSignature({ ...base, venuefee: ['paid'] })).not.toBe(filterSignature(base));
+      const f = mapper.mapSavedFilter({
+        pifilter: {
+          events: ['e1'],
+          eventStatus: 'requested',
+          venuefee: ['paid', 'bogus'],
+          eventcohorts: ['co1'],
+          eventzones: [NO_ZONE],
+          childevents: ['ar1:eligible'],
+          queuestages: ['Intake'],
+          lastevent: ['e1'],
+          lastEventRange: { from: '2026-05-01', to: null },
+        },
+      });
+      expect(f.eventStatus).toBe('requested');
+      expect(f.venuefee).toEqual(['paid']);
+      expect([f.eventcohorts, f.eventzones, f.childevents, f.queuestages, f.lastevent]).toEqual([['co1'], [NO_ZONE], ['ar1:eligible'], ['Intake'], ['e1']]);
+      expect(f.lastEventRange).toEqual({ from: '2026-05-01', to: null });
     });
   });
 
@@ -1120,15 +1284,20 @@ describe('Participant Intelligence', () => {
       expect(sorted(productSubscriptionMembers(docs, win('notActive', '2026-07-01', '2026-07-31')))).toEqual(['b']);
     });
 
-    it('filters participants by the loaded docs, and nobody before they load', () => {
+    it('filters participants by the loaded docs, and is not applied before Fetch loads them', () => {
       const people = [mk({ profileid: 'a' }), mk({ profileid: 'b' }), mk({ profileid: 'z' })];
       const ps = { productId: 'x', relation: 'anyTime' as const, from: '2025-06-01', to: '2026-02-01' };
       const f = withFilter({ productSubscription: ps });
       expect(ids(applyFilters(people, f, { productSubscriptions: { [productSubscriptionKey(ps)]: docs } }))).toEqual(['a', 'b']);
-      // docs cached for another range of the same product are not used
+      // docs cached for another range of the same product are not used: this range isn't fetched,
+      // so the filter is skipped (its chip says "fetch to apply") rather than emptying the table
       const other = productSubscriptionKey({ ...ps, to: '2026-03-01' });
-      expect(ids(applyFilters(people, f, { productSubscriptions: { [other]: docs } }))).toEqual([]);
-      expect(ids(applyFilters(people, f, {}))).toEqual([]);
+      expect(ids(applyFilters(people, f, { productSubscriptions: { [other]: docs } }))).toEqual(['a', 'b', 'z']);
+      expect(ids(applyFilters(people, f, {}))).toEqual(['a', 'b', 'z']);
+      // a fetched range with no holders still narrows to nobody
+      expect(ids(applyFilters(people, f, { productSubscriptions: { [productSubscriptionKey(ps)]: [] } }))).toEqual([]);
+      expect(deriveChips(f, REF, {}, {}).find((c) => c.group === 'productSubscription')?.label).toContain('(fetch to apply)');
+      expect(deriveChips(f, REF, {}, { productSubscriptions: { [productSubscriptionKey(ps)]: docs } }).find((c) => c.group === 'productSubscription')?.label).not.toContain('fetch');
       const noProduct = withFilter({ productSubscription: { productId: null, relation: 'anyTime', from: '2025-06-01', to: null } });
       expect(ids(applyFilters(people, noProduct, {}))).toEqual(['a', 'b', 'z']);
     });
@@ -1189,6 +1358,33 @@ describe('Participant Intelligence', () => {
       const saved = mapper.mapSavedFilter({ pifilter: { productSubscription: { productId: 'x', relation: 'within', from: '2026-01-01', to: null } } });
       expect(saved.productSubscription).toEqual({ productId: 'x', relation: 'within', from: '2026-01-01', to: null });
       expect(mapper.mapSavedFilter({}).productSubscription).toEqual(emptyFilter().productSubscription);
+    });
+  });
+  describe('2026-12-08 extend subscription checks (parity with Participant Analytics)', () => {
+    const row = (profileid: string, currentEnd: string | null) => ({ profileid, name: profileid, journey: 'j', status: 'active', currentEnd });
+    const rows = [row('a', '2026-06-30T18:29:59.999Z'), row('b', '2027-03-31T18:29:59.999Z'), row('none', null)];
+
+    it('reads a picked day as the end of that local day', () => {
+      const d = localDayEnd('2026-12-31');
+      expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([2026, 11, 31, 23, 59]);
+      const e = extendedEnd('2026-01-15T10:00:00.000Z', { type: 'date', months: 0, date: '2026-12-31', reason: 'x' });
+      expect(e.getDate()).toBe(31);
+    });
+
+    it('adds months to the current end, or to today when there is none', () => {
+      const e = extendedEnd(new Date(2026, 0, 10).toISOString(), { type: 'duration', months: 3, date: '', reason: 'x' });
+      expect([e.getMonth(), e.getDate()]).toEqual([3, 10]);
+    });
+
+    it('flags no current end in duration mode', () => {
+      expect([...extendAttention(rows, { type: 'duration', date: '' })]).toEqual(['none']);
+    });
+
+    it('flags a fixed date earlier than the current end, and no current end', () => {
+      expect([...extendAttention(rows, { type: 'date', date: '2026-12-31' })].sort()).toEqual(['b', 'none']);
+      expect([...extendAttention(rows, { type: 'date', date: '2027-06-30' })]).toEqual(['none']);
+      // no date picked yet: only the missing-end rows
+      expect([...extendAttention(rows, { type: 'date', date: '' })]).toEqual(['none']);
     });
   });
 });
