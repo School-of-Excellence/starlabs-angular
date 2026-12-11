@@ -9796,12 +9796,39 @@ export class DeliveryDashboardClone2Component {
             if (c('booked')) parts.push(c('booked') + ' booked');
             return {
                 day,
-                label: day.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short' }),
+                label: day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }),
                 summary: parts.join(' · '),
                 rows,
             };
         });
     }
+    /** Day-wise (sessions under each day) or Specialist-wise (sessions under each specialist). */
+    v3WeekView: 'day' | 'specialist' = 'day';
+
+    get v3WeekBySpecialist(): { name: string; summary: string; rows: any[] }[] {
+        const groups = new Map<string, any[]>();
+        for (const r of [...this.v3WeekRows].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+            const k = r.apptSpecialist || 'Not assigned';
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k)!.push(r);
+        }
+        return [...groups.entries()]
+            .sort(([a], [b]) => (a === 'Not assigned' ? 1 : 0) - (b === 'Not assigned' ? 1 : 0) || a.localeCompare(b))
+            .map(([name, rows]) => {
+                const people = new Set(rows.map(r => r.name)).size;
+                return {
+                    name, rows,
+                    summary: people + ' participant' + (people === 1 ? '' : 's') + ' · ' + rows.length + ' session' + (rows.length === 1 ? '' : 's'),
+                };
+            });
+    }
+    v3WeekStatusClass(statusKey: string): string {
+        return statusKey === 'cancelled' ? 'v3-st--alert' : 'v3-st--active';
+    }
+    v3DaysLabel(days: any): string {
+        return typeof days === 'number' ? days + ' day' + (days === 1 ? '' : 's') : '—';
+    }
+
     v3ExportWeek() {
         const rows = this.v3WeekRows.map(r => ({
             'Date': r.start.toLocaleDateString('en-GB'), 'Time': r.start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),

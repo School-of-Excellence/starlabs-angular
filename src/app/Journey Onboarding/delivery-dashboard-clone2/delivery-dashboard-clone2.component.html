@@ -1208,52 +1208,95 @@
         <ng-template matTabContent>
           <!-- ========== v3 WEEKLY REPORT ========== -->
           <section class="v3-panel" data-testid="ddc-v3-weekly">
-            <div class="v3-panel__head">
-              <span class="v3-h2">Weekly Report</span>
-              <select data-testid="ddc-msel-131" class="v3-select" [(ngModel)]="weeklyReportCardId" (ngModelChange)="v3OnWeeklyProduct()">
+            <div class="v3-wk-bar">
+              <span class="v3-h3">Weekly Report</span>
+              <select data-testid="ddc-msel-131" class="v3-select v3-wk-product" [(ngModel)]="weeklyReportCardId" (ngModelChange)="v3OnWeeklyProduct()">
                 <option *ngFor="let cardId of visibleCardIds" [value]="cardId">{{ getCardName(cardId) }}</option>
               </select>
-              <span class="v3-grow"></span>
               <div class="v3-weeknav">
-                <button data-testid="ddc-v3-week-prev" type="button" class="v3-btn" (click)="v3ShiftWeek(-1)">‹</button>
-                <span class="v3-weeknav__lbl">{{ v3WeekFrom | date:'dd MMM' }} – {{ v3WeekTo | date:'dd MMM yyyy' }}</span>
-                <button data-testid="ddc-v3-week-next" type="button" class="v3-btn" (click)="v3ShiftWeek(1)">›</button>
+                <button data-testid="ddc-v3-week-prev" type="button" class="v3-iconbtn" (click)="v3ShiftWeek(-1)" aria-label="Previous week">‹</button>
+                <span class="v3-weeknav__lbl">{{ v3WeekFrom | date:'dd MMM yyyy' }} – {{ v3WeekTo | date:'dd MMM yyyy' }}</span>
+                <button data-testid="ddc-v3-week-next" type="button" class="v3-iconbtn" (click)="v3ShiftWeek(1)" aria-label="Next week">›</button>
               </div>
-              <select data-testid="ddc-msel-136" class="v3-select" [(ngModel)]="weeklyStatusFilter" (ngModelChange)="applyWeeklyFilters()">
-                <option value="all">All sessions</option>
+              <select data-testid="ddc-msel-136" class="v3-select v3-select--bare" [(ngModel)]="weeklyStatusFilter" (ngModelChange)="applyWeeklyFilters()">
+                <option value="all">All statuses</option>
                 <option value="booked">Booked</option>
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
-              <button data-testid="ddc-btn-138" type="button" class="v3-btn" (click)="v3ExportWeek()">Export</button>
+              <span class="v3-grow"></span>
+              <div class="v3-seg v3-seg--light" role="group" aria-label="Group sessions">
+                <button data-testid="ddc-v3-week-daywise" type="button" class="v3-seg__btn" [class.is-active]="v3WeekView === 'day'" (click)="v3WeekView = 'day'">Day-wise</button>
+                <button data-testid="ddc-v3-week-specwise" type="button" class="v3-seg__btn" [class.is-active]="v3WeekView === 'specialist'" (click)="v3WeekView = 'specialist'">Specialist-wise</button>
+              </div>
+            </div>
+            <div class="v3-wk-actions">
+              <button data-testid="ddc-btn-138" type="button" class="v3-btn v3-btn--primary" (click)="v3ExportWeek()">Export week</button>
             </div>
 
             <div class="v3-muted v3-pad" *ngIf="weeklyReportLoading">Loading…</div>
             <ng-container *ngIf="!weeklyReportLoading && weeklyReportCardId">
-              <div class="v3-tiles" *ngIf="v3WeekKpis as k">
-                <div class="v3-tile"><span class="v3-tile__n">{{ k.seen | number }}</span><span class="v3-tile__l">Participants seen</span></div>
-                <div class="v3-tile"><span class="v3-tile__n">{{ k.completed | number }}</span><span class="v3-tile__l">Completed sessions</span></div>
-                <div class="v3-tile" [class.is-alert]="k.cancelled > 0"><span class="v3-tile__n">{{ k.cancelled | number }}</span><span class="v3-tile__l">Cancelled</span></div>
-                <div class="v3-tile"><span class="v3-tile__n">{{ k.bookedAhead | number }}</span><span class="v3-tile__l">Booked ahead</span></div>
+              <div class="v3-wk-kpis" *ngIf="v3WeekKpis as k">
+                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Participants seen</span><span class="v3-wk-kpi__n">{{ k.seen | number }}</span></div>
+                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Completed</span><span class="v3-wk-kpi__n v3-blue">{{ k.completed | number }}</span></div>
+                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Cancelled</span><span class="v3-wk-kpi__n v3-red">{{ k.cancelled | number }}</span></div>
+                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Booked ahead</span><span class="v3-wk-kpi__n v3-blue">{{ k.bookedAhead | number }}</span></div>
               </div>
 
-              <div class="v3-day" *ngFor="let d of v3WeekDays">
-                <div class="v3-day__head"><strong>{{ d.label }}</strong><span class="v3-muted">{{ d.summary }}</span></div>
-                <div class="v3-appt" *ngFor="let a of d.rows">
-                  <span class="v3-appt__time">{{ a.start | date:'HH:mm' }}</span>
-                  <span class="v3-appt__who">
-                    <strong>{{ a.name }}</strong>
-                    <span class="v3-muted">{{ a.stage }}<ng-container *ngIf="a.ongoingDays !== '-' && a.ongoingDays !== undefined"> · day {{ a.ongoingDays }}</ng-container></span>
-                  </span>
-                  <span class="v3-appt__spec">
-                    {{ a.apptSpecialist || '—' }}
-                    <span class="v3-tag" *ngIf="a.apptRole">{{ a.apptRole }}</span>
-                  </span>
-                  <span class="v3-st" [class.v3-st--done]="a.statusKey === 'completed'" [class.v3-st--alert]="a.statusKey === 'cancelled'"
-                    [class.v3-st--active]="a.statusKey === 'booked'">{{ a.status }}</span>
-                </div>
+              <div class="v3-wk-scroll">
+                <!-- Day-wise -->
+                <table class="v3-table v3-wtable" *ngIf="v3WeekView === 'day'" data-testid="ddc-v3-week-table-day">
+                  <thead>
+                    <tr><th>Time</th><th>Participant name</th><th>Session name / status</th><th>Specialist name</th><th>Initiated date</th><th>Ongoing days</th></tr>
+                  </thead>
+                  <tbody>
+                    <ng-container *ngFor="let d of v3WeekDays">
+                      <tr class="v3-wday"><td colspan="6"><strong>{{ d.label }}</strong> · {{ d.summary }}</td></tr>
+                      <tr *ngFor="let a of d.rows">
+                        <td class="v3-strong v3-nowrap">{{ a.start | date:'HH:mm' }}</td>
+                        <td class="v3-strong">{{ a.name }}</td>
+                        <td>
+                          <span class="v3-wsess">{{ a.stage }}</span>
+                          <span class="v3-st" [ngClass]="v3WeekStatusClass(a.statusKey)">{{ a.status }}</span>
+                        </td>
+                        <td>
+                          <div>{{ a.apptSpecialist || '—' }}</div>
+                          <div class="v3-muted" *ngIf="a.apptRole">{{ a.apptRole }}</div>
+                        </td>
+                        <td class="v3-nowrap">{{ a.initiatedLabel || '—' }}</td>
+                        <td class="v3-strong v3-nowrap">{{ v3DaysLabel(a.ongoingDays) }}</td>
+                      </tr>
+                    </ng-container>
+                    <tr *ngIf="v3WeekDays.length === 0"><td colspan="6" class="v3-empty">No sessions this week for {{ getCardName(weeklyReportCardId) }}.</td></tr>
+                  </tbody>
+                </table>
+
+                <!-- Specialist-wise -->
+                <table class="v3-table v3-wtable" *ngIf="v3WeekView === 'specialist'" data-testid="ddc-v3-week-table-spec">
+                  <thead>
+                    <tr><th>Specialist name</th><th>Participant name</th><th>Session name / status</th><th>Initiated date</th><th>Ongoing days</th></tr>
+                  </thead>
+                  <tbody>
+                    <ng-container *ngFor="let g of v3WeekBySpecialist">
+                      <tr *ngFor="let a of g.rows; let first = first" [class.v3-wgroup-start]="first">
+                        <td *ngIf="first" [attr.rowspan]="g.rows.length" class="v3-wspec">
+                          <div class="v3-strong">{{ g.name }}</div>
+                          <div class="v3-muted">{{ g.summary }}</div>
+                        </td>
+                        <td class="v3-strong">{{ a.name }}</td>
+                        <td>
+                          <span class="v3-wsess">{{ a.stage }}</span>
+                          <span class="v3-st" [ngClass]="v3WeekStatusClass(a.statusKey)">{{ a.status }}</span>
+                          <div class="v3-muted">{{ a.start | date:'EEE dd MMM, HH:mm' }}</div>
+                        </td>
+                        <td class="v3-nowrap">{{ a.initiatedLabel || '—' }}</td>
+                        <td class="v3-strong v3-nowrap">{{ v3DaysLabel(a.ongoingDays) }}</td>
+                      </tr>
+                    </ng-container>
+                    <tr *ngIf="v3WeekBySpecialist.length === 0"><td colspan="5" class="v3-empty">No sessions this week for {{ getCardName(weeklyReportCardId) }}.</td></tr>
+                  </tbody>
+                </table>
               </div>
-              <div class="v3-empty" *ngIf="v3WeekDays.length === 0">No sessions this week for {{ getCardName(weeklyReportCardId) }}.</div>
             </ng-container>
           </section>
         </ng-template>

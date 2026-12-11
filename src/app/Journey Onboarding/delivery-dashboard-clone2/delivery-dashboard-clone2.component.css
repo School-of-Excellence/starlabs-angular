@@ -19599,3 +19599,48 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 .v3-fcard--click:active { transform: translateY(0); }
 .v3-fcard--click:focus-visible { outline: 3px solid #fde68a; outline-offset: 2px; }
 @media (hover: none) { .v3-fcard--click:hover { transform: none; } }
+
+/* ---- v3 tab strip: pill buttons, as in the design ----------------------------- */
+.v3-tabs-row { border-bottom: 0; margin: 20px 0 10px; }
+.v3-tabs { padding: 4px; gap: 4px; border-radius: 999px; background: #fff; border: 1px solid var(--v3-line); }
+.v3-tab { padding: 8px 16px; border-radius: 999px; color: #334155; }
+.v3-tab:hover { background: #f1f5f9; }
+.v3-tab.is-active { background: var(--v3-blue-2); color: #fff; }
+.v3-tab.is-active::after { display: none; }
+.v3-tab.is-active .v3-tab__n { background: rgba(255, 255, 255, .25); color: #fff; }
+.v3-scope { padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--v3-line); }
+
+/* ---- v3 weekly report ------------------------------------------------------------ */
+.v3-wk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.v3-wk-product { min-width: 240px; max-width: 340px; }
+.v3-select--bare { border-color: transparent; background: transparent; }
+.v3-iconbtn { width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--v3-ink); font-size: 18px; line-height: 1; cursor: pointer; }
+.v3-iconbtn:hover { background: #f1f5f9; }
+.v3-weeknav { gap: 2px; }
+.v3-wk-actions { margin: 10px 0 14px; }
+.v3-btn--primary { background: var(--v3-blue-2); border-color: var(--v3-blue-2); color: #fff; }
+.v3-btn--primary:hover:not([disabled]) { background: var(--v3-blue); border-color: var(--v3-blue); color: #fff; }
+.v3-wk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.v3-wk-kpi { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px; border-radius: 12px; background: #eef4fb; border: 1px solid #dbe6f3; }
+.v3-wk-kpi__l { font-size: 12.5px; color: #475569; }
+.v3-wk-kpi__n { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.v3-wk-scroll { max-height: 620px; overflow: auto; border: 1px solid var(--v3-line); border-radius: 12px; }
+.v3-wtable th { position: sticky; top: 0; z-index: 2; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.v3-wtable td { vertical-align: middle; }
+.v3-wday td { background: #f1f5f9 !important; color: #475569; font-size: 12.5px; padding: 8px 10px; }
+.v3-wday strong { color: var(--v3-ink); }
+.v3-wsess { margin-right: 6px; }
+.v3-wspec { vertical-align: top !important; background: #fff !important; border-right: 1px solid var(--v3-line); min-width: 170px; }
+.v3-wgroup-start td { border-top: 1px solid var(--v3-line); }
+.v3-nowrap { white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .v3-wk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v3-wk-bar .v3-grow { display: none; }
+}
+@media (max-width: 600px) {
+  .v3-wk-product { min-width: 0; max-width: none; flex: 1 1 100%; }
+  .v3-wk-bar .v3-seg { width: 100%; }
+  .v3-wk-scroll { max-height: 70vh; }
+  .v3-tabs-row .v3-tabs { max-width: 100%; }
+}
