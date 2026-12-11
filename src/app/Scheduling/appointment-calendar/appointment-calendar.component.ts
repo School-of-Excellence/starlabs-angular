@@ -245,7 +245,7 @@ export class AppointmentCalendarComponent implements OnDestroy {
 
     dialogRef.afterClosed().toPromise().then(data=>{
       if(data != null){
-        console.log(data)
+        // Opens the shared who-cancelled dialog (operator, 2026-12-11)
         this.guard.cancelAppointment(data)
         // this.cancelAppointment(data.id, data.slotdata, data.appointmentid, data.starttime, data.endtime)
       }

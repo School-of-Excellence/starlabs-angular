@@ -37,6 +37,7 @@ import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/pr
 import * as engine from './journeycoach.engine';
 import { scorePriority, PriorityInput } from '../journey-coach-health-dashboard/priority.engine';
 import { normalizeCoachHealth } from '../journey-coach-health-dashboard/coach-health.types';
+import { cancelledByText, cancelNote } from '../../Scheduling/specialist-appointment-studio/sas-logic';
 
 interface ColumnConfig {
   key: string;
@@ -161,6 +162,12 @@ export interface DialogContext {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class JourneycoachDashboardComponent {
+  /* A cancelled schedule says who cancelled it and their note (operator, 2026-12-11). */
+  cancelledByLine(schedule: any): string {
+    const who = cancelledByText(schedule, id => this.mapprofile?.[id] ?? '') ?? 'Cancelled · who not recorded';
+    const note = cancelNote({ cancelledNote: schedule?.cancellednote ?? null, cancelledReason: schedule?.cancelledreason ?? null });
+    return note ? `${who} · ${note}` : who;
+  }
   selectedRows: any[] = [];
   Math = Math;
 

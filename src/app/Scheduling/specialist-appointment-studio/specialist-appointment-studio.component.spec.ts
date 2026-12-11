@@ -3,11 +3,13 @@ import { DatePipe } from '@angular/common';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { Firestore } from '@angular/fire/firestore';
+import { of } from 'rxjs';
+import { CancelSessionDialogComponent } from '../cancel-session/cancel-session-dialog.component';
 import { AuthguardService } from '../../authguard.service';
 import { AppointmentBookingService, Bookable, TypeRoles } from '../book-appointment/appointment-booking.service';
 import {
   SpecialistAppointmentStudioComponent, NAV, HomeTab, TeamTable, AddDialog, WindowDialog, FilterBar, PersonPicker,
-  PeriodBar, BookTab, BookSlotDialog, SettingsTab, ParticipantLookup, RemoveDialog, CancelDialog, UtilTab,
+  PeriodBar, BookTab, BookSlotDialog, SettingsTab, ParticipantLookup, RemoveDialog, UtilTab,
 } from './specialist-appointment-studio.component';
 import { SpecialistAppointmentService, ApptRow, hostIdsOf } from './specialist-appointment.service';
 import { Appt, AvailWindow, NO_SHOW_REASON, Period, availableViews, periodOf, resolveViewRole } from './sas-logic';
@@ -187,7 +189,8 @@ describe('HomeTab · past sessions and Join', () => {
     expect(h.past.every(r => r.appt.cancelled)).toBeTrue();
     const notes = h.past.map(r => h.pastNote(r));
     expect(notes.filter(n => n === 'No-show: the participant did not join').length).toBe(10);
-    expect(notes.filter(n => n === 'Cancelled By Client').length).toBe(10);
+    // 'Cancelled By Client' is a fixed text (who cancelled), not a note, since 2026-12-11.
+    expect(notes.filter(n => n === null).length).toBe(10);
     const pills = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-past-row"] .sas-pill')) as HTMLElement[];
     expect(pills.length).toBe(20);
     expect(pills.every(p => p.classList.contains('is-danger') && p.textContent!.trim() === 'Cancelled')).toBeTrue();
@@ -355,7 +358,7 @@ describe('HomeTab · calendar for all specialists', () => {
     expect(cards.length).toBe(2);
     expect(cards.every(e => e.classList.contains('st-cancel'))).toBeTrue();
     const status = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-session-status"]')).map((e: any) => e.textContent.trim());
-    expect(status.sort()).toEqual(['Cancelled', 'Cancelled · no-show']);
+    expect(status.sort()).toEqual(['Cancelled by participant', 'Cancelled · no-show']);   // the old fixed text says who
     expect(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-window"]').length).toBe(0);   // only cancelled sessions in it
     expect(h.calCounts.cancel).toBe(2);
     expect(fixture.nativeElement.querySelector('[data-testid="sas-home-calf-cancel"]')?.classList.contains('is-danger')).toBeTrue();
@@ -1231,55 +1234,6 @@ describe('Design round 3', () => {
     expect(c.home!.canAct(appt('a1'))).toBeFalse();
   });
 
-  it('Cancel dialog: who cancelled starts empty and is required; one specialist is stored directly', async () => {
-    const { c } = await make(fakeSvc({ roles: { scheduler: true },
-      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }]) }), { template: '' });
-    const d = new CancelDialog(c, appt('a1'), 'cancel');
-    expect(d.kind).toBeNull();
-    expect(d.valid).toBeFalse();
-    await d.setKind('specialist');
-    expect(d.byId).toBe('s1');
-    expect(d.outcome).toContain("is taken out of s1's availability");
-    await d.setKind('participant');
-    expect(d.byId).toBe('p1');
-    expect(d.outcome).toContain("goes back to s1's open slots");
-    await d.setKind('ah');
-    expect(d.byId).toBeNull();                              // the A&H member is picked by hand
-    expect(d.valid).toBeFalse();
-    d.ahPicker!.pick('ah1');
-    expect(d.valid).toBeTrue();
-  });
-
-  it('Cancel dialog: A&H team pre-fills the signed-in member; a joint specialist cancel says the partner gets the time back', async () => {
-    const { c } = await make(fakeSvc({ roles: { scheduler: true },
-      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }, { id: 'me', name: 'me' }]) }), { template: '' });
-    const d = new CancelDialog(c, appt('a1', { hostIds: ['s1', 's2'] }), 'cancel');
-    expect(d.kind).toBeNull();                              // the kind is still never pre-selected
-    await d.setKind('ah');
-    expect(d.byId).toBe('me');
-    expect(d.ahPicker!.value).toBe('me');
-    await d.setKind('specialist');
-    d.hostPicker!.pick('s1');
-    expect(d.outcome).toContain("taken out of s1's availability and goes back to s2's open slots");
-  });
-
-  it('Cancel dialog: the session\'s own specialists are not offered (or pre-filled) as A&H team', async () => {
-    const { c } = await make(fakeSvc({ roles: { scheduler: true },
-      ahMembers: () => Promise.resolve([{ id: 'ah1', name: 'Rene' }, { id: 'me', name: 'me' }]) }), { template: '' });
-    const d = new CancelDialog(c, appt('a1', { hostIds: ['me'] }), 'cancel');
-    await d.setKind('ah');
-    expect(d.ahPicker!.people.map(p => p.id)).toEqual(['ah1']);
-    expect(d.byId).toBeNull();
-  });
-
-  it('Cancel dialog: with two specialists the specialist is picked from the hosts', async () => {
-    const { c } = await make(fakeSvc({ roles: { scheduler: true } }), { template: '' });
-    const d = new CancelDialog(c, appt('a1', { hostIds: ['s1', 's2'] }), 'cancel');
-    await d.setKind('specialist');
-    expect(d.byId).toBeNull();
-    expect(d.hostPicker!.people.map(p => p.id)).toEqual(['s1', 's2']);
-  });
-
   it('Cancel from the menu writes through the one-transaction cancel, then reschedule opens Book Session', async () => {
     const cancelSession = jasmine.createSpy('cancel').and.returnValue(Promise.resolve(true));
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve(null) }));
@@ -1288,16 +1242,46 @@ describe('Design round 3', () => {
     guard.updateDeliveryStatus = jasmine.createSpy('ready').and.returnValue(Promise.resolve());
     const row = appt('a1');
     const step = spyOn(c, 'bookStep').and.returnValue(Promise.resolve());
-    const p = c.cancelFlow(row, 'reschedule', () => {});
-    await new Promise(r => setTimeout(r));
-    expect(c.cancelDlg!.mode).toBe('reschedule');
-    await c.cancelDlg!.setKind('participant');
-    c.cancelDlg!.reason = 'Work';
-    c.cancelDlg!.confirm();
-    await p;
-    expect(cancelSession).toHaveBeenCalledWith(row, { kind: 'participant', byId: 'p1', reason: 'Work' });
+    const req = { kind: 'participant', byId: 'p1', reason: 'Work', noShow: false };
+    const open = spyOn((c as any).dialog, 'open').and.returnValue({ afterClosed: () => of(req) });
+    await c.cancelFlow(row, 'reschedule', () => {});
+    expect(open.calls.mostRecent().args[0]).toBe(CancelSessionDialogComponent);
+    expect((open.calls.mostRecent().args[1] as any).data.mode).toBe('reschedule');
+    expect(cancelSession).toHaveBeenCalledWith(row, req);
     expect(guard.updateDeliveryStatus).toHaveBeenCalledWith('appointments/a1', 'ready');
     expect(step).toHaveBeenCalledWith('prod', 't', 'p1', row);
+  });
+
+  it('Reschedule of a Journey Coaching session cancels it and points to the Journey Coach dashboard', async () => {
+    const cancelSession = jasmine.createSpy('cancel').and.returnValue(Promise.resolve(true));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve(null) }));
+    await settle(fixture);
+    const guard: any = TestBed.inject(AuthguardService);
+    guard.updateJourneyCoach = jasmine.createSpy('jc').and.returnValue(Promise.resolve());
+    const row = { ...appt('a1'), raw: { journeycoach: true } };
+    const step = spyOn(c, 'bookStep');
+    const snack = spyOn(c.snack, 'open');
+    const open = spyOn((c as any).dialog, 'open').and.returnValue({ afterClosed: () => of({ kind: 'ah', byId: 'me', reason: '' }) });
+    await c.cancelFlow(row, 'reschedule', () => {});
+    const data = (open.calls.mostRecent().args[1] as any).data;
+    expect(data.mode).toBe('cancel');
+    expect(data.hint).toContain('Journey Coach dashboard');
+    expect(cancelSession).toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+    expect(snack.calls.mostRecent().args[0]).toContain('Journey Coach dashboard');
+  });
+
+  it('Book Session drops Journey Coaching and onboarding types and says where to book them', async () => {
+    const { c } = await make(fakeSvc({ roles: { scheduler: true },
+      mapAppointmentData: { jc: { journeycoach: true }, ob: { onboardingcall: true }, t: {} } }), { template: '' });
+    c.go('book');
+    const b = c.book!;
+    b.setFilter({ productId: 'prod', typeIds: ['t', 'jc'], booked: 'all' });
+    expect(b.jcBlocked).toBeTrue();
+    expect(b.filter.typeIds).toEqual(['t']);
+    expect(b.jcTypeIds).toEqual(['jc', 'ob']);
+    b.setFilter({ productId: 'prod', typeIds: ['t'], booked: 'all' });
+    expect(b.jcBlocked).toBeFalse();
   });
 
   it('Cancel is refused for a session booked through the Queue Planner', async () => {
@@ -1306,7 +1290,6 @@ describe('Design round 3', () => {
     const alert = spyOn(window, 'alert');
     await c.cancelFlow(appt('a1'), 'cancel', () => {});
     expect(alert.calls.mostRecent().args[0]).toContain('Queue Planner (BIG Dec)');
-    expect(c.cancelDlg).toBeNull();
     expect(cancelSession).not.toHaveBeenCalled();
   });
 

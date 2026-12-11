@@ -1,0 +1,32 @@
+<div class="csw">
+  <span class="csd-lbl">{{ ask }} (required)</span>
+  <div class="csd-seg" role="radiogroup" [attr.aria-label]="ask">
+    @if (status) {
+      <button type="button" data-testid="csd-by-noshow" role="radio" [class.is-on]="choice === 'noshow'" [attr.aria-checked]="choice === 'noshow'"
+        [disabled]="!d.participantId" (click)="pick('noshow')">Participant didn't show up</button>
+    }
+    <button type="button" data-testid="csd-by-participant" role="radio" [class.is-on]="choice === 'participant'" [attr.aria-checked]="choice === 'participant'"
+      [disabled]="!d.participantId" (click)="pick('participant')">{{ status ? 'Participant cancelled' : 'Participant' }}</button>
+    <button type="button" data-testid="csd-by-specialist" role="radio" [class.is-on]="choice === 'specialist'" [attr.aria-checked]="choice === 'specialist'"
+      [disabled]="!d.hostIds.length" (click)="pick('specialist')">{{ status ? 'Specialist cancelled' : 'Specialist' }}</button>
+    <button type="button" data-testid="csd-by-ah" role="radio" [class.is-on]="choice === 'ah'" [attr.aria-checked]="choice === 'ah'"
+      (click)="pick('ah')">{{ status ? 'A&H team cancelled' : 'A&H team' }}</button>
+  </div>
+
+  @if (byId && !people) { <p class="csd-fine" data-testid="csd-by-name">{{ name(byId) }}</p> }
+  @if (loading) { <p class="csd-fine">Loading the A&amp;H team…</p> }
+  @if (people) {
+    <mat-select class="csd-select" data-testid="csd-person" panelClass="sas-mselect-panel" [attr.aria-label]="pickLabel"
+      [placeholder]="'Choose the ' + pickLabel" [(ngModel)]="byId" (ngModelChange)="emit()">
+      <mat-option><ngx-mat-select-search [(ngModel)]="q" placeholderLabel="Search names" noEntriesFoundLabel="No matches" ngDefaultControl /></mat-option>
+      @for (p of shownPeople; track p.id) { <mat-option [value]="p.id">{{ p.name }}</mat-option> }
+    </mat-select>
+  }
+
+  <span class="csd-lbl">Note (required)</span>
+  <input class="csd-input" type="text" data-testid="csd-reason" placeholder="For example: participant travelling" aria-label="Note" required
+    [(ngModel)]="reason" (ngModelChange)="emit()">
+
+  @if (outcome) { <p class="csd-sum" data-testid="csd-outcome">{{ outcome }}</p> }
+  @if (d.hint) { <p class="csd-fine" data-testid="csd-hint">{{ d.hint }}</p> }
+</div>

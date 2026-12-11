@@ -14,6 +14,10 @@ import { MarkAppointmentProcedureComponent } from '../mark-appointment-procedure
 import { AddDeliveryActivitiesComponent } from '../add-delivery-activities/add-delivery-activities.component';
 import { ConfirmComponent } from '../../DialogBox/confirm/confirm.component';
 import { firstValueFrom } from 'rxjs';
+import { SpecialistAppointmentService } from '../specialist-appointment-studio/specialist-appointment.service';
+import { whoDataFor } from '../cancel-session/ask-who-cancelled';
+import { CancelWhoComponent, CancelWhoData } from '../cancel-session/cancel-who.component';
+import { CancelRequest } from '../specialist-appointment-studio/specialist-appointment.service';
 import { OnboardingRemarkComponent } from '../../Journey Onboarding/onboarding-remark/onboarding-remark.component';
 import { buildOnboardingRemarkData, saveOnboardingRemark } from '../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
 
@@ -28,11 +32,14 @@ import { buildOnboardingRemarkData, saveOnboardingRemark } from '../../Journey O
     MatSelectModule,
     MatButtonModule,
     ReactiveFormsModule,
+    CancelWhoComponent,
   ],
   templateUrl: './mark-appointment-status.component.html',
   styleUrl: './mark-appointment-status.component.css'
 })
 export class MarkAppointmentStatusComponent implements OnInit {
+  whoData: CancelWhoData | null = null
+  whoReq: CancelRequest | null = null
   start
   end
   productType = null
@@ -47,8 +54,6 @@ export class MarkAppointmentStatusComponent implements OnInit {
     status: null
   }
   journeyEnding:boolean = false
-  cancelledReason:string = null
-  cancelledReasonList = ["Client didn't show up", "Cancelled By Specialist", "Cancelled By Client", "Cancelled By Integrator"]
   completedProcedure = []
   mapProfile = {}
   mapAppointment = {}
@@ -61,7 +66,10 @@ export class MarkAppointmentStatusComponent implements OnInit {
     public dialog: MatDialog,
     public dialogRef: MatDialogRef<any>,
     public http: HttpClient,
+    public sas: SpecialistAppointmentService,
     ) {
+    // Not attended → the who-cancelled question shows inline here (operator, 2026-12-11).
+    whoDataFor(this.firestore, this.sas, data["bookingid"], 'status').then(d => this.whoData = d).catch(e => console.error('Update Status: session details failed', e))
     console.log(data)
     this.data = data
     this.start = this.datepipe.transform(data["starttime"].toDate(), "HH:mm")
@@ -258,6 +266,13 @@ export class MarkAppointmentStatusComponent implements OnInit {
     console.log(newEnd)
     var totalMinutes = ((newEnd.getHours()*60 + newEnd.getMinutes()) - (newStart.getHours()*60 + newStart.getMinutes()))
 
+    // Not attended: the inline who-cancelled answer replaces the old "Select Reason" list (operator, 2026-12-11).
+    let cancelFields: any = { cancelled: false, cancelledon: null, cancelledreason: null, cancelledby: null, cancellednote: null }
+    if (!this.attended) {
+      if (!this.whoReq) { alert("Choose why the session didn't happen."); return }
+      cancelFields = this.sas.cancelFields(this.whoReq, new Date())
+    }
+
     // Journey onboarding marked Attended → the same onboarding report the Journey Coach dashboard's
     // To Be Onboarded "Mark Onboard" opens; it marks the journey product onboarded (operator, 2026-12-10).
     // Report closed without submitting → nothing is saved, the appointment stays pending.
@@ -281,8 +296,12 @@ export class MarkAppointmentStatusComponent implements OnInit {
     }
 
     if(!this.attended){
-      if (this.data['journeycoach'] == true || this.data['onboarding'] == true) {
-        const Ref = doc(this.firestore,'participantjourneyproduct', (this.data['participantjourneyproductid'] ?? this.data['participantjourneyproduct']))
+      // The journey product id may be a string, a reference, or missing on older Journey Coaching bookings;
+      // doc() with undefined threw "reading 'indexOf'" and stopped the save (2026-12-11).
+      const pjp = this.data['participantjourneyproductid'] ?? this.data['participantjourneyproduct']
+      const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
+      if ((this.data['journeycoach'] == true || this.data['onboarding'] == true) && pjpId) {
+        const Ref = doc(this.firestore, 'participantjourneyproduct', pjpId)
         updateDoc(Ref, {
           onboardingscheduled: null,
           onreschedule: true,
@@ -299,9 +318,7 @@ export class MarkAppointmentStatusComponent implements OnInit {
     var appointmentDoc = doc(this.firestore, "appointments/"+this.data["bookingid"])
     await updateDoc(appointmentDoc, {
       attended: this.attended,
-      cancelled: !this.attended,
-      cancelledon: !this.attended ? serverTimestamp() : null,
-      cancelledreason: !this.attended ? this.cancelledReason : null,
+      ...cancelFields,
       appointmentstart: newStart,
       appointmentend: newEnd,
       totalminutes: totalMinutes

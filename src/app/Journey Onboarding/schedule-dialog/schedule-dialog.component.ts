@@ -675,9 +675,9 @@ export class ScheduleDialogComponent {
   }
 
   async cancelAppointment() {
-    console.log(this.appointmentdata);
-
-    this.guard.cancelAppointment(this.appointmentdata)
+    // The shared who-cancelled dialog (operator, 2026-12-11); nothing else happens if it is closed.
+    const cancelled = await this.guard.cancelAppointment(this.appointmentdata, { mode: this.reschedule === true ? 'reschedule' : 'cancel' })
+    if (!cancelled) return
     var generalnotes = {
       note: this.generalnote,
       updatedby: this.loggedinPID,

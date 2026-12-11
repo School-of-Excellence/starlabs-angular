@@ -1,4 +1,4 @@
-import { Component, NgZone, OnDestroy, OnInit, TemplateRef, ViewChild, ViewEncapsulation } from '@angular/core';
+import { Component, Injector, NgZone, OnDestroy, OnInit, TemplateRef, ViewChild, ViewEncapsulation, inject } from '@angular/core';
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -15,6 +15,7 @@ import { firstValueFrom, take } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { AppointmentDetailComponent } from '../appointment-detail/appointment-detail.component';
 import { BookAppointmentComponent } from '../book-appointment/book-appointment.component';
+import { CancelSessionDialogComponent, CancelWhoData } from '../cancel-session/cancel-session-dialog.component';
 import {
   AppointmentBookingService, Bookable, BookSlot, EisSlot, RolePlan, TypeRoles, slotGapMessage,
 } from '../book-appointment/appointment-booking.service';
@@ -30,7 +31,7 @@ import {
   windowStatus, scopeWindow, apptMatches, windowMatchesBooked, dayColumns, groupColumns, joinOpen, JOIN_LEAD_MIN,
   daysBetween, overlapsAny, previewSlots, JointIndex, JointType, collapseJoint,
   CalStatus, CAL_STATUSES, SummaryHours, summaryHours, sessionCal, windowCal, windowShown, cancelLabel, isNoShow,
-  CancelKind, CANCEL_LATE_MIN, isLateCancel,
+  CancelKind, cancelNote, JC_BOOK_MSG, isJourneyCall, isJourneyType,
 } from './sas-logic';
 
 /* Specialist Appointment Studio: centralised appointments for CW specialists, mentor specialists and the
@@ -683,7 +684,7 @@ export class HomeTab {
   pastNote(r: ApptRow): string | null {
     if (!r.appt.cancelled) return null;
     if (isNoShow(r.appt)) return 'No-show: the participant did not join';
-    return r.appt.cancelledReason?.trim() || null;
+    return cancelNote(r.appt);
   }
   /* The product name under the participant (the Product column is gone, Muskan's review). */
   productName(r: ApptRow): string {
@@ -1281,18 +1282,32 @@ export class BookTab {
   days: { date: Date; groups: BookGroup[] }[] = [];
   /* Per picked type with nothing to book in the period: why, naming the roles it needs (operator, 2026-10-05). */
   gaps: string[] = [];
+  /* A Journey Coaching / onboarding type was picked: it is dropped and the screen says where to book it
+     (operator, 2026-12-11). */
+  jcBlocked = false;
   private slots: { typeId: string; slot: BookSlot }[] = [];
   private bases = new Map<string, TypeRoles>();
   private bookables = new Map<string, Promise<Bookable[]>>();
   private run = 0;
 
   constructor(private h: SpecialistAppointmentStudioComponent) {
-    this.filterBar = new FilterBar(h.svc, 'all', h.svc.profileId, f => { this.filter = f; this.lookup.setProduct(f.productId); this.load(); });
+    this.filterBar = new FilterBar(h.svc, 'all', h.svc.profileId, f => { this.setFilter(f); this.lookup.setProduct(f.productId); this.load(); });
     this.bar = new PeriodBar(periodOf('week', new Date()), () => { this.lookup.applyPeriod(); this.load(); }, true, false);
     this.lookup = new ParticipantLookup(h, () => this.bar.period, true);
   }
 
   get ready() { return !!this.filter.productId && !!this.filter.typeIds?.length; }
+
+  /* Journey Coaching / onboarding delivery types (appointmenttype journeycoach / productonboarding / onboardingcall). */
+  private jcIds: string[] | null = null;
+  get jcTypeIds(): string[] {
+    return this.jcIds ??= Object.entries(this.h.svc.mapAppointmentData ?? {}).filter(([, d]) => isJourneyType(d)).map(([id]) => id);
+  }
+  setFilter(f: SasFilter) {
+    const jc = this.jcTypeIds, kept = (f.typeIds ?? []).filter(t => !jc.includes(t));
+    this.jcBlocked = !!f.typeIds && kept.length < f.typeIds.length;
+    this.filter = this.jcBlocked ? { ...f, typeIds: kept } : f;
+  }
 
   /* Free, future slots of every specialist who holds a required role, merged per type. */
   async load() {
@@ -1833,73 +1848,6 @@ export class RemoveDialog {
   close() { this.ref?.close(0); }
 }
 
-/* Cancel session / Reschedule (design round 3, operator 2026-12-04). Who cancelled (or asked to move it) is
-   required and starts empty — nothing is pre-selected. Participant = the one who booked it; specialist = the only
-   host, or picked from the hosts; A&H team = picked from users with the ahmember role. */
-export class CancelDialog {
-  ref: MatDialogRef<unknown, CancelRequest | undefined> | null = null;
-  kind: CancelKind | null = null;
-  byId: string | null = null;
-  reason = '';
-  hostPicker: PersonPicker | null = null;
-  ahPicker: PersonPicker | null = null;
-  ahLoading = false;
-  readonly LATE_MIN = CANCEL_LATE_MIN;
-
-  constructor(private h: SpecialistAppointmentStudioComponent, public r: ApptRow, public mode: 'cancel' | 'reschedule') {}
-
-  get hosts() { return this.r.appt.hostIds; }
-  get hostNames() { return this.hosts.map(id => this.h.svc.name(id)).join(' + ') || 'the specialist'; }
-  get when() {
-    const a = this.r.appt;
-    return `${this.h.datepipe.transform(a.start, 'EEE d MMM')}, ${this.h.t(a.start)} – ${this.h.t(a.end)}`;
-  }
-
-  async setKind(k: CancelKind) {
-    this.kind = k; this.byId = null; this.hostPicker = null; this.ahPicker = null;
-    if (k === 'participant') this.byId = this.r.appt.participantId;
-    else if (k === 'specialist') {
-      if (this.hosts.length === 1) this.byId = this.hosts[0];
-      else this.hostPicker = new PersonPicker(this.hosts.map(id => ({ id, name: this.h.svc.name(id) })), null,
-        v => this.byId = v || null, 'Choose the specialist', 'Specialist');
-    } else {
-      this.ahLoading = true;
-      try {
-        // The session's own specialists are left out: who cancelled is read back from the id, and a host's id
-        // reads as a specialist cancel (labels and the time rule). The signed-in user is pre-filled when they
-        // are an A&H member and not a host (round-3 test run); still changeable.
-        const list = (await this.h.svc.ahMembers()).filter(p => !this.hosts.includes(p.id));
-        const me = list.some(p => p.id === this.h.svc.profileId) ? this.h.svc.profileId : null;
-        if (this.kind === 'ah') {
-          this.byId = me;
-          this.ahPicker = new PersonPicker(list, me, v => this.byId = v || null, 'Choose the A&H member', 'A&H member');
-        }
-      } catch (e) {
-        console.error('Specialist appointment studio: A&H members failed', e);
-        this.h.snack.open('Could not load the A&H team. Try again.', 'OK', { duration: 5000 });
-      }
-      this.ahLoading = false;
-    }
-  }
-
-  /* What happens to the time, said before anything is written. */
-  get outcome(): string {
-    if (!this.kind) return '';
-    if (isLateCancel(this.r.appt.start, new Date())) return `It starts within ${CANCEL_LATE_MIN} minutes, so ${this.when} stays closed.`;
-    if (this.kind !== 'specialist') return `${this.when} goes back to ${this.hostNames}'s open slots.`;
-    // Specialist: only the one who cancelled loses the time; a joint partner gets it back.
-    const names = (ids: string[]) => ids.map(id => this.h.svc.name(id)).join(' + ');
-    if (!this.byId) return `${this.when} is taken out of the cancelling specialist's availability` +
-      (this.hosts.length > 1 ? '; the other specialist gets it back.' : '.');
-    const others = this.hosts.filter(id => id !== this.byId);
-    return `${this.when} is taken out of ${names([this.byId])}'s availability` +
-      (others.length ? ` and goes back to ${names(others)}'s open slots.` : '.');
-  }
-  get valid() { return !!this.kind && !!this.byId; }
-  confirm() { if (this.valid) this.ref?.close({ kind: this.kind!, byId: this.byId!, reason: this.reason }); }
-  close() { this.ref?.close(undefined); }
-}
-
 /* ======================================================================================
    The component
    ====================================================================================== */
@@ -1920,6 +1868,8 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
   readonly WINDOW_STATUSES = WINDOW_STATUSES;
   readonly WINDOW_PILL = WINDOW_PILL;
   readonly fmtHours = fmtHours;
+  readonly JC_BOOK_MSG = JC_BOOK_MSG;
+  openJcDashboard() { this.router.navigateByUrl('/journey-coach-health'); }
   /* Search text per dropdown (every dropdown is searchable, operator 2026-10-07). */
   q: Record<string, string> = {};
   hit(key: string, label: string) { const t = (this.q[key] ?? '').trim().toLowerCase(); return !t || label.toLowerCase().includes(t); }
@@ -1943,7 +1893,6 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
   win: WindowDialog | null = null;
   bookSlot: BookSlotDialog | null = null;
   remove: RemoveDialog | null = null;
-  cancelDlg: CancelDialog | null = null;
 
   /* Join opens 5 min before start; this clock re-checks every 30 s without a reload. */
   clock = new Date();
@@ -1953,8 +1902,8 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
   @ViewChild('windowTpl', { static: true }) windowTpl!: TemplateRef<unknown>;
   @ViewChild('bookSlotTpl', { static: true }) bookSlotTpl!: TemplateRef<unknown>;
   @ViewChild('removeTpl', { static: true }) removeTpl!: TemplateRef<unknown>;
-  @ViewChild('cancelTpl', { static: true }) cancelTpl!: TemplateRef<unknown>;
 
+  private injector = inject(Injector);
   constructor(
     public svc: SpecialistAppointmentService, public booking: AppointmentBookingService, public firestore: Firestore,
     public snack: MatSnackBar, private dialog: MatDialog, public datepipe: DatePipe, private guard: AuthguardService,
@@ -2053,7 +2002,7 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
      Session can book again; Journey Coaching / onboarding sessions are booked from their own screens. */
   reschedulable(r: ApptRow) {
     const d = r.raw ?? {};
-    return !!r.appt.productId && !!r.appt.typeId && !!r.appt.participantId && d['journeycoach'] !== true && d['onboarding'] !== true;
+    return !!r.appt.productId && !!r.appt.typeId && !!r.appt.participantId && !isJourneyCall(d);
   }
 
   /* One cancel for the studio (design round 3): who cancelled is required, the session and its slots are written
@@ -2070,12 +2019,18 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
       alert(`This session was booked through the Queue Planner (${queue}), so it can't be cancelled or rescheduled here.`);
       return;
     }
+    // Journey Coaching / onboarding can't be booked here (operator, 2026-12-11): Reschedule cancels it and says
+    // where to book the new time.
+    const jcMove = mode === 'reschedule' && isJourneyCall(r.raw);
     if (mode === 'reschedule' && !this.reschedulable(r)) mode = 'cancel';
-    this.cancelDlg = new CancelDialog(this, r, mode);
-    const ref = this.dialog.open<unknown, unknown, CancelRequest>(this.cancelTpl, { ...this.dialogBox, disableClose: true });
-    this.cancelDlg.ref = ref;
+    // The shared who-cancelled dialog (Scheduling/cancel-session), with the studio's injector so it uses this view's service.
+    const data: CancelWhoData = {
+      mode, typeName: this.typeName(r), participantId: r.appt.participantId, hostIds: r.appt.hostIds, start: r.appt.start, end: r.appt.end,
+      hint: jcMove ? JC_BOOK_MSG : mode === 'reschedule' ? 'Next, Book Session opens on this participant and activity to pick the new time.' : undefined,
+    };
+    const ref = this.dialog.open<CancelSessionDialogComponent, CancelWhoData, CancelRequest>(CancelSessionDialogComponent,
+      { data, injector: this.injector, disableClose: true, autoFocus: false, maxWidth: '96vw' });
     const req = await firstValueFrom(ref.afterClosed());
-    this.cancelDlg = null;
     if (!req) return;
     try {
       const ok = await this.svc.cancelSession(r, req);
@@ -2086,7 +2041,10 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
       return;
     }
     try { await this.afterCancel(r); } catch (e) { console.error('Specialist appointment studio: after-cancel steps failed', e); }
-    if (mode === 'reschedule') {
+    if (jcMove) {
+      this.snack.open('Session cancelled. ' + JC_BOOK_MSG, 'OK', { duration: 8000 });
+      reload();
+    } else if (mode === 'reschedule') {
       this.bookStep(r.appt.productId!, r.appt.typeId!, r.appt.participantId, r);
     } else {
       this.snack.open('Session cancelled.', undefined, { duration: 3000 });

@@ -317,7 +317,9 @@ export class RescheduleDialogComponent {
       appointmentdata = res.data()
       appointmentdata['bookingid'] = res.id
     })
-    this.guard.cancelAppointment(appointmentdata)
+    // The shared who-cancelled dialog (operator, 2026-12-11); the calendar opens only once it is cancelled.
+    const cancelled = await this.guard.cancelAppointment(appointmentdata, { mode: 'reschedule' })
+    if (!cancelled) element.isRescheduling = false
     if (element.isRescheduling != false) {
       this.opencalender = this.opencalenderfor === element ? false : true;
       this.opencalenderfor = this.opencalender ? element : null;

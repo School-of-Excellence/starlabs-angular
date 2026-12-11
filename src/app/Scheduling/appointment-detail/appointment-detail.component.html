@@ -18,7 +18,12 @@
     <ul>
       <li *ngFor="let agent of metaData['hostdata']">{{agent}}</li>
     </ul>
-    <label *ngIf="metaData['cancelled']"><b>Cancelled On:</b> {{metaData["cancelledon"].toDate() | date: 'medium'}}</label>
+    <label *ngIf="metaData['cancelled']"><b>Cancelled On:</b> {{metaData["cancelledon"]?.toDate() | date: 'medium'}}</label>
+    <ng-container *ngIf="metaData['cancelled']">
+      <br>
+      <label data-testid="ad-cancelled-by"><b>Cancelled By:</b> {{ cancelledBy ? cancelledBy.replace('Cancelled by ', '') : 'Loading…' }}</label>
+      <ng-container *ngIf="cancelledNote"><br><label data-testid="ad-cancelled-note"><b>Note:</b> {{ cancelledNote }}</label></ng-container>
+    </ng-container>
     <label *ngIf="metaData['attended']" class="successnote">*This Appointment has happened successfully!</label>
   </div>
   <div class="btnarea">

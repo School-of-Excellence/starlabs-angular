@@ -37,17 +37,9 @@
   <div>
     <mat-checkbox [(ngModel)]="attended">Appointment Happened Successfully!</mat-checkbox>
   </div>
-  <div class="journeystatusbox" *ngIf="!attended">
-    <div class="subtitle">Why not Happened?</div>
-    <mat-form-field appearance="outline">
-      <mat-label>Select Reason</mat-label>
-      <mat-select [(ngModel)]="cancelledReason">
-        <mat-option *ngFor="let reason of cancelledReasonList" [value]="reason">{{reason}}</mat-option>
-      </mat-select>
-    </mat-form-field>
-  </div>
+  <app-cancel-who *ngIf="!attended && whoData" [d]="whoData" (changed)="whoReq = $event" />
   <div class="btnbox">
     <button data-testid="mas-close-1" class="cancelbtn" mat-stroked-button (click)="close()" [disabled]="loading">Close</button>
-    <button data-testid="mas-submit-2" class="submitbtn" mat-stroked-button (click)="submit()" [disabled]="loading">{{loading ? 'Please wait...' : 'Update Status'}}</button>
+    <button data-testid="mas-submit-2" class="submitbtn" mat-stroked-button (click)="submit()" [disabled]="loading || (!attended && !whoReq)">{{loading ? 'Please wait...' : 'Update Status'}}</button>
   </div>
 </div>

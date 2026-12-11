@@ -357,7 +357,9 @@ describe('sas-logic', () => {
     it('names a no-show, case and spaces aside, and nothing else', () => {
       expect(cancelLabel(appt({ cancelled: true, cancelledReason: NO_SHOW_REASON }))).toBe('Cancelled · no-show');
       expect(cancelLabel(appt({ cancelled: true, cancelledReason: " client didn't show up " }))).toBe('Cancelled · no-show');
-      expect(cancelLabel(appt({ cancelled: true, cancelledReason: 'Cancelled By Client' }))).toBe('Cancelled');
+      // The fixed Update Status texts say who cancelled (operator, 2026-12-11); free text says nothing.
+      expect(cancelLabel(appt({ cancelled: true, cancelledReason: 'Cancelled By Client' }))).toBe('Cancelled by participant');
+      expect(cancelLabel(appt({ cancelled: true, cancelledReason: 'Travel' }))).toBe('Cancelled');
       expect(cancelLabel(appt({ cancelled: true }))).toBe('Cancelled');
       expect(isNoShow(appt({ cancelledReason: NO_SHOW_REASON }))).toBeFalse();   // not cancelled: not a no-show
     });

@@ -801,6 +801,10 @@
       <button data-testid="sas-book-mode-participant" [class.is-on]="b.mode === 'participant'" [attr.aria-pressed]="b.mode === 'participant'" (click)="b.mode = 'participant'">By participant</button>
     </div>
   </div>
+  @if (b.jcBlocked) {
+    <div class="sas-note" role="status" data-testid="sas-book-jc-blocked"><mat-icon>info</mat-icon>
+      <span>{{ JC_BOOK_MSG }} <a href="/journey-coach-health" data-testid="sas-book-jc-link" (click)="$event.preventDefault(); openJcDashboard()">Open the Journey Coach dashboard</a></span></div>
+  }
   <div class="sas-book-card"><ng-container *ngTemplateOutlet="lookupTpl; context: { $implicit: b.lookup, mode: b.bar.period.mode }" /></div>
   @if (b.mode === 'calendar') {
     <section class="sas-card sas-book-card" data-testid="sas-bookcal">
@@ -863,7 +867,7 @@
   } @else {
     <section class="sas-card sas-book-card" data-testid="sas-book">
       @if (b.rescheduleNote) { <div class="sas-queue-box sas-resched" data-testid="sas-book-reschedule"><b><mat-icon>event_repeat</mat-icon>Reschedule</b><small>{{ b.rescheduleNote }}</small></div> }
-      <app-book-appointment [filterProductId]="b.filter.productId" [filterTypeIds]="b.filter.typeIds" [participantId]="b.participantId"
+      <app-book-appointment [filterProductId]="b.filter.productId" [filterTypeIds]="b.filter.typeIds" [participantId]="b.participantId" [excludeTypeIds]="b.jcTypeIds"
         [rescheduleFrom]="b.rescheduleFrom" (booked)="b.rescheduleFrom = null; b.rescheduleNote = ''" />
     </section>
   }
@@ -1326,34 +1330,3 @@
   }
 </ng-template>
 
-<!-- Cancel session / Reschedule: who cancelled is required and nothing is pre-selected (operator, 2026-12-04) -->
-<ng-template #cancelTpl>
-  @if (cancelDlg; as cd) {
-    <div class="sas-dialog" data-testid="sas-cancel-dialog">
-      <h2>{{ cd.mode === 'reschedule' ? 'Reschedule session' : 'Cancel this session?' }}</h2>
-      <p class="sas-dsub" data-testid="sas-cancel-when">{{ typeName(cd.r) }} · {{ svc.name(cd.r.appt.participantId) }} with {{ cd.hostNames }} · {{ cd.when }}</p>
-      <span class="sas-lbl">{{ cd.mode === 'reschedule' ? 'Asked for by' : 'Who cancelled' }} (required)</span>
-      <div class="sas-seg sas-who" role="radiogroup" aria-label="Who cancelled">
-        <button data-testid="sas-cancel-by-participant" role="radio" [class.is-on]="cd.kind === 'participant'" [attr.aria-checked]="cd.kind === 'participant'"
-          [disabled]="!cd.r.appt.participantId" (click)="cd.setKind('participant')">Participant</button>
-        <button data-testid="sas-cancel-by-specialist" role="radio" [class.is-on]="cd.kind === 'specialist'" [attr.aria-checked]="cd.kind === 'specialist'"
-          [disabled]="!cd.hosts.length" (click)="cd.setKind('specialist')">Specialist</button>
-        <button data-testid="sas-cancel-by-ah" role="radio" [class.is-on]="cd.kind === 'ah'" [attr.aria-checked]="cd.kind === 'ah'" (click)="cd.setKind('ah')">A&amp;H team</button>
-      </div>
-      @if (cd.kind === 'participant') { <p class="sas-fine" data-testid="sas-cancel-by-name">{{ svc.name(cd.byId) }}</p> }
-      @if (cd.kind === 'specialist' && !cd.hostPicker) { <p class="sas-fine" data-testid="sas-cancel-by-name">{{ svc.name(cd.byId) }}</p> }
-      @if (cd.hostPicker) { <ng-container *ngTemplateOutlet="personTpl; context: { $implicit: cd.hostPicker }" /> }
-      @if (cd.ahLoading) { <ng-container *ngTemplateOutlet="loaderTpl; context: { msg: 'Loading the A&H team…', sm: true }" /> }
-      @if (cd.ahPicker) { <ng-container *ngTemplateOutlet="personTpl; context: { $implicit: cd.ahPicker }" /> }
-      <span class="sas-lbl">Reason</span>
-      <input class="sas-search sas-reason" type="text" data-testid="sas-cancel-reason" placeholder="For example: travel" aria-label="Reason" [(ngModel)]="cd.reason">
-      @if (cd.outcome) { <p class="sas-rm-sum" data-testid="sas-cancel-outcome">{{ cd.outcome }}</p> }
-      @if (cd.mode === 'reschedule') { <p class="sas-fine">Next, Book Session opens on this participant and activity to pick the new time.</p> }
-      <div class="sas-dfoot">
-        <button class="sas-btn is-secondary" data-testid="sas-cancel-keep" (click)="cd.close()">Keep session</button>
-        <button class="sas-btn is-danger" data-testid="sas-cancel-confirm" [disabled]="!cd.valid" (click)="cd.confirm()">
-          {{ cd.mode === 'reschedule' ? 'Cancel and pick a new time' : 'Cancel session' }}</button>
-      </div>
-    </div>
-  }
-</ng-template>

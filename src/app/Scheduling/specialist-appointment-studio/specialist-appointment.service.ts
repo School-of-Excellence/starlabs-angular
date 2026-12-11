@@ -6,7 +6,7 @@ import {
 import { AuthguardService } from '../../authguard.service';
 import {
   AvailWindow, Appt, JointType, CW_KEYS, MENTOR_KEYS, ViewRole, resolveViewRole, availableViews, Interval,
-  CancelKind, keepsTimeClosed, reopensTime, isLateCancel, releaseSlots, RawSlot,
+  CancelKind, keepsTimeClosed, reopensTime, isLateCancel, releaseSlots, RawSlot, cancelReasonText, hostIdsOf,
 } from './sas-logic';
 
 export interface ApptRow { appt: Appt; raw: any; }
@@ -16,8 +16,9 @@ export interface Team { productIds: string[]; memberIds: string[]; }
 /* A queue planner reservation on an availability slot (queue availability, slottype 'appointment'). booked =
    a participant has already booked it (appointmentref set); then the availability slot itself is booked too. */
 export interface QueueHold { docid: string; availabilityid: string; queueid: string; queueName: string; stage: string; start: Date; end: Date; booked: boolean; appointmentId: string | null; }
-/* Cancel (design round 3): who cancelled is required; reason is optional. */
-export interface CancelRequest { kind: CancelKind; byId: string; reason: string; at?: Date; }
+/* Cancel (design round 3): who cancelled is required; reason is the optional typed note. noShow: the participant
+   didn't join (Update Status only). */
+export interface CancelRequest { kind: CancelKind; byId: string; reason: string; noShow?: boolean; at?: Date; }
 export interface RoleEis { id: string; name: string; kind: 'required' | 'additional'; eisIds: string[]; }
 export interface TypeBreakdown { id: string; name: string; duration: number; roles: RoleEis[]; }
 export interface ProductBreakdown { id: string; name: string; atcmodel: string; types: TypeBreakdown[]; }
@@ -33,18 +34,12 @@ const chunk = <T>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length 
 /* Data access for the Specialist Appointment Studio. It reads the same collections the existing
    Scheduling screens use (availability, appointments, Roles-To-EIS, AppointmentType-To-Roles,
    productToDeliverySequence, users_roles). It writes availability, and appointments only through cancelSession. */
-/* Every specialist on a session: hosts plus anyone listed under hostRole (role path → profile refs).
-   Collaborative sessions (e.g. EI Diagnostics + EI Implementation) must reach every host (operator, 2026-10-05). */
-export function hostIdsOf(d: any): string[] {
-  const ids = (d?.['hosts'] ?? []).map((h: any) => h?.id).filter(Boolean);
-  Object.values(d?.['hostRole'] ?? {}).forEach((list: any) => (Array.isArray(list) ? list : []).forEach((h: any) => {
-    const id = typeof h === 'string' ? h.split('/').pop() : h?.id;
-    if (id && !ids.includes(id)) ids.push(id);
-  }));
-  return ids;
-}
+/* hostIdsOf lives in sas-logic since 2026-12-11 (cancelledByText needs it); re-exported here. */
+export { hostIdsOf } from './sas-logic';
 
-@Injectable()
+/* providedIn root since 2026-12-11: the shared who-cancelled dialog (Scheduling/cancel-session) uses a root
+   instance; the studio still provides its own. */
+@Injectable({ providedIn: 'root' })
 export class SpecialistAppointmentService {
   profileId = '';
   roles: Record<string, any> = {};
@@ -119,13 +114,14 @@ export class SpecialistAppointmentService {
   }
 
   /* ---------- Appointments ---------- */
-  private parseAppt(id: string, d: any): Appt {
+  parseAppt(id: string, d: any): Appt {
     return {
       id, start: toDate(d['starttime'])!, end: toDate(d['endtime'])!,
       attended: d['attended'] === true, cancelled: d['cancelled'] === true, cancelledReason: d['cancelledreason'] ?? null,
       hostIds: hostIdsOf(d), participantId: d['bookedby']?.id ?? null,
       typeId: d['appointment']?.id ?? null, productId: d['productid'] ?? null, zoomUrl: d['zoomdata']?.['join_url'] ?? null,
       cancelledBy: d['cancelledby']?.id ?? null, cancelledOn: toDate(d['cancelledon']), rescheduledTo: d['rescheduledto']?.id ?? null,
+      cancelledNote: d['cancellednote'] ?? null,
     };
   }
 
@@ -292,11 +288,18 @@ export class SpecialistAppointmentService {
         tx.update(snap.ref, next);
       });
       tx.update(apptRef, {
-        cancelled: true, cancelledon: at, cancelledby: doc(fs, 'profile_data/' + req.byId),
-        cancelledreason: req.reason.trim() || null,
+        ...this.cancelFields(req, at),
       });
       return true;
     });
+  }
+
+  /* The fields every cancel writes (operator, 2026-12-11): who, the fixed reason text, the note. */
+  cancelFields(req: CancelRequest, at: Date = req.at ?? new Date()) {
+    return {
+      cancelled: true, cancelledon: at, cancelledby: doc(this.firestore, 'profile_data/' + req.byId),
+      cancelledreason: cancelReasonText(req.kind, req.noShow), cancellednote: req.reason.trim() || null,
+    };
   }
 
   /* The queue a session was booked through (queue availability.appointmentref), or null. */

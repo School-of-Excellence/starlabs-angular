@@ -125,6 +125,8 @@ export interface Appt {
   typeId: string | null; productId: string | null; zoomUrl: string | null;
   /* Design round 3 (operator, 2026-12-04): who cancelled (profile id), when, and the session it was moved to. */
   cancelledBy?: string | null; cancelledOn?: Date | null; rescheduledTo?: string | null;
+  /* The optional typed note (operator, 2026-12-11): cancelledreason now holds one of the fixed texts below. */
+  cancelledNote?: string | null;
 }
 
 export type ApptStatus = 'Completed' | 'Cancelled' | 'In session' | 'Pending' | 'Booked';
@@ -146,10 +148,38 @@ export const isNoShow = (a: Appt) => a.cancelled && a.cancelledReason?.trim().to
 export function cancelLabel(a: Appt, name?: (id: string) => string): string {
   if (isNoShow(a)) return 'Cancelled · no-show';
   if (a.rescheduledTo) return 'Rescheduled';
-  const k = cancelKind(a);
+  const k = cancelKind(a) ?? kindFromReason(a.cancelledReason);
   if (!k) return 'Cancelled';
   const who = name && a.cancelledBy ? name(a.cancelledBy) : '';
   return who && who !== '—' ? `Cancelled by ${who} (${CANCEL_KIND_LABEL[k]})` : 'Cancelled by ' + CANCEL_KIND_LABEL[k];
+}
+
+/* Every specialist on a session: hosts plus anyone listed under hostRole (role path → profile refs).
+   Collaborative sessions (e.g. EI Diagnostics + EI Implementation) must reach every host (operator, 2026-10-05). */
+export function hostIdsOf(d: any): string[] {
+  const ids = (d?.['hosts'] ?? []).map((h: any) => h?.id).filter(Boolean);
+  Object.values(d?.['hostRole'] ?? {}).forEach((list: any) => (Array.isArray(list) ? list : []).forEach((h: any) => {
+    const id = typeof h === 'string' ? h.split('/').pop() : h?.id;
+    if (id && !ids.includes(id)) ids.push(id);
+  }));
+  return ids;
+}
+
+/* Who cancelled, for any screen that shows a cancelled session from its raw appointment doc (operator, 2026-12-11):
+   "Cancelled by Ragav (participant)", "No-show: Ragav didn't join", "Rescheduled", or null when nothing was recorded. */
+export function cancelledByText(raw: any, name: (id: string) => string): string | null {
+  if (raw?.['cancelled'] !== true) return null;
+  const a: Appt = {
+    id: '', start: new Date(0), end: new Date(0), attended: false, cancelled: true, cancelledReason: raw['cancelledreason'] ?? null,
+    hostIds: hostIdsOf(raw), participantId: raw['bookedby']?.id ?? null, typeId: null, productId: null, zoomUrl: null,
+    cancelledBy: raw['cancelledby']?.id ?? null, rescheduledTo: raw['rescheduledto']?.id ?? null,
+  };
+  if (isNoShow(a)) {
+    const p = a.participantId ? name(a.participantId) : '';
+    return `No-show: ${p && p !== '—' ? p : 'the participant'} didn't join`;
+  }
+  const l = cancelLabel(a, name);
+  return l === 'Cancelled' ? null : l;
 }
 
 /* ---------- Cancel and reschedule (design round 3, operator 2026-12-04) ----------
@@ -157,7 +187,33 @@ export function cancelLabel(a: Appt, name?: (id: string) => string): string {
    they are one). The stored id decides what the label says and what happens to the time: participant or A&H team →
    it reopens; specialist → it stays closed on that specialist's availability only (a joint partner's reopens);
    within 30 minutes of the start → it stays closed whoever cancelled. */
+/* Journey Coaching and onboarding calls are booked from the Journey Coach dashboard only, never from the studio
+   (operator, 2026-12-11). A session is one when the appointment says so; a delivery type when its appointmenttype does. */
+export const JC_BOOK_MSG = 'Book journey coaching and onboarding calls from the Journey Coach dashboard.';
+export const isJourneyCall = (raw: any) => raw?.['journeycoach'] === true || raw?.['onboarding'] === true || raw?.['productonboarding'] === true;
+export const isJourneyType = (t: any) => t?.['journeycoach'] === true || t?.['productonboarding'] === true || t?.['onboardingcall'] === true;
+
 export type CancelKind = 'participant' | 'specialist' | 'ah';
+
+/* One who-cancelled dialog everywhere (operator, 2026-12-11). appointments.cancelledreason keeps the four fixed
+   texts Update Status always wrote, so older reports keep working; the typed note goes to cancellednote and the
+   person to cancelledby. A&H team keeps the old "Integrator" text. */
+export const CANCEL_REASON_TEXT: Record<CancelKind, string> = {
+  participant: 'Cancelled By Client', specialist: 'Cancelled By Specialist', ah: 'Cancelled By Integrator',
+};
+export const cancelReasonText = (kind: CancelKind, noShow = false): string => noShow ? NO_SHOW_REASON : CANCEL_REASON_TEXT[kind];
+/* Sessions cancelled through Update Status before 2026-12-11 have only the fixed text, no cancelledby. */
+export function kindFromReason(reason: string | null | undefined): CancelKind | null {
+  const r = (reason ?? '').trim().toLowerCase();
+  return (Object.keys(CANCEL_REASON_TEXT) as CancelKind[]).find(k => CANCEL_REASON_TEXT[k].toLowerCase() === r) ?? null;
+}
+/* The note to show under a cancelled session: the new note field, or an older free-text reason (studio, round 3). */
+export function cancelNote(a: Pick<Appt, 'cancelledNote' | 'cancelledReason'>): string | null {
+  const n = a.cancelledNote?.trim();
+  if (n) return n;
+  const r = a.cancelledReason?.trim();
+  return r && !kindFromReason(r) && r.toLowerCase() !== NO_SHOW_REASON.toLowerCase() ? r : null;
+}
 export const CANCEL_KIND_LABEL: Record<CancelKind, string> = { participant: 'participant', specialist: 'specialist', ah: 'A&H team' };
 export const CANCEL_LATE_MIN = 30;
 

@@ -1024,6 +1024,7 @@ END ALL MONTHS DIALOG -->
                 <span class="jcd-sched-sep">·</span>
                 <span>{{ schedule.starttime?.toDate() | date:'shortTime' }}</span>
               </div>
+              <div *ngIf="schedule.cancelled" class="jcd-sched-meta" data-testid="jcd-sched-cancelled-by">{{ cancelledByLine(schedule) }}</div>
             </div>
             <span class="jcd-sched-badge"
               [style.background]="schedule.cancelled ? '#fee2e2' : schedule.attended ? '#d1fae5' : '#dbeafe'"

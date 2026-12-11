@@ -51,6 +51,9 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
   /* Optional, set by the studio's Reschedule (design round 3): the cancelled session the next booking replaces.
      Used only while booking that same participant; booked fires once it is written. */
   @Input() rescheduleFrom: string | null = null
+  /* Optional, set by the studio: appointment types never offered here (Journey Coaching / onboarding are booked
+     from the Journey Coach dashboard, operator 2026-12-11). */
+  @Input() excludeTypeIds: string[] = []
   @Output() booked = new EventEmitter<void>()
   private rolesLoaded = false
 
@@ -58,13 +61,13 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
      list still shows something, so a participant enrolled twice in one product sees it once (round 3). */
   shownProducts(products: any[]) {
     const byProduct = (products ?? []).filter(p => !this.filterProductId || p.productid == this.filterProductId)
-    if (!this.filterTypeIds) return byProduct
+    if (!this.filterTypeIds && !this.excludeTypeIds.length) return byProduct
     const matching = byProduct.filter(p => this.shownAppointments(p).length)
     return matching.length ? matching : byProduct
   }
 
   shownAppointments(product: any) {
-    return (product.appointment ?? []).filter(a => !this.filterTypeIds || this.filterTypeIds.includes(a.id))
+    return (product.appointment ?? []).filter(a => (!this.filterTypeIds || this.filterTypeIds.includes(a.id)) && !this.excludeTypeIds.includes(a.id))
   }
 
   /* A picked appointment the new filter hides is dropped, with its date and slots. */
