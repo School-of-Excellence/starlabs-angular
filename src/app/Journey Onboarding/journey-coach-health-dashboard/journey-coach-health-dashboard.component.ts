@@ -1,4 +1,4 @@
-import { Component, OnInit, ViewChild, ElementRef, HostListener, signal, computed } from '@angular/core';
+import { Component, OnInit, ViewChild, ElementRef, HostListener, signal, computed, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -9,7 +9,7 @@ import {
 import { Auth, authState } from '@angular/fire/auth';
 import { firstValueFrom } from 'rxjs';
 import { take } from 'rxjs/operators';
-
+import { environment } from '../../../environments/environment';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
 import { MatPaginator, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSort, MatSortModule } from '@angular/material/sort';
@@ -28,13 +28,16 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
-
 import { AuthguardService } from '../../authguard.service';
 import { computeHealth, normalizeTier, recencyScore, HealthState, ParticipantSignals } from './health-score.engine';
 import { LogCallDialogComponent, LogCallResult } from './log-call-dialog.component';
 import { SetHealthStateDialogComponent, SetHealthStateResult } from './set-health-state-dialog.component';
-import { ParticipantSlideoverComponent, SlideoverData, SlideoverActivityItem, SlideoverLogPayload } from './participant-slideover.component';
+import { exportXlsx, fmtExportDate } from './export-xlsx';
+import { NameSearchPipe } from './name-search.pipe';
+import { ParticipantSlideoverComponent, SlideoverData, SlideoverActivityItem, SlideoverLogPayload, SlideoverFollowUp } from './participant-slideover.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
+import { JourneycoachDashboardComponent } from '../journeycoach-dashboard/journeycoach-dashboard.component';
+import { JcEvprepBoardComponent } from '../jc-evprep-board/jc-evprep-board.component';
 import {
   CoachHealthState, ActivityType, COACH_HEALTH_OPTIONS,
   coachHealthLabel, coachHealthStateClass, normalizeCoachHealth,
@@ -56,6 +59,7 @@ interface PortfolioRow {
   number: string | null;
   email: string | null;
   coachname: string;
+  coachedby?: any;                  // raw coachedby ref (real coach OR stale non-journeycoach id) — kept so the Unassign action stays available when coachNameFor resolves the name to '—' (doc item 2)
   journeyname: string;
   atcmodel: string | null;
   productType: ProductType;        // ecosystem / dfu / gifts / other (derived from journey.type)
@@ -77,6 +81,9 @@ interface PortfolioRow {
   goingQuiet: boolean;
   // global participant flag (star) — mirrors the `flagged` set in healthtracker_flag
   flagged: boolean;
+  llCritical?: boolean;             // unresolved A&H love-letter / ask-A&H critical tag (doc item 5)
+  llAttention?: boolean;            // unresolved A&H needs-attention (tagged) tag
+  llOpportunity?: boolean;          // unresolved A&H opportunity tag (surfaced only; not attention)
   renewalWindow: boolean;
   // subscription-based active flag: the participant has >=1 journey-product whose subscriptionend
   // is in the future (daysToRenewal >= 0). Active/Inactive counting + levers key off THIS, not
@@ -87,6 +94,7 @@ interface PortfolioRow {
   priority: number;
   priorityBand: 'High' | 'Medium' | 'Low';
   reason: string;
+  naReasons?: string[];
   pjpIds: string[];              // journey-product doc ids for this participant (for assignment writes)
   recentEventRequest: { eventName: string; date: Date | null; status: string } | null;
   // Coach-set Health State (manual coach assessment, separate from customerstatus)
@@ -123,7 +131,13 @@ type CoachMetric = 'caseload' | 'active' | 'needToday' | 'goingQuiet' | 'flagged
 
 /** One completed JC: an `appointments` doc with journeycoach == true AND attended == true.
  *  `coachId` is the first entry of the doc's `hosts[]` — the coach who ran the session. */
-interface JcDoneEvent { profileid: string; coachId: string | null; ms: number; }
+interface JcDoneEvent { profileid: string; coachId: string | null; ms: number; onboarding?: boolean; }
+/** Overall Summary · Sales by Journey row (counts of the dashboard's Gross New / Upgrade / Add-on sets). */
+interface OvSalesRow { id: string; name: string; newN: number; upN: number; addN: number; total: number; }
+/** Overall Summary · Planned journey: one `participantplanning` doc reduced to what the grid needs. */
+interface OvPlanDoc { profileid: string; ym: string; solarvoice: boolean; eiflix: boolean; generalcontent: boolean; workshop: boolean; productIds: string[]; }
+/** One grid row: a plan category or a product name; cells[i] = distinct participants planned in month i. */
+interface OvPlanRow { key: string; label: string; cells: string[][]; }
 
 /** Product-type classification, derived from the `journey` collection's `type` field
  *  (and the special-cased FTO journey for gifts) — the same signal the sales dashboards use. */
@@ -152,10 +166,36 @@ interface LiteIndexRow {
   lapsed: boolean;                 // subscription ended within LAPSED_DAYS and not an inactive status
   notStarted: boolean;             // onboarded but journey not started
   goingQuiet: boolean;             // no coach contact in QUIET_DAYS+ days (set once contact data loads)
+  llCritical?: boolean;            // base-wide A&H critical tag (doc item 5)
+  llAttention?: boolean;           // base-wide A&H needs-attention tag
 }
 
 /** A coach's personal journey group: a chosen name over a set of journey names (one journey per group). */
 interface JourneyGroup { id: string; name: string; journeys: string[]; }
+
+/** `detail` = an optional second line under the name (e.g. "Ravi → Priya · by Charan" for a coach change);
+ *  `extra` = additional columns for the drill's Export, in insertion order. */
+interface AhDrillEntry { profileid: string; name: string; created: number; detail?: string; extra?: Record<string, string>; }
+
+/** Daily trend (item 6): one healthtracker_activity {type:'daily_snapshot'} doc per scope per day,
+ *  id `snap_${scope}_${YYYY-MM-DD}`, no profileid (never in a timeline), no names. */
+type TrendKey = 'needsAttention' | 'goingQuiet' | 'paymentsLocked' | 'defaulted';
+interface DailySnap { date: string; counts: Record<TrendKey, number>; needsAttentionIds: string[]; goingQuietIds: string[]; }
+
+/** One scheduled follow-up: a healthtracker_activity {type:'schedule'} event. Open until a
+ *  {type:'schedule_done', scheduleId} event exists for it. dueMs = local midnight of the due day. */
+interface FollowUp { id: string; profileid: string; dueMs: number | null; note: string; actorName: string; }
+
+/** Ask A&H / Love Letter analytics (item 3) — flag breakdown per collection + combined + resolved. */
+interface AHFlagCounts { total: number; tagged: number; opportunity: number; liked: number; critical: number; resolved: number; }
+interface AHSummary {
+  askAH: AHFlagCounts;
+  loveLetter: AHFlagCounts;
+  liked: number; tagged: number; opportunity: number; critical: number; unflagged: number;
+  /** Docs that are critical OR tagged: the Critical + Attn tile (same predicate as its drill list). */
+  critAttn: number;
+  resolvedTotal: number; resolvedLiked: number; resolvedTagged: number; resolvedOpportunity: number; resolvedCritical: number;
+}
 
 /** Phase C: one coach's gamified scoreboard row for the selected date range. */
 interface ScoreboardRow {
@@ -177,7 +217,8 @@ interface ScoreboardRow {
   selector: 'app-journey-coach-health-dashboard',
   standalone: true,
   imports: [
-    CommonModule, FormsModule, RouterLink, ProfilePictureComponent,
+    CommonModule, FormsModule, RouterLink, ProfilePictureComponent, NameSearchPipe,
+    JourneycoachDashboardComponent, JcEvprepBoardComponent,
     MatTableModule, MatPaginatorModule, MatSortModule,
     MatFormFieldModule, MatInputModule, MatSelectModule,
     MatChipsModule, MatIconModule, MatButtonModule, MatMenuModule,
@@ -192,6 +233,8 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   readonly QUIET_DAYS = 60;
   readonly RENEWAL_DAYS = 90;
+  readonly W_LL_CRITICAL = 30;     // A&H love-letter critical → priority weight (doc item 5)
+  readonly W_LL_ATTENTION = 18;    // A&H needs-attention (tagged) → priority weight
   readonly LAPSED_DAYS = 90;       // show lapses up to this many days past end
   readonly HEALTH_TTL_DAYS = 60;   // a coach-set health tag is valid 60 days, then reverts to Not assessed
   readonly ALL = '__all__';
@@ -212,6 +255,382 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   readonly COVERAGE_TARGET = 0.9;  // contact at least this share of the base each period
 
   view: DashboardView = 'summary';
+
+  // Journey Experience top-level tabs. 'planning' = the existing coach-health screen
+  // (Summary / Participants / Coaches), kept unchanged; the others are new sibling tabs
+  // so a coach has one screen for onboarding, evolution prep and journey planning.
+  experienceTab: 'overall' | 'onboarding' | 'evprep' | 'planning' = 'planning';
+  setExperienceTab(t: 'overall' | 'onboarding' | 'evprep' | 'planning'): void {
+    this.experienceTab = t;
+    // ONE shared Onboarding dashboard instance (operator 2026-11-11, option B): mounted the first time
+    // Overall or Onboarding opens, then kept alive (hidden off its tab) so both tabs read the same load.
+    if (t === 'overall' || t === 'onboarding') this.jcdMounted = true;
+    if (t === 'overall') void this.ensureOvPlan();
+    // Ev. Prep stays mounted after its first visit: no reload + Firestore re-read on every switch (review F9).
+        if (t === 'evprep') this.evprepMounted = true;
+  }
+  evprepMounted = false;
+
+  // ═══ Overall Summary tab (operator spec 2026-11-11) ═══════════════════════════════════════════
+  //  1 Sales by Journey + 2 Onboarding status read the shared embedded journeycoach-dashboard (org-wide,
+  //  its date range). 3 Scheduled/completed, 5 Participant health, 6 A&H read this component's data,
+  //  scoped by Viewing as (selectedCoachId). 4 Ready for SE is pending the Ev. Preparation tab.
+  jcdMounted = false;
+  /** The shared Onboarding dashboard, published via a signal on the next microtask so the Overall
+   *  template never sees the ViewChild flip mid-check. */
+  jcdRef = signal<JourneycoachDashboardComponent | null>(null);
+  @ViewChild(JourneycoachDashboardComponent) set jcdChild(c: JourneycoachDashboardComponent | undefined) {
+    queueMicrotask(() => this.jcdRef.set(c ?? null));
+  }
+  /** The embedded dashboard is OnPush: anything we change on it from here must mark ITS view for check
+   *  (its own injected ChangeDetectorRef; a query-read ref at the host resolves to this view instead). */
+  private markJcd(j: JourneycoachDashboardComponent): void {
+    (j as unknown as { cdr?: ChangeDetectorRef }).cdr?.markForCheck();
+  }
+
+  /** Overall's date range = the shared dashboard's range (one setting for Overall + Onboarding). */
+  ovRange(): { start: Date; end: Date } | null {
+    const j = this.jcdRef();
+    if (!j?.startDate || !j?.endDate) return null;
+    const s = new Date(j.startDate), e = new Date(j.endDate);
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return null;
+    return { start: this.startOfDay(s), end: this.endOfDay(e) };
+  }
+  ovMonth(): string { return this.jcdRef()?.monthyear ?? ''; }
+  ovPickerMode(): string { return this.jcdRef()?.pickerMode ?? 'month'; }
+  /** Date controls drive the shared dashboard's own month/range methods, then re-render it. */
+  ovStepMonth(dir: -1 | 1): void {
+    const j = this.jcdRef(); if (!j) return;
+    j.pickerMode = 'month';
+    if (dir < 0) j.backwardMonth(); else j.forwardMonth();
+    this.markJcd(j);
+  }
+  ovSetMonth(ym: string): void {
+    const j = this.jcdRef(); if (!j || !/^\d{4}-\d{2}$/.test(ym)) return;
+    j.pickerMode = 'month';
+    j.monthyear = ym;
+    j.updateDate();
+    this.markJcd(j);
+  }
+  ovSetRange(which: 'start' | 'end', v: string): void {
+    const j = this.jcdRef(); if (!j || !v) return;
+    const d = new Date(v + 'T00:00:00');
+    if (isNaN(d.getTime())) return;
+    j.pickerMode = 'range';
+    if (which === 'start') j.startDate = d; else j.endDate = d;
+    const s = new Date(j.startDate), e = new Date(j.endDate);
+    if (!isNaN(s.getTime()) && !isNaN(e.getTime()) && s <= e) j.fetchData();
+    this.markJcd(j);
+  }
+  ovIsoDate(d: Date | undefined): string {
+    if (!d) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  ovLoading(): boolean { const j = this.jcdRef(); return !j || !!j.isLoading; }
+
+  // ── 1. Sales by Journey: the dashboard's Gross New / Upgrade / Add-on sets, grouped by journey ──
+  private ovSalesMemo: { k: any[]; v: { rows: OvSalesRow[]; tot: OvSalesRow } } | null = null;
+  ovSales(): { rows: OvSalesRow[]; tot: OvSalesRow } {
+    const j = this.jcdRef();
+    const n: any[] = j?.originalData?.['grossnewsale']?.data ?? [];
+    const u: any[] = j?.originalData?.['grossupgradesale']?.data ?? [];
+    const a: any[] = j?.originalData?.['grossaddonsale']?.data ?? [];
+    const names = j?.mapjourneyname ?? {};
+    const key = [n, u, a, names, Object.keys(names).length];
+    if (this.ovSalesMemo && this.ovSalesMemo.k.every((x, i) => x === key[i])) return this.ovSalesMemo.v;
+    const by = new Map<string, OvSalesRow>();
+    const row = (id: string): OvSalesRow => {
+      let r = by.get(id);
+      if (!r) { r = { id, name: id === 'unassigned' ? 'Unassigned' : (names[id] || id), newN: 0, upN: 0, addN: 0, total: 0 }; by.set(id, r); }
+      return r;
+    };
+    const jid = (s: any): string => (typeof s?.['journey'] === 'string' && s['journey']) ? s['journey'] : 'unassigned';
+    n.forEach(s => { row(jid(s)).newN++; });
+    u.forEach(s => { row(jid(s)).upN++; });
+    a.forEach(s => { row(jid(s)).addN++; });
+    const rows = [...by.values()];
+    rows.forEach(r => r.total = r.newN + r.upN + r.addN);
+    rows.sort((x, y) => y.total - x.total || x.name.localeCompare(y.name));
+    const tot: OvSalesRow = { id: '', name: 'Total', newN: n.length, upN: u.length, addN: a.length, total: n.length + u.length + a.length };
+    this.ovSalesMemo = { k: key, v: { rows, tot } };
+    return this.ovSalesMemo.v;
+  }
+  /** Drill a Sales-by-Journey cell: the exact sales behind it (list length == cell), native overlay. */
+  ovSalesDrill(journeyId: string | null, kind: 'new' | 'upgrade' | 'addon' | 'all', title: string): void {
+    const j = this.jcdRef(); if (!j) return;
+    const sets: Record<string, string> = { new: 'grossnewsale', upgrade: 'grossupgradesale', addon: 'grossaddonsale' };
+    const keys = kind === 'all' ? Object.values(sets) : [sets[kind]];
+    const jid = (s: any): string => (typeof s?.['journey'] === 'string' && s['journey']) ? s['journey'] : 'unassigned';
+    const rows: any[] = keys.flatMap(k => j.originalData?.[k]?.data ?? []).filter(s => journeyId == null || jid(s) === journeyId);
+    this.openOvDrill(title, rows.map(s => {
+      const pid = typeof s?.['profileid'] === 'string' ? s['profileid'] : '';
+      const d = this.toDate(s?.['purchasedate']);
+      return { profileid: pid, name: (pid && this.nameOf(pid)) || s?.['name'] || 'Unknown participant', created: d?.getTime() ?? 0 };
+    }));
+  }
+
+  // ── 2. Onboarding status: the dashboard's own sets; a tile opens its real table on the Onboarding tab ──
+  ovObCount(key: string): number { return this.jcdRef()?.originalData?.[key]?.count ?? 0; }
+  ovObAvg(): string {
+    const j = this.jcdRef();
+    return j && j.avgAssuredList?.length > 0 ? j.avgAssured.toFixed(2) : 'N/A';
+  }
+  ovOpenOnboardingTable(box: 'toBeOnboarded' | 'less7Days' | 'more7Days' | 'onboarded'): void {
+    const j = this.jcdRef(); if (!j) return;
+    this.setExperienceTab('onboarding');
+    // onBoxClick toggles: only open when that table is not already the open one.
+    const open = j.showTable && j.currentTableConfig?.title === j.tableConfigs?.[box]?.title;
+    if (!open) j.onBoxClick(box);
+    this.markJcd(j);
+  }
+
+  // ── 3. Scheduled & completed (Journey Coaching and Onboarding kept separate) ──
+  /** Booked sessions for one schedule, same predicates as the Planning Schedule card (schedCounts). */
+  private ovPending(onboarding: boolean, bucket: 'today' | 'week' | 'month'): JcDoneEvent[] {
+    const now = Date.now();
+    const endToday = this.endOfDay(new Date()).getTime();
+    const week7 = endToday + 7 * 86400000;
+    // Next 30 days = days 1-30 after today (includes the next 7; today excluded, like 'week').
+    const month30 = endToday + 30 * 86400000;
+    const inScope = new Set(this.rosterIds());
+    return this.jcPendingEvents().filter(e => (e.onboarding === true) === onboarding && inScope.has(e.profileid)
+      && e.ms >= now && (bucket === 'today' ? e.ms <= endToday
+        : bucket === 'week' ? (e.ms > endToday && e.ms <= week7)
+        : (e.ms > endToday && e.ms <= month30)));
+  }
+  /** Attended sessions in the Overall date range (JC = jcDoneEvents, Onboarding = obDoneEvents). */
+  private ovDone(onboarding: boolean): JcDoneEvent[] {
+    const r = this.ovRange(); if (!r) return [];
+    const now = Date.now();
+    const from = r.start.getTime(), to = Math.min(r.end.getTime(), now);
+    const inScope = new Set(this.rosterIds());
+    return (onboarding ? this.obDoneEvents() : this.jcDoneEvents())
+      .filter(e => inScope.has(e.profileid) && e.ms >= from && e.ms <= to);
+  }
+  ovSched(): { jcToday: number; jcWeek: number; jcMonth: number; jcDone: number; obToday: number; obWeek: number; obMonth: number; obDone: number; ready: boolean } {
+    return {
+      jcToday: this.ovPending(false, 'today').length, jcWeek: this.ovPending(false, 'week').length,
+      jcMonth: this.ovPending(false, 'month').length, jcDone: this.ovDone(false).length,
+      obToday: this.ovPending(true, 'today').length, obWeek: this.ovPending(true, 'week').length,
+      obMonth: this.ovPending(true, 'month').length, obDone: this.ovDone(true).length,
+      ready: this.contactDataLoaded() || this.contactEventsLoaded(),
+    };
+  }
+  ovSchedDrill(onboarding: boolean, what: 'today' | 'week' | 'month' | 'done', title: string): void {
+    const ev = what === 'done' ? this.ovDone(onboarding) : this.ovPending(onboarding, what);
+    this.openOvDrill(title, ev.map(e => ({ profileid: e.profileid, name: this.nameOf(e.profileid), created: e.ms })),
+      what === 'done' ? 'desc' : 'asc');
+  }
+
+  // ── 4. Planned journey · next 6 months (participantplanning, written by journeyplan.component) ──
+  //  One doc per participant per month (id `${profileid}_${MM}_${YYYY}`). Read ONLY for the viewed coach's
+  //  roster in batched `profileid in` queries (no composite index; month filtered client-side). Product
+  //  names resolve from the referenced `products` docs (catalog, cached). ALL / UNASSIGNED show a note.
+  ovPlan = signal<{ coachId: string; status: 'loading' | 'ready' | 'error'; rows: OvPlanRow[] } | null>(null);
+  private ovPlanToken = 0;
+  private productNameCache: Record<string, string> = {};
+  /** The grid only renders for a specific coach (ALL / UNASSIGNED would mean reading every plan). */
+  ovPlanCoachScoped(): boolean {
+    return !!this.selectedCoachId && this.selectedCoachId !== this.ALL && this.selectedCoachId !== this.UNASSIGNED;
+  }
+  /** Next 6 months, current month first. */
+  ovPlanMonths(): { ym: string; label: string; ms: number }[] {
+    const now = new Date();
+    return this.memo('ovPlanMonths', [now.getFullYear(), now.getMonth()], () => this.buildOvPlanMonths(now));
+  }
+  private buildOvPlanMonths(now: Date): { ym: string; label: string; ms: number }[] {
+    const out: { ym: string; label: string; ms: number }[] = [];
+    for (let i = 0; i < 6; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      out.push({ ym: this.ovYm(d), label: d.toLocaleString('en-US', { month: 'short' }) + ' ' + String(d.getFullYear()).slice(2), ms: d.getTime() });
+    }
+    return out;
+  }
+  private ovYm(d: Date): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+  /** Load (once per coach) the plan docs for the viewed coach's roster and build the grid. */
+  async ensureOvPlan(): Promise<void> {
+    if (!this.ovPlanCoachScoped() || this.experienceTab !== 'overall') return;
+    const coachId = this.selectedCoachId;
+    const cur = this.ovPlan();
+    if (cur && cur.coachId === coachId && cur.status !== 'error') return;
+    const ids = this.rosterIds();
+    if (!ids.length && this.loading) return;   // roster not loaded yet; ngOnInit re-calls once it is
+    const token = ++this.ovPlanToken;
+    this.ovPlan.set({ coachId, status: 'loading', rows: [] });
+    try {
+      const months = this.ovPlanMonths();
+      const inWindow = new Set(months.map(m => m.ym));
+      const docs: OvPlanDoc[] = [];
+      const snaps = await Promise.all(this.chunk30(ids).map(c =>
+        getDocs(query(collection(this.firestore, 'participantplanning'), where('profileid', 'in', c)))));
+      for (const snap of snaps) snap.forEach(d => {
+        const x: any = d.data();
+        const pid = typeof x['profileid'] === 'string' ? x['profileid'] : '';
+        let ms = this.toDate(x['monthstartdate']);
+        if (!ms) {   // fall back to the deterministic doc id `${profileid}_${MM}_${YYYY}`
+          const m = /_(\d{2})_(\d{4})$/.exec(d.id);
+          if (m) ms = new Date(Number(m[2]), Number(m[1]) - 1, 1);
+        }
+        if (!pid || !ms) return;
+        const ym = this.ovYm(ms);
+        if (!inWindow.has(ym)) return;
+        const arr = (v: any): any[] => Array.isArray(v) ? v : [];
+        docs.push({
+          profileid: pid, ym,
+          solarvoice: arr(x['solarvoice']).length > 0, eiflix: arr(x['eiflix']).length > 0,
+          generalcontent: arr(x['generalcontent']).length > 0, workshop: arr(x['workshop']).length > 0,
+          productIds: arr(x['products']).map((r: any) => (typeof r === 'string' ? r : r?.id) ?? '').filter(Boolean),
+        });
+      });
+      // resolve product names (catalog collection), batched by document id, cached across coaches
+      const need = [...new Set(docs.flatMap(d => d.productIds))].filter(id => !(id in this.productNameCache));
+      const psnaps = await Promise.all(this.chunk30(need).map(c =>
+        getDocs(query(collection(this.firestore, 'products'), where(documentId(), 'in', c)))));
+      for (const ps of psnaps) ps.forEach(d => {
+        const x: any = d.data();
+        this.productNameCache[d.id] = String(x['product'] ?? x['name'] ?? '').trim() || 'Unnamed product';
+      });
+      for (const id of need) if (!(id in this.productNameCache)) this.productNameCache[id] = 'Unknown product';
+      if (token !== this.ovPlanToken) return;
+      this.ovPlan.set({ coachId, status: 'ready', rows: this.buildOvPlanRows(docs, months.map(m => m.ym)) });
+    } catch (e) {
+      console.warn('participantplanning read failed', e);
+      if (token === this.ovPlanToken) this.ovPlan.set({ coachId, status: 'error', rows: [] });
+    }
+  }
+  /** Rows: Solar Voice, EiFlix, General content, Workshops, then one row per planned product name.
+   *  Cell = distinct participants with that item planned in that month. */
+  private buildOvPlanRows(docs: OvPlanDoc[], yms: string[]): OvPlanRow[] {
+    const idx = new Map(yms.map((ym, i) => [ym, i]));
+    const cats: { key: keyof OvPlanDoc; label: string }[] = [
+      { key: 'solarvoice', label: 'Solar Voice' }, { key: 'eiflix', label: 'EiFlix' },
+      { key: 'generalcontent', label: 'General content' }, { key: 'workshop', label: 'Workshops' },
+    ];
+    const sets = (): Set<string>[] => yms.map(() => new Set<string>());
+    const catRows = cats.map(c => ({ key: 'cat:' + c.key, label: c.label, sets: sets() }));
+    const prodRows = new Map<string, { key: string; label: string; sets: Set<string>[] }>();
+    for (const d of docs) {
+      const i = idx.get(d.ym); if (i == null) continue;
+      cats.forEach((c, k) => { if (d[c.key]) catRows[k].sets[i].add(d.profileid); });
+      for (const pid of d.productIds) {
+        const name = this.productNameCache[pid] ?? 'Unknown product';
+        let r = prodRows.get(name);
+        if (!r) { r = { key: 'prod:' + name, label: name, sets: sets() }; prodRows.set(name, r); }
+        r.sets[i].add(d.profileid);
+      }
+    }
+    const prods = [...prodRows.values()].sort((a, b) => a.label.localeCompare(b.label));
+    return [...catRows, ...prods].map(r => ({ key: r.key, label: r.label, cells: r.sets.map(s => [...s]) }));
+  }
+  /** Click a cell: the participants behind it (list length == cell). */
+  ovPlanDrill(row: OvPlanRow, i: number): void {
+    const m = this.ovPlanMonths()[i]; if (!m) return;
+    this.openOvDrill(`${row.label} · ${m.label}`, (row.cells[i] ?? []).map(pid => ({ profileid: pid, name: this.nameOf(pid), created: m.ms })));
+  }
+
+  // ── 5. Participant health: Active participants on Ecosystem products, by coach-set health state ──
+  private ovHealthPeople(): { profileid: string; state: string | null; date: Date | null }[] {
+    const out: { profileid: string; state: string | null; date: Date | null }[] = [];
+    if (this.pagedMode && this.fullIndexBuilt) {
+      for (const l of this.fullIndex) {
+        if (!this.liteInScope(l) || l.productType !== 'ecosystem' || this.lifecycleOf(l.customerstatus) !== 'active') continue;
+        const h = this.freshHealth(this.coachHealthByProfile[l.profileid]);
+        out.push({ profileid: l.profileid, state: h?.state ?? null, date: h?.date ?? null });
+      }
+    } else {
+      for (const r of this.allRows()) {
+        if (r.productType !== 'ecosystem' || this.lifecycleOf(r.customerstatus) !== 'active') continue;
+        out.push({ profileid: r.profileid, state: r.coachHealthState?.state ?? null, date: r.coachHealthState?.date ?? null });
+      }
+    }
+    return out;
+  }
+  ovHealth(): { happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; notAssessed: number; total: number } {
+    const d = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+    for (const p of this.ovHealthPeople()) {
+      d.total++;
+      switch (p.state) {
+        case 'HAPPY': d.happy++; break;
+        case 'NEUTRAL': d.neutral++; break;
+        case 'UNHAPPY': d.unhappy++; break;
+        case 'AT_RISK': d.atRisk++; break;
+        case 'CRITICAL': d.critical++; break;
+        default: d.notAssessed++; break;
+      }
+    }
+    return d;
+  }
+  ovHealthDrill(state: 'HAPPY' | 'NEUTRAL' | 'UNHAPPY' | 'AT_RISK' | 'CRITICAL' | null, title: string): void {
+    const known = ['HAPPY', 'NEUTRAL', 'UNHAPPY', 'AT_RISK', 'CRITICAL'];
+    const people = this.ovHealthPeople().filter(p => state ? p.state === state : !known.includes(p.state ?? ''));
+    this.openOvDrill(title, people.map(p => ({ profileid: p.profileid, name: this.nameOf(p.profileid), created: p.date?.getTime() ?? 0 })));
+  }
+
+  // ── 6. A&H Love Letters: the Planning table's documents, scoped by Viewing as ──
+  /** Viewing-as scope for A&H. All = every document (identical to the Planning table). */
+  private ovAhScope(): Set<string> | undefined {
+    return this.selectedCoachId === this.ALL ? undefined : new Set(this.rosterIds());
+  }
+  ovAh(): AHSummary | null {
+    if (!this.ahSummary()) return null;
+    const scope = this.ovAhScope();
+    const docs = scope ? this.ahDocs.filter(d => scope.has(d.profileid)) : this.ahDocs;
+    const count = (ds: typeof docs): AHFlagCounts => ({
+      total: ds.length,
+      tagged: ds.filter(d => d.tagged).length, opportunity: ds.filter(d => d.opportunity).length,
+      liked: ds.filter(d => d.liked).length, critical: ds.filter(d => d.critical).length,
+      resolved: ds.filter(d => d.resolved).length,
+    });
+    return {
+      askAH: count(docs.filter(d => d.coll === 'ask')),
+      loveLetter: count(docs.filter(d => d.coll === 'love')),
+      liked: docs.filter(d => d.liked).length, tagged: docs.filter(d => d.tagged).length,
+      opportunity: docs.filter(d => d.opportunity).length, critical: docs.filter(d => d.critical).length,
+      unflagged: docs.filter(d => !d.tagged && !d.opportunity && !d.liked && !d.critical).length,
+      resolvedTotal: docs.filter(d => d.resolved).length,
+      resolvedLiked: docs.filter(d => d.liked && d.resolved).length,
+      resolvedTagged: docs.filter(d => d.tagged && d.resolved).length,
+      resolvedOpportunity: docs.filter(d => d.opportunity && d.resolved).length,
+      resolvedCritical: docs.filter(d => d.critical && d.resolved).length,
+      critAttn: docs.filter(d => d.critical || d.tagged).length,
+    };
+  }
+  ovAhDrill(coll: 'ask' | 'love' | 'both',
+    flag: 'all' | 'liked' | 'tagged' | 'opportunity' | 'critical' | 'unflagged' | 'critattn',
+    resolvedOnly: boolean, title: string): void {
+    this.openAhDrill(coll, flag, resolvedOnly, title, this.ovAhScope());
+  }
+
+  /** Template-bound lists must keep their identity between checks (a fresh array every check makes
+   *  *ngFor rebuild its rows each cycle, which re-triggers change detection). memo() returns the
+   *  cached value while every key entry is identical. */
+  private memoStore: Record<string, { k: any[]; v: any }> = {};
+  private memo<T>(slot: string, key: any[], fn: () => T): T {
+    const m = this.memoStore[slot];
+    if (m && m.k.length === key.length && m.k.every((x, i) => x === key[i])) return m.v as T;
+    const v = fn();
+    this.memoStore[slot] = { k: key, v };
+    return v;
+  }
+  /** Overall drills reuse the native A&H drill overlay (no new dialog component). */
+  private openOvDrill(title: string, entries: AhDrillEntry[], order: 'asc' | 'desc' = 'desc'): void {
+    if (!entries.length) return;
+    const sorted = entries.slice().sort((a, b) => order === 'asc' ? a.created - b.created : b.created - a.created);
+    this.drillQuery = '';
+    this.ahDrill.set({ title, entries: sorted });
+  }
+  // Dark/light theming (operator-approved): follows prefers-color-scheme by default; the header toggle
+  // overrides and persists to localStorage. Applied via [attr.data-theme] on .jchd-wrap.
+  theme: 'dark' | 'light' | null = null;
+  private readonly THEME_KEY = 'jchd-theme';
+  get isDark(): boolean {
+    if (this.theme) return this.theme === 'dark';
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  toggleTheme(): void {
+    this.theme = this.isDark ? 'light' : 'dark';
+    try { localStorage.setItem(this.THEME_KEY, this.theme); } catch {}
+  }
   // Worklist view: a focused triage queue over the already-priority-sorted dataSource.data.
   worklistLimit = 25;
   period: 'week' | 'month' | 'custom' = 'month';
@@ -235,6 +654,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   selectedMeta = new Map<string, string>();
   assignTargetCoachId = '';
   unassignedCount = 0;
+  /** The roster-based count disagrees with the Unassigned view's own query (it read 0 while the view listed
+   *  234), so the selector shows "…" until the Unassigned view has been loaded once (review F4). */
+  unassignedKnown = false;
   assigning = false;
 
   loading = true;
@@ -316,13 +738,33 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   // 'UNASSESSED' = participant has no fresh coach-set health state (the "Not assessed" filter option).
   healthFilters: Array<CoachHealthState | 'UNASSESSED'> = [];
   financeFilters: string[] = [];                   // financialstatus values (multi)
+  eventStatusFilters: string[] = [];
   renewalWindowOnly = false;                        // renewal window (yes)
   goingQuietOnly = false;                           // going quiet (yes)
   noEventRequestOnly = false;                       // no recent event request (null)
   readonly tierOptions = ['B!G', 'LYL', 'uP!', 'CPM'];
   readonly healthOptions: CoachHealthState[] = COACH_HEALTH_OPTIONS;
   readonly healthFilterOptions: Array<CoachHealthState | 'UNASSESSED'> = [...COACH_HEALTH_OPTIONS, 'UNASSESSED'];
-  financeOptions: string[] = [];                    // discovered from the loaded base
+  readonly eventStatusOptions: { value: string; label: string }[] = [
+    { value: 'approved', label: 'Approved' },
+    { value: 'requested', label: 'Requested' },
+  ];
+  /** Financial-status options, derived from the CURRENT view's base (2026-11-20). It used to be a
+   *  field captured once at load: opening on a coach's own base and then switching to All participants
+   *  reused the cached index without rebuilding it, so the dropdown offered only that first base's
+   *  values (e.g. just "locked" while 20 participants were "defaulted"). De-duped case-insensitively
+   *  — the filter itself matches case-insensitively. */
+  get financeOptions(): string[] {
+    const src: { financialstatus?: string | null }[] = (this.pagedMode && this.fullIndexBuilt) ? this.fullIndex : this.allRows();
+    return this.memo('financeOptions', [src, src.length], () => {
+      const byKey = new Map<string, string>();
+      for (const r of src) {
+        const v = (r.financialstatus ?? '').trim();
+        if (v && !byKey.has(v.toLowerCase())) byKey.set(v.toLowerCase(), v);
+      }
+      return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+    });
+  }
 
   // Set of profileids that pass the lightweight full-base filters (paged mode only). When non-null,
   // it gates which rows render — so search + filters + the ecosystem default cover EVERYONE, not
@@ -345,7 +787,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   private matchedIds: string[] = [];
   private suppressPagedRender = false;   // guards computeRows→applyFilters re-entry during a matched render
 
-  summary = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
+  summary = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, defaulted: 0, missed: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
 
   // Current Firebase Auth uid, resolved during resolveCoach() so the audit-trail writes
   // (logCall / setHealthState / toggleFlag) can stamp actorUid synchronously. Never reused from
@@ -356,6 +798,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   // healthtracker_flag collection where flagged == true. Base-wide by construction, so the
   // Flagged count + filter are correct in paged mode too (no page-local caveat needed).
   flaggedIds = signal<Set<string>>(new Set());
+  // Per-participant A&H love-letter / ask-A&H tags (doc item 5): unresolved, non-happy tags OR-ed
+  // across a participant's docs. Plain map (rows rebuild after the load lands), like the ticket counts.
+  private llTagsByProfile: Record<string, { critical: boolean; attention: boolean; opportunity: boolean }> = {};
 
   private profileMap: any = {};
   private metaMap: any = {};
@@ -366,6 +811,10 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   private openTicketCounts: Record<string, number> = {};
   private touchpointByProfile: Record<string, number> = {};
   private contactEventByProfile: Record<string, number> = {}; // raw attended-session recency
+  // Appointment-type ids whose type is an ONBOARDING call (appointmenttype.onboardingcall === true).
+  // Authoritative discriminator so a legacy onboarding appointment missing the onboarding/journeyid/pjp
+  // markers is still recognised by its type ref and kept OUT of the Journey-Coaching schedule.
+  private onboardingApptTypeIds = new Set<string>();
   // profileid -> most-recent event participation request {eventName, date, status}
   private recentEventByProfile: Record<string, { eventName: string; date: Date | null; status: string }> = {};
   // profileid -> latest coach-set Health State (manual coach assessment)
@@ -377,7 +826,15 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   private eventInfoCache: Record<string, { name: string; start: Date | null }> = {};
 
   @ViewChild(MatPaginator) paginator!: MatPaginator;
-  @ViewChild(MatSort) sort!: MatSort;
+  // The table renders behind *ngIf (Participants view), so the MatSort only exists after the user opens it.
+  // A setter binds it whenever it appears; reading it once in ngAfterViewInit left dataSource.sort undefined
+  // and the headers flipped arrows without reordering rows (jc-health-ux-review F1).
+  private sortRef?: MatSort;
+  @ViewChild(MatSort) set sort(s: MatSort | undefined) {
+    this.sortRef = s;
+    if (s && this.dataSource.sort !== s) this.dataSource.sort = s;
+  }
+  get sort(): MatSort { return this.sortRef as MatSort; }
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
 
   // Read-only keyboard navigation for the base table (power-user triage). -1 = no focused row.
@@ -398,7 +855,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     private datepipe: DatePipe,
     private router: Router,
     private auth: Auth,
-    private dialog: MatDialog,
+    private dialog: MatDialog
   ) {}
 
   get displayedColumns(): string[] {
@@ -420,8 +877,16 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
+      const t = localStorage.getItem(this.THEME_KEY);
+      if (t === 'dark' || t === 'light') this.theme = t;
+    } catch {}
+    void this.loadAHSummary();   // Ecosystem A&H analytics (item 3) — base-wide, loads in parallel.
+    void this.loadHqLogs();      // Happiness quotient + logs for the default range (this week)
+    try {
       await this.resolveCoach();
       await this.loadPortfolio();
+      void this.ensureOvPlan();   // no-op unless Overall is open on a specific coach
+      void this.loadFollowUps();  // scheduled follow-ups for the scope (row chip / slide-over / Schedule card)
     } catch (err: any) {
       console.error('Health dashboard load error', err);
       this.loadError = 'Failed to load the dashboard. Please make sure you are logged in. ' + (err?.message ?? '');
@@ -432,7 +897,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   ngAfterViewInit(): void {
     this.applyPaginatorBinding();
-    this.dataSource.sort = this.sort;
+    if (this.sortRef) this.dataSource.sort = this.sortRef;
     this.dataSource.sortingDataAccessor = (row: PortfolioRow, id: string): string | number => {
       switch (id) {
         case 'name': return (row.name ?? '').toLowerCase();
@@ -539,9 +1004,13 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       // lands — it no longer blocks first render. Server counts are cheap (2 parallel counts) so
       // they ride alongside the first page.
       const indexP = this.ensureFullIndex();
+      // Paged mode keys coach-set health by profileid base-wide. The first load only ever read the
+      // CURRENT PAGE's health docs, so the Coach-set health card and the health filter counted almost
+      // everyone as Not assessed until the user switched coach and back. Read the full map alongside.
+      const healthP = this.coachHealthFullLoaded ? Promise.resolve() : this.loadCoachHealthStates();
       await Promise.all([this.loadServerCounts(), this.loadFirstPage()]);
       this.setProgress(60, 'First page ready · finalizing base…');
-      indexP.then(() => this.onFullIndexReady()).catch(() => {});
+      Promise.all([indexP, healthP]).then(() => this.onFullIndexReady()).catch(() => {});
     } else {
       // full mode scopes coach-set health to the coach's base (inside loadFullPortfolio)
       await this.loadFullPortfolio();
@@ -556,8 +1025,11 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     this.accumulatePagedSummary();   // now uses fullIndexBuilt for base-wide totals
     this.applyFilters();             // recomputes fullBaseMatchIds + dataSource
     this.setProgress(85, 'Indexed full base · loading activity…');
-    void this.loadExactOpenTickets();            // exact open-ticket counts, base-wide
-    void this.loadAttentionDataInBackground();   // Going-quiet / Needs-Attention base-wide
+    const exactP = this.loadExactOpenTickets();            // exact open-ticket counts, base-wide
+    const attnP = this.loadAttentionDataInBackground();   // Going-quiet / Needs-Attention base-wide
+    const llP = this.loadLoveLetterTagsBaseWide();        // A&H love-letter / ask-A&H tags, base-wide (recent window)
+    // daily trend snapshot once every input of the four tiles has landed
+    void Promise.all([exactP, attnP, llP]).then(() => this.ensureDailySnapshot()).catch(() => {});
   }
 
   /** B-in-the-background: after first paint + index, load touchpoints + attended coach appointments
@@ -601,7 +1073,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       // is not, because the lever filters re-derive their own scope from it.
       if (!this.liteInScope(lite)) continue;
       if (goingQuiet) gq++;
-      if (goingQuiet || lite.lapsed || lite.notStarted || lite.renewalWindow || lite.openTickets > 0) na++;
+      if (this.isNeedsAttentionLite(lite) && !this.isAddressedLite(lite)) na++;
     }
     this.fullBaseGoingQuiet = gq;
     this.fullBaseNeedsAttention.set(na);
@@ -612,7 +1084,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
    *  dependent joins scoped to that coach's participants, and render. */
   private async loadFullPortfolio(): Promise<void> {
     await this.ensureFullIndex();
-    void this.loadExactOpenTickets();   // background; rows re-render when the exact counts land
+    const exactP = this.loadExactOpenTickets();   // background; rows re-render when the exact counts land
     this.setProgress(55, 'Loaded base…');
     this.unassignedCount = this.countUnassignedInRoster();
 
@@ -620,7 +1092,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     this.setProgress(88, 'Loaded details…');
 
     this.computeRows();
+    this.computeAhSummary();   // roster now known — scope the A&H card (loadAHSummary may have landed first)
     this.setProgress(100, 'Ready');
+    void exactP.then(() => this.ensureDailySnapshot()).catch(() => {});   // daily trend snapshot
   }
 
   /** Distinct profileids in the selected coach's base — from the METADATA roster (coachedby lives
@@ -673,12 +1147,14 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       if (r.renewalWindow) this.summary.renewalsSoon++;
       if (r.lapsed) this.summary.lapsed++;
       if (r.openTickets > 0) this.summary.withOpenTickets++;
-      if (r.goingQuiet) this.summary.goingQuiet++;
+      if (this.isGoingQuietBucket(r)) this.summary.goingQuiet++;
       if (r.notStarted) this.summary.notStarted++;
       if ((r.financialstatus ?? '').toLowerCase() === 'locked') this.summary.paymentsLocked++;
+      if ((r.financialstatus ?? '').toLowerCase() === 'defaulted') this.summary.defaulted++;
+      if ((r.financialstatus ?? '').toLowerCase() === 'late') this.summary.missed++;
     }
     this.loadedRowCount = this.countedProfiles.size;
-    if (this.selectedCoachId === this.UNASSIGNED) this.unassignedCount = this.loadedRowCount;
+    if (this.selectedCoachId === this.UNASSIGNED) { this.unassignedCount = this.loadedRowCount; this.unassignedKnown = true; }
     // Open-tickets count: distinct participants with at least one OPEN ticket, from the lite index
     // (metadata's customersupporttickets / the clientissue open count). This used to prefer a
     // getCountFromServer over `clientissue` for the ALL view — that query went with the rest of the
@@ -711,6 +1187,8 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       this.summary.noStatus = journeyIdx.reduce((n, l) => n + (this.lifecycleOf(l.customerstatus) === 'nostatus' ? 1 : 0), 0);
       this.summary.renewalsSoon = filteredIdx.reduce((n, l) => n + (l.renewalWindow ? 1 : 0), 0);
       this.summary.paymentsLocked = filteredIdx.reduce((n, l) => n + ((l.financialstatus ?? '').toLowerCase() === 'locked' ? 1 : 0), 0);
+      this.summary.defaulted = filteredIdx.reduce((n, l) => n + ((l.financialstatus ?? '').toLowerCase() === 'defaulted' ? 1 : 0), 0);
+      this.summary.missed = filteredIdx.reduce((n, l) => n + ((l.financialstatus ?? '').toLowerCase() === 'late' ? 1 : 0), 0);
       // journeyIdx, NOT filteredIdx: tickets are exempt from the lifecycle filter (see
       // leverIgnoresLifecycle) so the card matches the list it opens.
       this.summary.withOpenTickets = journeyIdx.reduce((n, l) => n + (l.openTickets > 0 ? 1 : 0), 0);
@@ -718,9 +1196,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       this.summary.lapsed = filteredIdx.reduce((n, l) => n + (l.lapsed ? 1 : 0), 0);
       // going-quiet flags land on the lite rows only once contact data loads (computeBaseWideAttention);
       // until then keep the earlier fallback rather than flash 0.
-      if (this.contactDataLoaded()) this.summary.goingQuiet = filteredIdx.reduce((n, l) => n + (l.goingQuiet ? 1 : 0), 0);
+      if (this.contactDataLoaded()) this.summary.goingQuiet = filteredIdx.reduce((n, l) => n + (this.isGoingQuietBucketLite(l) ? 1 : 0), 0);
       // base-wide needs-attention / flagged / shown-count / health — all scoped to the filtered set
-      this.fullBaseNeedsAttention.set(filteredIdx.reduce((n, l) => n + ((l.goingQuiet || l.lapsed || l.notStarted || l.renewalWindow || l.openTickets > 0) ? 1 : 0), 0));
+      this.fullBaseNeedsAttention.set(filteredIdx.reduce((n, l) => n + (this.isNeedsAttentionLite(l) && !this.isAddressedLite(l) ? 1 : 0), 0));
       this.pagedFilteredCount.set(filteredIdx.length);
       const h = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
       for (const l of filteredIdx) {
@@ -742,6 +1220,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     } else {
       this.summary.total = this.loadedRowCount;
     }
+    this.refreshTrend();
   }
 
   private chunk30<T>(arr: T[]): T[][] {
@@ -755,7 +1234,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     // Only zero the summary BEFORE the base-wide numbers exist. Once the lite index is built the
     // counts are base-wide (not page-accumulated), so a page reload must not flash them to 0.
     if (!this.fullIndexBuilt) {
-      this.summary = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
+      this.summary = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, defaulted: 0, missed: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
     }
     this.loadedRowCount = 0;
   }
@@ -810,6 +1289,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       this.loadContactEventsFor(missing),
       this.loadRecentEventRequestsFor(missing),
       this.loadCoachHealthStatesFor(missing),
+      this.loadLoveLetterTagsFor(missing),
     ]);
     for (const id of missing) this.loadedJoinIds.add(id);
   }
@@ -848,6 +1328,8 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   private async loadContactEventsFor(profileIds: string[]): Promise<void> {
     if (!profileIds.length) return;
+    const scoped = { map: {} as Record<string, number>, events: [] as JcDoneEvent[], pending: [] as JcDoneEvent[], obDone: [] as JcDoneEvent[] };
+    await this.loadOnboardingApptTypes();
     try {
       for (const batch of this.chunk30(profileIds)) {
         // single-field 'in' on bookedby (refs) — auto-indexed; filter journeycoach/attended client-side
@@ -855,12 +1337,25 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         const snap = await getDocs(query(collection(this.firestore, 'appointments'), where('bookedby', 'in', refBatch)));
         snap.forEach(d => {
           const data: any = d.data();
+          if (data['journeycoach'] !== true) return;
+          // Every JC appointment feeds the Schedule / JC-pipeline cards: classifyJcAppt drops cancelled ones
+          // and splits booked (pending / overdue) from attended (done). Classifying ONLY attended docs here
+          // (Joshua's F3 port) left a coach's own Schedule at zero booked sessions (hub JCH-07, 2026-11-18).
+          this.classifyJcAppt(data, scoped);
           // cancelled JCs never count as contact, even when flagged attended (see loadContactEvents)
-          if (data['journeycoach'] !== true || data['attended'] !== true || data['cancelled'] === true) return;
+          if (data['attended'] !== true || data['cancelled'] === true) return;
           const pid = data['bookedby']?.id ?? (typeof data['profileid'] === 'string' ? data['profileid'] : null);
           const dt = this.toDate(data['starttime']) ?? this.toDate(data['date']);
           if (pid && dt) this.contactEventByProfile[pid] = Math.max(this.contactEventByProfile[pid] ?? 0, dt.getTime());
         });
+      }
+      // Coach (full) view never runs the base-wide loadContactEvents, so the Schedule / JC-pipeline cards
+      // had no events (zeros + "loading…"). Feed them this roster's appointments instead (review F3).
+      if (!this.pagedMode && !this.contactDataLoaded()) {
+        this.jcDoneEvents.update(a => [...a, ...scoped.events.filter(e => this.isCoachingDone(e))]);
+        this.jcPendingEvents.update(a => [...a, ...scoped.pending]);
+        this.obDoneEvents.update(a => [...a, ...scoped.obDone]);
+        this.contactEventsLoaded.set(true);
       }
     } catch (e) { console.warn('contact events (paged) failed', e); }
   }
@@ -967,6 +1462,79 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     }
   }
 
+  /** A&H love-letter / ask-A&H tags for a set of participants (doc item 5), SCOPED via batched
+   *  where('profileid','in',chunk). One-shot getDocs (this dashboard keeps no realtime listeners);
+   *  unresolved, NON-happy tags (critical / tagged=needs-attn / opportunity) OR-ed per participant.
+   *  Feeds the worklist chip + Needs-attention via the row flags. Degrades on permission-denied. */
+  private async loadLoveLetterTagsFor(profileIds: string[]): Promise<void> {
+    const ids = profileIds.filter(id => id && !(id in this.llTagsByProfile));
+    if (!ids.length) return;
+    for (const id of ids) this.llTagsByProfile[id] = { critical: false, attention: false, opportunity: false };
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+    // Same recent window as the analytics card and the base-wide loader: a years-old critical letter is
+    // not a live signal (charan-release fix, lost in the 2026-11-18 merge — hub JCH-03/08).
+    const llSince = Date.now() - 180 * 86400000;
+    const collect = async (coll: string) => {
+      for (const chunk of chunks) {
+        try {
+          const snap = await getDocs(query(collection(this.firestore, coll), where('profileid', 'in', chunk)));
+          snap.forEach(d => {
+            const data: any = d.data();
+            if (data['resolved'] === true) return;               // resolved in the love-letter dashboard → cleared
+
+            const created = this.toDate(data['created']);
+            if (!created || created.getTime() < llSince) return;
+            const t = this.llTagsByProfile[data['profileid']];
+            if (!t) return;
+            if (data['critical'] === true) t.critical = true;
+            if (data['tagged'] === true) t.attention = true;     // 'tagged' == needs-attention
+            if (data['opportunity'] === true) t.opportunity = true;
+          });
+        } catch (e) {
+          if (this.isPermissionDenied(e)) return;
+          console.warn(`${coll} tag load failed (non-fatal)`, e);
+        }
+      }
+    };
+    await Promise.all([collect('love letter'), collect('ask AH')]);
+  }
+
+  /** Base-wide A&H tags for the ALL / admin paged view (doc item 5): a SINGLE date-bounded read per
+   *  collection (recent window, ~180d), client-filtered to unresolved non-happy, setting the lite-index
+   *  flags so the base-wide Needs-attention count includes love-letter signals. Recent-window tradeoff:
+   *  unresolved tags older than the cutoff aren't counted base-wide (per-coach/per-page stays exact). */
+  private async loadLoveLetterTagsBaseWide(): Promise<void> {
+    if (!this.fullIndexBuilt) return;
+    const since = new Date(Date.now() - 180 * 86400000);
+    const map: Record<string, { critical: boolean; attention: boolean }> = {};
+    const collect = async (coll: string) => {
+      try {
+        const snap = await getDocs(query(collection(this.firestore, coll), where('created', '>=', since)));
+        snap.forEach(d => {
+          const data: any = d.data();
+          if (data['resolved'] === true) return;
+          const pid = data['profileid'];
+          if (!pid) return;
+          const t = map[pid] ?? (map[pid] = { critical: false, attention: false });
+          if (data['critical'] === true) t.critical = true;
+          if (data['tagged'] === true) t.attention = true;
+        });
+      } catch (e) {
+        if (this.isPermissionDenied(e)) return;
+        console.warn(`${coll} base-wide tag load failed (non-fatal)`, e);
+      }
+    };
+    await Promise.all([collect('love letter'), collect('ask AH')]);
+    for (const l of this.fullIndex) {
+      const t = map[l.profileid];
+      l.llCritical = !!t?.critical;
+      l.llAttention = !!t?.attention;
+    }
+    this.computeBaseWideAttention();
+    if (this.pagedMode) { this.accumulatePagedSummary(); this.applyFilters(); }
+  }
+
   /** Firestore permission-denied detector (code `permission-denied` or a /permission/i message). */
   private isPermissionDenied(e: any): boolean {
     const code = (e?.code ?? '').toString();
@@ -1002,10 +1570,65 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   /** Raw coach-contact events (attended journey-coach appointments) -> latest per participant.
    *  More reliable than the drift-prone lastjourneycoachdate field (per research/audit). */
+  /** One journey-coach appointment -> completed JC / pending-overdue / completed onboarding, shared by the
+   *  base-wide load and the roster-scoped coach load so both classify identically (review F3). */
+  private classifyJcAppt(data: any, acc: { map: Record<string, number>; events: JcDoneEvent[]; pending: JcDoneEvent[]; obDone: JcDoneEvent[] }): void {
+    const pid = data['bookedby']?.id ?? (typeof data['profileid'] === 'string' ? data['profileid'] : null);
+    const dt = this.toDate(data['starttime']) ?? this.toDate(data['date']);
+    if (!pid || !dt) return;
+    // CANCELLED JCs are excluded outright (operator directive, 2026-08-26). A doc can be
+    // attended AND cancelled — 5 of 54 attended JCs in the test base — and those must not
+    // count as a completed JC, nor as pending/overdue.
+    if (data['cancelled'] === true) return;
+    const hosts0: any[] = Array.isArray(data['hosts']) ? data['hosts'] : [];
+    const host = hosts0.map(h => (typeof h === 'string' ? h : h?.id)).find(Boolean) ?? null;
+    // Onboarding detection hardened (7023d94f): the schedule dialog sets onboarding===true AND a
+    // journeyid + participantjourneyproductid ONLY for onboarding calls. Legacy onboarding
+    // appointments missing all three markers are still caught by their appointment-type ref
+    // (onboardingApptTypeIds), the authoritative discriminator, so onboarding never leaks into
+    // the Journey-Coaching schedule.
+    const isOnboarding = this.isOnboardingAppt(data);
+    if (data['attended'] !== true) {
+      // booked and live: future = pending, past = overdue (the slot passed unattended).
+      acc.pending.push({ profileid: pid, coachId: host, ms: dt.getTime(), onboarding: isOnboarding });
+      return;
+    }
+    // ACTUAL journey coach only (doc item 6): onboarding calls are ALSO written
+    // journeycoach==true on `appointments` (schedule-dialog sets `onboarding: true` only for
+    // calltype 'onboarding'), so an attended ONBOARDING must not count as a completed JC or show
+    // in the JC-done list. Mirrors the journeycoach-dashboard rule ([null,undefined].includes(onboarding)).
+    // Pending/overdue above is intentionally left untouched — the JC-vs-Onboarding schedule split
+    // (doc item 1) is handled there separately.
+    // Same discriminator as the Schedule split (isOnboardingAppt: flag, journeyid, PJP id, or onboarding
+    // appointment-type ref) — checking only `onboarding === true` let a legacy onboarding call count as a
+    // coaching session once attended (charan-release cef4e0bd, restored 2026-11-18).
+    if (isOnboarding) {
+      // Overall Summary: an attended onboarding call = a completed onboarding. Exactly the docs the
+      // JC-done rule drops here, so JC completed and Onboarding completed stay disjoint.
+      acc.obDone.push({ profileid: pid, coachId: host, ms: dt.getTime(), onboarding: true });
+      return;
+    }
+    acc.map[pid] = Math.max(acc.map[pid] ?? 0, dt.getTime());
+    // Keep each event as well — this query IS "JC done" (a journey-coach appointment that was
+    // attended), and the JC pipeline metrics need the individual occurrences, not just the
+    // latest per participant. `hosts[]` carries the coach who ran it (129/129 populated in the
+    // test base, and they resolve to real journeycoach ids), so it attributes per coach.
+    const hosts: any[] = Array.isArray(data['hosts']) ? data['hosts'] : [];
+    const coachId = hosts.map(h => (typeof h === 'string' ? h : h?.id)).find(Boolean) ?? null;
+    acc.events.push({ profileid: pid, coachId, ms: dt.getTime(), onboarding: false });
+  }
+  /** "JC done" = an attended COACHING session — never an onboarding call (revert guard: jc-pipeline spec).
+   *  Reads only its argument; a missing flag (older events) counts as coaching. */
+  isCoachingDone(e: { onboarding?: boolean }): boolean {
+    return e?.onboarding !== true;
+  }
+
   private async loadContactEvents(): Promise<void> {
     const map: Record<string, number> = {};
     const events: JcDoneEvent[] = [];
     const pending: JcDoneEvent[] = [];
+    const obDone: JcDoneEvent[] = [];
+    await this.loadOnboardingApptTypes();
     try {
       // ONE read of every journey-coach appointment (the `attended` filter used to be in the
       // query). Splitting client-side gives, from the same snapshot: completed JCs (attended),
@@ -1014,39 +1637,20 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         collection(this.firestore, 'appointments'),
         where('journeycoach', '==', true),
       ));
-      snap.forEach(d => {
-        const data: any = d.data();
-        const pid = data['bookedby']?.id ?? (typeof data['profileid'] === 'string' ? data['profileid'] : null);
-        const dt = this.toDate(data['starttime']) ?? this.toDate(data['date']);
-        if (!pid || !dt) return;
-        // CANCELLED JCs are excluded outright (operator directive, 2026-08-26). A doc can be
-        // attended AND cancelled — 5 of 54 attended JCs in the test base — and those must not
-        // count as a completed JC, nor as pending/overdue.
-        if (data['cancelled'] === true) return;
-        const hosts0: any[] = Array.isArray(data['hosts']) ? data['hosts'] : [];
-        const host = hosts0.map(h => (typeof h === 'string' ? h : h?.id)).find(Boolean) ?? null;
-        if (data['attended'] !== true) {
-          // booked and live: future = pending, past = overdue (the slot passed unattended).
-          pending.push({ profileid: pid, coachId: host, ms: dt.getTime() });
-          return;
-        }
-        map[pid] = Math.max(map[pid] ?? 0, dt.getTime());
-        // Keep each event as well — this query IS "JC done" (a journey-coach appointment that was
-        // attended), and the JC pipeline metrics need the individual occurrences, not just the
-        // latest per participant. `hosts[]` carries the coach who ran it (129/129 populated in the
-        // test base, and they resolve to real journeycoach ids), so it attributes per coach.
-        const hosts: any[] = Array.isArray(data['hosts']) ? data['hosts'] : [];
-        const coachId = hosts.map(h => (typeof h === 'string' ? h : h?.id)).find(Boolean) ?? null;
-        events.push({ profileid: pid, coachId, ms: dt.getTime() });
-      });
+      const acc = { map, events, pending, obDone };
+      snap.forEach(d => this.classifyJcAppt(d.data(), acc));
     } catch (e) {
       if (this.isPermissionDenied(e)) this.scoreboardDataBlocked = true;
       console.warn('contact events load failed (non-fatal)', e);
     }
     this.contactEventByProfile = map;
-    this.jcDoneEvents.set(events);
+    this.jcDoneEvents.set(events.filter(e => this.isCoachingDone(e)));
     this.jcPendingEvents.set(pending);
+    this.obDoneEvents.set(obDone);
+    // Schedule cards are ready once the events are in, on the coach (full) path too (review F3).
+    this.contactEventsLoaded.set(true);
   }
+  private contactEventsLoaded = signal(false);
 
   // ---- JC pipeline metrics (doc item 8): JC Done Today / Last Week / Last Month ----
   /** Every completed JC (attended journey-coach appointment), from loadContactEvents. Signal so
@@ -1054,6 +1658,51 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   private jcDoneEvents = signal<JcDoneEvent[]>([]);
   /** Booked, not cancelled, not yet marked attended. Future = pending, past = overdue. */
   private jcPendingEvents = signal<JcDoneEvent[]>([]);
+  /** Attended ONBOARDING calls (onboarding === true) — the Overall Summary's Onboarding completed. */
+  private obDoneEvents = signal<JcDoneEvent[]>([]);
+
+  /** Which count tile is active per schedule column; 'all' = show every booked session (default).
+   *  Clicking a Today / Next-7 / Overdue tile filters that column's list to the bucket (toggle off). */
+  jcSchedBucket = signal<'all' | 'today' | 'week' | 'overdue'>('all');
+  obSchedBucket = signal<'all' | 'today' | 'week' | 'overdue'>('all');
+  setSchedBucket(onboarding: boolean, bucket: 'today' | 'week' | 'overdue'): void {
+    const sig = onboarding ? this.obSchedBucket : this.jcSchedBucket;
+    sig.set(sig() === bucket ? 'all' : bucket);
+  }
+
+  /** True when a journeycoach appointment is really an ONBOARDING call — by its own onboarding flag,
+   *  its journey/pjp refs, OR (authoritative, catches legacy docs) its appointment-type ref being an
+   *  onboarding type. Named so the JC-vs-Onboarding partition is unit-testable (contract spec). */
+  private isOnboardingAppt(data: any): boolean {
+    const apptTypeId = data?.['appointment']?.id ?? null;
+    return data?.['onboarding'] === true
+      || data?.['journeyid'] != null
+      || data?.['participantjourneyproductid'] != null
+      || (apptTypeId != null && this.onboardingApptTypeIds.has(apptTypeId));
+  }
+
+  /** Load (once) the set of appointment-type ids that are ONBOARDING calls, so onboarding appointments
+   *  missing the onboarding / journeyid / pjp markers (legacy data) are still recognised by their type
+   *  ref and kept out of the Journey-Coaching schedule. One read of the small appointmenttype reference
+   *  collection, cached for the session. */
+  private async loadOnboardingApptTypes(): Promise<void> {
+    if (this.onboardingApptTypeIds.size) return;
+    try {
+      const snap = await getDocs(query(
+        collection(this.firestore, 'appointmenttype'),
+        where('onboardingcall', '==', true),
+      ));
+      const ids = new Set<string>();
+      snap.forEach(d => {
+        ids.add(d.id);
+        const fid = (d.data() as any)['id'];
+        if (typeof fid === 'string' && fid) ids.add(fid);
+      });
+      this.onboardingApptTypeIds = ids;
+    } catch (e) {
+      console.warn('appointmenttype (onboarding) load failed (non-fatal)', e);
+    }
+  }
 
   /** Per-coach JC metrics for the Coaches tab (doc item 9). Attribution is the appointment's
    *  `hosts[0]` — the coach who actually ran (or is due to run) the session, which is NOT
@@ -1139,7 +1788,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   jcPipeline = computed<{ today: number; week: number; month: number; ready: boolean }>(() => {
     const events = this.jcDoneEvents();
-    const ready = this.contactDataLoaded();
+    const ready = this.contactDataLoaded() || this.contactEventsLoaded();
     const now = Date.now();
     const dayMs = 86400000;
     const startToday = this.startOfDay(new Date()).getTime();
@@ -1154,6 +1803,356 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     }
     return { today, week, month, ready };
   });
+
+  // ---- Schedule (doc item 1): Journey Coaching vs Onboarding, shown as two SEPARATE schedules ----
+  //  Source = jcPendingEvents (booked journey-coach appointments not yet attended). Each pending
+  //  event carries an `onboarding` flag (set in loadContactEvents) so the same array partitions into
+  //  the two schedules with no extra read. Scope + readiness match the JC pipeline (rosterIds /
+  //  contactDataLoaded). Replaces the old single "Coming up" card.
+  /** Today / next-7-days / overdue counts for one schedule (JC when onboarding=false, else Onboarding). */
+  private schedCounts(onboarding: boolean): { today: number; week: number; overdue: number; ready: boolean } {
+    const ready = this.contactDataLoaded() || this.contactEventsLoaded();
+    const now = Date.now();
+    const endToday = this.endOfDay(new Date()).getTime();
+    const week7 = endToday + 7 * 86400000;
+    const inScope = new Set(this.rosterIds());
+    let today = 0, week = 0, overdue = 0;
+    for (const e of this.jcPendingEvents()) {
+      if ((e.onboarding === true) !== onboarding) continue;   // JC vs Onboarding partition
+      if (!inScope.has(e.profileid)) continue;
+      if (e.ms < now) { overdue++; continue; }                // slot passed, never marked attended
+      if (e.ms <= endToday) today++;
+      else if (e.ms <= week7) week++;
+    }
+    return { today, week, overdue, ready };
+  }
+  jcSchedCounts = computed(() => this.schedCounts(false));
+  obSchedCounts = computed(() => this.schedCounts(true));
+
+  /** One schedule's booked sessions grouped by day (overdue days first, then today, then the next 7
+   *  days — same horizon as the tiles). Each row = participant + host coach + time. */
+  private schedList(onboarding: boolean): { day: Date; overdue: boolean; items: { profileid: string; participant: string; coach: string; date: Date }[] }[] {
+    const todayStart = this.startOfDay(new Date()).getTime();
+    const endToday = this.endOfDay(new Date()).getTime();
+    const week7 = endToday + 7 * 86400000;
+    const inScope = new Set(this.rosterIds());
+    const bucket = (onboarding ? this.obSchedBucket : this.jcSchedBucket)();
+    const inBucket = (ms: number): boolean => {
+      if (bucket === 'all') return ms <= week7;
+      const overdue = this.startOfDay(new Date(ms)).getTime() < todayStart;
+      if (bucket === 'overdue') return overdue;
+      if (bucket === 'today') return !overdue && ms <= endToday;
+      return !overdue && ms > endToday && ms <= week7;   // 'week' = Next 7 days
+    };
+    const rows = this.jcPendingEvents()
+      .filter(e => (e.onboarding === true) === onboarding && inScope.has(e.profileid) && inBucket(e.ms))
+      .sort((a, b) => a.ms - b.ms);
+    const groups = new Map<number, { day: Date; overdue: boolean; items: { profileid: string; participant: string; coach: string; date: Date }[] }>();
+    for (const e of rows) {
+      const dayKey = this.startOfDay(new Date(e.ms)).getTime();
+      let g = groups.get(dayKey);
+      if (!g) { g = { day: new Date(dayKey), overdue: dayKey < todayStart, items: [] }; groups.set(dayKey, g); }
+      g.items.push({ profileid: e.profileid, participant: this.nameOf(e.profileid), coach: this.jcCoachName(e.coachId), date: new Date(e.ms) });
+    }
+    return [...groups.values()].sort((a, b) => a.day.getTime() - b.day.getTime());
+  }
+  jcSchedList = computed(() => this.schedList(false));
+  obSchedList = computed(() => this.schedList(true));
+
+  // ---- Follow-ups (item 5): the slide-over's "New log > Schedule" writes healthtracker_activity
+  //  {type:'schedule', dueDate}; a {type:'schedule_done', scheduleId} event closes it. Loaded per scope:
+  //  a specific coach = batched `profileid in` chunks of the roster (two equality queries per chunk, no
+  //  composite index); ALL / UNASSIGNED = the two `type ==` equality reads (same shape as loadAddressed),
+  //  filtered to the roster client-side. Signals so the row chip, the slide-over list and the Schedule
+  //  card update without a reload after a save / Mark done.
+  private fuSched = signal<Record<string, FollowUp>>({});
+  private fuDone = signal<Record<string, true>>({});
+  private fuLoadedIds = new Set<string>();
+  private fuAllLoaded = false;
+  /** Open follow-ups per participant, earliest due first (undated last). */
+  fuByProfile = computed(() => {
+    const done = this.fuDone();
+    const out: Record<string, FollowUp[]> = {};
+    for (const f of Object.values(this.fuSched())) {
+      if (done[f.id]) continue;
+      (out[f.profileid] ??= []).push(f);
+    }
+    for (const k of Object.keys(out)) out[k].sort((a, b) => (a.dueMs ?? Infinity) - (b.dueMs ?? Infinity));
+    return out;
+  });
+  private async loadFollowUps(): Promise<void> {
+    const coll = collection(this.firestore, 'healthtracker_activity');
+    try {
+      const sched: Record<string, FollowUp> = {};
+      const done: Record<string, true> = {};
+      const take = (snaps: any[]) => snaps.forEach(snap => snap.forEach((d: any) => {
+        const x: any = d.data();
+        if (x['type'] === 'schedule_done') { if (typeof x['scheduleId'] === 'string') done[x['scheduleId']] = true; return; }
+        if (x['type'] !== 'schedule' || typeof x['profileid'] !== 'string') return;
+        const due = this.toDate(x['dueDate']);
+        sched[d.id] = { id: d.id, profileid: x['profileid'], dueMs: due ? this.startOfDay(due).getTime() : null,
+          note: typeof x['note'] === 'string' ? x['note'] : '', actorName: typeof x['actorName'] === 'string' ? x['actorName'] : '' };
+      }));
+      if (this.pagedMode) {
+        if (this.fuAllLoaded) return;
+        take(await Promise.all([
+          getDocs(query(coll, where('type', '==', 'schedule'))),
+          getDocs(query(coll, where('type', '==', 'schedule_done'))),
+        ]));
+        this.fuAllLoaded = true;
+      } else {
+        if (this.fuAllLoaded) return;   // base-wide read already covers every roster
+        const ids = this.rosterIds().filter(id => !this.fuLoadedIds.has(id));
+        if (!ids.length) return;
+        take(await Promise.all(this.chunk30(ids).flatMap(c => [
+          getDocs(query(coll, where('profileid', 'in', c), where('type', '==', 'schedule'))),
+          getDocs(query(coll, where('profileid', 'in', c), where('type', '==', 'schedule_done'))),
+        ])));
+        ids.forEach(id => this.fuLoadedIds.add(id));
+      }
+      this.fuSched.update(m => ({ ...m, ...sched }));
+      this.fuDone.update(m => ({ ...m, ...done }));
+    } catch (e) {
+      console.warn('follow-ups load failed (non-fatal)', e);
+    }
+  }
+  /** Earliest open follow-up for a participant (row chip). Undated follow-ups get no chip. */
+  rowDue(profileid: string): { ms: number; overdue: boolean } | null {
+    return this.fuDueMap()[profileid] ?? null;
+  }
+  /** Earliest dated open follow-up per participant, stable objects (one per fuByProfile change). */
+  private fuDueMap = computed(() => {
+    const today = this.startOfDay(new Date()).getTime();
+    const out: Record<string, { ms: number; overdue: boolean }> = {};
+    const by = this.fuByProfile();
+    for (const pid of Object.keys(by)) {
+      const f = by[pid].find(x => x.dueMs != null);
+      if (f && f.dueMs != null) out[pid] = { ms: f.dueMs, overdue: f.dueMs < today };
+    }
+    return out;
+  });
+  /** Bucket of one dated follow-up relative to today. */
+  private fuBucketOf(dueMs: number): 'overdue' | 'today' | 'week' | null {
+    const today = this.startOfDay(new Date()).getTime();
+    if (dueMs < today) return 'overdue';
+    if (dueMs === today) return 'today';
+    if (dueMs <= today + 7 * 86400000) return 'week';   // days 1-7 after today
+    return null;
+  }
+  /** Follow-ups in the current Viewing scope (roster), dated, open. */
+  private fuInScope(): FollowUp[] {
+    const inScope = new Set(this.rosterIds());
+    const by = this.fuByProfile();
+    const out: FollowUp[] = [];
+    for (const pid of Object.keys(by)) if (inScope.has(pid)) for (const f of by[pid]) if (f.dueMs != null) out.push(f);
+    return out;
+  }
+  fuCounts(): { today: number; week: number; overdue: number } {
+    return this.memo('fuCounts', this.fuKey(), () => {
+      const c = { today: 0, week: 0, overdue: 0 };
+      for (const f of this.fuInScope()) { const b = this.fuBucketOf(f.dueMs!); if (b) c[b]++; }
+      return c;
+    });
+  }
+  /** Inputs of the Follow-ups card: data, scope, roster, day. */
+  private fuKey(): any[] {
+    return [this.fuByProfile(), this.selectedCoachId, this.metaMap, this.allRows(), this.isoDay(new Date())];
+  }
+  fuBucket = signal<'all' | 'today' | 'week' | 'overdue'>('all');
+  setFuBucket(b: 'today' | 'week' | 'overdue'): void { this.fuBucket.set(this.fuBucket() === b ? 'all' : b); }
+  /** The Follow-ups list under the tiles: 'all' = overdue + today + next 7 days (the tiles' horizon). */
+  fuList(): { profileid: string; participant: string; note: string; dueMs: number; overdue: boolean }[] {
+    const sel = this.fuBucket();
+    return this.memo('fuList', [...this.fuKey(), sel], () => this.fuInScope()
+      .map(f => ({ f, b: this.fuBucketOf(f.dueMs!) }))
+      .filter(x => x.b != null && (sel === 'all' || x.b === sel))
+      .sort((a, b) => a.f.dueMs! - b.f.dueMs!)
+      .map(({ f, b }) => ({ profileid: f.profileid, participant: this.nameOf(f.profileid), note: f.note, dueMs: f.dueMs!, overdue: b === 'overdue' })));
+  }
+  /** Slide-over list for one participant (live: read through a callback on every check). */
+  private slideoverFollowUps(profileid: string): SlideoverFollowUp[] {
+    const today = this.startOfDay(new Date()).getTime();
+    return this.memo('so-fu', [profileid, this.fuByProfile(), today], () => (this.fuByProfile()[profileid] ?? []).map(f => ({
+      id: f.id, dueDate: f.dueMs != null ? new Date(f.dueMs) : null, note: f.note, actorName: f.actorName,
+      overdue: f.dueMs != null && f.dueMs < today,
+    })));
+  }
+  /** Mark done: additive {type:'schedule_done', scheduleId} event; the follow-up leaves every list. */
+  async markFollowUpDone(profileid: string, scheduleId: string): Promise<void> {
+    try {
+      await this.logActivity(profileid, 'schedule_done', { scheduleId });
+      this.fuDone.update(m => ({ ...m, [scheduleId]: true }));
+      this.guard.openSnackBar('Follow-up marked done', 'Close');
+    } catch (e: any) {
+      console.error('markFollowUpDone failed', e);
+      this.guard.openSnackBar('Could not mark done: ' + (e?.message ?? 'permission denied'), 'Close', 5000);
+    }
+  }
+
+
+  /** Scoped A&H love-letter / ask-A&H tags for a set of participants (doc item 5): batched
+   *  where('profileid','in',chunk), one-shot getDocs; unresolved, NON-happy tags (critical /
+   *  tagged=needs-attn / opportunity) OR-ed per participant, within a recent 180d window applied
+   *  client-side (avoids a profileid+created composite index). Degrades on permission-denied. */
+  // ---- Ecosystem Health · Ask A&H + Love Letter analytics summary (item 3) — mirrors the original
+  //  journeycoach-dashboard's askAHLoveLetterSummary: flag breakdown per collection + combined + resolved,
+  //  over a recent window, base-wide. One-shot read of 'ask AH' + 'love letter' (single 'created' filter,
+  //  no composite index). tagged = Needs Attention · opportunity = Opportunity · liked = Happy · critical = Critical.
+  ahSummary = signal<AHSummary | null>(null);
+
+  /** Native (in-component) A&H drill overlay — replaces the former AhFlagListDialogComponent MatDialog
+   *  so the list renders inside .jchd-wrap and themes with the dashboard tokens (dark included). */
+  ahDrill = signal<{ title: string; entries: AhDrillEntry[] } | null>(null);
+  private ahSummaryLoaded = false;
+  /** One row per source A&H / Love Letter document kept behind the analytics card, so a clicked cell
+   *  can drill to the exact participants that make up its count (list length reconciles the cell). */
+  private ahDocs: { profileid: string; coll: 'ask' | 'love'; liked: boolean; tagged: boolean;
+    opportunity: boolean; critical: boolean; resolved: boolean; created: number }[] = [];
+  private async loadAHSummary(): Promise<void> {
+    if (this.ahSummaryLoaded) return;
+    this.ahSummaryLoaded = true;
+    const since = new Date(Date.now() - 180 * 86400000);
+    const read = async (coll: string): Promise<any[]> => {
+      try {
+        const snap = await getDocs(query(collection(this.firestore, coll), where('created', '>=', since)));
+        return snap.docs.map(d => d.data());
+      } catch (e) {
+        if (this.isPermissionDenied(e)) return [];
+        console.warn(`${coll} summary read failed (non-fatal)`, e);
+        return [];
+      }
+    };
+    const [ask, love] = await Promise.all([read('ask AH'), read('love letter')]);
+    const mapDoc = (d: any, coll: 'ask' | 'love') => ({
+      profileid: typeof d['profileid'] === 'string' ? d['profileid'] : '',
+      coll,
+      liked: d['liked'] === true, tagged: d['tagged'] === true,
+      opportunity: d['opportunity'] === true, critical: d['critical'] === true,
+      resolved: d['resolved'] === true,
+      created: this.toDate(d['created'])?.getTime() ?? 0,
+    });
+    this.ahDocs = [...ask.map(d => mapDoc(d, 'ask')), ...love.map(d => mapDoc(d, 'love'))];
+
+    this.ahDocsReady = true;
+    this.computeAhSummary();
+  }
+  private ahDocsReady = false;
+
+  /** The Planning A&H card follows the Viewing selector like every other card (eac54b29, restored after the
+   *  2026-11-18 merge): ALL = the whole ecosystem; one coach / Unassigned = only docs on that roster, so a
+   *  coach never sees or drills into another coach's participants. Same scope as Overall's ovAhScope(). */
+  private ahScopeIds(): Set<string> | null {
+    if (this.selectedCoachId === this.ALL) return null;
+    return new Set(this.rosterIds());
+  }
+  /** A doc with no profileid cannot be attributed to a base, so it counts only in the unscoped ALL view. */
+  private ahDocsInScope(): typeof this.ahDocs {
+    const ids = this.ahScopeIds();
+    if (!ids) return this.ahDocs;
+    return this.ahDocs.filter(d => d.profileid && ids.has(d.profileid));
+  }
+  /** Recompute the card from the cached docs for the CURRENT scope — no re-read. */
+  private computeAhSummary(): void {
+    if (!this.ahDocsReady) return;   // the one read has not landed yet
+    const docs = this.ahDocsInScope();
+    const ask = docs.filter(d => d.coll === 'ask');
+    const love = docs.filter(d => d.coll === 'love');
+    const count = (docs: any[]): AHFlagCounts => ({
+      total: docs.length,
+      tagged: docs.filter(d => d['tagged'] === true).length,
+      opportunity: docs.filter(d => d['opportunity'] === true).length,
+      liked: docs.filter(d => d['liked'] === true).length,
+      critical: docs.filter(d => d['critical'] === true).length,
+      resolved: docs.filter(d => d['resolved'] === true).length,
+    });
+    const all = [...ask, ...love];
+    this.ahSummary.set({
+      askAH: count(ask),
+      loveLetter: count(love),
+      liked: all.filter(d => d['liked'] === true).length,
+      tagged: all.filter(d => d['tagged'] === true).length,
+      opportunity: all.filter(d => d['opportunity'] === true).length,
+      critical: all.filter(d => d['critical'] === true).length,
+      unflagged: all.filter(d => !d['tagged'] && !d['opportunity'] && !d['liked'] && !d['critical']).length,
+      resolvedTotal: all.filter(d => d['resolved'] === true).length,
+      resolvedLiked: all.filter(d => d['liked'] && d['resolved']).length,
+      resolvedTagged: all.filter(d => d['tagged'] && d['resolved']).length,
+      resolvedOpportunity: all.filter(d => d['opportunity'] && d['resolved']).length,
+      resolvedCritical: all.filter(d => d['critical'] && d['resolved']).length,
+      critAttn: all.filter(d => d['critical'] === true || d['tagged'] === true).length,
+    });
+  }
+
+  /** A&H analytics card drill-down: list the participants behind a clicked count, then open the one
+   *  the coach taps. `coll` scopes to a collection ('both' = combined); `flag` picks the predicate;
+   *  `resolvedOnly` restricts to resolved docs. One row per matching document (no de-dup) so the list
+   *  length equals the clicked cell's number. */
+  openAhDrill(
+    coll: 'ask' | 'love' | 'both',
+    flag: 'all' | 'liked' | 'tagged' | 'opportunity' | 'critical' | 'unflagged' | 'critattn',
+    resolvedOnly: boolean, title: string, scope?: Set<string>,
+  ): void {
+    const flagged = (d: { liked: boolean; tagged: boolean; opportunity: boolean; critical: boolean }) =>
+      d.liked || d.tagged || d.opportunity || d.critical;
+    const sc = scope ?? this.ahScopeIds() ?? undefined;   // Planning card + Overall: the Viewing-as scope (ALL = no filter)
+    const docs = this.ahDocs.filter(d => {
+      if (sc && !sc.has(d.profileid)) return false;
+      if (coll !== 'both' && d.coll !== coll) return false;
+      if (resolvedOnly && !d.resolved) return false;
+      switch (flag) {
+        case 'all': return true;
+        case 'unflagged': return !flagged(d);
+        case 'critattn': return d.critical || d.tagged;
+        default: return d[flag] === true;
+      }
+    });
+    if (!docs.length) return;
+    const entries: AhDrillEntry[] = docs
+      .slice()
+      .sort((a, b) => b.created - a.created)
+      .map(d => ({ profileid: d.profileid, name: d.profileid ? this.nameOf(d.profileid) : 'Unknown participant', created: d.created }));
+    this.drillQuery = '';
+    this.ahDrill.set({ title, entries });
+  }
+
+  /** Close the native A&H drill overlay. */
+  closeAhDrill(): void { this.ahDrill.set(null); this.drillQuery = ''; }
+  /** Name search in the drill dialog (2026-11-20). Matches the name and the second line, so a coach
+   *  change can also be found by either coach or by who made it. Export downloads only the matches. */
+  drillQuery = '';
+  readonly drillText = (e: AhDrillEntry): string => `${e.name} ${e.detail ?? ''}`;
+
+  /** Export the open drill list (every Summary / Overall / HQ / A&H drill uses this overlay).
+   *  Participant details come from the lite index (whole base) or the loaded rows. */
+  exportAhDrill(drill: { title: string; entries: AhDrillEntry[] }): void {
+    const lite = new Map<string, { number: string | null; journeyname: string; customerstatus: string | null; financialstatus: string | null }>();
+    for (const l of this.fullIndex) lite.set(l.profileid, l);
+    for (const r of this.allRows()) if (!lite.has(r.profileid)) lite.set(r.profileid, r);
+    // drill-specific columns (e.g. From coach / To coach / Changed by) go right after the name
+    const extraCols: string[] = [];
+    for (const e of drill.entries) for (const k of Object.keys(e.extra ?? {})) if (!extraCols.includes(k)) extraCols.push(k);
+    const rows: unknown[][] = [['Name', ...extraCols, 'Phone', 'Journey', 'Customer status', 'Financial status', 'Date', 'Profile ID']];
+    for (const e of drill.entries) {
+      const l = e.profileid ? lite.get(e.profileid) : undefined;
+      rows.push([e.name, ...extraCols.map(k => e.extra?.[k] ?? ''), l?.number ?? '', l ? this.journeyKey(l.journeyname) : '',
+        l?.customerstatus ?? '', l?.financialstatus ?? '', e.created ? fmtExportDate(new Date(e.created)) : '', e.profileid ?? '']);
+    }
+    exportXlsx(drill.title, [{ name: 'Participants', rows }]);
+  }
+
+  /** Row click in the A&H drill: close the overlay and open that participant's slide-over. */
+  pickAhDrill(e: AhDrillEntry): void {
+    if (!e.profileid) return;
+    this.ahDrill.set(null);
+    this.openJcParticipant(e.profileid);
+  }
+
+  /** Escape closes the drill. Kept SEPARATE from onKeydown (which early-returns off the base view and
+   *  when a MatDialog is open) because the drill opens from the Summary tab. */
+  @HostListener('document:keydown.escape')
+  onAhDrillEscape(): void { if (this.ahDrill()) this.closeAhDrill(); }
+
+
 
   /** Coach-set Health State: read the 'healthtracker_healthstate' audit collection once and keep
    *  the MOST RECENT doc per participant (by date). Each save is a new doc (history preserved);
@@ -1358,6 +2357,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       number: meta['phonenumber'] ?? meta['number'] ?? null,
       email: meta['email'] ?? null,
       coachname: this.coachNameFor(meta['coachedby']),
+      coachedby: meta['coachedby'] ?? null,
       journeyname: this.journeyLabelFor(journeyId),
       atcmodel: journeyId ? (this.atcByJourney[journeyId] ?? null) : null,
       productType: journeyId ? (this.typeByJourney[journeyId] ?? 'other') : 'other',
@@ -1382,6 +2382,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       onboarded: false,          // pjp-only field; no longer read
       goingQuiet: false,
       flagged: this.flaggedIds().has(profileid),
+      llCritical: !!this.llTagsByProfile[profileid]?.critical,
+      llAttention: !!this.llTagsByProfile[profileid]?.attention,
+      llOpportunity: !!this.llTagsByProfile[profileid]?.opportunity,
       renewalWindow: daysToRenewal != null && daysToRenewal >= 0 && daysToRenewal <= this.RENEWAL_DAYS,
       subActive,
       lapsed: daysToRenewal != null && daysToRenewal < 0 && daysToRenewal >= -this.LAPSED_DAYS
@@ -1452,11 +2455,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
     this.matchedCount = rows.length;
     this.allRows.set(rows.sort((a, b) => b.priority - a.priority));
-    if (!this.pagedMode) {
-      this.financeOptions = Array.from(
-        new Set(this.allRows().map(r => r.financialstatus).filter((v): v is string => !!v)),
-      ).sort();
-    }
+    // financeOptions is a getter over the current base now — nothing to rebuild here.
     if (!this.pagedMode) this.computeSummary();
     this.applyFilters();
   }
@@ -1485,10 +2484,13 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     // NOTE: customerstatus 'late' means the participant is gone (unactionable) — it does NOT add
     // priority and such rows are excluded from the active board (see isInactiveStatus / applyFilters).
     if (r.openTickets > 0) { p += Math.min(r.openTickets, 3) * 4; drivers.push(`${r.openTickets} open ticket${r.openTickets > 1 ? 's' : ''}`); }
+    if (r.llCritical) { p += this.W_LL_CRITICAL; drivers.push('A&H critical'); }
+    if (r.llAttention) { p += this.W_LL_ATTENTION; drivers.push('A&H needs attention'); }
 
     r.priority = Math.max(0, Math.min(100, Math.round(p)));
     r.priorityBand = r.priority >= 40 ? 'High' : r.priority >= 22 ? 'Medium' : 'Low';
     r.reason = drivers.length ? `${drivers.slice(0, 2).join(' + ')} → ${this.actionFor(r)}` : 'On track';
+    r.naReasons = this.naReasonsFor(r);
   }
 
   /** Phase-2 (gated): compute the Health state from whatever signals exist today. Sparse until
@@ -1588,15 +2590,18 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       onAssignCoach: (coachIdOrNull: string | null) =>
         coachIdOrNull ? this.assignCoachToRow(row, coachIdOrNull) : this.unassignCoach(row),
       addressed: this.isAddressed(row),
-      needsAttention: row.goingQuiet || row.lapsed || row.notStarted || row.renewalWindow || row.openTickets > 0,
+      needsAttention: this.isNeedsAttention(row),
       onMarkAddressed: (next: boolean) => this.markAddressed(row, next),
+      followUps: () => this.slideoverFollowUps(row.profileid),
+      onFollowUpDone: (scheduleId: string) => this.markFollowUpDone(row.profileid, scheduleId),
+      isDark: this.isDark,   // the slide-over + its composer render in CDK overlays outside .jchd-wrap
     };
     this.dialog.open(ParticipantSlideoverComponent, {
       data,
       width: 'min(520px, 100vw)',
-      height: '100vh',
+      height: '100dvh',
       position: { right: '0', top: '0' },
-      panelClass: 'jchd-slideover-panel',
+      panelClass: this.isDark ? ['jchd-slideover-panel', 'jchd-overlay-dark'] : 'jchd-slideover-panel',
       // a11y: label the dialog by the participant-name heading and move focus into the panel
       // (the close button) on open, instead of leaving focus on the trigger outside the overlay.
       ariaLabelledBy: 'so-title',
@@ -1728,7 +2733,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   /** Open the Log-call dialog; on save, write the enriched touchpoint and close the loop. */
   logCall(row: PortfolioRow): void {
-    const ref = this.dialog.open(LogCallDialogComponent, { data: { name: row.name }, autoFocus: false });
+    const ref = this.dialog.open(LogCallDialogComponent, { data: { name: row.name }, autoFocus: false, panelClass: this.isDark ? 'jchd-overlay-dark' : undefined });
     ref.afterClosed().subscribe(async (res: LogCallResult | undefined) => {
       if (!res) return;
       await this.writeCall(row, res.outcome, res.note, res.nextActionDate ?? null);
@@ -1760,6 +2765,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         this.logActivity(row.profileid, 'call', { outcome, note, contacted, nextactiondate: nextActionDate ?? null }),
       ]);
       this.guard.openSnackBar(`Call logged for ${row.name}`, 'Close');
+      this.sendNoteToCrm(row, 'Call ' + outcome, note, nextActionDate ? 'Next action: ' + this.datepipe.transform(nextActionDate, 'dd MMM yyyy') : '');
+
+
       // Optimistic UI runs ONLY after the write succeeds — on permission-denied the row must
       // not visually clear its quiet flag. Only an actual contact (reached/scheduled) resets
       // the going-quiet clock; a no-answer is still logged but does not clear the quiet flag.
@@ -1787,6 +2795,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     const ref = this.dialog.open(SetHealthStateDialogComponent, {
       data: { name: row.name, current: row.coachHealthState?.state ?? null },
       autoFocus: false,
+      panelClass: this.isDark ? 'jchd-overlay-dark' : undefined,
     });
     ref.afterClosed().subscribe(async (res: SetHealthStateResult | undefined) => {
       if (!res) return;
@@ -1815,6 +2824,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         this.logActivity(row.profileid, 'health', { state, note }),
       ]);
       this.guard.openSnackBar(`Health state set to ${this.healthLabel(state)} for ${row.name}`, 'Close');
+      this.sendNoteToCrm(row, 'Health ' + this.healthLabel(state), note);
     } catch (e: any) {
       console.error('setHealthState write failed', e);
       this.guard.openSnackBar('Could not save health state: ' + (e?.message ?? 'permission denied'), 'Close', 5000);
@@ -1831,8 +2841,14 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
    *  parallel write here. Keeps the slide-over's Schedule tab honest (it records, it does not fabricate). */
   async writeSchedule(row: PortfolioRow, dueDate: Date | null, note: string): Promise<void> {
     try {
-      await this.logActivity(row.profileid, 'schedule', { dueDate: dueDate ?? null, note });
+      const ref: any = await this.logActivity(row.profileid, 'schedule', { dueDate: dueDate ?? null, note });
+      // show it at once in the row chip, the slide-over list and the Schedule card (no reload)
+      if (ref?.id) this.fuSched.update(m => ({ ...m, [ref.id]: {
+        id: ref.id, profileid: row.profileid, dueMs: dueDate ? this.startOfDay(dueDate).getTime() : null,
+        note, actorName: this.coachName } }));
       this.guard.openSnackBar(`Scheduled follow-up logged for ${row.name}`, 'Close');
+      this.sendNoteToCrm(row, 'Follow-up', note, dueDate ? 'Due: ' + this.datepipe.transform(dueDate, 'dd MMM yyyy') : '');
+
     } catch (e: any) {
       console.error('writeSchedule failed', e);
       this.guard.openSnackBar('Could not save schedule: ' + (e?.message ?? 'permission denied'), 'Close', 5000);
@@ -1845,6 +2861,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     try {
       await this.logActivity(row.profileid, 'note', { note: note.trim() });
       this.guard.openSnackBar(`Note added for ${row.name}`, 'Close');
+      this.sendNoteToCrm(row, 'Note', note);
     } catch (e: any) {
       console.error('writeNote failed', e);
       this.guard.openSnackBar('Could not save note: ' + (e?.message ?? 'permission denied'), 'Close', 5000);
@@ -1895,6 +2912,60 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     }
   }
 
+    // crmUrl = 'https://us-central1-salescrm-test-19.cloudfunctions.net/crmApi/v1/leads';
+    private crmToken = '';
+
+    private async getCrmToken(): Promise<string> {
+      if (this.crmToken) return this.crmToken;
+      const snap = await getDoc(doc(this.firestore, 'slack webhookurls', 'SalesCRM Update Secret'));
+      this.crmToken = String((snap.data() as any)?.['webhookurl'] ?? '').trim();
+      return this.crmToken;
+    }
+
+    async sendNoteToCrm(row: PortfolioRow, label: string, note: string, details: string = '') {
+    if (!row.email) {
+      this.guard.openSnackBar('CRM skipped: no email for ' + row.name, 'Close');
+      return;
+    }
+    if (!note || !note.trim()) return;
+
+    let url: string = '';
+    if (environment.firebase.projectId == 'starlabs-test') {
+      url = 'https://us-central1-salescrm-test-19.cloudfunctions.net/crmApi/v1/leads';
+    } else if (environment.firebase.projectId == 'fir-sample-aae4a') {
+      url = 'https://us-central1-salesleadcrm.cloudfunctions.net/crmApi/v1/leads';
+    }
+    if (!url) return;
+
+    const text = label + ': ' + note.trim() + (details ? ' | ' + details : '');
+    const body = { email: row.email, note: text };
+    console.log('CRM body', body);
+
+    try {
+      const token = await this.getCrmToken();
+      if (!token) {
+        this.guard.openSnackBar('CRM token not found', 'Close');
+        return;
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'X-System': 'breakthroughs',
+        },
+        body: JSON.stringify(body)
+      });
+      console.log('body', body);
+      console.log('url:', url);
+      console.log('CRM response', res.status);
+      if (!res.ok) this.guard.openSnackBar('CRM status: ' + res.status, 'Close');
+    } catch (err) {
+      console.log('CRM failed', err);
+      this.guard.openSnackBar('CRM call failed', 'Close');
+    }
+  }
+
 
 
   /** Title-case label for a coach-set Health State (Happy / Neutral / Unhappy / At-risk / Critical). */
@@ -1922,28 +2993,76 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   // ---- "Mark addressed": a coach-set acknowledgement that drops a participant out of Needs
   //      Attention until a NEW issue appears (stored as an 'addressed' healthtracker_activity event). ----
   /** The Needs-Attention issue keys currently active on a row. */
-  private activeIssues(r: PortfolioRow): string[] {
+  private activeIssues(r: { lapsed: boolean; notStarted: boolean; openTickets: number; llCritical?: boolean; llAttention?: boolean }): string[] {
+    // Keys MUST match the isNeedsAttention() predicate (doc item 4) so the Mark-addressed snapshot
+    // re-surfaces a participant when a NEW needs-attention issue appears. Going-quiet & renewals are
+    // no longer needs-attention issues (own tiles), so they are not tracked here. Payments locked /
+    // defaulted left Needs attention 2026-11-11 (own tiles: hero finance chips + Participants tiles).
+    // Takes the shared fields so the lite index (paged views) uses the SAME keys (isAddressedLite).
     const out: string[] = [];
-    if (r.goingQuiet) out.push('goingQuiet');
     if (r.lapsed) out.push('lapsed');
     if (r.notStarted) out.push('notStarted');
-    if (r.renewalWindow) out.push('renewalWindow');
     if (r.openTickets > 0) out.push('tickets');
+    if (r.llCritical) out.push('llCritical');
+    if (r.llAttention) out.push('llAttention');
     return out;
   }
+  /** Needs-attention — the ONE actionable-now predicate (doc item 4), the single source of truth that
+   *  every count / lever / hero / coach-card site delegates to. Renewals and going-quiet are
+   *  deliberately NOT folded in (they keep their own tiles/levers) so the count stays honest;
+   *  financial locked / defaulted were REMOVED 2026-11-11 (they keep their own tiles). Love-letter
+   *  critical / needs-attention join in doc item 5. */
+  /** "Going Quiet" BUCKET membership — quiet AND not already a Needs-Attention case, so a participant
+   *  shows in exactly ONE of the two buckets (Needs Attention wins; per Joshua — no duplicates). Every
+   *  Going-Quiet count / lever / list uses this; the raw `goingQuiet` flag stays for the scoreboard
+   *  coverage metric (which measures contact, independent of needs-attention). */
+  private isGoingQuietBucket(r: PortfolioRow): boolean {
+    return r.goingQuiet && !this.isNeedsAttention(r);
+  }
+  private isGoingQuietBucketLite(l: LiteIndexRow): boolean {
+    return l.goingQuiet && !this.isNeedsAttentionLite(l);
+  }
+  /** Human-readable needs-attention conditions for a row — the SAME triggers as isNeedsAttention(),
+   *  mapped to labels so the UI shows WHY a participant needs attention (doc item 4).
+   *  Going-quiet & renewals are deliberately NOT here (they keep their own tiles). */
+  private naReasonsFor(r: PortfolioRow): string[] {
+    const out: string[] = [];
+    if (r.lapsed) out.push('Lapsed');
+    if (r.notStarted) out.push('Journey not started');
+    if (r.openTickets > 0) out.push(`${r.openTickets} open ticket${r.openTickets > 1 ? 's' : ''}`);
+    if (r.llCritical) out.push('Critical');
+    if (r.llAttention) out.push('Needs Attention');
+    return out;
+  }
+  private isNeedsAttention(r: PortfolioRow): boolean {
+    return r.lapsed || r.notStarted || r.openTickets > 0
+      || !!r.llCritical || !!r.llAttention;
+  }
+  /** Base-wide (lite index) twin of isNeedsAttention — same rule over a LiteIndexRow. */
+  private isNeedsAttentionLite(l: LiteIndexRow): boolean {
+    return l.lapsed || l.notStarted || l.openTickets > 0
+      || !!l.llCritical || !!l.llAttention;
+  }
   /** Does this row have at least one live Needs-Attention issue, i.e. is there anything to address?
-   *  Same predicate as needsAttentionRows() / the slideover's `needsAttention` flag. Public so the
-   *  table can render the Mark-addressed control disabled (rather than hidden) when it is false. */
+   *  Delegates to isNeedsAttention(). Public so the table can render the Mark-addressed control
+   *  disabled (rather than hidden) when it is false. */
   hasAddressableIssue(r: PortfolioRow): boolean {
-    return r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0;
+    return this.isNeedsAttention(r);
   }
 
   /** True when the coach marked this participant addressed AND no NEW issue type has appeared since
    *  (current issues are a subset of the snapshot). A new issue re-surfaces them into Needs Attention. */
   isAddressed(r: PortfolioRow): boolean {
-    const rec = this.addressedByProfile()[r.profileid];
+    return this.addressedCovers(r.profileid, this.activeIssues(r));
+  }
+  /** Lite-index twin of isAddressed: the paged (ALL / UNASSIGNED) Needs-attention COUNT and matched
+   *  set exclude addressed participants exactly like the list does (they used to ignore it). */
+  private isAddressedLite(l: LiteIndexRow): boolean {
+    return this.addressedCovers(l.profileid, this.activeIssues(l));
+  }
+  private addressedCovers(profileid: string, cur: string[]): boolean {
+    const rec = this.addressedByProfile()[profileid];
     if (!rec || !rec.issues.length) return false;
-    const cur = this.activeIssues(r);
     if (!cur.length) return false;                       // nothing active -> not in Needs Attention anyway
     return cur.every(i => rec.issues.includes(i));
   }
@@ -1983,6 +3102,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     const map = this.addressedByProfile();
     const prev = map[row.profileid] ?? null;
     this.addressedByProfile.set({ ...map, [row.profileid]: { issues, date: new Date() } });
+    this.recomputeSummary();   // paged Needs-attention count excludes addressed too (count == list)
     this.applyFilters();
     try {
       await this.logActivity(row.profileid, 'addressed', { issues });
@@ -1991,6 +3111,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       const rb = { ...this.addressedByProfile() };
       if (prev) rb[row.profileid] = prev; else delete rb[row.profileid];
       this.addressedByProfile.set(rb);
+      this.recomputeSummary();
       this.applyFilters();
       this.guard.openSnackBar('Could not update: ' + (e?.message ?? 'permission denied'), 'Close', 5000);
     }
@@ -2083,7 +3204,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
 
   needsAttentionRows = computed<PortfolioRow[]>(() =>
     this.filteredRows()
-      .filter(r => (r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0) && !this.isAddressed(r))
+      .filter(r => this.isNeedsAttention(r) && !this.isAddressed(r))
       .sort((a, b) => b.priority - a.priority));
   // backing computed for the parens-free `needsAttentionCount` getter (template binds the getter).
   private _needsAttentionCount = computed<number>(() => {
@@ -2097,9 +3218,124 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   });
   get needsAttentionCount(): number { return this._needsAttentionCount(); }
 
+  // ---- Daily trend + new since yesterday (item 6) ----
+  //  First dashboard load per day per scope (coach profileid or ALL) writes one deterministic
+  //  setDoc snapshot of the four tile counts + the Needs-attention / Going-quiet id lists, taken
+  //  under the DEFAULT summary filter (Active, all journeys) so the numbers equal the tiles. The last
+  //  14 are read back by id (documentId() in, no index). Trend UI shows only when yesterday's snapshot
+  //  exists, the data for the scope is ready, and the summary filter is the default (no fake numbers).
+  private snaps = signal<{ scope: string; list: DailySnap[] } | null>(null);
+  trend = signal<{ k: Record<TrendKey, { delta: number; spark: string | null }>; naNew: Set<string>; gqNew: Set<string> } | null>(null);
+  private trendDataScope: string | null = null;
+  private snapToken = 0;
+  private isoDay(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  private dayOffset(n: number): Date { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate() + n); }
+  /** Snapshot scope: a coach's profileid, or ALL. Unassigned has no snapshot. */
+  private snapScope(): string | null {
+    if (!this.selectedCoachId || this.selectedCoachId === this.UNASSIGNED) return null;
+    return this.selectedCoachId === this.ALL ? 'ALL' : this.selectedCoachId;
+  }
+  private trendFilterDefault(): boolean { return this.sumLifecycle() === 'active' && this.sumJourneys().size === 0; }
+  /** The tile id sets under the CURRENT summary filter — the same sets the tiles count and open. */
+  private currentTrendIds(): { na: string[]; gq: string[] } {
+    if (this.pagedMode) {
+      const idx = this.fullIndex.filter(l => this.liteInScope(l) && this.matchesSummaryJourneyLite(l) && this.matchesSummaryLifecycleLite(l));
+      return {
+        na: idx.filter(l => this.isNeedsAttentionLite(l) && !this.isAddressedLite(l)).map(l => l.profileid),
+        gq: idx.filter(l => this.isGoingQuietBucketLite(l)).map(l => l.profileid),
+      };
+    }
+    return { na: this.needsAttentionRows().map(r => r.profileid), gq: this.goingQuietRows().map(r => r.profileid) };
+  }
+  private liveTrendCounts(ids: { na: string[]; gq: string[] }): Record<TrendKey, number> {
+    return { needsAttention: ids.na.length, goingQuiet: ids.gq.length, paymentsLocked: this.summary.paymentsLocked, defaulted: this.summary.defaulted };
+  }
+  /** Called once the scope's data is complete (full: after exact tickets; paged: after contact data,
+   *  A&H tags and exact tickets). Reads the last 14 snapshots and writes today's if it is missing. */
+  private async ensureDailySnapshot(): Promise<void> {
+    const scope = this.snapScope(); if (!scope) return;
+    if (this.pagedMode && !(this.fullIndexBuilt && this.contactDataLoaded())) return;
+    this.trendDataScope = scope;
+    const token = ++this.snapToken;
+    const today = this.isoDay(new Date());
+    const ids = Array.from({ length: 14 }, (_, i) => `snap_${scope}_${this.isoDay(this.dayOffset(-i))}`);
+    try {
+      const snap = await getDocs(query(collection(this.firestore, 'healthtracker_activity'), where(documentId(), 'in', ids)));
+      const list: DailySnap[] = [];
+      const arr = (v: any): string[] => Array.isArray(v) ? v.filter((x: any) => typeof x === 'string') : [];
+      snap.forEach(d => {
+        const x: any = d.data();
+        if (x['type'] !== 'daily_snapshot' || x['scope'] !== scope || typeof x['date'] !== 'string') return;
+        const c = x['counts'] ?? {};
+        list.push({ date: x['date'], needsAttentionIds: arr(x['needsAttentionIds']), goingQuietIds: arr(x['goingQuietIds']),
+          counts: { needsAttention: Number(c['needsAttention']) || 0, goingQuiet: Number(c['goingQuiet']) || 0,
+                    paymentsLocked: Number(c['paymentsLocked']) || 0, defaulted: Number(c['defaulted']) || 0 } });
+      });
+      if (token !== this.snapToken || scope !== this.snapScope()) return;
+      if (!list.some(x => x.date === today) && this.trendFilterDefault()) {
+        const cur = this.currentTrendIds();
+        const counts = this.liveTrendCounts(cur);
+        await setDoc(doc(this.firestore, 'healthtracker_activity', `snap_${scope}_${today}`), {
+          type: 'daily_snapshot', scope, date: today, counts,
+          needsAttentionIds: cur.na, goingQuietIds: cur.gq, timestamp: serverTimestamp(),
+        });
+        list.push({ date: today, counts, needsAttentionIds: cur.na, goingQuietIds: cur.gq });
+      }
+      if (token !== this.snapToken) return;
+      list.sort((a, b) => a.date.localeCompare(b.date));
+      this.snaps.set({ scope, list });
+      this.refreshTrend();
+    } catch (e) {
+      console.warn('daily snapshot failed (non-fatal)', e);
+    }
+  }
+  /** Recompute deltas / sparklines / new-since-yesterday from the live tile sets (called after every
+   *  summary recompute). Nothing shows until yesterday's snapshot exists for this scope. */
+  private refreshTrend(): void {
+    const s = this.snaps(); const scope = this.snapScope();
+    const yIso = this.isoDay(this.dayOffset(-1));
+    const yday = s && s.scope === scope ? s.list.find(x => x.date === yIso) : undefined;
+    if (!s || !yday || this.trendDataScope !== scope || !this.trendFilterDefault()) {
+      if (this.trend()) this.trend.set(null);
+      return;
+    }
+    const cur = this.currentTrendIds();
+    const live = this.liveTrendCounts(cur);
+    const keys: TrendKey[] = ['needsAttention', 'goingQuiet', 'paymentsLocked', 'defaulted'];
+    const k = {} as Record<TrendKey, { delta: number; spark: string | null }>;
+    for (const key of keys) {
+      const pts: { i: number; v: number }[] = [];
+      for (let i = 13; i >= 1; i--) {
+        const sn = s.list.find(x => x.date === this.isoDay(this.dayOffset(-i)));
+        if (sn) pts.push({ i: 13 - i, v: sn.counts[key] });
+      }
+      pts.push({ i: 13, v: live[key] });   // today = the live tile value
+      k[key] = { delta: live[key] - yday.counts[key], spark: pts.length >= 2 ? this.sparkPoints(pts) : null };
+    }
+    const yNa = new Set(yday.needsAttentionIds), yGq = new Set(yday.goingQuietIds);
+    this.trend.set({ k, naNew: new Set(cur.na.filter(id => !yNa.has(id))), gqNew: new Set(cur.gq.filter(id => !yGq.has(id))) });
+  }
+  /** SVG polyline points for a 52x14 sparkline (x = day slot of the 14-day window). */
+  private sparkPoints(pts: { i: number; v: number }[]): string {
+    const vs = pts.map(p => p.v);
+    const min = Math.min(...vs), span = (Math.max(...vs) - min) || 1;
+    return pts.map(p => `${p.i * 4},${(13 - ((p.v - min) / span) * 12).toFixed(1)}`).join(' ');
+  }
+  trendFor(k: TrendKey): { delta: number; spark: string | null } | null { return this.trend()?.k[k] ?? null; }
+  newCount(kind: 'na' | 'gq'): number { const t = this.trend(); return t ? (kind === 'na' ? t.naNew.size : t.gqNew.size) : 0; }
+  /** Highlight a row in the opened Needs-attention / Going-quiet list when it is new since yesterday. */
+  isNewRow(r: PortfolioRow): boolean {
+    const t = this.trend(); if (!t) return false;
+    if (this.activeLever === 'needsAttention') return t.naNew.has(r.profileid);
+    if (this.activeLever === 'goingQuiet' || this.goingQuietOnly) return t.gqNew.has(r.profileid);
+    return false;
+  }
+
   /** Real participant rows behind a given Summary card (from the loaded base). */
   goingQuietRows = computed<PortfolioRow[]>(() =>
-    this.filteredRows().filter(r => r.goingQuiet).sort((a, b) => (b.daysSinceCoach ?? 0) - (a.daysSinceCoach ?? 0)));
+    this.filteredRows().filter(r => this.isGoingQuietBucket(r)).sort((a, b) => (b.daysSinceCoach ?? 0) - (a.daysSinceCoach ?? 0)));
   paymentsLockedRows = computed<PortfolioRow[]>(() =>
     this.filteredRows().filter(r => (r.financialstatus ?? '').toLowerCase() === 'locked').sort((a, b) => b.priority - a.priority));
   renewalRows = computed<PortfolioRow[]>(() =>
@@ -2157,6 +3393,180 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   /** Percentage width for a health-bar segment (0 when nothing loaded). */
   healthPct(count: number, total: number): number {
     return total > 0 ? (count / total) * 100 : 0;
+  }
+
+  /** Participant ids in the CURRENT summary scope (view + journey + lifecycle filter) — the same set
+   *  the Coach-set health card counts. Base-wide from the lite index once it is built (paged view),
+   *  else the loaded rows (a coach's full base). */
+  private summaryScopeIdSet(): Set<string> {
+    if (this.pagedMode && this.fullIndexBuilt) {
+      return new Set(this.fullIndex
+        .filter(l => this.liteInScope(l) && this.matchesSummaryJourneyLite(l) && this.matchesSummaryLifecycleLite(l))
+        .map(l => l.profileid));
+    }
+    return new Set(this.filteredRows().map(r => r.profileid));
+  }
+
+  /** Coach-set health card → the participants behind one legend count (same scope as the card).
+   *  `null` = Not assessed. Reuses the Overall drill overlay; a row opens the slide-over. */
+  healthCardDrill(state: CoachHealthState | null, title: string): void {
+    const people: AhDrillEntry[] = [];
+    const take = (pid: string, h: { state: CoachHealthState; date: Date | null } | null | undefined) => {
+      if ((h?.state ?? null) !== state) return;
+      people.push({ profileid: pid, name: this.nameOf(pid), created: h?.date?.getTime() ?? 0 });
+    };
+    if (this.pagedMode && this.fullIndexBuilt) {
+      for (const l of this.fullIndex) {
+        if (!this.liteInScope(l) || !this.matchesSummaryJourneyLite(l) || !this.matchesSummaryLifecycleLite(l)) continue;
+        take(l.profileid, this.freshHealth(this.coachHealthByProfile[l.profileid]));
+      }
+    } else {
+      for (const r of this.filteredRows()) take(r.profileid, r.coachHealthState);
+    }
+    people.sort((a, b) => a.name.localeCompare(b.name));   // stable base order; the drill re-sorts by date
+    this.openOvDrill(title, people);
+  }
+
+  // ===== Happiness quotient + JC Health logs by type over a date range (operator 2026-11-20) =====
+  // Source: healthtracker_activity — every log this dashboard writes, stamped with a server `timestamp`.
+  // One range query per date change; scoping to the summary filter is client-side so filter changes
+  // cost no reads. HQ = Happy health logs ÷ all health logs in the range (logs, not people — operator
+  // confirmed). The per-type counts are shown; the overall "logs created" total was removed (operator).
+  readonly hqTypeLabels: Record<string, string> = {
+    call: 'Calls', health: 'Health', note: 'Notes', schedule: 'Follow-ups', schedule_done: 'Follow-ups done',
+    flag: 'Flags', coach_change: 'Coach changes', addressed: 'Addressed',
+  };
+  /** Plain-words meaning of each log type, shown as the chip tooltip. */
+  private readonly hqTypeHints: Record<string, string> = {
+    call: 'Calls logged with Log call (reached, no answer, scheduled…)',
+    health: 'Times a coach set a participant\'s health state',
+    note: 'Notes added from the participant panel',
+    schedule: 'Follow-ups scheduled for a later date',
+    schedule_done: 'Follow-ups marked done',
+    flag: 'Participants flagged or un-flagged',
+    coach_change: 'Coach assigned, reassigned or removed — one log per participant, so a bulk assignment of 100 people adds 100',
+    addressed: 'Needs-attention issues marked addressed (or re-opened)',
+  };
+  hqTypeHint(key: string): string { return (this.hqTypeHints[key] ?? key) + '. Click for the list.'; }
+  hqPreset = signal<'week' | 'lastweek' | 'month' | 'custom'>('week');
+  hqRange = signal<{ start: Date; end: Date }>(this.hqWeekRange(0));
+  hqLoading = signal(false);
+  hqError = signal(false);
+  private hqLogs = signal<{ profileid: string; type: string; state: CoachHealthState | null; ms: number; actor: string; from: string | null; to: string | null; action: string }[]>([]);
+  private hqReq = 0;
+  /** Monday 00:00 → Sunday 23:59:59.999 of this week (+offset weeks). */
+  private hqWeekRange(offsetWeeks: number): { start: Date; end: Date } {
+    const now = new Date();
+    const dow = (now.getDay() + 6) % 7;   // Monday = 0
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow + offsetWeeks * 7);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    return { start, end };
+  }
+  hqSetPreset(p: 'week' | 'lastweek' | 'month' | 'custom'): void {
+    this.hqPreset.set(p);
+    if (p === 'custom') return;   // keeps the current dates; the date inputs appear
+    if (p === 'week') this.hqRange.set(this.hqWeekRange(0));
+    else if (p === 'lastweek') this.hqRange.set(this.hqWeekRange(-1));
+    else {
+      const n = new Date();
+      this.hqRange.set({ start: new Date(n.getFullYear(), n.getMonth(), 1), end: new Date(n.getFullYear(), n.getMonth() + 1, 0, 23, 59, 59, 999) });
+    }
+    void this.loadHqLogs();
+  }
+  hqIso(d: Date): string { return this.datepipe.transform(d, 'yyyy-MM-dd') ?? ''; }
+  hqSetDate(which: 'start' | 'end', iso: string): void {
+    if (!iso) return;
+    const [y, m, d] = iso.split('-').map(Number);
+    const cur = this.hqRange();
+    let start = which === 'start' ? new Date(y, m - 1, d) : cur.start;
+    let end = which === 'end' ? new Date(y, m - 1, d, 23, 59, 59, 999) : cur.end;
+    if (start > end) {   // keep the range valid: the edited end drags the other one along
+      if (which === 'start') end = new Date(y, m - 1, d, 23, 59, 59, 999); else start = new Date(y, m - 1, d);
+    }
+    this.hqPreset.set('custom');
+    this.hqRange.set({ start, end });
+    void this.loadHqLogs();
+  }
+  async loadHqLogs(): Promise<void> {
+    const req = ++this.hqReq;   // drop stale responses when the range changes mid-flight
+    const { start, end } = this.hqRange();
+    this.hqLoading.set(true);
+    this.hqError.set(false);
+    try {
+      const snap = await getDocs(query(collection(this.firestore, 'healthtracker_activity'),
+        where('timestamp', '>=', start), where('timestamp', '<=', end)));
+      if (req !== this.hqReq) return;
+      const out: { profileid: string; type: string; state: CoachHealthState | null; ms: number; actor: string; from: string | null; to: string | null; action: string }[] = [];
+      snap.forEach(d => {
+        const data: any = d.data();
+        const pid = data['profileid'];
+        if (!pid) return;   // daily_snapshot docs carry no profileid — not a coach log
+        const type = String(data['type'] ?? '');
+        out.push({
+          profileid: pid, type,
+          state: type === 'health' ? normalizeCoachHealth(data['state']) : null,
+          ms: this.toDate(data['timestamp'])?.getTime() ?? 0,
+          actor: String(data['actorName'] ?? '').trim(),
+          // coach_change only: who it moved from / to ('assign' has no from, 'unassign' no to)
+          from: data['fromCoachName'] ?? null, to: data['toCoachName'] ?? null,
+          action: String(data['action'] ?? ''),
+        });
+      });
+      this.hqLogs.set(out);
+    } catch (e) {
+      if (req !== this.hqReq) return;
+      console.warn('JC health logs (range) failed', e);
+      this.hqError.set(true);
+      this.hqLogs.set([]);
+    } finally {
+      if (req === this.hqReq) this.hqLoading.set(false);
+    }
+  }
+  /** Range logs scoped to the summary filter, with the HQ, per-type and per-state counts. */
+  hq(): {
+    healthTotal: number; happy: number; pct: number | null;
+    types: { key: string; label: string; n: number }[];
+    states: { key: CoachHealthState; label: string; cls: string; n: number }[];
+  } {
+    return this.memo('hq', [this.hqLogs(), this.sumJourneys(), this.sumLifecycle(), this.selectedCoachId,
+      this.allRows(), this.indexReady(), this.fullIndexBuilt], () => {
+      const scope = this.summaryScopeIdSet();
+      const logs = this.hqLogs().filter(l => scope.has(l.profileid));
+      const byType = new Map<string, number>();
+      const byState = new Map<CoachHealthState, number>();
+      for (const l of logs) {
+        byType.set(l.type, (byType.get(l.type) ?? 0) + 1);
+        if (l.type === 'health' && l.state) byState.set(l.state, (byState.get(l.state) ?? 0) + 1);
+      }
+      const healthTotal = [...byState.values()].reduce((a, b) => a + b, 0);
+      const happy = byState.get('HAPPY') ?? 0;
+      return {
+        healthTotal, happy,
+        types: [...byType.entries()].map(([key, n]) => ({ key, label: this.hqTypeLabels[key] ?? key, n }))
+          .sort((a, b) => b.n - a.n),
+        pct: healthTotal ? Math.round((happy / healthTotal) * 100) : null,
+        states: COACH_HEALTH_OPTIONS.map(key => ({ key, label: this.healthLabel(key), cls: this.stateClass(key), n: byState.get(key) ?? 0 })),
+      };
+    });
+  }
+  /** Drill a log count: one row per log (so the list length equals the number clicked). */
+  hqDrill(type: string | null, state: CoachHealthState | null, title: string): void {
+    const scope = this.summaryScopeIdSet();
+    const entries: AhDrillEntry[] = this.hqLogs()
+      .filter(l => scope.has(l.profileid) && (!type || l.type === type) && (!state || l.state === state))
+      .map(l => {
+        const by = l.actor || 'Unknown';
+        if (l.type === 'coach_change') {
+          // From → To + who made the change. 'assign' has no previous coach, 'unassign' no new one.
+          const from = l.from || 'Unassigned', to = l.to || 'Unassigned';
+          return { profileid: l.profileid, name: this.nameOf(l.profileid), created: l.ms,
+            detail: `${from} → ${to} · by ${by}`,
+            extra: { 'From coach': from, 'To coach': to, 'Changed by': by } };
+        }
+        return { profileid: l.profileid, name: this.nameOf(l.profileid), created: l.ms,
+          detail: `by ${by}`, extra: { 'Logged by': by } };
+      });
+    this.openOvDrill(title, entries);
   }
 
   /** Journey-wise split of the current scope's participants (actual journey names, desc by count).
@@ -2463,7 +3873,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   readonly COACH_QUEUE_SIZE = 10;
   topQueueForCoach(coachId: string): PortfolioRow[] {
     return this.rowsForCoach(coachId)
-      .filter(r => r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0)
+      .filter(r => this.isNeedsAttention(r))
       .sort((a, b) => b.priority - a.priority)
       .slice(0, this.COACH_QUEUE_SIZE);
   }
@@ -2516,6 +3926,26 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     this.applyFilters();
   }
 
+  /** Summary "Defaulted" / "Missed" finance tiles → Participants filtered to the matching finance
+   *  token ('defaulted' / 'late'), reusing the SAME finance-filter drill-down as Payments locked. */
+  goToDefaulted(): void {
+    this.statusFilter = '';
+    this.activeLever = 'all';
+    this.carrySummaryFilterToBase();
+    this.view = 'base';
+    this.financeFilters = ['defaulted'];
+    this.applyFilters();
+  }
+
+  goToMissed(): void {
+    this.statusFilter = '';
+    this.activeLever = 'all';
+    this.carrySummaryFilterToBase();
+    this.view = 'base';
+    this.financeFilters = ['late'];
+    this.applyFilters();
+  }
+
   /** Build one coach card per coach, every stat traced to real loaded data (honest zeros otherwise).
    *  Caseload reuses the scoreboard's baseSize (distinct coachedby assignments); the action stats are
    *  grouped from the currently-loaded base rows by coach name; Handled today = touchpoints this coach
@@ -2543,8 +3973,8 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       // the loaded page only, so every card under-reported unless its coach happened to be on it.
       const rows = this.rowsForCoach(c.id);
       const caseload = baseByScoreboard[c.id] || rows.length;
-      const needToday = rows.filter(r => r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0).length;
-      const goingQuiet = rows.filter(r => r.goingQuiet).length;
+      const needToday = rows.filter(r => this.isNeedsAttention(r)).length;
+      const goingQuiet = rows.filter(r => this.isGoingQuietBucket(r)).length;
       const flagged = rows.filter(r => r.flagged).length;
       const handled = handledByCoach[c.id] ?? 0;
       // only surface coaches with an actual base (assignments OR loaded rows) — never invent coaches
@@ -2554,7 +3984,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         activeCaseload: rows.filter(r => this.lifecycleOf(r.customerstatus) === 'active').length,
         jc: this.coachJcStats(c.id),
         queue: rows
-          .filter(r => r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0)
+          .filter(r => this.isNeedsAttention(r))
           .sort((a, b) => b.priority - a.priority)
           .slice(0, this.COACH_QUEUE_SIZE),
       });
@@ -2624,7 +4054,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       case 'caseload':   return fromRows(this.rowsForCoach(coachId));
       case 'active':     return fromRows(this.rowsForCoach(coachId).filter(r => this.lifecycleOf(r.customerstatus) === 'active'));
       case 'needToday':  return fromRows(this.rowsForCoach(coachId).filter(r => this.hasAddressableIssue(r)));
-      case 'goingQuiet': return fromRows(this.rowsForCoach(coachId).filter(r => r.goingQuiet));
+      case 'goingQuiet': return fromRows(this.rowsForCoach(coachId).filter(r => this.isGoingQuietBucket(r)));
       case 'flagged':    return fromRows(this.rowsForCoach(coachId).filter(r => r.flagged));
       case 'doneToday':  return fromEvents(this.jcDoneEvents(), ms => ms <= now && ms >= startToday);
       case 'doneWeek':   return fromEvents(this.jcDoneEvents(), ms => ms <= now && ms >= now - 7 * dayMs);
@@ -2797,7 +4227,12 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   private endOfDay(d: Date): Date { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999); }
 
   async onCoachChange(id: string): Promise<void> {
+    // Re-picking the scope that's already loaded is a no-op — don't re-read the base or wipe the
+    // active summary filter. (Initial load sets selectedCoachId via loadPortfolio, not here.)
+    if (id === this.selectedCoachId) return;
     this.selectedCoachId = id;
+    this.trendDataScope = null;   // hide the trend until the new scope's data is complete
+    this.trend.set(null);
     this.activeLever = 'all';
     this.assignTargetCoachId = '';
     // scope changed → reset the summary filter to its default (Active, no journey).
@@ -2825,6 +4260,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       if (this.paginator) this.paginator.firstPage();
       await this.loadFullPortfolio();   // roster is in memory; this only re-scopes the joins
     }
+    this.computeAhSummary();   // A&H card follows the Viewing scope (cached docs, no re-read)
+    void this.ensureOvPlan();   // Overall plan grid follows Viewing as (no-op off Overall / for ALL)
+    void this.loadFollowUps();  // follow-ups for the new scope (cached per id / base-wide once)
   }
 
   /** Map a KPI card key to its lever. 'total' resets the board to 'all'. */
@@ -2927,8 +4365,15 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     } else {
       id = coachedby?.id ?? null;
     }
-    return id ? (this.coaches.find(c => c.id === id)?.name ?? this.metaMap?.docdata?.[id]?.['name'] ?? '—') : '—';
+    // ACTUAL journey coaches only (doc item 2): a coachedby pointing at someone who is NOT a
+    // journeycoach must NOT render their name — resolve only within this.coaches, else '—'
+    // (the raw ref is still carried on the row as `coachedby` so it stays clearable).
+    return id ? (this.coaches.find(c => c.id === id)?.name ?? '—') : '—';
   }
+
+  /** Row still holds a coachedby ref (a real coach OR a stale non-journeycoach id) — used to keep the
+   *  row-menu "Unassign" action available even when coachNameFor resolves the name to '—' (doc item 2). */
+  rowHasCoachRef(r: PortfolioRow): boolean { return !this.isUnassigned(r.coachedby); }
 
   private isMine(coachedby: any, coachId: string): boolean {
     if (!coachId || coachedby == null) return false;
@@ -3063,7 +4508,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     // allRows is already per-distinct-participant. Total = distinct participants. The lifecycle
     // split (Active / Non-active / Discontinued / No status) is CUSTOMERSTATUS-based, read from the
     // participant metadata doc — NOT from the pjp record, whose customerstatus is empty.
-    const s = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
+    const s = { total: 0, active: 0, inactive: 0, renewalsSoon: 0, lapsed: 0, withOpenTickets: 0, goingQuiet: 0, notStarted: 0, paymentsLocked: 0, defaulted: 0, missed: 0, discontinued: 0, nonActive: 0, noStatus: 0 };
     // Band (lifecycle split) reflects the JOURNEY filter only, so all three segments stay visible and
     // switchable even while one is selected as the active lifecycle filter.
     for (const r of this.journeyFilteredRows()) {
@@ -3086,13 +4531,16 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     for (const r of this.filteredRows()) {
       if (r.renewalWindow) s.renewalsSoon++;
       if (r.lapsed) s.lapsed++;
-      if (r.goingQuiet) s.goingQuiet++;
+      if (this.isGoingQuietBucket(r)) s.goingQuiet++;
       if (r.notStarted) s.notStarted++;
       // Payments locked: rows whose financialstatus is the 'locked' token (same token the
       // priority/action logic keys off — see scoreRow / actionFor). New count for the Summary view.
       if ((r.financialstatus ?? '').toLowerCase() === 'locked') s.paymentsLocked++;
+      if ((r.financialstatus ?? '').toLowerCase() === 'defaulted') s.defaulted++;
+      if ((r.financialstatus ?? '').toLowerCase() === 'late') s.missed++;
     }
     this.summary = s;
+    this.refreshTrend();
   }
 
   applyFilters(): void {
@@ -3158,12 +4606,12 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     // still filterable on demand via the Active / Inactive levers (see below).
     // Status-band segments — participant-metadata customerstatus, same predicate as the counts.
     if (this.lifecycleFilter && this.lifecycleOf(r.customerstatus) !== this.lifecycleFilter) return false;
-    // needsAttention: SAME predicate as needsAttentionRows() (goingQuiet | lapsed | notStarted |
-    // renewalWindow | openTickets>0). No new scoring — reuses the existing per-row flags.
+    // needsAttention: SAME predicate as needsAttentionRows() — see isNeedsAttention() (doc item 4:
+    // lapsed | notStarted | open ticket | locked/defaulted payments; renewals & going-quiet excluded).
     if (this.activeLever === 'needsAttention'
-      && (!(r.goingQuiet || r.lapsed || r.notStarted || r.renewalWindow || r.openTickets > 0) || this.isAddressed(r))) return false;
+      && (!this.isNeedsAttention(r) || this.isAddressed(r))) return false;
     if (this.activeLever === 'flagged' && !r.flagged) return false;
-    if (this.activeLever === 'goingQuiet' && !r.goingQuiet) return false;
+    if (this.activeLever === 'goingQuiet' && !this.isGoingQuietBucket(r)) return false;
     if (this.activeLever === 'renewalWindow' && !r.renewalWindow) return false;
     if (this.activeLever === 'lapsed' && !r.lapsed) return false;
     if (this.activeLever === 'notStarted' && !r.notStarted) return false;
@@ -3172,7 +4620,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     if (this.activeLever === 'inactive' && r.subActive) return false;
     if (this.activeLever === 'tickets' && !(r.openTickets > 0)) return false;
     if (this.journeyFilter && r.journeyname !== this.journeyFilter) return false;
-    if (this.journeyGroupFilter.length && !this.journeyGroupFilter.includes(r.journeyname)) return false;
+    if (this.journeyGroupFilter.length && !this.journeyGroupFilter.includes(this.journeyKey(r.journeyname))) return false;
     if (this.statusFilter && !this.statusMatches(r.customerstatus)) return false;
     if (term && !(`${r.name} ${r.number ?? ''}`.toLowerCase().includes(term))) return false;
     // --- intelligent filter panel ---
@@ -3184,9 +4632,11 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       // a row matches if its state is selected, or 'Not assessed' is selected and it has no fresh state
       if (!(st ? this.healthFilters.includes(st) : this.healthFilters.includes('UNASSESSED'))) return false;
     }
-    if (this.financeFilters.length && !this.financeFilters.includes(r.financialstatus ?? '')) return false;
+    // case-insensitive: the data holds 'Defaulted' and 'defaulted' alike, the tiles count both (restored 2026-11-18)
+    if (this.financeFilters.length && !this.financeFilters.some(f => f.toLowerCase() === (r.financialstatus ?? '').toLowerCase())) return false;
+    if (this.eventStatusFilters.length && !this.eventStatusFilters.includes((r.recentEventRequest?.status ?? '').toLowerCase())) return false;
     if (this.renewalWindowOnly && !r.renewalWindow) return false;
-    if (this.goingQuietOnly && !r.goingQuiet) return false;
+    if (this.goingQuietOnly && !this.isGoingQuietBucket(r)) return false;
     if (this.noEventRequestOnly && r.recentEventRequest) return false;
     // paged mode: only rows whose lightweight full-base entry also matches the index-level filters
     if (this.pagedMode && this.fullBaseMatchIds && !this.fullBaseMatchIds.has(r.profileid)) return false;
@@ -3211,26 +4661,34 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     if (this.activeLever === 'active' && !lite.subActive) return false;
     if (this.activeLever === 'inactive' && lite.subActive) return false;
     if (this.journeyFilter && lite.journeyname !== this.journeyFilter) return false;
-    if (this.journeyGroupFilter.length && !this.journeyGroupFilter.includes(lite.journeyname)) return false;
+    if (this.journeyGroupFilter.length && !this.journeyGroupFilter.includes(this.journeyKey(lite.journeyname))) return false;
     if (this.statusFilter && !this.statusMatches(lite.customerstatus)) return false;
     if (term && !(`${lite.name} ${lite.number ?? ''}`.toLowerCase().includes(term))) return false;
     if (this.productTypeFilters.length && !this.productTypeFilters.includes(lite.productType)) return false;
     if (this.tierFilters.length && !this.tierFilters.includes(lite.atcmodel ?? '')) return false;
-    if (this.financeFilters.length && !this.financeFilters.includes(lite.financialstatus ?? '')) return false;
+    // case-insensitive, same as rowMatches — 'Defaulted' and 'defaulted' both live in the data (restored 2026-11-20)
+    if (this.financeFilters.length && !this.financeFilters.some(f => f.toLowerCase() === (lite.financialstatus ?? '').toLowerCase())) return false;
     // renewal window + open-tickets lever filter the FULL base (computed in the lite index)
     if (this.renewalWindowOnly && !lite.renewalWindow) return false;
     if (this.activeLever === 'tickets' && !(lite.openTickets > 0)) return false;
     if (this.activeLever === 'renewalWindow' && !lite.renewalWindow) return false;
+    // Coach health, base-wide: paged mode holds the FULL coach-health map (coachHealthFullLoaded), so
+    // the filter can scope the matched set instead of only refining the loaded page — which left a
+    // "Happy" filter showing a near-empty page 1 of the whole base.
+    if (this.healthFilters.length && this.coachHealthFullLoaded) {
+      const st = this.freshHealth(this.coachHealthByProfile[lite.profileid])?.state;
+      if (!(st ? this.healthFilters.includes(st) : this.healthFilters.includes('UNASSESSED'))) return false;
+    }
     // lifecycle levers — lapsed / not-started come straight from the lite index.
     if (this.activeLever === 'lapsed' && !lite.lapsed) return false;
     if (this.activeLever === 'notStarted' && !lite.notStarted) return false;
     // going-quiet / needs-attention need touchpoint+appointment data. Once it has loaded (lite.goingQuiet
     // is populated), scope the matched set base-wide; before that, fall through (page-local refine).
     if (this.contactDataLoaded()) {
-      if (this.activeLever === 'goingQuiet' && !lite.goingQuiet) return false;
-      if (this.goingQuietOnly && !lite.goingQuiet) return false;
+      if (this.activeLever === 'goingQuiet' && !this.isGoingQuietBucketLite(lite)) return false;
+      if (this.goingQuietOnly && !this.isGoingQuietBucketLite(lite)) return false;
       if (this.activeLever === 'needsAttention'
-        && !(lite.goingQuiet || lite.lapsed || lite.notStarted || lite.renewalWindow || lite.openTickets > 0)) return false;
+        && (!this.isNeedsAttentionLite(lite) || this.isAddressedLite(lite))) return false;
     }
     return true;
   }
@@ -3257,7 +4715,6 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     if (this.fullIndexBuilt) return;
     const now = Date.now();
     const docs = this.metaMap?.docdata ?? {};
-    const finance = new Set<string>();
     const out: LiteIndexRow[] = [];
 
     for (const profileid of Object.keys(docs)) {
@@ -3265,7 +4722,6 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       const journeyId: string | null =
         (typeof meta['activejourney'] === 'string' && meta['activejourney']) || null;
       const fin = meta['financialstatus'] ?? null;
-      if (fin) finance.add(fin);
 
       const subEnd = this.toDate(meta['subscriptionend']);
       const daysToRenewal = subEnd ? Math.floor((subEnd.getTime() - now) / 86400000) : null;
@@ -3291,7 +4747,6 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     }
 
     this.fullIndex = out;
-    this.financeOptions = Array.from(finance).sort();
     this.rebuildStatusOptions();
     this.fullBaseWithOpenTickets = this.fullIndex.reduce((n, l) => n + (l.openTickets > 0 ? 1 : 0), 0);
     this.fullIndexBuilt = true;
@@ -3352,10 +4807,22 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     this.journeyFilter = '';   // guard: the panel multi-select wins over the search-bar single-select
     this.applyFilters();
   }
-  /** Search-bar single-select Journey changed → clear the panel multi-select (guard the intersection). */
+  /** Search-bar Journey pill is now a MULTI-select bound straight to journeyGroupFilter (the same
+   *  array the panel chips toggle), so both controls always show one selection. The legacy
+   *  single-value journeyFilter is cleared so it can never intersect the multi-select. */
   onTopJourneyChange(): void {
-    if (this.journeyFilter) this.journeyGroupFilter = [];
+    this.journeyFilter = '';
     this.applyFilters();
+  }
+  /** Pill label for the Journey multi-select: All → the one name → 'N journeys'. */
+  get topJourneyLabel(): string {
+    const n = this.journeyGroupFilter.length;
+    return n === 0 ? 'All' : (n === 1 ? this.journeyGroupFilter[0] : `${n} journeys`);
+  }
+  /** journeyMix lists a blank / '-' journey as 'Unknown'; filter on the same key so picking
+   *  'Unknown' actually matches those participants. */
+  private journeyKey(name: string | undefined | null): string {
+    return (name && name !== '-') ? name : 'Unknown';
   }
 
   /** Clear every filter affordance (panel + journey/status/search + lever) and reset to defaults. */
@@ -3371,6 +4838,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     this.bandFilters = [];
     this.healthFilters = [];
     this.financeFilters = [];
+    this.eventStatusFilters = [];
     this.renewalWindowOnly = false;
     this.goingQuietOnly = false;
     this.noEventRequestOnly = false;
@@ -3381,7 +4849,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   get hasActiveFilters(): boolean {
     return !!this.search || !!this.journeyFilter || this.journeyGroupFilter.length > 0 || !!this.statusFilter || !!this.lifecycleFilter || this.activeLever !== 'all'
       || this.productTypeFilters.length > 0 || this.tierFilters.length > 0 || this.bandFilters.length > 0
-      || this.healthFilters.length > 0 || this.financeFilters.length > 0
+      || this.healthFilters.length > 0 || this.financeFilters.length > 0 || this.eventStatusFilters.length > 0
       || this.renewalWindowOnly || this.goingQuietOnly || this.noEventRequestOnly;
   }
 
@@ -3393,7 +4861,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   get pageLocalFilterActive(): boolean {
     // band / health are never in the lite index → always page-local. Going-quiet / needs-attention
     // are page-local ONLY until the touchpoint+appointment data loads (then they're base-wide).
-    return this.bandFilters.length > 0 || this.healthFilters.length > 0
+    return this.bandFilters.length > 0 || this.healthFilters.length > 0 || this.eventStatusFilters.length > 0
       || (!this.contactDataLoaded() && (this.goingQuietOnly || this.activeLever === 'goingQuiet' || this.activeLever === 'needsAttention'));
   }
 
@@ -3411,7 +4879,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       case 'renewalWindow':
         return `Showing people whose plan is due to renew within the next 90 days.`;
       case 'needsAttention':
-        return `Showing people who need a follow-up — going quiet, lapsed, not started, renewing soon, or with an open ticket.`;
+        return `Showing people who need a follow-up — lapsed, not started, with an open support ticket, or with locked / defaulted payments. (Going quiet and renewals have their own cards.)`;
       case 'flagged':
         return `Showing people that you or another coach starred.`;
       case 'lapsed':

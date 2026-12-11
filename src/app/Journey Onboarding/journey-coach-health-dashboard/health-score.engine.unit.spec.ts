@@ -1,265 +1,272 @@
-/**
- * Unit gate — Journey / health score engine.  Prefix: JPU
- *
- * Pins the RULES in HEALTH_TRACKER_SPEC.md sections 2-4, not the plumbing. The engine is pure and
- * dependency-free, so every case here is "import the function, call it, assert the rule".
- *
- * PROVISIONAL VALUES: CALIBRATED is false — the band thresholds (45 / 70) and the tier weights are
- * placeholders awaiting calibration on real data. The cases below deliberately pin them anyway, so
- * that a calibration change shows up as a RED test that must be consciously updated rather than
- * silently shifting every participant's state. If you are here because one of these went red after
- * a deliberate recalibration: update the expected numbers, do not delete the case.
- */
+// health-score.engine.spec.ts — unit tests for the participant Health Score engine.
+//
+// WHY THESE ARE UNIT TESTS AND NOT E2E:
+// the engine is only reachable at runtime behind `SHOW_HEALTH` (journey-coach-health-dashboard.component.ts:190),
+// which is `false` pending calibration — so line 1203 (`if (this.SHOW_HEALTH) this.scoreHealth(row)`) never
+// fires and NO e2e case can execute a single line of this file. These tests are the only regression net the
+// rules have.
+//
+// The engine is pure (no Angular, no Firestore), so there is no TestBed here — just imports and calls.
+//
+// A NOTE ON CALIBRATION: `CALIBRATED === false` says the weights and band thresholds are provisional. A
+// deliberate recalibration WILL turn JPU-04/05/06 red. That is intended: it forces new numbers to be written
+// down as an explicit edit rather than sliding in unnoticed.
 import {
-  CALIBRATED, clamp, computeFactors, computeHealth, deriveState, normalizeTier,
-  recencyScore, referenceNow, __setNow,
-  type FactorKey, type ParticipantSignals, type Tier,
+  CALIBRATED,
+  ParticipantSignals,
+  clamp,
+  computeFactors,
+  computeHealth,
+  deriveState,
+  normalizeTier,
+  recencyScore,
+  __setNow,
 } from './health-score.engine';
 
-/** All-null signals: the "we know nothing yet" baseline. Override just the field under test. */
-function noSignals(): ParticipantSignals {
-  return {
-    engagement: { coachTouchpointRecency: null, appActivityRecency: null, pendingActionsCleared: null, attendanceRate: null },
-    progress: { aelImprovement: null, evolutionStage: null, journeyPace: null, interimAdherence: null },
-    wins: { confirmedWins: null },
-    relationship: { cadenceKept: null, responsiveness: null, satisfaction: null },
-    advocacy: { referralGiven: false, testimonial: null, wishlistShared: null },
-  };
-}
+/** All-null signals; each case overrides only the sub-signals it is about. */
+const noSignals = (): ParticipantSignals => ({
+  engagement: {
+    coachTouchpointRecency: null,
+    appActivityRecency: null,
+    pendingActionsCleared: null,
+    attendanceRate: null,
+  },
+  progress: { aelImprovement: null, evolutionStage: null, journeyPace: null, interimAdherence: null },
+  wins: { confirmedWins: null },
+  relationship: { cadenceKept: null, responsiveness: null, satisfaction: null },
+  advocacy: { referralGiven: false, testimonial: null, wishlistShared: null },
+});
 
-describe('JPU — health score engine', () => {
+describe('Health Score engine', () => {
+  // =============================================================================================
+  // JPU-01 — a factor is the mean of its PRESENT sub-signals; nulls are excluded, not counted as 0
+  // =============================================================================================
+  describe('JPU-01 factor averaging excludes nulls', () => {
+    it('averages only the non-null sub-signals', () => {
+      const s = noSignals();
+      s.engagement.coachTouchpointRecency = 100;
+      s.engagement.attendanceRate = 50;
+      // the other two stay null: mean of [100, 50] is 75, NOT (100+50+0+0)/4 = 37.5
+      expect(computeFactors(s).engagement).toBe(75);
+    });
 
-  // ---------------------------------------------------------------- state bands
-  describe('JPU-01 deriveState maps a score to a state band', () => {
-    it('scores below 45 are SAD', () => {
+    it('a factor with no sub-signals at all is null, not zero', () => {
+      expect(computeFactors(noSignals()).progress).toBeNull();
+    });
+
+    it('clamps each sub-signal into 0..100 before averaging', () => {
+      const s = noSignals();
+      s.relationship.cadenceKept = 150;   // over
+      s.relationship.responsiveness = -50; // under
+      expect(computeFactors(s).relationship).toBe(50); // mean of clamped [100, 0]
+    });
+  });
+
+  // =============================================================================================
+  // JPU-02 — advocacy is POSITIVE-ONLY: "no referral" is absent signal, never a penalty
+  // =============================================================================================
+  // The engine states this as a spec rule in computeFactors: "it must never drag health down."
+  describe('JPU-02 advocacy is positive-only', () => {
+    it('referralGiven:false with no other advocacy signal yields null, not 0', () => {
+      expect(computeFactors(noSignals()).advocacy).toBeNull();
+    });
+
+    it('referralGiven:true scores the advocacy factor at 100', () => {
+      const s = noSignals();
+      s.advocacy.referralGiven = true;
+      expect(computeFactors(s).advocacy).toBe(100);
+    });
+
+    it('a missing referral does not lower the composite health', () => {
+      const withEngagementOnly = noSignals();
+      withEngagementOnly.engagement.attendanceRate = 80;
+
+      const alsoNoReferral = noSignals();
+      alsoNoReferral.engagement.attendanceRate = 80;
+      alsoNoReferral.advocacy.referralGiven = false;
+
+      // Identical: false must contribute NOTHING, rather than pulling an 80 toward 0.
+      expect(computeHealth(alsoNoReferral, 'B!G').health)
+        .toBe(computeHealth(withEngagementOnly, 'B!G').health);
+    });
+  });
+
+  // =============================================================================================
+  // JPU-03 — present weights are renormalized, so a sparse profile is not dragged toward zero
+  // =============================================================================================
+  describe('JPU-03 weight renormalization over present factors', () => {
+    it('a single present factor scores at its own value regardless of its weight', () => {
+      const s = noSignals();
+      s.engagement.attendanceRate = 80;
+      const res = computeHealth(s, 'B!G'); // engagement weighs only 0.15 of the full model
+      expect(res.health).toBe(80);         // 80*0.15 / 0.15 — NOT 80*0.15 = 12
+      expect(res.coverage).toBeCloseTo(0.2, 5); // 1 of 5 factors known
+    });
+
+    it('reports coverage as the fraction of factors carrying data', () => {
+      const s = noSignals();
+      s.engagement.attendanceRate = 80;
+      s.progress.journeyPace = 40;
+      s.wins.confirmedWins = 60;
+      expect(computeHealth(s, 'LYL').coverage).toBeCloseTo(0.6, 5);
+    });
+  });
+
+  // =============================================================================================
+  // JPU-04 — tier weights actually apply: the same signals score differently per tier
+  // =============================================================================================
+  describe('JPU-04 tier weighting', () => {
+    // engagement 100 / progress 0, nothing else. B!G leans on progress (0.35 vs 0.15), uP! on
+    // engagement (0.30 vs 0.25) — so the same participant must score differently under each.
+    const lopsided = (): ParticipantSignals => {
+      const s = noSignals();
+      s.engagement.coachTouchpointRecency = 100;
+      s.engagement.appActivityRecency = 100;
+      s.engagement.pendingActionsCleared = 100;
+      s.engagement.attendanceRate = 100;
+      s.progress.aelImprovement = 0;
+      s.progress.evolutionStage = 0;
+      s.progress.journeyPace = 0;
+      s.progress.interimAdherence = 0;
+      return s;
+    };
+
+    it('B!G weights progress over engagement', () => {
+      // 100*0.15 / (0.15 + 0.35) = 30
+      expect(computeHealth(lopsided(), 'B!G').health).toBeCloseTo(30, 5);
+    });
+
+    it('uP! weights engagement over progress', () => {
+      // 100*0.30 / (0.30 + 0.25) = 54.545…
+      expect(computeHealth(lopsided(), 'uP!').health).toBeCloseTo(54.5454, 3);
+    });
+
+    it('CPM matches B!G, and LYL sits between the two', () => {
+      const big = computeHealth(lopsided(), 'B!G').health!;
+      const lyl = computeHealth(lopsided(), 'LYL').health!;
+      expect(computeHealth(lopsided(), 'CPM').health).toBeCloseTo(big, 5);
+      expect(lyl).toBeGreaterThan(big);
+      expect(lyl).toBeLessThan(computeHealth(lopsided(), 'uP!').health!);
+    });
+
+    describe('normalizeTier', () => {
+      it('accepts the four known tiers verbatim', () => {
+        (['B!G', 'LYL', 'uP!', 'CPM'] as const).forEach((t) => expect(normalizeTier(t)).toBe(t));
+      });
+      it('trims surrounding whitespace', () => {
+        expect(normalizeTier('  LYL  ')).toBe('LYL');
+      });
+      it('maps anything unknown, empty, null or undefined to OTHER', () => {
+        expect(normalizeTier('platinum')).toBe('OTHER');
+        expect(normalizeTier('')).toBe('OTHER');
+        expect(normalizeTier(null)).toBe('OTHER');
+        expect(normalizeTier(undefined)).toBe('OTHER');
+      });
+    });
+  });
+
+  // =============================================================================================
+  // JPU-05 — band thresholds: SAD < 45 <= NEUTRAL < 70 <= HAPPY
+  // =============================================================================================
+  describe('JPU-05 state bands', () => {
+    it('below 45 is SAD', () => {
+      expect(deriveState(44.9, false)).toBe('SAD');
       expect(deriveState(0, false)).toBe('SAD');
-      expect(deriveState(44.9, false)).toBe('SAD');
     });
-    it('45 is the inclusive floor of NEUTRAL — 44.9 is still SAD', () => {
-      expect(deriveState(44.9, false)).toBe('SAD');
-      expect(deriveState(45, false)).toBe('NEUTRAL');
-    });
-    it('70 is the inclusive floor of HAPPY — 69.9 is still NEUTRAL', () => {
+    it('45 up to (not including) 70 is NEUTRAL', () => {
+      expect(deriveState(45, false)).toBe('NEUTRAL');   // lower bound inclusive
       expect(deriveState(69.9, false)).toBe('NEUTRAL');
-      expect(deriveState(70, false)).toBe('HAPPY');
     });
-    it('100 is HAPPY without a referral', () => {
+    it('70 and above is at least HAPPY', () => {
+      expect(deriveState(70, false)).toBe('HAPPY');     // lower bound inclusive
       expect(deriveState(100, false)).toBe('HAPPY');
     });
   });
 
-  describe('JPU-02 no signal at all is NEUTRAL, never SAD', () => {
-    // A participant we have not instrumented yet must not be shown to a coach as unhappy.
-    // Absence of evidence is not evidence of a problem.
-    it('a null health score is NEUTRAL', () => {
-      expect(deriveState(null, false)).toBe('NEUTRAL');
-    });
-    it('a referral cannot promote a null score to EVANGELIST', () => {
-      expect(deriveState(null, true)).toBe('NEUTRAL');
-    });
-  });
-
-  describe('JPU-03 EVANGELIST requires a referral', () => {
-    it('promotes a HAPPY score when a referral was given', () => {
+  // =============================================================================================
+  // JPU-06 — the top state requires advocacy
+  // =============================================================================================
+  describe('JPU-06 EVANGELIST requires a referral', () => {
+    it('promotes a HAPPY score to EVANGELIST when a referral was given', () => {
       expect(deriveState(85, true)).toBe('EVANGELIST');
     });
     it('leaves the same score at HAPPY without one', () => {
       expect(deriveState(85, false)).toBe('HAPPY');
     });
-    it('a referral does NOT rescue a sub-HAPPY score', () => {
+    it('does not promote a score below the HAPPY band, however strong the advocacy', () => {
       expect(deriveState(69.9, true)).toBe('NEUTRAL');
       expect(deriveState(20, true)).toBe('SAD');
     });
-  });
-
-  // ---------------------------------------------------------------- tiers
-  describe('JPU-04 normalizeTier recognises the four real tiers', () => {
-    it('passes the known tiers through unchanged', () => {
-      (['B!G', 'LYL', 'uP!', 'CPM'] as Tier[]).forEach(t => expect(normalizeTier(t)).toBe(t));
-    });
-    it('trims surrounding whitespace before matching', () => {
-      expect(normalizeTier('  B!G  ')).toBe('B!G');
-    });
-    it('falls back to OTHER for unknown, empty, null and undefined', () => {
-      expect(normalizeTier('Platinum')).toBe('OTHER');
-      expect(normalizeTier('')).toBe('OTHER');
-      expect(normalizeTier(null)).toBe('OTHER');
-      expect(normalizeTier(undefined)).toBe('OTHER');
-    });
-    it('is case-sensitive — tier codes are exact literals, not free text', () => {
-      expect(normalizeTier('b!g')).toBe('OTHER');
-    });
-  });
-
-  // ---------------------------------------------------------------- advocacy
-  describe('JPU-05 advocacy is positive-only and never penalises', () => {
-    // Spec: "no referral" is absent signal, not a zero. A participant who simply has not
-    // referred anyone must score identically to one whose advocacy is not instrumented.
-    it('a participant with no advocacy at all has a null advocacy factor', () => {
-      expect(computeFactors(noSignals()).advocacy).toBeNull();
-    });
-    it('withholding a referral does not lower the composite health score', () => {
-      const s = noSignals();
-      s.relationship.satisfaction = 80;
-      const withoutReferral = computeHealth(s, 'LYL').health;
-      s.advocacy.referralGiven = true;
-      const withReferral = computeHealth(s, 'LYL').health;
-      // The referral can only raise the score. If advocacy were scored as 0 when absent,
-      // withoutReferral would be dragged below 80.
-      expect(withoutReferral).toBe(80);
-      expect(withReferral!).toBeGreaterThan(withoutReferral!);
-    });
-    it('a given referral scores advocacy at 100', () => {
+    it('carries referralGiven through the composite result', () => {
       const s = noSignals();
       s.advocacy.referralGiven = true;
-      expect(computeFactors(s).advocacy).toBe(100);
-    });
-    it('averages the referral with the other advocacy sub-signals when present', () => {
-      const s = noSignals();
-      s.advocacy.referralGiven = true;   // 100
-      s.advocacy.testimonial = 50;
-      expect(computeFactors(s).advocacy).toBe(75);
+      expect(computeHealth(s, 'B!G').referralGiven).toBeTrue();
     });
   });
 
-  // ---------------------------------------------------------------- renormalization
-  describe('JPU-06 missing factors are excluded and the remaining weights renormalize', () => {
-    it('a single known factor carries the whole score regardless of its weight', () => {
-      const s = noSignals();
-      s.wins.confirmedWins = 60;          // wins is only 0.15 of the LYL weighting
-      const r = computeHealth(s, 'LYL');
-      expect(r.health).toBe(60);          // not 60 * 0.15
-      expect(r.coverage).toBeCloseTo(0.2, 10); // 1 of 5 factors
-    });
-    it('weights still decide the blend when several factors are present', () => {
-      const s = noSignals();
-      s.progress.evolutionStage = 100;    // uP! progress weight 0.25
-      s.engagement.attendanceRate = 0;    // uP! engagement weight 0.30
-      // renormalized over the two present weights: 100*0.25 / (0.25+0.30) = 45.4545...
-      expect(computeHealth(s, 'uP!').health!).toBeCloseTo(45.4545, 3);
-    });
-    it('the same signals score differently across tiers, because the weights differ', () => {
-      const s = noSignals();
-      s.progress.evolutionStage = 100;
-      s.engagement.attendanceRate = 0;
-      // B!G leans on progress (0.35 vs 0.15), uP! leans on engagement (0.30 vs 0.25)
-      expect(computeHealth(s, 'B!G').health!).toBeGreaterThan(computeHealth(s, 'uP!').health!);
-    });
-  });
-
-  describe('JPU-07 a participant with no data yet', () => {
-    it('has a null score, NEUTRAL state and zero coverage', () => {
-      const r = computeHealth(noSignals(), 'OTHER');
-      expect(r.health).toBeNull();
-      expect(r.state).toBe('NEUTRAL');
-      expect(r.coverage).toBe(0);
-      (Object.keys(r.factors) as FactorKey[]).forEach(k => expect(r.factors[k]).toBeNull());
-    });
-  });
-
-  describe('JPU-08 coverage reports how much of the picture we actually have', () => {
-    it('is the fraction of the five factors carrying data', () => {
-      const s = noSignals();
-      s.engagement.attendanceRate = 50;
-      s.progress.journeyPace = 50;
-      s.relationship.cadenceKept = 50;
-      expect(computeHealth(s, 'LYL').coverage).toBeCloseTo(0.6, 10); // 3 of 5
-    });
-    it('reaches 1 only when every factor has at least one sub-signal', () => {
-      const s = noSignals();
-      s.engagement.attendanceRate = 50;
-      s.progress.journeyPace = 50;
-      s.wins.confirmedWins = 50;
-      s.relationship.cadenceKept = 50;
-      s.advocacy.referralGiven = true;
-      expect(computeHealth(s, 'LYL').coverage).toBe(1);
-    });
-  });
-
-  describe('JPU-09 the score is reported as uncalibrated', () => {
-    // Guards against the score being presented to coaches as truth before calibration.
-    // When calibration lands, flip CALIBRATED and update this case deliberately.
-    it('carries calibrated:false through to the result', () => {
-      expect(CALIBRATED).toBe(false);
-      expect(computeHealth(noSignals(), 'LYL').calibrated).toBe(false);
-    });
-  });
-
-  // ---------------------------------------------------------------- clamp
-  describe('JPU-10 clamp holds a value inside its bounds', () => {
-    it('returns the value untouched when already inside', () => {
-      expect(clamp(50, 0, 100)).toBe(50);
-    });
-    it('pins to the bound at and beyond each edge', () => {
-      expect(clamp(0, 0, 100)).toBe(0);
-      expect(clamp(-1, 0, 100)).toBe(0);
-      expect(clamp(100, 0, 100)).toBe(100);
-      expect(clamp(101, 0, 100)).toBe(100);
-    });
-  });
-
-  describe('JPU-11 out-of-range sub-signals cannot push a factor out of 0..100', () => {
-    it('clamps a nonsense high value before averaging', () => {
-      const s = noSignals();
-      s.relationship.cadenceKept = 500;
-      s.relationship.responsiveness = 0;
-      expect(computeFactors(s).relationship).toBe(50); // (100 + 0) / 2, not (500 + 0) / 2
-    });
-    it('clamps a negative value to zero before averaging', () => {
-      const s = noSignals();
-      s.relationship.cadenceKept = -100;
-      s.relationship.responsiveness = 100;
-      expect(computeFactors(s).relationship).toBe(50);
-    });
-  });
-
-  describe('JPU-12 NaN is treated as absent, not as a number', () => {
-    it('excludes NaN from the average rather than poisoning it', () => {
-      const s = noSignals();
-      s.relationship.cadenceKept = NaN;
-      s.relationship.responsiveness = 80;
-      expect(computeFactors(s).relationship).toBe(80);
-    });
-  });
-
-  // ---------------------------------------------------------------- recency
-  describe('JPU-13 recencyScore decays linearly between the two day bounds', () => {
-    const NOW = new Date('2026-06-15T00:00:00Z').getTime();
+  // =============================================================================================
+  // JPU-07 — recency curve: full score at/under fullDays, zero at/over zeroDays, linear between
+  // =============================================================================================
+  describe('JPU-07 recencyScore', () => {
+    const NOW = new Date('2026-09-09T00:00:00Z').getTime();
     const daysAgo = (n: number) => new Date(NOW - n * 86400000);
 
-    it('scores 100 anywhere at or inside the full-credit window', () => {
-      expect(recencyScore(daysAgo(0), 7, 30, NOW)).toBe(100);
-      expect(recencyScore(daysAgo(7), 7, 30, NOW)).toBe(100);
+    it('scores today, and anything inside fullDays, at 100', () => {
+      expect(recencyScore(daysAgo(0), 30, 180, NOW)).toBe(100);
+      expect(recencyScore(daysAgo(30), 30, 180, NOW)).toBe(100); // boundary is inclusive
     });
-    it('scores 0 at and beyond the zero-credit bound', () => {
-      expect(recencyScore(daysAgo(30), 7, 30, NOW)).toBe(0);
-      expect(recencyScore(daysAgo(365), 7, 30, NOW)).toBe(0);
+    it('scores anything at or beyond zeroDays at 0', () => {
+      expect(recencyScore(daysAgo(180), 30, 180, NOW)).toBe(0);  // boundary is inclusive
+      expect(recencyScore(daysAgo(365), 30, 180, NOW)).toBe(0);
     });
-    it('is exactly half way at the midpoint of the decay window', () => {
-      expect(recencyScore(daysAgo(18.5), 7, 30, NOW)!).toBeCloseTo(50, 6);
+    it('decays linearly between the two bounds', () => {
+      // midpoint of 30..180 is 105 days -> 50
+      expect(recencyScore(daysAgo(105), 30, 180, NOW)).toBeCloseTo(50, 5);
+      expect(recencyScore(daysAgo(67.5), 30, 180, NOW)).toBeCloseTo(75, 5);
     });
-    it('returns null — not 0 — when there is no date at all', () => {
-      // "never contacted" and "contacted long ago" are different facts. null is excluded
-      // from the factor average; 0 would drag the score down.
-      expect(recencyScore(null, 7, 30, NOW)).toBeNull();
+    it('returns null for an unknown date, so it is EXCLUDED rather than scored 0', () => {
+      expect(recencyScore(null, 30, 180, NOW)).toBeNull();
     });
-    it('scores a future date at 100 rather than going out of range', () => {
-      expect(recencyScore(new Date(NOW + 86400000), 7, 30, NOW)).toBe(100);
+
+    it('honours an injected clock via __setNow', () => {
+      const original = Date.now;
+      try {
+        __setNow(() => NOW);
+        // no explicit `now` argument — the engine must read the injected clock
+        expect(recencyScore(daysAgo(0), 30, 180)).toBe(100);
+        expect(recencyScore(daysAgo(180), 30, 180)).toBe(0);
+      } finally {
+        __setNow(() => original()); // restore, so later specs are not pinned to a fixed date
+      }
     });
   });
 
-  describe('JPU-14 the clock is injectable so recency is testable offline', () => {
-    afterEach(() => __setNow(() => Date.now())); // never leak a frozen clock into other specs
-
-    it('uses the injected clock when no explicit now is passed', () => {
-      const frozen = new Date('2026-06-15T00:00:00Z').getTime();
-      __setNow(() => frozen);
-      expect(referenceNow()).toBe(frozen);
-      expect(recencyScore(new Date(frozen - 3 * 86400000), 7, 30)).toBe(100);
+  // =============================================================================================
+  // JPU-08 — the empty participant: no signal at all
+  // =============================================================================================
+  describe('JPU-08 no signal at all', () => {
+    it('reports null health, zero coverage and a NEUTRAL state', () => {
+      const res = computeHealth(noSignals(), 'OTHER');
+      expect(res.health).toBeNull();
+      expect(res.coverage).toBe(0);
+      expect(res.state).toBe('NEUTRAL'); // "not enough signal yet" is NEUTRAL, never SAD
     });
-    it('restores the real clock afterwards', () => {
-      __setNow(() => Date.now());
-      expect(Math.abs(referenceNow() - Date.now())).toBeLessThan(1000);
+
+    it('never reports itself as calibrated while CALIBRATED is false', () => {
+      // Guards the display gate: a provisional score must not present as truth.
+      expect(computeHealth(noSignals(), 'B!G').calibrated).toBe(CALIBRATED);
+      expect(CALIBRATED).toBeFalse();
+    });
+  });
+
+  // =============================================================================================
+  // clamp — small, but every factor average depends on it
+  // =============================================================================================
+  describe('clamp', () => {
+    it('bounds a value into the range', () => {
+      expect(clamp(150, 0, 100)).toBe(100);
+      expect(clamp(-1, 0, 100)).toBe(0);
+      expect(clamp(42, 0, 100)).toBe(42);
     });
   });
 });

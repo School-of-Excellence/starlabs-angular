@@ -1,5 +1,20 @@
-<div class="jchd-wrap" [ngClass]="'jchd-view-' + view">
+<div class="jchd-wrap" [ngClass]="'jchd-view-' + view" [attr.data-theme]="theme">
 
+  <!-- ─── Journey Experience top-level tabs ─── -->
+  <nav class="jx-tabbar" role="tablist" aria-label="Journey experience" data-testid="jchd-tabbar">
+    <button type="button" class="jx-tab" role="tab" [class.on]="experienceTab==='overall'" [attr.aria-selected]="experienceTab==='overall'" (click)="setExperienceTab('overall')" data-testid="jchd-tab-overall"><span class="jx-tab-step">1</span><span class="jx-tab-label">Overall Summary</span></button>
+    <button type="button" class="jx-tab" role="tab" [class.on]="experienceTab==='onboarding'" [attr.aria-selected]="experienceTab==='onboarding'" (click)="setExperienceTab('onboarding')" data-testid="jchd-tab-onboarding"><span class="jx-tab-step">2</span><span class="jx-tab-label">Onboarding</span></button>
+    <button type="button" class="jx-tab" role="tab" [class.on]="experienceTab==='evprep'" [attr.aria-selected]="experienceTab==='evprep'" (click)="setExperienceTab('evprep')" data-testid="jchd-tab-evprep"><span class="jx-tab-step">3</span><span class="jx-tab-label">Ev. Preparation</span></button>
+    <button type="button" class="jx-tab" role="tab" [class.on]="experienceTab==='planning'" [attr.aria-selected]="experienceTab==='planning'" (click)="setExperienceTab('planning')" data-testid="jchd-tab-planning"><span class="jx-tab-step">4</span><span class="jx-tab-label">Journey Planning</span></button>
+    <!-- One light/dark switch for all four tabs (jc-health-ux-review T3; moved from the Journey Planning header). -->
+    <button type="button" class="jchd-theme-toggle jx-theme-toggle" data-testid="jchd-theme-toggle" (click)="toggleTheme()"
+      [attr.aria-label]="'Switch to ' + (isDark ? 'light' : 'dark') + ' mode'" matTooltip="Toggle dark mode">
+      <mat-icon>{{ isDark ? 'light_mode' : 'dark_mode' }}</mat-icon>
+    </button>
+  </nav>
+
+  <!-- ═══ Journey Planning tab = the existing coach-health screen (unchanged) ═══ -->
+  <ng-container *ngIf="experienceTab === 'planning'">
   <header class="jchd-header">
     <div class="header-left">
       <div class="jchd-eyebrow">Coach overview</div>
@@ -9,7 +24,7 @@
       <p class="subtitle" *ngIf="view === 'scoreboard'">Coach caseloads</p>
     </div>
     <div class="jchd-header-controls" *ngIf="!loading && !loadError">
-      <mat-button-toggle-group class="view-toggle" [value]="view" (change)="setView($event.value)"
+      <mat-button-toggle-group data-testid="jchd-matbuttontogglegroup-001" class="view-toggle" [value]="view" (change)="setView($event.value)"
         aria-label="Dashboard view">
         <mat-button-toggle value="summary">Summary</mat-button-toggle>
         <mat-button-toggle value="base">Participants</mat-button-toggle>
@@ -18,10 +33,10 @@
 
       <label class="jchd-pill jchd-pill-select coach-pill" *ngIf="view === 'summary' || view === 'base'">
         <span class="jchd-pill-label"><span class="vk">Viewing</span>{{ selectedCoachName }}</span>
-        <select [(ngModel)]="selectedCoachId" (ngModelChange)="onCoachChange($event)" aria-label="Viewing scope">
+        <select data-testid="jchd-sel-002" [ngModel]="selectedCoachId" (ngModelChange)="onCoachChange($event)" aria-label="Viewing scope">
           <option [value]="ALL">All participants</option>
           <option *ngFor="let c of coaches" [value]="c.id">{{ c.name }}</option>
-          <option [value]="UNASSIGNED">Unassigned · no coach ({{ unassignedCount }})</option>
+          <option [value]="UNASSIGNED">Unassigned · no coach ({{ unassignedKnown ? unassignedCount : '…' }})</option>
         </select>
         <svg class="jchd-pill-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
@@ -64,61 +79,122 @@
     </div>
 
     <!-- ===== Summary view (iOS cards) ===== -->
-    <ng-container *ngIf="view === 'summary'">
-    <div class="jchd-anim">
+    <!-- kept mounted ([hidden], not *ngIf) so switching tabs never rebuilds it -->
+    <div class="jchd-anim" [hidden]="view !== 'summary'">
 
       <!-- Global summary filter: lifecycle + journey/group. Rescopes every metric below.
            Active only when the full base is loaded; disabled in the paged/All view (honest). -->
       <div class="ios2-filter" [class.is-disabled]="!summaryFilterReady">
         <span class="fb-label"><mat-icon>tune</mat-icon>Filter</span>
         <div class="fb-seg" role="group" aria-label="Lifecycle">
-          <button type="button" [class.on]="shownLifecycle==='all'" (click)="setSumLifecycle('all')">All</button>
-          <button type="button" [class.on]="shownLifecycle==='active'" (click)="setSumLifecycle('active')">Active</button>
-          <button type="button" [class.on]="shownLifecycle==='nonactive'" (click)="setSumLifecycle('nonactive')">Non-active</button>
-          <button type="button" [class.on]="shownLifecycle==='discontinued'" (click)="setSumLifecycle('discontinued')">Discontinued</button>
-          <button type="button" *ngIf="summary.noStatus || shownLifecycle==='nostatus'"
+          <button data-testid="jchd-btn-003" type="button" [class.on]="shownLifecycle==='all'" (click)="setSumLifecycle('all')">All</button>
+          <button data-testid="jchd-btn-004" type="button" [class.on]="shownLifecycle==='active'" (click)="setSumLifecycle('active')">Active</button>
+          <button data-testid="jchd-btn-005" type="button" [class.on]="shownLifecycle==='nonactive'" (click)="setSumLifecycle('nonactive')">Non-active</button>
+          <button data-testid="jchd-btn-006" type="button" [class.on]="shownLifecycle==='discontinued'" (click)="setSumLifecycle('discontinued')">Discontinued</button>
+          <button data-testid="jchd-btn-007" type="button" *ngIf="summary.noStatus || shownLifecycle==='nostatus'"
                   [class.on]="shownLifecycle==='nostatus'" (click)="setSumLifecycle('nostatus')">No status</button>
         </div>
         <div class="fb-journey">
-          <button type="button" class="fb-jbtn" [class.on]="sumJourneys().size > 0" (click)="toggleJourneyMenu()">
+          <button data-testid="jchd-btn-008" type="button" class="fb-jbtn" [class.on]="sumJourneys().size > 0" (click)="toggleJourneyMenu()">
             {{ summaryJourneyLabel }}<mat-icon class="fb-jchev">expand_more</mat-icon>
           </button>
-          <div class="fb-menu-backdrop" *ngIf="journeyMenuOpen" (click)="closeJourneyMenu()"></div>
+          <div data-testid="jchd-div-009" class="fb-menu-backdrop" *ngIf="journeyMenuOpen" (click)="closeJourneyMenu()"></div>
           <div class="fb-menu" *ngIf="journeyMenuOpen">
-            <button type="button" class="fb-mitem" [class.on]="sumJourneys().size === 0" (click)="setSumJourney(null)">
+            <button data-testid="jchd-btn-010" type="button" class="fb-mitem" [class.on]="sumJourneys().size === 0" (click)="setSumJourney(null)">
               <mat-icon class="fb-mcheck">{{ sumJourneys().size === 0 ? 'check' : '' }}</mat-icon>
               <span class="fb-mname">All journeys</span>
             </button>
-            <button type="button" class="fb-mitem" *ngFor="let j of journeyView()" [class.on]="isSummaryJourneyOn(j)" (click)="setSumJourney(j)">
+            <button data-testid="jchd-btn-011" type="button" class="fb-mitem" *ngFor="let j of journeyView()" [class.on]="isSummaryJourneyOn(j)" (click)="setSumJourney(j)">
               <mat-icon class="fb-mcheck">{{ isSummaryJourneyOn(j) ? 'check' : '' }}</mat-icon>
               <mat-icon *ngIf="j.group" class="fb-mgico">folder</mat-icon>
               <span class="fb-mname">{{ j.name }}</span><span class="fb-mcount">{{ j.count }}</span>
             </button>
-            <button type="button" class="fb-mdone" (click)="closeJourneyMenu()">Done</button>
+            <button data-testid="jchd-btn-012" type="button" class="fb-mdone" (click)="closeJourneyMenu()">Done</button>
           </div>
         </div>
-        <button type="button" class="fb-clear" *ngIf="summaryFilterActive" (click)="clearSummaryFilter()"><mat-icon>close</mat-icon>Clear</button>
+        <button data-testid="jchd-btn-013" type="button" class="fb-clear" *ngIf="summaryFilterActive" (click)="clearSummaryFilter()"><mat-icon>close</mat-icon>Clear</button>
         <span class="fb-count" *ngIf="summaryFilterReady">{{ summaryShownCount }} of {{ summaryScopeTotal }}</span>
         <span class="fb-hint" *ngIf="!summaryFilterReady">Loading base…</span>
       </div>
 
+      <!-- Happiness quotient for a date range (2026-11-20). Source: the health logs in healthtracker_activity,
+           scoped by the filter above. HQ = Happy health logs ÷ all health logs in the range. The all-types
+           "logs created" TOTAL was removed at the operator's request; the per-type counts stay. -->
+      <section class="ios2-card hq-card" data-testid="jchd-hq-card" *ngIf="hq() as q">
+        <div class="hq-bar">
+          <div class="ios2-head hq-head"><span class="ios2-app ap-green"><mat-icon>sentiment_satisfied</mat-icon></span><span class="ios2-title">Happiness quotient</span></div>
+          <div class="ov-seg" role="group" aria-label="Date range">
+            <button type="button" [class.on]="hqPreset() === 'week'" (click)="hqSetPreset('week')" data-testid="jchd-hq-week">This week</button>
+            <button type="button" [class.on]="hqPreset() === 'lastweek'" (click)="hqSetPreset('lastweek')" data-testid="jchd-hq-lastweek">Last week</button>
+            <button type="button" [class.on]="hqPreset() === 'month'" (click)="hqSetPreset('month')" data-testid="jchd-hq-month">This month</button>
+            <button type="button" [class.on]="hqPreset() === 'custom'" (click)="hqSetPreset('custom')" data-testid="jchd-hq-custom">Custom</button>
+          </div>
+          <span class="ov-pill" *ngIf="hqPreset() === 'custom'">
+            <input type="date" class="ov-in" [ngModel]="hqIso(hqRange().start)" (ngModelChange)="hqSetDate('start', $event)" aria-label="Start date" data-testid="jchd-hq-start">
+            <span class="ov-dash">–</span>
+            <input type="date" class="ov-in" [ngModel]="hqIso(hqRange().end)" (ngModelChange)="hqSetDate('end', $event)" aria-label="End date" data-testid="jchd-hq-end">
+          </span>
+          <span class="ov-range" data-testid="jchd-hq-range">{{ hqRange().start | date:'d MMM y' }} – {{ hqRange().end | date:'d MMM y' }}</span>
+        </div>
+        <p class="ios2-empty" *ngIf="hqError()" data-testid="jchd-hq-error">Logs could not be loaded.</p>
+        <div class="hq-body" *ngIf="!hqError()" [class.is-loading]="hqLoading()">
+          <div class="hq-metric">
+            <span class="hq-pct" data-testid="jchd-hq-pct">{{ q.pct === null ? '–' : q.pct + '%' }}</span>
+            <button type="button" class="hq-frac" data-testid="jchd-hq-frac" [disabled]="!q.happy" (click)="hqDrill('health', 'HAPPY', 'Happy health logs')"
+              matTooltip="Happy health logs ÷ all health logs saved in the date range (every log counts, so one participant set twice counts twice)">{{ q.happy }}/{{ q.healthTotal }}</button>
+          </div>
+          <div class="hq-logs">
+            <div class="hq-row hq-types" *ngIf="q.types.length" data-testid="jchd-hq-types">
+              <button type="button" class="hq-type" *ngFor="let t of q.types" data-testid="jchd-hq-type" [matTooltip]="hqTypeHint(t.key)"
+                (click)="hqDrill(t.key, null, 'Logs · ' + t.label)">{{ t.label }} <b>{{ t.n }}</b></button>
+            </div>
+            <div class="hq-row health-card">
+              <span class="hq-k" matTooltip="Each time a coach set a participant's health in the date range. One participant set twice counts twice.">Health logs <b>{{ q.healthTotal }}</b></span>
+              <span class="health-legend hq-states">
+                <button type="button" class="hl-item" data-testid="jchd-hq-happy" [disabled]="!q.states[0].n" (click)="hqDrill('health', 'HAPPY', 'Health logs · Happy')"><i class="hl-dot state-happy"></i>Happy <b>{{ q.states[0].n }}</b></button>
+                <button type="button" class="hl-item" data-testid="jchd-hq-neutral" [disabled]="!q.states[1].n" (click)="hqDrill('health', 'NEUTRAL', 'Health logs · Neutral')"><i class="hl-dot state-neutral"></i>Neutral <b>{{ q.states[1].n }}</b></button>
+                <button type="button" class="hl-item" data-testid="jchd-hq-unhappy" [disabled]="!q.states[2].n" (click)="hqDrill('health', 'UNHAPPY', 'Health logs · Unhappy')"><i class="hl-dot state-unhappy"></i>Unhappy <b>{{ q.states[2].n }}</b></button>
+                <button type="button" class="hl-item" data-testid="jchd-hq-atrisk" [disabled]="!q.states[3].n" (click)="hqDrill('health', 'AT_RISK', 'Health logs · At-risk')"><i class="hl-dot state-at-risk"></i>At-risk <b>{{ q.states[3].n }}</b></button>
+                <button type="button" class="hl-item" data-testid="jchd-hq-critical" [disabled]="!q.states[4].n" (click)="hqDrill('health', 'CRITICAL', 'Health logs · Critical')"><i class="hl-dot state-critical"></i>Critical <b>{{ q.states[4].n }}</b></button>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Row 1: Needs attention (who needs you) + Your base (lifecycle split) -->
       <div class="ios2-top">
-        <button type="button" class="ios2-card ios2-hero" (click)="goToParticipantsWithLever('needsAttention')">
+        <div class="ios2-hero-col">
+        <button type="button" class="ios2-card ios2-hero" (click)="goToParticipantsWithLever('needsAttention')" data-testid="jchd-btn-014">
           <div class="ios2-head">
             <span class="ios2-app ap-red"><mat-icon>priority_high</mat-icon></span>
             <span class="ios2-title">Needs attention</span>
+            <span class="jchd-new" *ngIf="newCount('na') > 0" data-testid="jchd-new-na" matTooltip="New since yesterday">+{{ newCount('na') }} new</span>
             <span class="ios2-big">{{ needsAttentionCount }}</span>
+            <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'needsAttention' }"></ng-container>
           </div>
           <div class="ios2-people" *ngIf="needsAttentionRows().length; else naEmpty">
             <span class="ios2-person" *ngFor="let r of needsAttentionRows() | slice:0:3">
               <span class="ios-avatar av-xs" [ngClass]="avatarClass(r.profileid)">{{ initials(r.name) }}</span>
-              <span class="ios2-pmeta"><span class="ios2-nm">{{ r.name }}</span><span class="ios2-reason">{{ r.reason }}</span></span>
+              <span class="ios2-pmeta"><span class="ios2-nm">{{ r.name }}</span><span class="ios2-reason">{{ (r.naReasons && r.naReasons.length) ? r.naReasons.join(' · ') : r.reason }}</span></span>
               <span class="ios-pill" [ngClass]="bandClass(r.priorityBand)">{{ r.priorityBand }}</span>
             </span>
           </div>
           <ng-template #naEmpty><p class="ios2-empty">Nothing needs you right now.</p></ng-template>
         </button>
+        <!-- Finance breakdown folded into the hero: Defaulted + Payments locked (relocated from the KPI tile row). -->
+        <div class="ios2-hero-finance" data-testid="jchd-hero-finance">
+          <span class="ios2-fin-label">Finance</span>
+          <button type="button" class="ios2-fin-chip fin-defaulted" (click)="goToDefaulted()" matTooltip="Participants with defaulted payments" data-testid="jchd-kpi-defaulted">
+            <mat-icon>credit_card_off</mat-icon><span class="ios2-fin-n">{{ summary.defaulted }}</span><span class="ios2-fin-l">Defaulted</span>
+            <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'defaulted' }"></ng-container>
+          </button>
+          <button type="button" class="ios2-fin-chip fin-locked" (click)="goToPaymentsLocked()" matTooltip="Participants with locked payments" data-testid="jchd-btn-020">
+            <mat-icon>lock</mat-icon><span class="ios2-fin-n">{{ summary.paymentsLocked }}</span><span class="ios2-fin-l">Payments locked</span>
+            <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'paymentsLocked' }"></ng-container>
+          </button>
+        </div>
+        </div>
 
         <section class="ios2-card jchd-status-band">
           <div class="ios2-head">
@@ -136,19 +212,19 @@
             <span class="sb-seg sb-nostatus" *ngIf="summary.noStatus" [style.width.%]="summary.noStatus / summary.total * 100"></span>
           </div>
           <div class="sb-segs">
-            <button type="button" class="sb-tile" [class.is-on]="shownLifecycle==='active'" (click)="setSumLifecycle('active')">
+            <button data-testid="jchd-btn-015" type="button" class="sb-tile" [class.is-on]="shownLifecycle==='active'" (click)="setSumLifecycle('active')">
               <span class="sb-num">{{ summary.active }}</span>
               <span class="sb-label"><i class="sb-dot dot-active"></i>Active</span>
             </button>
-            <button type="button" class="sb-tile" [class.is-on]="shownLifecycle==='nonactive'" (click)="setSumLifecycle('nonactive')">
+            <button data-testid="jchd-btn-016" type="button" class="sb-tile" [class.is-on]="shownLifecycle==='nonactive'" (click)="setSumLifecycle('nonactive')">
               <span class="sb-num">{{ summary.nonActive }}</span>
               <span class="sb-label"><i class="sb-dot dot-nonactive"></i>Non-active</span>
             </button>
-            <button type="button" class="sb-tile" [class.is-on]="shownLifecycle==='discontinued'" (click)="setSumLifecycle('discontinued')">
+            <button data-testid="jchd-btn-017" type="button" class="sb-tile" [class.is-on]="shownLifecycle==='discontinued'" (click)="setSumLifecycle('discontinued')">
               <span class="sb-num">{{ summary.discontinued }}</span>
               <span class="sb-label"><i class="sb-dot dot-disc"></i>Discontinued</span>
             </button>
-            <button type="button" class="sb-tile" *ngIf="summary.noStatus" [class.is-on]="shownLifecycle==='nostatus'" (click)="setSumLifecycle('nostatus')"
+            <button data-testid="jchd-btn-018" type="button" class="sb-tile" *ngIf="summary.noStatus" [class.is-on]="shownLifecycle==='nostatus'" (click)="setSumLifecycle('nostatus')"
                     matTooltip="Participants whose metadata customerstatus is blank or unrecognised">
               <span class="sb-num">{{ summary.noStatus }}</span>
               <span class="sb-label"><i class="sb-dot dot-nostatus"></i>No status</span>
@@ -157,26 +233,32 @@
         </section>
       </div>
 
-      <!-- Row 2: KPI tiles. Unassigned was removed (operator directive, 2026-08-26) — the
-           coach selector still offers the Unassigned scope, with its own live count. -->
+      <!-- Row 2: KPI tiles (finance: Payments locked · Defaulted · Missed). Unassigned was removed
+           (operator directive, 2026-08-26) — the coach selector still offers the Unassigned scope,
+           with its own live count. -->
       <div class="ios2-tiles">
-        <button type="button" class="ios2-tile" (click)="goToParticipantsWithLever('goingQuiet')">
+        <button type="button" class="ios2-tile" (click)="goToParticipantsWithLever('goingQuiet')" data-testid="jchd-btn-019">
           <span class="ios2-app ap-orange"><mat-icon>notifications_paused</mat-icon></span>
           <span class="ios2-n">{{ summary.goingQuiet }}</span><span class="ios2-l">Going quiet</span>
+          <span class="jchd-trend-row">
+            <span class="jchd-new" *ngIf="newCount('gq') > 0" data-testid="jchd-new-gq" matTooltip="New since yesterday">+{{ newCount('gq') }} new</span>
+            <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'goingQuiet' }"></ng-container>
+          </span>
         </button>
-        <button type="button" class="ios2-tile" (click)="goToPaymentsLocked()">
-          <span class="ios2-app ap-red"><mat-icon>lock</mat-icon></span>
-          <span class="ios2-n">{{ summary.paymentsLocked }}</span><span class="ios2-l">Payments locked</span>
+        <!-- Defaulted & Payments locked relocated into the Needs-attention hero finance breakdown. -->
+        <button data-testid="jchd-kpi-missed" type="button" class="ios2-tile" (click)="goToMissed()">
+          <span class="ios2-app ap-indigo"><mat-icon>schedule</mat-icon></span>
+          <span class="ios2-n">{{ summary.missed }}</span><span class="ios2-l">Missed</span>
         </button>
-        <button type="button" class="ios2-tile" (click)="goToParticipantsWithLever('renewalWindow')">
+        <button data-testid="jchd-btn-021" type="button" class="ios2-tile" (click)="goToParticipantsWithLever('renewalWindow')">
           <span class="ios2-app ap-blue"><mat-icon>autorenew</mat-icon></span>
           <span class="ios2-n">{{ summary.renewalsSoon }}</span><span class="ios2-l">Renewing 90d</span>
         </button>
-        <button type="button" class="ios2-tile" (click)="goToParticipantsWithLever('tickets')">
+        <button data-testid="jchd-btn-022" type="button" class="ios2-tile" (click)="goToParticipantsWithLever('tickets')">
           <span class="ios2-app ap-teal"><mat-icon>confirmation_number</mat-icon></span>
           <span class="ios2-n">{{ summary.withOpenTickets }}</span><span class="ios2-l">People with tickets</span>
         </button>
-        <button type="button" class="ios2-tile" (click)="goToParticipantsWithLever('flagged')">
+        <button data-testid="jchd-btn-023" type="button" class="ios2-tile" (click)="goToParticipantsWithLever('flagged')">
           <span class="ios2-app ap-pink"><mat-icon>flag</mat-icon></span>
           <span class="ios2-n">{{ flaggedCount() }}</span><span class="ios2-l">Flagged</span>
         </button>
@@ -191,19 +273,19 @@
           <span class="fb-hint" *ngIf="!jcPipeline().ready">loading…</span>
         </div>
         <div class="jcp-row">
-          <button type="button" class="jcp-tile" [class.is-on]="jcWindow()==='today'" (click)="setJcWindow('today')"
+          <button data-testid="jchd-btn-024" type="button" class="jcp-tile" [class.is-on]="jcWindow()==='today'" (click)="setJcWindow('today')"
                   matTooltip="Journey coaches completed since midnight">
             <span class="jcp-num">{{ jcPipeline().today }}</span>
             <span class="jcp-label">JC done today</span>
             <span class="jcp-range">{{ jcRange('today').from | date:'d MMM' }}</span>
           </button>
-          <button type="button" class="jcp-tile" [class.is-on]="jcWindow()==='week'" (click)="setJcWindow('week')"
+          <button data-testid="jchd-btn-025" type="button" class="jcp-tile" [class.is-on]="jcWindow()==='week'" (click)="setJcWindow('week')"
                   matTooltip="Completed in the last 7 days">
             <span class="jcp-num">{{ jcPipeline().week }}</span>
             <span class="jcp-label">JC done last week</span>
             <span class="jcp-range">{{ jcRange('week').from | date:'d MMM' }} – {{ jcRange('week').to | date:'d MMM' }}</span>
           </button>
-          <button type="button" class="jcp-tile" [class.is-on]="jcWindow()==='month'" (click)="setJcWindow('month')"
+          <button data-testid="jchd-btn-026" type="button" class="jcp-tile" [class.is-on]="jcWindow()==='month'" (click)="setJcWindow('month')"
                   matTooltip="Completed in the last 30 days">
             <span class="jcp-num">{{ jcPipeline().month }}</span>
             <span class="jcp-label">JC done last month</span>
@@ -213,7 +295,7 @@
 
         <!-- The individual sessions behind the selected tile: WHO it was with, and WHEN. -->
         <div class="jcp-list" *ngIf="jcDoneList().length; else noJc">
-          <div class="jcp-item" *ngFor="let j of jcDoneList()" (click)="openJcParticipant(j.profileid)"
+          <div data-testid="jchd-div-027" class="jcp-item" *ngFor="let j of jcDoneList()" (click)="openJcParticipant(j.profileid)"
                matTooltip="Open participant">
             <span class="ios-avatar av-xs" [ngClass]="avatarClass(j.profileid)">{{ initials(j.participant) }}</span>
             <span class="jcp-who">
@@ -228,10 +310,146 @@
         </ng-template>
       </section>
 
+      <!-- Schedule (doc item 1): Journey Coaching and Onboarding as two SEPARATE booked schedules,
+           scoped to the current view. Source = pending journey-coach appointments (onboarding flag).
+           Replaces the old single "Coming up" card. -->
+      <section data-testid="jchd-sched-card" class="ios2-card jc-schedule">
+        <div class="ios2-head">
+          <span class="ios2-app ap-blue"><mat-icon>event_upcoming</mat-icon></span>
+          <span class="ios2-title">Schedule</span>
+          <span class="fb-hint" *ngIf="!jcSchedCounts().ready">loading…</span>
+        </div>
+        <div class="jcs-cols">
+
+          <div class="jcs-col" data-testid="jchd-sched-jc-col">
+            <div class="jcs-colhead"><span class="jcs-tag jcs-tag-jc">Journey Coaching</span></div>
+            <div class="jcp-row">
+              <button type="button" class="jcp-tile" data-testid="jchd-sched-jc-today" [class.is-on]="jcSchedBucket()==='today'" (click)="setSchedBucket(false,'today')" matTooltip="Filter to today"><span class="jcp-num">{{ jcSchedCounts().today }}</span><span class="jcp-label">Today</span></button>
+              <button type="button" class="jcp-tile" data-testid="jchd-sched-jc-week" [class.is-on]="jcSchedBucket()==='week'" (click)="setSchedBucket(false,'week')" matTooltip="Filter to the next 7 days"><span class="jcp-num">{{ jcSchedCounts().week }}</span><span class="jcp-label">Next 7 days</span></button>
+              <button type="button" class="jcp-tile jcp-overdue" data-testid="jchd-sched-jc-overdue" [class.is-on]="jcSchedBucket()==='overdue'" (click)="setSchedBucket(false,'overdue')" matTooltip="Filter to overdue"><span class="jcp-num">{{ jcSchedCounts().overdue }}</span><span class="jcp-label">Overdue</span></button>
+            </div>
+            <div class="jcp-list" *ngIf="jcSchedList().length; else noJcSched">
+              <ng-container *ngFor="let g of jcSchedList()">
+                <div class="jcs-day" [class.is-overdue]="g.overdue"><span *ngIf="g.overdue">Overdue · </span>{{ g.day | date:'EEE d MMM' }}</div>
+                <div data-testid="jchd-sched-jc-row" class="jcp-item" *ngFor="let s of g.items" (click)="openJcParticipant(s.profileid)" matTooltip="Open participant">
+                  <span class="ios-avatar av-xs" [ngClass]="avatarClass(s.profileid)">{{ initials(s.participant) }}</span>
+                  <span class="jcp-who"><span class="jcp-p">{{ s.participant }}</span><span class="jcp-c">with {{ s.coach }}</span></span>
+                  <span class="jcp-when">{{ s.date | date:'h:mm a' }}</span>
+                </div>
+              </ng-container>
+            </div>
+            <ng-template #noJcSched><p class="ios2-empty" *ngIf="jcSchedCounts().ready">Nothing scheduled.</p></ng-template>
+          </div>
+
+          <div class="jcs-col" data-testid="jchd-sched-ob-col">
+            <div class="jcs-colhead"><span class="jcs-tag jcs-tag-ob">Onboarding</span></div>
+            <div class="jcp-row">
+              <button type="button" class="jcp-tile" data-testid="jchd-sched-ob-today" [class.is-on]="obSchedBucket()==='today'" (click)="setSchedBucket(true,'today')" matTooltip="Filter to today"><span class="jcp-num">{{ obSchedCounts().today }}</span><span class="jcp-label">Today</span></button>
+              <button type="button" class="jcp-tile" data-testid="jchd-sched-ob-week" [class.is-on]="obSchedBucket()==='week'" (click)="setSchedBucket(true,'week')" matTooltip="Filter to the next 7 days"><span class="jcp-num">{{ obSchedCounts().week }}</span><span class="jcp-label">Next 7 days</span></button>
+              <button type="button" class="jcp-tile jcp-overdue" data-testid="jchd-sched-ob-overdue" [class.is-on]="obSchedBucket()==='overdue'" (click)="setSchedBucket(true,'overdue')" matTooltip="Filter to overdue"><span class="jcp-num">{{ obSchedCounts().overdue }}</span><span class="jcp-label">Overdue</span></button>
+            </div>
+            <div class="jcp-list" *ngIf="obSchedList().length; else noObSched">
+              <ng-container *ngFor="let g of obSchedList()">
+                <div class="jcs-day" [class.is-overdue]="g.overdue"><span *ngIf="g.overdue">Overdue · </span>{{ g.day | date:'EEE d MMM' }}</div>
+                <div data-testid="jchd-sched-ob-row" class="jcp-item" *ngFor="let s of g.items" (click)="openJcParticipant(s.profileid)" matTooltip="Open participant">
+                  <span class="ios-avatar av-xs" [ngClass]="avatarClass(s.profileid)">{{ initials(s.participant) }}</span>
+                  <span class="jcp-who"><span class="jcp-p">{{ s.participant }}</span><span class="jcp-c">with {{ s.coach }}</span></span>
+                  <span class="jcp-when">{{ s.date | date:'h:mm a' }}</span>
+                </div>
+              </ng-container>
+            </div>
+            <ng-template #noObSched><p class="ios2-empty" *ngIf="obSchedCounts().ready">Nothing scheduled.</p></ng-template>
+          </div>
+
+        </div>
+        <!-- Follow-ups (item 5): coach-scheduled follow-ups from the slide-over's New log > Schedule -->
+        <div class="jcs-fu" data-testid="jchd-sched-fu" *ngIf="fuCounts() as fc">
+          <div class="jcs-colhead"><span class="jcs-tag jcs-tag-fu">Follow-ups</span></div>
+          <div class="jcp-row">
+            <button type="button" class="jcp-tile" data-testid="jchd-sched-fu-today" [class.is-on]="fuBucket()==='today'" (click)="setFuBucket('today')" matTooltip="Filter to due today"><span class="jcp-num">{{ fc.today }}</span><span class="jcp-label">Today</span></button>
+            <button type="button" class="jcp-tile" data-testid="jchd-sched-fu-week" [class.is-on]="fuBucket()==='week'" (click)="setFuBucket('week')" matTooltip="Filter to the next 7 days"><span class="jcp-num">{{ fc.week }}</span><span class="jcp-label">Next 7 days</span></button>
+            <button type="button" class="jcp-tile jcp-overdue" data-testid="jchd-sched-fu-overdue" [class.is-on]="fuBucket()==='overdue'" (click)="setFuBucket('overdue')" matTooltip="Filter to overdue"><span class="jcp-num">{{ fc.overdue }}</span><span class="jcp-label">Overdue</span></button>
+          </div>
+          <div class="jcp-list" data-testid="jchd-sched-fu-list" *ngIf="fuList().length; else noFu">
+            <div class="jcp-item" data-testid="jchd-sched-fu-item" *ngFor="let f of fuList()" (click)="openJcParticipant(f.profileid)" matTooltip="Open participant">
+              <span class="ios-avatar av-xs" [ngClass]="avatarClass(f.profileid)">{{ initials(f.participant) }}</span>
+              <span class="jcp-who"><span class="jcp-p">{{ f.participant }}</span><span class="jcp-c" *ngIf="f.note">{{ f.note }}</span></span>
+              <span class="jcp-when" [class.is-overdue]="f.overdue">{{ f.dueMs | date:'EEE d MMM' }}</span>
+            </div>
+          </div>
+          <ng-template #noFu><p class="ios2-empty">No follow-ups due.</p></ng-template>
+        </div>
+      </section>
+
+      <!-- Ecosystem Health · Ask A&H + Love Letter analytics (item 3): flag breakdown per collection +
+           combined + resolved, over the recent window, base-wide. Mirrors the original dashboard. -->
+      <section class="ios2-card jchd-ah-card" *ngIf="ahSummary() as s">
+        <div class="ios2-head">
+          <span class="ios2-app ap-pink"><mat-icon>favorite</mat-icon></span>
+          <span class="ios2-title">Ask A&amp;H &amp; Love Letter</span>
+          <span class="ah-src">
+            <button data-testid="jchd-ahsrc-ask" type="button" class="ah-src-pill ah-src-ask" (click)="openAhDrill('ask', 'all', false, 'Ask AH · all')" matTooltip="Show all Ask AH">Ask AH · {{ s.askAH.total }}</button>
+            <button data-testid="jchd-ahsrc-love" type="button" class="ah-src-pill ah-src-love" (click)="openAhDrill('love', 'all', false, 'Love Letter · all')" matTooltip="Show all Love Letters">Love Letter · {{ s.loveLetter.total }}</button>
+          </span>
+        </div>
+        <div class="ah-table">
+          <table>
+            <thead>
+              <tr><th class="ah-flag">Flag</th><th>Ask AH</th><th>Love Letter</th><th>Combined</th><th class="ah-res">Resolved</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-happy"></span>Happy</td>
+                <td><button data-testid="jchd-ahcell-liked-ask" type="button" class="ah-num" (click)="openAhDrill('ask', 'liked', false, 'Ask AH · Happy')">{{ s.askAH.liked }}</button></td>
+                <td><button data-testid="jchd-ahcell-liked-love" type="button" class="ah-num" (click)="openAhDrill('love', 'liked', false, 'Love Letter · Happy')">{{ s.loveLetter.liked }}</button></td>
+                <td><button data-testid="jchd-ahcell-liked-both" type="button" class="ah-num" (click)="openAhDrill('both', 'liked', false, 'Happy · combined')">{{ s.liked }}</button></td>
+                <td class="ah-res"><button data-testid="jchd-ahcell-liked-res" type="button" class="ah-num" (click)="openAhDrill('both', 'liked', true, 'Resolved · Happy')">{{ s.resolvedLiked }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-attn"></span>Needs Attention</td>
+                <td><button data-testid="jchd-ahcell-tagged-ask" type="button" class="ah-num" (click)="openAhDrill('ask', 'tagged', false, 'Ask AH · Needs Attention')">{{ s.askAH.tagged }}</button></td>
+                <td><button data-testid="jchd-ahcell-tagged-love" type="button" class="ah-num" (click)="openAhDrill('love', 'tagged', false, 'Love Letter · Needs Attention')">{{ s.loveLetter.tagged }}</button></td>
+                <td><button data-testid="jchd-ahcell-tagged-both" type="button" class="ah-num" (click)="openAhDrill('both', 'tagged', false, 'Needs Attention · combined')">{{ s.tagged }}</button></td>
+                <td class="ah-res"><button data-testid="jchd-ahcell-tagged-res" type="button" class="ah-num" (click)="openAhDrill('both', 'tagged', true, 'Resolved · Needs Attention')">{{ s.resolvedTagged }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-opp"></span>Opportunity</td>
+                <td><button data-testid="jchd-ahcell-opportunity-ask" type="button" class="ah-num" (click)="openAhDrill('ask', 'opportunity', false, 'Ask AH · Opportunity')">{{ s.askAH.opportunity }}</button></td>
+                <td><button data-testid="jchd-ahcell-opportunity-love" type="button" class="ah-num" (click)="openAhDrill('love', 'opportunity', false, 'Love Letter · Opportunity')">{{ s.loveLetter.opportunity }}</button></td>
+                <td><button data-testid="jchd-ahcell-opportunity-both" type="button" class="ah-num" (click)="openAhDrill('both', 'opportunity', false, 'Opportunity · combined')">{{ s.opportunity }}</button></td>
+                <td class="ah-res"><button data-testid="jchd-ahcell-opportunity-res" type="button" class="ah-num" (click)="openAhDrill('both', 'opportunity', true, 'Resolved · Opportunity')">{{ s.resolvedOpportunity }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-crit"></span>Critical</td>
+                <td><button data-testid="jchd-ahcell-critical-ask" type="button" class="ah-num" (click)="openAhDrill('ask', 'critical', false, 'Ask AH · Critical')">{{ s.askAH.critical }}</button></td>
+                <td><button data-testid="jchd-ahcell-critical-love" type="button" class="ah-num" (click)="openAhDrill('love', 'critical', false, 'Love Letter · Critical')">{{ s.loveLetter.critical }}</button></td>
+                <td><button data-testid="jchd-ahcell-critical-both" type="button" class="ah-num" (click)="openAhDrill('both', 'critical', false, 'Critical · combined')">{{ s.critical }}</button></td>
+                <td class="ah-res"><button data-testid="jchd-ahcell-critical-res" type="button" class="ah-num" (click)="openAhDrill('both', 'critical', true, 'Resolved · Critical')">{{ s.resolvedCritical }}</button></td>
+              </tr>
+              <tr class="ah-total">
+                <td class="ah-flag">Total Flagged</td>
+                <td>{{ s.askAH.liked + s.askAH.tagged + s.askAH.opportunity + s.askAH.critical }}</td>
+                <td>{{ s.loveLetter.liked + s.loveLetter.tagged + s.loveLetter.opportunity + s.loveLetter.critical }}</td>
+                <td>{{ s.liked + s.tagged + s.opportunity + s.critical }}</td>
+                <td class="ah-res">{{ s.resolvedTotal }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ah-cards">
+          <button data-testid="jchd-ahmini-unflagged" type="button" class="ah-mini ah-mini-unflagged" (click)="openAhDrill('both', 'unflagged', false, 'Unflagged')"><span class="ah-mini-k">Unflagged</span><span class="ah-mini-n">{{ s.unflagged }}</span></button>
+          <button data-testid="jchd-ahmini-positive" type="button" class="ah-mini ah-mini-positive" (click)="openAhDrill('both', 'liked', false, 'Positive flags')"><span class="ah-mini-k">Positive flags</span><span class="ah-mini-n">{{ s.liked }}</span></button>
+          <button data-testid="jchd-ahmini-critattn" type="button" class="ah-mini ah-mini-critattn" (click)="openAhDrill('both', 'critattn', false, 'Critical + Attention')"><span class="ah-mini-k">Critical + Attn</span><span class="ah-mini-n">{{ s.critAttn }}</span></button>
+        </div>
+      </section>
+
       <!-- Row 3: coach-set health + by journey -->
       <div class="ios2-bot">
         <section class="ios2-card health-card" *ngIf="healthDistribution() as hd">
           <div class="ios2-head"><span class="ios2-app ap-indigo"><mat-icon>favorite</mat-icon></span><span class="ios2-title">Coach-set health</span></div>
+          <!-- Timeline note (2026-11-20): this card is a snapshot, not the Happiness-quotient date range. -->
+          <p class="ov-sub" data-testid="jchd-hc-desc">Where participants stand today: each one's <b>latest</b> health set by a coach in the
+            <b>last {{ HEALTH_TTL_DAYS }} days</b>. Not affected by the Happiness quotient dates.</p>
           <div class="health-bar" *ngIf="hd.total > 0" aria-hidden="true">
             <span class="hb-segment state-happy" [style.width.%]="healthPct(hd.happy, hd.total)" matTooltip="Happy: {{ hd.happy }}"></span>
             <span class="hb-segment state-neutral" [style.width.%]="healthPct(hd.neutral, hd.total)" matTooltip="Neutral: {{ hd.neutral }}"></span>
@@ -240,13 +458,14 @@
             <span class="hb-segment state-critical" [style.width.%]="healthPct(hd.critical, hd.total)" matTooltip="Critical: {{ hd.critical }}"></span>
             <span class="hb-segment state-not-assessed" [style.width.%]="healthPct(hd.notAssessed, hd.total)" matTooltip="Not assessed: {{ hd.notAssessed }}"></span>
           </div>
+          <!-- Each count opens the participant list behind it (2026-11-20). -->
           <div class="health-legend">
-            <span class="hl-item"><i class="hl-dot state-happy"></i>Happy <b>{{ hd.happy }}</b></span>
-            <span class="hl-item"><i class="hl-dot state-neutral"></i>Neutral <b>{{ hd.neutral }}</b></span>
-            <span class="hl-item"><i class="hl-dot state-unhappy"></i>Unhappy <b>{{ hd.unhappy }}</b></span>
-            <span class="hl-item"><i class="hl-dot state-at-risk"></i>At-risk <b>{{ hd.atRisk }}</b></span>
-            <span class="hl-item"><i class="hl-dot state-critical"></i>Critical <b>{{ hd.critical }}</b></span>
-            <span class="hl-item"><i class="hl-dot state-not-assessed"></i>Not assessed <b>{{ hd.notAssessed }}</b></span>
+            <button type="button" class="hl-item" data-testid="jchd-hc-happy" [disabled]="!hd.happy" (click)="healthCardDrill('HAPPY', 'Coach-set health · Happy')"><i class="hl-dot state-happy"></i>Happy <b>{{ hd.happy }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-neutral" [disabled]="!hd.neutral" (click)="healthCardDrill('NEUTRAL', 'Coach-set health · Neutral')"><i class="hl-dot state-neutral"></i>Neutral <b>{{ hd.neutral }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-unhappy" [disabled]="!hd.unhappy" (click)="healthCardDrill('UNHAPPY', 'Coach-set health · Unhappy')"><i class="hl-dot state-unhappy"></i>Unhappy <b>{{ hd.unhappy }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-atrisk" [disabled]="!hd.atRisk" (click)="healthCardDrill('AT_RISK', 'Coach-set health · At-risk')"><i class="hl-dot state-at-risk"></i>At-risk <b>{{ hd.atRisk }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-critical" [disabled]="!hd.critical" (click)="healthCardDrill('CRITICAL', 'Coach-set health · Critical')"><i class="hl-dot state-critical"></i>Critical <b>{{ hd.critical }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-unassessed" matTooltip="No coach has set this participant's health in the last {{ HEALTH_TTL_DAYS }} days — either it was never set, or the last one is older than {{ HEALTH_TTL_DAYS }} days and has expired." [disabled]="!hd.notAssessed" (click)="healthCardDrill(null, 'Coach-set health · Not assessed')"><i class="hl-dot state-not-assessed"></i>Not assessed <b>{{ hd.notAssessed }}</b></button>
           </div>
         </section>
 
@@ -255,13 +474,13 @@
           <div class="ios2-head">
             <span class="ios2-app ap-teal"><mat-icon>hub</mat-icon></span>
             <span class="ios2-title">By journey</span>
-            <button type="button" class="jm-manage" (click)="toggleGroupPanel()">
+            <button data-testid="jchd-btn-028" type="button" class="jm-manage" (click)="toggleGroupPanel()">
               <mat-icon>{{ groupPanelOpen ? 'check' : 'create_new_folder' }}</mat-icon>{{ groupPanelOpen ? 'Done' : 'Group journeys' }}
             </button>
           </div>
 
           <div class="jm-chips" *ngIf="journeyView().length; else noJourneys">
-            <button type="button" class="jm-chip" *ngFor="let j of journeyView()" [class.is-group]="j.group"
+            <button data-testid="jchd-btn-029" type="button" class="jm-chip" *ngFor="let j of journeyView()" [class.is-group]="j.group"
                     [class.is-on]="isSummaryJourneyOn(j)"
                     (click)="setSumJourney(j)">
               <mat-icon *ngIf="j.group" class="jm-gicon">folder</mat-icon>
@@ -275,41 +494,40 @@
             <div class="jm-grow" *ngFor="let g of journeyGroups()">
               <span class="jm-gname"><mat-icon>folder</mat-icon>{{ g.name }} <em>{{ g.journeys.length }} journeys</em></span>
               <span class="jm-gactions">
-                <button type="button" (click)="editGroup(g)" matTooltip="Edit"><mat-icon>edit</mat-icon></button>
-                <button type="button" (click)="deleteGroup(g)" matTooltip="Delete"><mat-icon>delete_outline</mat-icon></button>
+                <button data-testid="jchd-btn-030" type="button" (click)="editGroup(g)" matTooltip="Edit"><mat-icon>edit</mat-icon></button>
+                <button data-testid="jchd-btn-031" type="button" (click)="deleteGroup(g)" matTooltip="Delete"><mat-icon>delete_outline</mat-icon></button>
               </span>
             </div>
             <div class="jm-editor">
-              <input class="jm-input" type="text" [(ngModel)]="newGroupName"
+              <input data-testid="jchd-inp-032" class="jm-input" type="text" [(ngModel)]="newGroupName"
                      [placeholder]="editingGroupId ? 'Group name' : 'New group name (e.g. All B!G)'" />
               <div class="jm-pick">
                 <label class="jm-pickitem" *ngFor="let name of pickerJourneys()" [class.locked]="groupOfJourney(name)">
-                  <input type="checkbox" [checked]="isJourneyPicked(name)" [disabled]="!!groupOfJourney(name)" (change)="toggleJourneyInNewGroup(name)" />
+                  <input data-testid="jchd-inp-033" type="checkbox" [checked]="isJourneyPicked(name)" [disabled]="!!groupOfJourney(name)" (change)="toggleJourneyInNewGroup(name)" />
                   <span class="jm-pickname">{{ name }}</span>
                   <em *ngIf="groupOfJourney(name) as og">in {{ og.name }}</em>
                 </label>
               </div>
               <div class="jm-editor-actions">
-                <button type="button" class="jm-save" (click)="saveGroup()">{{ editingGroupId ? 'Update group' : 'Create group' }}</button>
-                <button type="button" class="jm-cancel" *ngIf="editingGroupId" (click)="startNewGroup()">Cancel edit</button>
+                <button data-testid="jchd-btn-034" type="button" class="jm-save" (click)="saveGroup()">{{ editingGroupId ? 'Update group' : 'Create group' }}</button>
+                <button data-testid="jchd-btn-035" type="button" class="jm-cancel" *ngIf="editingGroupId" (click)="startNewGroup()">Cancel edit</button>
               </div>
             </div>
           </div>
         </section>
       </div>
     </div>
-    </ng-container>
     <!-- ===== /Summary view ===== -->
 
-    <!-- ===== Base view (existing dashboard) ===== -->
-    <ng-container *ngIf="view === 'base'">
-    <div class="jchd-anim">
+    <!-- ===== Base view — kept mounted so the mat-table (and its MatSort/MatPaginator ViewChild
+         bindings) survive tab switches instead of being destroyed/rebuilt ===== -->
+    <div class="jchd-anim" [hidden]="view !== 'base'">
 
     <!-- Fallback notice: logged-in coach couldn't be matched, so we're showing everyone. -->
     <div class="jchd-fallback-banner" *ngIf="coachFallback && selectedCoachId === ALL && !coachFallbackDismissed">
       <mat-icon>info</mat-icon>
       <span>Showing all participants — we couldn't match your coach profile. Pick your name above to see just your base.</span>
-      <button mat-icon-button class="jchd-fallback-dismiss" matTooltip="Dismiss"
+      <button data-testid="jchd-btn-036" mat-icon-button class="jchd-fallback-dismiss" matTooltip="Dismiss"
         aria-label="Dismiss notice" (click)="coachFallbackDismissed = true">
         <mat-icon>close</mat-icon>
       </button>
@@ -320,12 +538,12 @@
     <section class="jchd-tray" *ngIf="(selectedCoachId === UNASSIGNED || selectedCoachId === ALL) && selectedCount > 0">
       <div class="jchd-tray-head">
         <strong>{{ selectedCount }}</strong> selected
-        <button type="button" class="jchd-tray-clear" (click)="clearSelection()">Clear all</button>
+        <button data-testid="jchd-btn-037" type="button" class="jchd-tray-clear" (click)="clearSelection()">Clear all</button>
       </div>
       <div class="jchd-tray-chips">
         <span class="jchd-chip" *ngFor="let s of selectedTray">
           <span class="jchd-chip-name">{{ s.name }}</span>
-          <button type="button" class="jchd-chip-x" aria-label="Remove from selection"
+          <button data-testid="jchd-btn-038" type="button" class="jchd-chip-x" aria-label="Remove from selection"
                   (click)="deselect(s.id)">✕</button>
         </span>
       </div>
@@ -338,14 +556,14 @@
       <span class="assign-text" *ngIf="selectedCoachId === ALL"><strong>{{ selectedCount }}</strong> selected · assign or reassign to a coach</span>
       <span class="jchd-assign-spacer"></span>
       <label class="jchd-assign-pick">
-        <select class="jchd-assign-select" [(ngModel)]="assignTargetCoachId" aria-label="Assign to coach">
+        <select data-testid="jchd-sel-039" class="jchd-assign-select" [(ngModel)]="assignTargetCoachId" aria-label="Assign to coach">
           <option value="">Assign to coach</option>
           <option *ngFor="let c of coaches" [value]="c.id">{{ c.name }}</option>
         </select>
         <svg class="jchd-assign-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
       </label>
-      <button type="button" class="jchd-btn-primary" [disabled]="!assignTargetCoachId || selectedCount === 0 || assigning"
+      <button data-testid="jchd-btn-040" type="button" class="jchd-btn-primary" [disabled]="!assignTargetCoachId || selectedCount === 0 || assigning"
         (click)="assignSelected()">
         <mat-icon>how_to_reg</mat-icon> Assign {{ selectedCount }}
       </button>
@@ -354,35 +572,51 @@
 
     <!-- Compact iOS summary strip — tap a card to apply the matching lever filter. -->
     <section class="ios-mini-summary" *ngIf="selectedCoachId !== UNASSIGNED">
-      <button type="button" class="ios-mini-card" [class.is-on]="activeLever==='needsAttention'"
-        (click)="setLever(activeLever==='needsAttention' ? 'all' : 'needsAttention')"
-        matTooltip="Going quiet · lapsed · not started · renewing · open tickets">
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-041" [class.is-on]="activeLever==='needsAttention'"
+        (click)="activeLever==='needsAttention' ? setLever('all') : goToParticipantsWithLever('needsAttention')"
+        matTooltip="Lapsed · journey not started · open tickets · A&H critical / needs attention. Marked-addressed participants are excluded.">
         <span class="mc-label"><span class="mc-dot dot-red"></span>Needs Attention</span>
         <span class="mc-num">{{ needsAttentionCount }}</span>
+        <span class="mc-trend">
+          <span class="jchd-new" *ngIf="newCount('na') > 0" data-testid="jchd-mc-new-na">+{{ newCount('na') }} new</span>
+          <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'needsAttention' }"></ng-container>
+        </span>
       </button>
-      <button type="button" class="ios-mini-card" [class.is-on]="kpiActive('goingQuiet')" (click)="kpi('goingQuiet')"
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-042" [class.is-on]="kpiActive('goingQuiet')" (click)="kpi('goingQuiet')"
         matTooltip="No coach contact in {{ QUIET_DAYS }}+ days (touchpoints + appointments, base-wide)">
         <span class="mc-label"><span class="mc-dot dot-orange"></span>Going quiet<span class="mc-scope" *ngIf="pagedMode && !contactDataLoaded()"
           matTooltip="Loading activity data — count finalizes in a moment."> loading…</span></span>
         <span class="mc-num">{{ summary.goingQuiet }}</span>
+        <span class="mc-trend">
+          <span class="jchd-new" *ngIf="newCount('gq') > 0" data-testid="jchd-mc-new-gq">+{{ newCount('gq') }} new</span>
+          <ng-container *ngTemplateOutlet="trendTpl; context: { k: 'goingQuiet' }"></ng-container>
+        </span>
       </button>
-      <button type="button" class="ios-mini-card" [class.is-on]="financeFilters.includes('locked')"
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-043" [class.is-on]="financeFilters.includes('locked')"
         (click)="financeFilters.includes('locked') ? clearFilters() : goToPaymentsLocked()"
         matTooltip="Participants with locked payments">
         <span class="mc-label"><span class="mc-dot dot-red"></span>Payments locked</span>
         <span class="mc-num">{{ summary.paymentsLocked }}</span>
+        <span class="mc-trend"><ng-container *ngTemplateOutlet="trendTpl; context: { k: 'paymentsLocked' }"></ng-container></span>
       </button>
-      <button type="button" class="ios-mini-card" [class.is-on]="kpiActive('renewalsSoon')" (click)="kpi('renewalsSoon')"
+      <button type="button" class="ios-mini-card" data-testid="jchd-mc-defaulted" [class.is-on]="financeFilters.includes('defaulted')"
+        (click)="financeFilters.includes('defaulted') ? clearFilters() : goToDefaulted()"
+        matTooltip="Participants with defaulted payments">
+        <span class="mc-label"><span class="mc-dot dot-purple"></span>Payment defaulted</span>
+        <span class="mc-num">{{ summary.defaulted }}</span>
+        <span class="mc-trend"><ng-container *ngTemplateOutlet="trendTpl; context: { k: 'defaulted' }"></ng-container></span>
+      </button>
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-044" [class.is-on]="kpiActive('renewalsSoon')" (click)="kpi('renewalsSoon')"
         matTooltip="Active subscription ending within the next 90 days">
         <span class="mc-label"><span class="mc-dot dot-blue"></span>Renewing 90d</span>
         <span class="mc-num">{{ summary.renewalsSoon }}</span>
       </button>
-      <button type="button" class="ios-mini-card" [class.is-on]="kpiActive('tickets')" (click)="kpi('tickets')"
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-045" [class.is-on]="kpiActive('tickets')" (click)="kpi('tickets')"
               matTooltip="Participants with at least one OPEN support ticket (not a ticket total)">
         <span class="mc-label"><span class="mc-dot dot-teal"></span>People with tickets</span>
         <span class="mc-num">{{ summary.withOpenTickets }}</span>
       </button>
-      <button type="button" class="ios-mini-card" [class.is-on]="kpiActive('flagged')" (click)="kpi('flagged')"
+      <button type="button" class="ios-mini-card" data-testid="jchd-btn-046" [class.is-on]="kpiActive('flagged')" (click)="kpi('flagged')"
         matTooltip="Flagged participants (visible to all coaches)">
         <span class="mc-label"><span class="mc-dot dot-pink"></span>Flagged</span>
         <span class="mc-num">{{ flaggedCount() }}</span>
@@ -395,24 +629,26 @@
           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
         </svg>
-        <input #searchInput type="text" [(ngModel)]="search" (ngModelChange)="applyFilters()"
+        <input data-testid="jchd-inp-047" #searchInput type="text" [(ngModel)]="search" (ngModelChange)="applyFilters()"
           placeholder="Search name or number" aria-label="Search name or number" />
       </label>
 
       <div class="jchd-filter-pills">
-        <label class="jchd-pill jchd-pill-select">
-          <span class="jchd-pill-label">Journey</span>
-          <select [(ngModel)]="journeyFilter" (ngModelChange)="onTopJourneyChange()" aria-label="Journey">
-            <option value="">All</option>
-            <option *ngFor="let j of journeyOptions" [value]="j">{{ j }}</option>
-          </select>
+        <!-- Multi-select (2026-11-20): bound to journeyGroupFilter, the same array the panel chips toggle.
+             The mat-select is an invisible overlay like the native selects; its panel opens below the pill. -->
+        <label class="jchd-pill jchd-pill-select" [class.is-on]="journeyGroupFilter.length > 0">
+          <span class="jchd-pill-label">Journey · {{ topJourneyLabel }}</span>
+          <mat-select data-testid="jchd-sel-048" class="jchd-pill-mselect" [(ngModel)]="journeyGroupFilter" (ngModelChange)="onTopJourneyChange()"
+            multiple [panelWidth]="null" [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark' : 'jchd-fp-panel'" aria-label="Journey">
+            <mat-option *ngFor="let j of journeyOptions" [value]="j">{{ j }}</mat-option>
+          </mat-select>
           <svg class="jchd-pill-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
         </label>
 
         <label class="jchd-pill jchd-pill-select">
           <span class="jchd-pill-label">Status</span>
-          <select [(ngModel)]="statusFilter" (ngModelChange)="applyFilters()" aria-label="Status">
+          <select data-testid="jchd-sel-049" [(ngModel)]="statusFilter" (ngModelChange)="applyFilters()" aria-label="Status">
             <!-- Options come from the data (rebuildStatusOptions), not a hardcoded list, so every
                  customerstatus actually in use is selectable and the wording matches what is stored. -->
             <option value="">All</option>
@@ -422,17 +658,17 @@
             stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
         </label>
 
-        <button type="button" class="jchd-pill" [class.is-on]="filtersExpanded || hasActiveFilters"
+        <button data-testid="jchd-btn-050" type="button" class="jchd-pill" [class.is-on]="filtersExpanded || hasActiveFilters"
           (click)="filtersExpanded = !filtersExpanded"
           matTooltip="Journey, priority, health, finance, renewal & quiet filters">
           <mat-icon class="jchd-pill-ic">tune</mat-icon> Filters
         </button>
 
-        <button type="button" class="jchd-pill" (click)="exportCsv()" matTooltip="Export the current list as CSV">
+        <button data-testid="jchd-btn-051" type="button" class="jchd-pill" (click)="exportCsv()" matTooltip="Export the current list as CSV">
           <mat-icon class="jchd-pill-ic">download</mat-icon> Export
         </button>
 
-        <button type="button" class="jchd-pill jchd-pill-clear" *ngIf="hasActiveFilters" (click)="clearFilters()"
+        <button data-testid="jchd-btn-052" type="button" class="jchd-pill jchd-pill-clear" *ngIf="hasActiveFilters" (click)="clearFilters()"
           matTooltip="Clear active filters">Clear</button>
       </div>
     </section>
@@ -443,8 +679,8 @@
         <div class="fp-field fp-journey-field">
           <span class="fp-field-label">Journey</span>
           <div class="fp-journey-chips">
-            <button type="button" class="fp-jchip" [class.is-on]="journeyGroupFilter.length === 0" (click)="toggleBaseJourney(null)">All</button>
-            <button type="button" class="fp-jchip" *ngFor="let j of journeyView()" [class.is-group]="j.group" [class.is-on]="baseJourneyOn(j)"
+            <button data-testid="jchd-btn-053" type="button" class="fp-jchip" [class.is-on]="journeyGroupFilter.length === 0" (click)="toggleBaseJourney(null)">All</button>
+            <button data-testid="jchd-btn-054" type="button" class="fp-jchip" *ngFor="let j of journeyView()" [class.is-group]="j.group" [class.is-on]="baseJourneyOn(j)"
               (click)="toggleBaseJourney(j)">
               <mat-icon *ngIf="j.group" class="fp-jgico">folder</mat-icon>{{ j.name }}<span class="fp-jcount">{{ j.count }}</span>
             </button>
@@ -454,8 +690,8 @@
         <label class="fp-field">
           <span class="fp-field-label">Priority band</span>
           <mat-form-field appearance="outline" class="fp-mat">
-            <mat-select [(ngModel)]="bandFilters" (ngModelChange)="applyFilters()" multiple
-              panelClass="jchd-fp-panel" placeholder="Any">
+            <mat-select data-testid="jchd-msel-055" [(ngModel)]="bandFilters" (ngModelChange)="applyFilters()" multiple
+              [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark' : 'jchd-fp-panel'" placeholder="Any">
               <mat-option value="High">High</mat-option>
               <mat-option value="Medium">Medium</mat-option>
               <mat-option value="Low">Low</mat-option>
@@ -466,8 +702,8 @@
         <label class="fp-field">
           <span class="fp-field-label">Coach health</span>
           <mat-form-field appearance="outline" class="fp-mat">
-            <mat-select [(ngModel)]="healthFilters" (ngModelChange)="applyFilters()" multiple
-              panelClass="jchd-fp-panel" placeholder="Any">
+            <mat-select data-testid="jchd-msel-056" [(ngModel)]="healthFilters" (ngModelChange)="applyFilters()" multiple
+              [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark' : 'jchd-fp-panel'" placeholder="Any">
               <mat-option *ngFor="let h of healthFilterOptions" [value]="h">{{ healthFilterLabel(h) }}</mat-option>
             </mat-select>
           </mat-form-field>
@@ -476,8 +712,8 @@
         <label class="fp-field" *ngIf="financeOptions.length">
           <span class="fp-field-label">Financial status</span>
           <mat-form-field appearance="outline" class="fp-mat">
-            <mat-select [(ngModel)]="financeFilters" (ngModelChange)="applyFilters()" multiple
-              panelClass="jchd-fp-panel" placeholder="Any">
+            <mat-select data-testid="jchd-msel-057" [(ngModel)]="financeFilters" (ngModelChange)="applyFilters()" multiple
+              [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark' : 'jchd-fp-panel'" placeholder="Any">
               <mat-option *ngFor="let f of financeOptions" [value]="f">{{ f }}</mat-option>
             </mat-select>
           </mat-form-field>
@@ -486,7 +722,7 @@
 
       <div class="fp-toggles">
         <label class="fp-check" matTooltip="Subscription ends within {{ RENEWAL_DAYS }} days">
-          <input type="checkbox" [(ngModel)]="renewalWindowOnly" (ngModelChange)="applyFilters()" />
+          <input data-testid="jchd-inp-058" type="checkbox" [(ngModel)]="renewalWindowOnly" (ngModelChange)="applyFilters()" />
           <span class="fp-check-box" aria-hidden="true">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
@@ -494,7 +730,7 @@
           <span class="fp-check-label">Renewal window</span>
         </label>
         <label class="fp-check" matTooltip="No coach contact in {{ QUIET_DAYS }}+ days">
-          <input type="checkbox" [(ngModel)]="goingQuietOnly" (ngModelChange)="applyFilters()" />
+          <input data-testid="jchd-inp-059" type="checkbox" [(ngModel)]="goingQuietOnly" (ngModelChange)="applyFilters()" />
           <span class="fp-check-box" aria-hidden="true">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
@@ -502,7 +738,7 @@
           <span class="fp-check-label">Going quiet</span>
         </label>
         <label class="fp-check">
-          <input type="checkbox" [(ngModel)]="noEventRequestOnly" (ngModelChange)="applyFilters()" />
+          <input data-testid="jchd-inp-060" type="checkbox" [(ngModel)]="noEventRequestOnly" (ngModelChange)="applyFilters()" />
           <span class="fp-check-box" aria-hidden="true">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
@@ -510,7 +746,7 @@
           <span class="fp-check-label">No recent event request</span>
         </label>
         <span class="fp-spacer"></span>
-        <button type="button" class="jchd-pill jchd-pill-clear fp-clear"
+        <button data-testid="jchd-btn-061" type="button" class="jchd-pill jchd-pill-clear fp-clear"
           [disabled]="!hasActiveFilters" (click)="clearFilters()">
           <mat-icon class="jchd-pill-ic">filter_alt_off</mat-icon> Clear filters
         </button>
@@ -519,14 +755,15 @@
       <div class="fp-note" *ngIf="pagedMode">
         <mat-icon>info</mat-icon>
         <span>Search, journey, status, finance &amp; renewal-window filters cover the
-          <strong>full base</strong> via a lightweight index. Priority band, coach-health &amp;
-          going-quiet refine within loaded pages — page through to apply them across everyone.</span>
+          <strong>full base</strong> via a lightweight index, and so does coach health. Priority band
+          refines within loaded pages — page through to apply it across everyone.</span>
       </div>
     </section>
 
     <div class="jchd-diag" *ngIf="!pagedMode && selectedCoachId !== UNASSIGNED">
       {{ summary.total }} participant(s) for <strong>{{ selectedCoachName || 'selected coach' }}</strong>
       · matched {{ matchedCount }} of {{ scannedCount }} journey-product records · ranked by priority
+      <span *ngIf="hasActiveFilters" data-testid="jchd-diag-showing"> · showing {{ dataSource.filteredData.length }} with the current filter</span>
       <span *ngIf="matchedCount === 0"> — this coach has no participants assigned via <code>coachedby</code>. Pick another coach above, or assignment data may be sparse here.</span>
     </div>
     <!-- paged views (ALL / UNASSIGNED) — matched-set pagination; total = all matches across pages -->
@@ -557,7 +794,7 @@
     <div class="sr-only" aria-live="polite">{{ focusedRowName }}</div>
 
     <div class="jchd-table-wrap ios-table-card">
-      <table mat-table [dataSource]="dataSource" [trackBy]="trackByProfileId" matSort matSortActive="priority" matSortDirection="desc"
+      <table mat-table data-testid="jchd-participants-table" [dataSource]="dataSource" [trackBy]="trackByProfileId" matSort matSortActive="priority" matSortDirection="desc"
              class="jchd-table ios-grid-t">
 
         <!-- Participant: initials avatar + bold name (+ flag glyph when flagged) + masked mono id -->
@@ -568,12 +805,20 @@
               <app-profile-picture [profileId]="r.profileid" [name]="r.name" [size]="32"></app-profile-picture>
               <span class="cp-id-wrap">
                 <span class="cp-name">{{ r.name }}
+                  <span class="jchd-new jchd-new-row" *ngIf="isNewRow(r)" data-testid="jchd-row-new" matTooltip="New since yesterday">New</span>
                   <span class="flag-icon" *ngIf="r.flagged" matTooltip="Flagged">
                     <mat-icon>flag</mat-icon>
                   </span>
                 </span>
                 <span class="cp-email" *ngIf="r.email">{{ r.email }}</span>
                 <span class="cp-id">{{ r.number || '—' }}</span>
+                <span class="cp-ah" *ngIf="r.llCritical || r.llAttention || r.llOpportunity">
+                  <span data-testid="jchd-ah-critical" class="chip chip-bad" *ngIf="r.llCritical" matTooltip="Unresolved Critical tag on a recent Ask A&H / Love Letter">Critical</span>
+                  <span data-testid="jchd-ah-attention" class="chip chip-warn" *ngIf="r.llAttention" matTooltip="Needs-Attention tag on a recent Ask A&H / Love Letter">Needs Attention</span>
+                  <span data-testid="jchd-ah-opportunity" class="chip" *ngIf="r.llOpportunity" matTooltip="Opportunity tag on a recent Ask A&H / Love Letter">Opportunity</span>
+                </span>
+                <span class="jchd-due" *ngIf="rowDue(r.profileid) as due" [class.is-overdue]="due.overdue" data-testid="jchd-row-due"
+                      [matTooltip]="due.overdue ? 'Follow-up overdue' : 'Scheduled follow-up'">Due {{ due.ms | date:'d MMM' }}</span>
               </span>
             </span>
           </td>
@@ -593,6 +838,9 @@
               <span class="dot" [ngClass]="prioClass(r.priorityBand)"></span>
               <span class="plabel">{{ prioLabel(r.priorityBand) }}</span>
               <span class="pscore">· {{ r.priority }}</span>
+            </span>
+            <span class="na-why" *ngIf="r.naReasons?.length">
+              <span data-testid="jchd-na-reason" class="na-chip" *ngFor="let w of r.naReasons">{{ w }}</span>
             </span>
           </td>
         </ng-container>
@@ -642,10 +890,10 @@
         <!-- Unassigned (assignment) view only: selection checkbox + per-row assign action. -->
         <ng-container matColumnDef="select">
           <th mat-header-cell *matHeaderCellDef>
-            <mat-checkbox [checked]="allVisibleSelected" (change)="toggleSelectAll()"></mat-checkbox>
+            <mat-checkbox data-testid="jchd-matcheckbox-062" [checked]="allVisibleSelected" (change)="toggleSelectAll()"></mat-checkbox>
           </th>
           <td mat-cell *matCellDef="let r">
-            <mat-checkbox [checked]="isSelected(r.profileid)"
+            <mat-checkbox data-testid="jchd-matcheckbox-063" [checked]="isSelected(r.profileid)"
               (click)="$event.stopPropagation()" (change)="toggleSelect(r.profileid, r.name)"></mat-checkbox>
           </td>
         </ng-container>
@@ -653,11 +901,11 @@
         <ng-container matColumnDef="actions">
           <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let r">
-            <span class="row-actions" (click)="$event.stopPropagation()">
+            <span data-testid="jchd-span-064" class="row-actions" (click)="$event.stopPropagation()">
               <!-- Always rendered (operator directive, 2026-08-26): previously hidden when the row had
                    no Needs-Attention issue, which read as a missing/broken control. Now it is always
                    visible and simply disabled when there is nothing to address, with a tooltip saying so. -->
-              <button mat-icon-button (click)="markAddressed(r, !isAddressed(r))"
+              <button data-testid="jchd-btn-065" mat-icon-button (click)="markAddressed(r, !isAddressed(r))"
                       [disabled]="!hasAddressableIssue(r) && !isAddressed(r)"
                       [class.is-addressed]="isAddressed(r)"
                       [matTooltip]="isAddressed(r) ? 'Addressed — click to re-open'
@@ -665,19 +913,19 @@
                                                   : 'Nothing to address — this participant has no active issues')">
                 <mat-icon>{{ isAddressed(r) ? 'task_alt' : 'radio_button_unchecked' }}</mat-icon>
               </button>
-              <button mat-icon-button [matMenuTriggerFor]="assignMenu" matTooltip="Assign coach">
+              <button data-testid="jchd-btn-066" mat-icon-button [matMenuTriggerFor]="assignMenu" matTooltip="Assign coach">
                 <mat-icon>person_add</mat-icon>
               </button>
-              <button mat-icon-button [routerLink]="['/userprofile', r.profileid]" matTooltip="Open profile">
+              <button data-testid="jchd-btn-067" mat-icon-button [routerLink]="['/userprofile', r.profileid]" matTooltip="Open profile">
                 <mat-icon>open_in_new</mat-icon>
               </button>
             </span>
             <mat-menu #assignMenu="matMenu">
-              <button mat-menu-item *ngFor="let c of coaches" (click)="assignCoachToRow(r, c.id)">
+              <button data-testid="jchd-btn-068" mat-menu-item *ngFor="let c of coaches" (click)="assignCoachToRow(r, c.id)">
                 <mat-icon *ngIf="r.coachname === c.name">check</mat-icon>
                 <span [class.assign-current]="r.coachname === c.name">{{ c.name }}</span>
               </button>
-              <button mat-menu-item class="assign-unassign" *ngIf="r.coachname && r.coachname !== '—'"
+              <button data-testid="jchd-btn-069" mat-menu-item class="assign-unassign" *ngIf="rowHasCoachRef(r)"
                       (click)="unassignCoach(r)">
                 <mat-icon>person_remove</mat-icon>
                 <span>Unassign (remove coach)</span>
@@ -689,12 +937,13 @@
         <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
         <!-- row tap opens the slide-over (where the dropped intel now lives); the UNASSIGNED
              assignment view uses checkboxes instead, so its rows don't open the panel. -->
-        <tr mat-row *matRowDef="let row; columns: displayedColumns; let i = index"
+        <tr data-testid="jchd-tr-070" mat-row *matRowDef="let row; columns: displayedColumns; let i = index"
             class="jchd-data-row ios-row-t" [ngClass]="bandClass(row.priorityBand)"
             [style.--i]="i"
             [class.no-tap]="selectedCoachId === UNASSIGNED"
             (click)="selectedCoachId !== UNASSIGNED && openSlideover(row)"
             [class.jchd-row-focused]="i === focusedRowIndex"
+            [class.jchd-row-new]="isNewRow(row)"
             [attr.aria-current]="i === focusedRowIndex ? 'true' : null"></tr>
       </table>
 
@@ -710,7 +959,6 @@
     </div>
 
     </div>
-    </ng-container>
     <!-- ===== /Base view ===== -->
 
     <!-- ===== Phase C: Coach Scoreboard ===== -->
@@ -724,14 +972,14 @@
 
       <!-- Mockup #panel-coaches: one .coach-card per coach, all stats from real loaded data. -->
       <div class="coach-list">
-        <div class="coach-card" *ngFor="let card of coachCards(); trackBy: trackByCoachId"
+        <div data-testid="jchd-div-071" class="coach-card" *ngFor="let card of coachCards(); trackBy: trackByCoachId"
              [class.open]="expandedCoachIds.has(card.coachId)"
              (click)="toggleCoachCard(card.coachId)">
           <div class="coach-top">
             <span class="ios-avatar" [ngClass]="avatarClass(card.coachId)">{{ initials(card.coachName) }}</span>
             <div class="coach-id">
               <!-- doc item 9: the NAME opens this coach's participant list -->
-              <button type="button" class="coach-name coach-name-btn"
+              <button data-testid="jchd-btn-072" type="button" class="coach-name coach-name-btn"
                       (click)="$event.stopPropagation(); openCoachBase(card.coachId)"
                       matTooltip="Open this coach's participants">{{ card.coachName }}</button>
               <div class="coach-sub">
@@ -743,19 +991,19 @@
 
           <!-- Every number is clickable: it opens the card and lists exactly those people below. -->
           <div class="stat-row">
-            <button type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'caseload')"
+            <button data-testid="jchd-btn-073" type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'caseload')"
                     (click)="drillCoach(card.coachId,'caseload',$event)">
               <div class="v">{{ card.caseload }}</div><div class="k">Caseload</div></button>
-            <button type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'active')"
+            <button data-testid="jchd-btn-074" type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'active')"
                     (click)="drillCoach(card.coachId,'active',$event)">
               <div class="v">{{ card.activeCaseload }}</div><div class="k">Active</div></button>
-            <button type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'needToday')"
+            <button data-testid="jchd-btn-075" type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'needToday')"
                     (click)="drillCoach(card.coachId,'needToday',$event)">
               <div class="v red">{{ card.needToday }}</div><div class="k">Need today</div></button>
-            <button type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'goingQuiet')"
+            <button data-testid="jchd-btn-076" type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'goingQuiet')"
                     (click)="drillCoach(card.coachId,'goingQuiet',$event)">
               <div class="v orange">{{ card.goingQuiet }}</div><div class="k">Going quiet</div></button>
-            <button type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'flagged')"
+            <button data-testid="jchd-btn-077" type="button" class="stat" [class.is-drill]="isCoachDrill(card.coachId,'flagged')"
                     (click)="drillCoach(card.coachId,'flagged',$event)">
               <div class="v pink">{{ card.flagged }}</div><div class="k">Flagged</div></button>
             <div class="stat"><div class="v green">{{ card.handled }}</div><div class="k">Handled</div></div>
@@ -766,25 +1014,25 @@
           <div class="coach-jc">
             <div class="cjc-head">JC pipeline</div>
             <div class="cjc-grid">
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneToday')"
+              <button data-testid="jchd-btn-078" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneToday')"
                       (click)="drillCoach(card.coachId,'doneToday',$event)">
                 <span class="v">{{ card.jc.doneToday }}</span><span class="k">Done today</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneWeek')"
+              <button data-testid="jchd-btn-079" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneWeek')"
                       (click)="drillCoach(card.coachId,'doneWeek',$event)">
                 <span class="v">{{ card.jc.doneWeek }}</span><span class="k">Done last week</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneMonth')"
+              <button data-testid="jchd-btn-080" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'doneMonth')"
                       (click)="drillCoach(card.coachId,'doneMonth',$event)">
                 <span class="v">{{ card.jc.doneMonth }}</span><span class="k">Done last month</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'dueToday')"
+              <button data-testid="jchd-btn-081" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'dueToday')"
                       (click)="drillCoach(card.coachId,'dueToday',$event)">
                 <span class="v">{{ card.jc.dueToday }}</span><span class="k">Due today</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'dueWeek')"
+              <button data-testid="jchd-btn-082" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'dueWeek')"
                       (click)="drillCoach(card.coachId,'dueWeek',$event)">
                 <span class="v">{{ card.jc.dueWeek }}</span><span class="k">Due this week</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'pending')"
+              <button data-testid="jchd-btn-083" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'pending')"
                       (click)="drillCoach(card.coachId,'pending',$event)">
                 <span class="v">{{ card.jc.pending }}</span><span class="k">Pending</span></button>
-              <button type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'overdue')"
+              <button data-testid="jchd-btn-084" type="button" class="cjc" [class.is-drill]="isCoachDrill(card.coachId,'overdue')"
                       (click)="drillCoach(card.coachId,'overdue',$event)">
                 <span class="v red">{{ card.jc.overdue }}</span><span class="k">Overdue</span></button>
             </div>
@@ -804,7 +1052,7 @@
               <ng-container *ngIf="d.coachId === card.coachId; else defaultQueue">
                 <div class="eh">{{ coachDrillTitle(d.metric) }}</div>
                 <ng-container *ngIf="coachDrillPeople(card.coachId, d.metric) as people">
-                  <div class="mini-person" *ngFor="let p of people"
+                  <div data-testid="jchd-div-085" class="mini-person" *ngFor="let p of people"
                        (click)="$event.stopPropagation(); openJcParticipant(p.profileid)"
                        [matTooltip]="p.detail">
                     <span class="ios-avatar av-sm" [ngClass]="avatarClass(p.profileid)">{{ initials(p.name) }}</span>
@@ -820,7 +1068,7 @@
             <ng-template #defaultQueue>
               <div class="expand-inner">
                 <div class="eh">Needs action — top of queue</div>
-                <div class="mini-person" *ngFor="let p of card.queue"
+                <div data-testid="jchd-div-086" class="mini-person" *ngFor="let p of card.queue"
                      (click)="$event.stopPropagation(); openSlideover(p)" [matTooltip]="p.reason">
                   <span class="ios-avatar av-sm" [ngClass]="avatarClass(p.profileid)">{{ initials(p.name) }}</span>
                   <span class="mp-name">{{ p.name }}</span>
@@ -863,7 +1111,7 @@
             <div class="wl-row-top">
               <span class="pri wl-pri" [ngClass]="bandClass(r.priorityBand)">{{ r.priorityBand }} · {{ r.priority }}</span>
               <div class="wl-id">
-                <a class="wl-name name-link" role="button" tabindex="0"
+                <a data-testid="jchd-a-087" class="wl-name name-link" role="button" tabindex="0"
                    (click)="openSlideover(r)" (keydown.enter)="openSlideover(r)" (keydown.space)="openSlideover(r)"
                    matTooltip="Open participant panel">{{ r.name }}</a>
                 <span class="wl-meta">
@@ -883,6 +1131,9 @@
               <span class="chip chip-bad" *ngIf="r.lapsed">Lapsed</span>
               <span class="chip chip-warn" *ngIf="r.goingQuiet">Quiet {{ r.daysSinceCoach }}d</span>
               <span class="chip chip-warn" *ngIf="r.openTickets > 0">{{ r.openTickets }} open ticket<span *ngIf="r.openTickets > 1">s</span></span>
+              <span class="chip chip-warn" *ngIf="r.notStarted">Journey not started</span>
+              <span class="chip chip-bad" *ngIf="r.llCritical">Critical</span>
+              <span class="chip chip-warn" *ngIf="r.llAttention">Needs Attention</span>
               <span class="chip" *ngIf="r.recentEventRequest" [ngClass]="eventStatusClass(r.recentEventRequest.status)"
                     [matTooltip]="r.recentEventRequest.eventName + (r.recentEventRequest.date ? ' · ' + fmtDate(r.recentEventRequest.date) : '')">{{ r.recentEventRequest.eventName }}: {{ r.recentEventRequest.status }}</span>
               <span class="chip" *ngIf="r.coachHealthState" [ngClass]="stateClass(r.coachHealthState.state)"
@@ -893,20 +1144,20 @@
           </div>
 
           <div class="wl-actions">
-            <button mat-icon-button class="wl-flag" [class.is-flagged]="r.flagged"
+            <button data-testid="jchd-btn-088" mat-icon-button class="wl-flag" [class.is-flagged]="r.flagged"
               (click)="toggleFlag(r)" [attr.aria-pressed]="r.flagged"
               [matTooltip]="r.flagged ? 'Unflag' : 'Flag'">
               <mat-icon>{{ r.flagged ? 'flag' : 'outlined_flag' }}</mat-icon>
             </button>
-            <button mat-stroked-button class="wl-act" (click)="openSlideover(r)" matTooltip="Open participant panel">Details</button>
-            <button mat-stroked-button class="wl-act" (click)="logCall(r)">Log call</button>
-            <button mat-stroked-button class="wl-act" (click)="setHealthState(r)">Set health</button>
+            <button data-testid="jchd-btn-089" mat-stroked-button class="wl-act" (click)="openSlideover(r)" matTooltip="Open participant panel">Details</button>
+            <button data-testid="jchd-btn-090" mat-stroked-button class="wl-act" (click)="logCall(r)">Log call</button>
+            <button data-testid="jchd-btn-091" mat-stroked-button class="wl-act" (click)="setHealthState(r)">Set health</button>
           </div>
         </article>
       </div>
 
       <div class="wl-more" *ngIf="worklistTotal() > 0 && worklistRows().length < worklistTotal()">
-        <button mat-stroked-button (click)="showMoreWorklist()">
+        <button data-testid="jchd-btn-092" mat-stroked-button (click)="showMoreWorklist()">
           Show more ({{ worklistTotal() - worklistRows().length }} remaining)
         </button>
       </div>
@@ -922,4 +1173,289 @@
     <!-- ===== /Today's Worklist ===== -->
 
   </ng-container>
+
+  </ng-container>
+  <!-- ═══ end Journey Planning tab ═══ -->
+
+  <!-- ===== A&H drill overlay — shared by Journey Planning and Overall Summary (native; themed by the .jchd-wrap design tokens, dark included) ===== -->
+  <div data-testid="jchd-ahd-backdrop" class="ahd-backdrop" *ngIf="ahDrill() as drill" (click)="closeAhDrill()">
+    <div class="ahd-panel" data-testid="jchd-ahd-overlay" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+     <ng-container *ngIf="(drill.entries | nameSearch:drillQuery:drillText) as shown">
+      <div class="ahd-head">
+        <h2 class="ahd-title">{{ drill.title }}<span data-testid="jchd-ahd-count" class="ahd-count">{{ drillQuery ? shown.length + ' of ' + drill.entries.length : drill.entries.length }}</span></h2>
+        <button data-testid="jchd-ahd-export" type="button" class="ahd-export" [disabled]="!shown.length" (click)="exportAhDrill({ title: drill.title, entries: shown })"><mat-icon>download</mat-icon>Export</button>
+        <button data-testid="jchd-ahd-close" type="button" class="ahd-close" aria-label="Close" (click)="closeAhDrill()">&times;</button>
+      </div>
+      <label class="ahd-search" *ngIf="drill.entries.length > 1">
+        <mat-icon>search</mat-icon>
+        <input type="search" data-testid="jchd-ahd-search" [(ngModel)]="drillQuery" placeholder="Search name" aria-label="Search name" autocomplete="off">
+      </label>
+      <div class="ahd-body">
+        <p *ngIf="!drill.entries.length" class="ahd-empty">No records in this window.</p>
+        <p *ngIf="drill.entries.length && !shown.length" class="ahd-empty" data-testid="jchd-ahd-nomatch">No one matches “{{ drillQuery }}”.</p>
+        <button *ngFor="let e of shown" type="button" class="ahd-row" data-testid="jchd-ahd-row" [disabled]="!e.profileid" (click)="pickAhDrill(e)">
+          <span class="ahd-main"><span class="ahd-name">{{ e.name }}</span><span class="ahd-detail" *ngIf="e.detail">{{ e.detail }}</span></span>
+          <span class="ahd-date" *ngIf="e.created">{{ e.created | date:'d MMM y' }}</span>
+          <span class="ahd-chev" *ngIf="e.profileid" aria-hidden="true">&rsaquo;</span>
+        </button>
+      </div>
+     </ng-container>
+    </div>
+  </div>
+
+  <!-- ─── Onboarding tab: Gross & Assured sales + Onboarding by product (Journey Experience dashboard,
+       embedded in onboarding mode — its tables and dialogs come along so every drill-down works),
+       with the intake pipeline directly below the by-product table. ─── -->
+  <!-- Mounted the first time Overall or Onboarding opens, then kept alive (hidden off its tab) so the
+       Overall Summary reads the SAME instance — one load, one date range (operator 2026-11-11, option B). -->
+  <section class="jx-tab-panel jx-onboarding" *ngIf="jcdMounted" [class.jx-offstage]="experienceTab !== 'onboarding'" data-testid="jchd-panel-onboarding">
+    <!-- Sales counts, Onboarding by product, the 4-stage pipeline and the drill-down table all live in the
+         embedded Journey Experience dashboard. The 5-bucket intake funnel (app-onboarding-pipeline) was replaced
+         on this tab by operator decision 2026-11-11; /onboarding-pipeline is unchanged. -->
+    <app-journeycoach-dashboard [embedOnboarding]="true" [hostDark]="isDark" data-testid="jchd-onboarding-sales"></app-journeycoach-dashboard>
+  </section>
+
+  <!-- ─── Ev. Preparation tab: two kanban boards (New Participants / Attended 1 uP! and above) ─── -->
+  <section class="jx-tab-panel" *ngIf="evprepMounted" [class.jx-offstage]="experienceTab !== 'evprep'" data-testid="jchd-panel-evprep">
+    <app-jc-evprep-board data-testid="jchd-evprep-board"></app-jc-evprep-board>
+  </section>
+
+  <!-- ─── Overall Summary tab (operator spec 2026-11-11) ───
+       1-2 read the shared Onboarding dashboard (org-wide, its date range); 3, 5, 6 read this screen's data
+       scoped by Viewing as; 4 waits for the Ev. Preparation tab. Drills use the native overlay above. -->
+  <section class="jx-tab-panel jx-overall" *ngIf="experienceTab === 'overall'" data-testid="jchd-panel-overall">
+
+    <div class="ov-bar">
+      <div class="ov-seg" role="group" aria-label="Date mode">
+        <button type="button" [class.on]="ovPickerMode() === 'month'" (click)="ovSetMonth(ovMonth())" data-testid="jchd-ov-date-month-mode">Month</button>
+        <button type="button" [class.on]="ovPickerMode() === 'range'" (click)="ovSetRange('start', ovIsoDate(ovRange()?.start))" data-testid="jchd-ov-date-range-mode">Range</button>
+      </div>
+      <span class="ov-pill" *ngIf="ovPickerMode() === 'month'">
+        <button type="button" class="ov-ico" (click)="ovStepMonth(-1)" aria-label="Previous month" data-testid="jchd-ov-date-prev"><mat-icon>chevron_left</mat-icon></button>
+        <input type="month" class="ov-in" [ngModel]="ovMonth()" (ngModelChange)="ovSetMonth($event)" aria-label="Month" data-testid="jchd-ov-date-month">
+        <button type="button" class="ov-ico" (click)="ovStepMonth(1)" aria-label="Next month" data-testid="jchd-ov-date-next"><mat-icon>chevron_right</mat-icon></button>
+      </span>
+      <span class="ov-pill" *ngIf="ovPickerMode() === 'range'">
+        <input type="date" class="ov-in" [ngModel]="ovIsoDate(ovRange()?.start)" (ngModelChange)="ovSetRange('start', $event)" aria-label="Start date" data-testid="jchd-ov-date-start">
+        <span class="ov-dash">–</span>
+        <input type="date" class="ov-in" [ngModel]="ovIsoDate(ovRange()?.end)" (ngModelChange)="ovSetRange('end', $event)" aria-label="End date" data-testid="jchd-ov-date-end">
+      </span>
+      <span class="ov-range" *ngIf="ovRange() as r" data-testid="jchd-ov-date-label">{{ r.start | date:'d MMM y' }} – {{ r.end | date:'d MMM y' }}</span>
+      <label class="ov-pill ov-viewing">
+        <span class="ov-vk">Viewing as</span>
+        <select data-testid="jchd-ov-viewing-select" [ngModel]="selectedCoachId" (ngModelChange)="onCoachChange($event)" aria-label="Viewing as">
+          <option [value]="ALL">All participants</option>
+          <option *ngFor="let c of coaches" [value]="c.id">{{ c.name }}</option>
+          <option [value]="UNASSIGNED">Unassigned · no coach ({{ unassignedKnown ? unassignedCount : '…' }})</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="ov-grid">
+
+      <!-- 1. Sales by Journey (Gross; Overall = New + Upgrades + Add-ons) -->
+      <section class="ios2-card ov-card ov-s7" data-testid="jchd-ov-sales">
+        <div class="ios2-head">
+          <span class="ios2-app ap-blue"><mat-icon>point_of_sale</mat-icon></span>
+          <span class="ios2-title">Sales by Journey</span>
+          <span class="ov-scope">Org-wide · Gross</span>
+        </div>
+        <p class="ios2-empty" *ngIf="ovLoading()">Loading…</p>
+        <div class="ah-table" *ngIf="!ovLoading()">
+          <table>
+            <thead><tr><th class="ah-flag">Journey</th><th>New</th><th>Upgrades</th><th>Add-ons</th><th>Overall</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let r of ovSales().rows" data-testid="jchd-ov-sales-row">
+                <td class="ah-flag">{{ r.name }}</td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(r.id, 'new', r.name + ' · New')" data-testid="jchd-ov-sales-new">{{ r.newN }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(r.id, 'upgrade', r.name + ' · Upgrades')" data-testid="jchd-ov-sales-up">{{ r.upN }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(r.id, 'addon', r.name + ' · Add-ons')" data-testid="jchd-ov-sales-add">{{ r.addN }}</button></td>
+                <td><button type="button" class="ah-num ov-strong" (click)="ovSalesDrill(r.id, 'all', r.name + ' · Overall')" data-testid="jchd-ov-sales-all">{{ r.total }}</button></td>
+              </tr>
+              <tr *ngIf="!ovSales().rows.length"><td class="ah-flag ov-muted" colspan="5">No approved sales in this range.</td></tr>
+              <tr class="ah-total" *ngIf="ovSales() as s">
+                <td class="ah-flag">Total</td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(null, 'new', 'All journeys · New')" data-testid="jchd-ov-sales-tot-new">{{ s.tot.newN }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(null, 'upgrade', 'All journeys · Upgrades')" data-testid="jchd-ov-sales-tot-up">{{ s.tot.upN }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovSalesDrill(null, 'addon', 'All journeys · Add-ons')" data-testid="jchd-ov-sales-tot-add">{{ s.tot.addN }}</button></td>
+                <td><button type="button" class="ah-num" data-testid="jchd-ov-sales-total" (click)="ovSalesDrill(null, 'all', 'All journeys · Overall')">{{ s.tot.total }}</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="ov-foot">Approved Gross sales, the same New / Upgrades / Add-ons split as the Gross Sales card. Pending sales are not counted.</p>
+      </section>
+
+      <!-- 2. Onboarding status -->
+      <section class="ios2-card ov-card ov-s5" data-testid="jchd-ov-onboarding">
+        <div class="ios2-head">
+          <span class="ios2-app ap-green"><mat-icon>how_to_reg</mat-icon></span>
+          <span class="ios2-title">Onboarding status</span>
+          <span class="ov-scope">Org-wide</span>
+        </div>
+        <div class="ov-tiles ov-t4">
+          <button type="button" class="jcp-tile ov-hero" (click)="ovOpenOnboardingTable('toBeOnboarded')" data-testid="jchd-ov-ob-tobe"><span class="jcp-num">{{ ovObCount('all') }}</span><span class="jcp-label">To be onboarded</span></button>
+          <button type="button" class="jcp-tile" (click)="ovOpenOnboardingTable('less7Days')" data-testid="jchd-ov-ob-le7"><span class="jcp-num">{{ ovObCount('last7DaysnotOnboarded') }}</span><span class="jcp-label">≤ 7 days</span></button>
+          <button type="button" class="jcp-tile ov-warn" (click)="ovOpenOnboardingTable('more7Days')" data-testid="jchd-ov-ob-gt7"><span class="jcp-num">{{ ovObCount('last15daysnotOnboarded') }}</span><span class="jcp-label">7+ days</span></button>
+          <button type="button" class="jcp-tile ov-good" (click)="ovOpenOnboardingTable('onboarded')" data-testid="jchd-ov-ob-onboarded"><span class="jcp-num">{{ ovObCount('onboarded') }}</span><span class="jcp-label">Onboarded</span></button>
+        </div>
+        <div class="ov-avg" data-testid="jchd-ov-ob-avg"><span>Avg days from ASV to Onboarding</span><b>{{ ovObAvg() }}</b></div>
+        <p class="ov-foot">The Onboarding tab's numbers. Onboarded and the average follow the date range; the open buckets cover every open onboarding.</p>
+      </section>
+
+      <!-- 3. Scheduled & completed — Journey Coaching and Onboarding kept separate -->
+      <section class="ios2-card ov-card ov-s12" data-testid="jchd-ov-schedule">
+        <div class="ios2-head">
+          <span class="ios2-app ap-indigo"><mat-icon>event_available</mat-icon></span>
+          <span class="ios2-title">Scheduled &amp; completed</span>
+          <span class="fb-hint" *ngIf="!ovSched().ready">loading…</span>
+          <span class="ov-scope ov-scope-coach">Viewing as</span>
+        </div>
+        <div class="ov-srow" *ngIf="ovSched() as k">
+          <span><span class="jcs-tag jcs-tag-jc">Journey Coaching</span></span>
+          <div class="ov-tiles ov-t4">
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(false, 'today', 'Journey Coaching · scheduled today')" data-testid="jchd-ov-jc-today"><span class="jcp-num">{{ k.jcToday }}</span><span class="jcp-label">Scheduled today</span></button>
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(false, 'week', 'Journey Coaching · next 7 days')" data-testid="jchd-ov-jc-week"><span class="jcp-num">{{ k.jcWeek }}</span><span class="jcp-label">Next 7 days</span></button>
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(false, 'month', 'Journey Coaching · next 30 days')" data-testid="jchd-ov-jc-month"><span class="jcp-num">{{ k.jcMonth }}</span><span class="jcp-label">Next 30 days</span></button>
+            <button type="button" class="jcp-tile ov-good" (click)="ovSchedDrill(false, 'done', 'Journey Coaching · completed')" data-testid="jchd-ov-jc-done"><span class="jcp-num">{{ k.jcDone }}</span><span class="jcp-label">Completed · in range</span></button>
+          </div>
+        </div>
+        <div class="ov-srow" *ngIf="ovSched() as k">
+          <span><span class="jcs-tag jcs-tag-ob">Onboarding</span></span>
+          <div class="ov-tiles ov-t4">
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(true, 'today', 'Onboarding · scheduled today')" data-testid="jchd-ov-obs-today"><span class="jcp-num">{{ k.obToday }}</span><span class="jcp-label">Scheduled today</span></button>
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(true, 'week', 'Onboarding · next 7 days')" data-testid="jchd-ov-obs-week"><span class="jcp-num">{{ k.obWeek }}</span><span class="jcp-label">Next 7 days</span></button>
+            <button type="button" class="jcp-tile" (click)="ovSchedDrill(true, 'month', 'Onboarding · next 30 days')" data-testid="jchd-ov-obs-month"><span class="jcp-num">{{ k.obMonth }}</span><span class="jcp-label">Next 30 days</span></button>
+            <button type="button" class="jcp-tile ov-good" (click)="ovSchedDrill(true, 'done', 'Onboarding · completed')" data-testid="jchd-ov-obs-done"><span class="jcp-num">{{ k.obDone }}</span><span class="jcp-label">Completed · in range</span></button>
+          </div>
+        </div>
+        <p class="ov-foot">Today and Next 7 days match Journey Planning's Schedule card. Next 30 days = booked sessions in the 30 days after today (includes the next 7). Completed = attended sessions in the date range.</p>
+      </section>
+
+      <!-- 4. Planned journey · next 6 months (participantplanning, Viewing as = a specific coach) -->
+      <section class="ios2-card ov-card ov-s6" data-testid="jchd-ov-plan">
+        <div class="ios2-head">
+          <span class="ios2-app ap-orange"><mat-icon>event_note</mat-icon></span>
+          <span class="ios2-title">Planned journey · next 6 months</span>
+          <span class="ov-scope ov-scope-coach">Viewing as</span>
+        </div>
+        <div class="ov-pending" *ngIf="!ovPlanCoachScoped()" data-testid="jchd-ov-plan-pick">Pick a coach to see plans.</div>
+        <ng-container *ngIf="ovPlanCoachScoped()">
+          <p class="ios2-empty" *ngIf="!ovPlan() || ovPlan()?.status === 'loading'">Loading…</p>
+          <p class="ios2-empty" *ngIf="ovPlan()?.status === 'error'" data-testid="jchd-ov-plan-error">Plans could not be loaded.</p>
+          <div class="ah-table" *ngIf="ovPlan()?.status === 'ready'" data-testid="jchd-ov-plan-grid">
+            <table>
+              <thead><tr><th class="ah-flag">Planned</th><th *ngFor="let m of ovPlanMonths()">{{ m.label }}</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let r of ovPlan()?.rows ?? []" data-testid="jchd-ov-plan-row">
+                  <td class="ah-flag">{{ r.label }}</td>
+                  <td *ngFor="let c of r.cells; let i = index"><button type="button" class="ah-num" data-testid="jchd-ov-plan-cell" [disabled]="!c.length" (click)="ovPlanDrill(r, i)">{{ c.length }}</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </ng-container>
+        <p class="ov-foot">Participants of the viewed coach with each item in their journey plan for that month. Products show by name.</p>
+      </section>
+
+      <!-- 5. Participant health (Coach-set health, Active participants on Ecosystem products) -->
+      <section class="ios2-card ov-card ov-s6 health-card" data-testid="jchd-ov-health" *ngIf="ovHealth() as hd">
+        <div class="ios2-head">
+          <span class="ios2-app ap-pink"><mat-icon>favorite</mat-icon></span>
+          <span class="ios2-title">Participant health</span>
+          <span class="ov-scope ov-scope-coach">Viewing as</span>
+        </div>
+        <p class="ov-sub">Active participants on Ecosystem products · <b data-testid="jchd-ov-health-total">{{ hd.total }}</b> ·
+          latest coach-set health from the last {{ HEALTH_TTL_DAYS }} days (not the date range above)</p>
+        <div class="health-bar" *ngIf="hd.total > 0" aria-hidden="true">
+          <span class="hb-segment state-happy" [style.width.%]="healthPct(hd.happy, hd.total)"></span>
+          <span class="hb-segment state-neutral" [style.width.%]="healthPct(hd.neutral, hd.total)"></span>
+          <span class="hb-segment state-unhappy" [style.width.%]="healthPct(hd.unhappy, hd.total)"></span>
+          <span class="hb-segment state-at-risk" [style.width.%]="healthPct(hd.atRisk, hd.total)"></span>
+          <span class="hb-segment state-critical" [style.width.%]="healthPct(hd.critical, hd.total)"></span>
+          <span class="hb-segment state-not-assessed" [style.width.%]="healthPct(hd.notAssessed, hd.total)"></span>
+        </div>
+        <div class="ov-legend">
+          <button type="button" (click)="ovHealthDrill('HAPPY', 'Participant health · Happy')" data-testid="jchd-ov-health-happy"><span><i class="hl-dot state-happy"></i>Happy</span><b>{{ hd.happy }}</b></button>
+          <button type="button" (click)="ovHealthDrill('NEUTRAL', 'Participant health · Neutral')" data-testid="jchd-ov-health-neutral"><span><i class="hl-dot state-neutral"></i>Neutral</span><b>{{ hd.neutral }}</b></button>
+          <button type="button" (click)="ovHealthDrill('UNHAPPY', 'Participant health · Unhappy')" data-testid="jchd-ov-health-unhappy"><span><i class="hl-dot state-unhappy"></i>Unhappy</span><b>{{ hd.unhappy }}</b></button>
+          <button type="button" (click)="ovHealthDrill('AT_RISK', 'Participant health · At-risk')" data-testid="jchd-ov-health-atrisk"><span><i class="hl-dot state-at-risk"></i>At-risk</span><b>{{ hd.atRisk }}</b></button>
+          <button type="button" (click)="ovHealthDrill('CRITICAL', 'Participant health · Critical')" data-testid="jchd-ov-health-critical"><span><i class="hl-dot state-critical"></i>Critical</span><b>{{ hd.critical }}</b></button>
+          <button type="button" (click)="ovHealthDrill(null, 'Participant health · Not assessed')" data-testid="jchd-ov-health-unassessed" matTooltip="No coach has set this participant's health in the last {{ HEALTH_TTL_DAYS }} days — either it was never set, or the last one is older than {{ HEALTH_TTL_DAYS }} days and has expired."><span><i class="hl-dot state-not-assessed"></i>Not assessed</span><b>{{ hd.notAssessed }}</b></button>
+        </div>
+      </section>
+
+      <!-- 6. Ask A&H & Love Letter (the Journey Planning table, scoped by Viewing as) -->
+      <section class="ios2-card ov-card ov-s12 jchd-ah-card" data-testid="jchd-ov-ah" *ngIf="ovAh() as s">
+        <div class="ios2-head">
+          <span class="ios2-app ap-pink"><mat-icon>mail</mat-icon></span>
+          <span class="ios2-title">Ask A&amp;H &amp; Love Letter</span>
+          <span class="ah-src">
+            <button type="button" class="ah-src-pill ah-src-ask" (click)="ovAhDrill('ask', 'all', false, 'Ask AH · all')" data-testid="jchd-ov-ahsrc-ask">Ask AH · {{ s.askAH.total }}</button>
+            <button type="button" class="ah-src-pill ah-src-love" (click)="ovAhDrill('love', 'all', false, 'Love Letter · all')" data-testid="jchd-ov-ahsrc-love">Love Letter · {{ s.loveLetter.total }}</button>
+          </span>
+          <span class="ov-scope ov-scope-coach">Viewing as · last 180 days</span>
+        </div>
+        <div class="ah-table">
+          <table>
+            <thead><tr><th class="ah-flag">Flag</th><th>Ask AH</th><th>Love Letter</th><th>Combined</th><th class="ah-res">Resolved</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-happy"></span>Happy</td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('ask', 'liked', false, 'Ask AH · Happy')" data-testid="jchd-ov-ahcell-liked-ask">{{ s.askAH.liked }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('love', 'liked', false, 'Love Letter · Happy')" data-testid="jchd-ov-ahcell-liked-love">{{ s.loveLetter.liked }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('both', 'liked', false, 'Happy · combined')" data-testid="jchd-ov-ahcell-liked-both">{{ s.liked }}</button></td>
+                <td class="ah-res"><button type="button" class="ah-num" (click)="ovAhDrill('both', 'liked', true, 'Happy · resolved')" data-testid="jchd-ov-ahcell-liked-res">{{ s.resolvedLiked }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-attn"></span>Needs Attention</td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('ask', 'tagged', false, 'Ask AH · Needs Attention')" data-testid="jchd-ov-ahcell-tagged-ask">{{ s.askAH.tagged }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('love', 'tagged', false, 'Love Letter · Needs Attention')" data-testid="jchd-ov-ahcell-tagged-love">{{ s.loveLetter.tagged }}</button></td>
+                <td><button type="button" class="ah-num" data-testid="jchd-ov-ah-needsattention-combined" (click)="ovAhDrill('both', 'tagged', false, 'Needs Attention · combined')">{{ s.tagged }}</button></td>
+                <td class="ah-res"><button type="button" class="ah-num" (click)="ovAhDrill('both', 'tagged', true, 'Needs Attention · resolved')" data-testid="jchd-ov-ahcell-tagged-res">{{ s.resolvedTagged }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-opp"></span>Opportunity</td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('ask', 'opportunity', false, 'Ask AH · Opportunity')" data-testid="jchd-ov-ahcell-opportunity-ask">{{ s.askAH.opportunity }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('love', 'opportunity', false, 'Love Letter · Opportunity')" data-testid="jchd-ov-ahcell-opportunity-love">{{ s.loveLetter.opportunity }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('both', 'opportunity', false, 'Opportunity · combined')" data-testid="jchd-ov-ahcell-opportunity-both">{{ s.opportunity }}</button></td>
+                <td class="ah-res"><button type="button" class="ah-num" (click)="ovAhDrill('both', 'opportunity', true, 'Opportunity · resolved')" data-testid="jchd-ov-ahcell-opportunity-res">{{ s.resolvedOpportunity }}</button></td>
+              </tr>
+              <tr>
+                <td class="ah-flag"><span class="ah-dot ah-crit"></span>Critical</td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('ask', 'critical', false, 'Ask AH · Critical')" data-testid="jchd-ov-ahcell-critical-ask">{{ s.askAH.critical }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('love', 'critical', false, 'Love Letter · Critical')" data-testid="jchd-ov-ahcell-critical-love">{{ s.loveLetter.critical }}</button></td>
+                <td><button type="button" class="ah-num" (click)="ovAhDrill('both', 'critical', false, 'Critical · combined')" data-testid="jchd-ov-ahcell-critical-both">{{ s.critical }}</button></td>
+                <td class="ah-res"><button type="button" class="ah-num" (click)="ovAhDrill('both', 'critical', true, 'Critical · resolved')" data-testid="jchd-ov-ahcell-critical-res">{{ s.resolvedCritical }}</button></td>
+              </tr>
+              <tr class="ah-total">
+                <td class="ah-flag">Total Flagged</td>
+                <td>{{ s.askAH.liked + s.askAH.tagged + s.askAH.opportunity + s.askAH.critical }}</td>
+                <td>{{ s.loveLetter.liked + s.loveLetter.tagged + s.loveLetter.opportunity + s.loveLetter.critical }}</td>
+                <td>{{ s.liked + s.tagged + s.opportunity + s.critical }}</td>
+                <td class="ah-res">{{ s.resolvedTotal }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ah-cards">
+          <button type="button" class="ah-mini ah-mini-unflagged" (click)="ovAhDrill('both', 'unflagged', false, 'Unflagged')" data-testid="jchd-ov-ahmini-unflagged"><span class="ah-mini-k">Unflagged</span><span class="ah-mini-n">{{ s.unflagged }}</span></button>
+          <button type="button" class="ah-mini ah-mini-positive" (click)="ovAhDrill('both', 'liked', false, 'Positive flags')" data-testid="jchd-ov-ahmini-positive"><span class="ah-mini-k">Positive flags</span><span class="ah-mini-n">{{ s.liked }}</span></button>
+          <button type="button" class="ah-mini ah-mini-critattn" (click)="ovAhDrill('both', 'critattn', false, 'Critical + Attention')" data-testid="jchd-ov-ahmini-critattn"><span class="ah-mini-k">Critical + Attn</span><span class="ah-mini-n">{{ s.critAttn }}</span></button>
+        </div>
+      </section>
+
+    </div>
+  </section>
 </div>
+
+<!-- Daily trend (item 6): delta vs yesterday + 14-day sparkline; renders nothing until yesterday's snapshot exists -->
+<ng-template #trendTpl let-k="k">
+  <span class="jchd-trend" *ngIf="trendFor(k) as t" data-testid="jchd-trend">
+    <span class="jchd-delta" [class.up]="t.delta > 0" [class.down]="t.delta < 0" data-testid="jchd-trend-delta"
+          matTooltip="Change vs yesterday">{{ t.delta > 0 ? '+' + t.delta : t.delta }}</span>
+    <svg class="jchd-spark" *ngIf="t.spark" viewBox="0 0 52 14" preserveAspectRatio="none" aria-hidden="true" data-testid="jchd-trend-spark">
+      <polyline [attr.points]="t.spark"></polyline>
+    </svg>
+  </span>
+</ng-template>

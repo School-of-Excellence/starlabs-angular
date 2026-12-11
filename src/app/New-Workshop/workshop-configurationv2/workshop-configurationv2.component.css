@@ -1,2 +1,15 @@
 /* Enrollment page — all rules live in the shared v2 stylesheet. */
 @import './wc2-shared.css';
+
+/* Shown instead of the editor when the signed-in person may not edit workshops. */
+.wc2-blocked { max-width: 520px; margin: 64px auto; padding: 32px; border: 1px solid var(--border); border-radius: 14px; background: #fff; text-align: center; }
+.wc2-blocked h1 { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: var(--t1); }
+.wc2-blocked p { margin: 0 0 20px; font-size: 13.5px; color: var(--t3); line-height: 1.6; }
+
+/* HTML page (2026-12-03): a toggle card under Workshop type (same row layout, plain card); its fields show only while
+   it is on. */
+.card.html-page-card { scroll-margin-top: 24px; }
+.card.html-page-card.attn { border-color: var(--danger); background: #fff6f5; }
+.html-page-card .type-title { font-size: 18px; }
+.html-page-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 24px 18px; border-top: 1px solid var(--border); }
+.html-page-switches { display: flex; flex-wrap: wrap; gap: 12px 28px; }

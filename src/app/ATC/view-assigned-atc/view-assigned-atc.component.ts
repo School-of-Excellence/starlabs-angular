@@ -1,5 +1,6 @@
 import { CommonModule, DatePipe } from '@angular/common';
 import { Component, ViewChild } from '@angular/core';
+import { AtcAudioComponent } from '../atc-audio/atc-audio.component';
 import { collection, collectionChanges, collectionData, CollectionReference, collectionSnapshots, doc, docSnapshots, DocumentSnapshot, getFirestore, getDocs, limit, or, orderBy, Query, query, QueryDocumentSnapshot, QueryFieldFilterConstraint, QueryLimitConstraint, QueryOrderByConstraint, updateDoc, where } from '@angular/fire/firestore';
 import { MatDialog } from '@angular/material/dialog';
 import { MatPaginator, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
@@ -32,6 +33,7 @@ import { NgxMatSelectSearchModule } from 'ngx-mat-select-search';
     MatSelectModule,
     MatPaginatorModule,
     MatListModule,
+    AtcAudioComponent,
   ],
   templateUrl: './view-assigned-atc.component.html',
   styleUrl: './view-assigned-atc.component.css'
@@ -81,6 +83,10 @@ export class ViewAssignedATCComponent {
 
   // ATC Notes
   mapATCnotes = {};
+
+  // Keeps an audio row's component alive across snapshots. Without it a document change
+  // destroys and recreates the player, stopping playback and losing the listener's place.
+  trackByMediaRef = (_: number, ref: string) => ref;
   mapNotesSubscription = {}
   
   // Metadata
@@ -169,7 +175,8 @@ export class ViewAssignedATCComponent {
   private loadReferenceData(): void {
     // Load user roles
     var roleCollection = collection(this.firestoreDefault, "users_roles")
-    var roleQuery = query(roleCollection, or(where("changeagent", "==", true), where("eis", "==", true), where("ah", "==", true), where("admin", "==", true)))
+    var roleQuery = query(roleCollection, orderBy("name"))
+    // or(where("changeagent", "==", true), where("eis", "==", true), where("ah", "==", true), where("admin", "==", true))
     collectionData(roleQuery).pipe(takeUntil(this.metaSubscription)).subscribe(userRoles => {
       var nameList = [];
       var changeAgent = []
@@ -505,7 +512,7 @@ export class ViewAssignedATCComponent {
     this.newProcedureValue = {
       type: updateType,
       bigactivity: assigned,
-      lastactivity: this.datepipe.transform(typeof procedureData["last_activity"] == 'string' ? new Date(procedureData["last_activity"]) : (procedureData["last_activity"]?.toDate() ?? new Date()), "yyyy-MM-ddThh:mm"),
+      lastactivity: this.datepipe.transform(typeof procedureData["last_activity"] == 'string' ? new Date(procedureData["last_activity"]) : (procedureData["last_activity"]?.toDate() ?? new Date()), "yyyy-MM-ddTHH:mm"),
     }    
   }
 

@@ -163,6 +163,10 @@ export class EmailInputComponent {
   /** How many templates to show in grid. Start at 12, expand on "Load more" */
   visibleTemplateCount = 12;
 
+  selectedParticipants = [];
+  communicationPlanner = null;
+  isFirstTime = true;
+
   readonly separatorKeysCodes = [ENTER, COMMA] as const;
 
   private destroy$ = new Subject<void>();
@@ -182,16 +186,24 @@ export class EmailInputComponent {
     this.categoryCollectionSnapShot = doc(this.firestore, 'email validators', 'templateCategories');
 
     docData(this.categoryCollectionSnapShot).pipe(takeUntil(this.destroy$)).subscribe((d: any) => {
-      this.templateCategories = d['categories'];
-      this.templateSubCategories = d['subcategories'];
+      // `email validators/templateCategories` may not exist yet — docData then emits undefined and the
+      // old unguarded read threw inside the dialog. Empty lists degrade to "no categories offered".
+      // Both are flat string lists (filtered with .includes, rendered with *ngFor). Anything else —
+      // missing doc, or a map where a list belongs — becomes [], because *ngFor over a non-iterable
+      // throws NG0900 on every change detection, not once.
+      this.templateCategories = Array.isArray(d?.['categories']) ? d['categories'] : [];
+      this.templateSubCategories = Array.isArray(d?.['subcategories']) ? d['subcategories'] : [];
     });
+ 
+    this.selectedParticipants = Array.isArray(this.data) ? this.data : this.data?.selectedParticipants ?? []; 
+    this.communicationPlanner = !Array.isArray(this.data) ? this.data?.communicationDoc ?? null  : null;
 
-    if (this.data.length === 0) { this.selectedTabIndex = 1; }
+    if (this.selectedParticipants?.length === 0) { this.selectedTabIndex = 1; }
 
-    if (this.data) {
-      this.bufferDoc.profileid = this.data.map((e: any) => e.profileid);
-      this.bufferDoc.emailid = this.data.map((e: any) => e.email);
-      this.bufferDoc.emailmap = this.data.reduce((acc: any, e: any) => {
+    if (this.selectedParticipants.length > 0) {
+      this.bufferDoc.profileid = this.selectedParticipants.map((e: any) => e.profileid);
+      this.bufferDoc.emailid = this.selectedParticipants.map((e: any) => e.email);
+      this.bufferDoc.emailmap = this.selectedParticipants.reduce((acc: any, e: any) => {
         acc[e.email] = e.profileid; return acc;
       }, {});
 
@@ -233,7 +245,9 @@ export class EmailInputComponent {
     docData(doc(this.firestore,'classify','postmarkserver')).subscribe((senders)=>{
       console.log('Sender Emails:',senders);
 
-      this.fromEmails = senders['senderemails'] || [
+      // same here: the fallback senders below were unreachable, because reading a property off the
+      // undefined emission threw first.
+      this.fromEmails = senders?.['senderemails'] || [
         'starlabs@excellenceinstallation.com',
         'support@intl.soexcellence.com'
       ];
@@ -257,6 +271,18 @@ export class EmailInputComponent {
         this.templateArray.push(t);
         this.tempTemplateArray.push(t);
       });
+
+      if (this.isFirstTime) {
+        const plannedEmailTemplate = this.communicationPlanner?.emailtemplate?.docid;
+        if (this.communicationPlanner && plannedEmailTemplate) {
+          const template = templates?.filter((temp)=>temp?.docid === plannedEmailTemplate);
+          if (template.length > 0) {
+            this.onTemplateChange(template[0]);
+          }
+        }
+
+        this.isFirstTime = false;
+      }
       this.filteredTemplates = [...this.templateArray];
       this.visibleTemplateCount = 12;
     });
@@ -488,7 +514,8 @@ export class EmailInputComponent {
       subject: queuedEmail.subject,
       htmlbody: queuedEmail.body,
       docid: queuedEmail.docid,
-      templatedocid: queuedEmail.templatedocid
+      templatedocid: queuedEmail.templatedocid,
+      servername : queuedEmail.servername
     };
     this.selectedQueuedEmail = queuedEmail;
     this.bufferDoc.subject = queuedEmail.subject || '';
@@ -618,7 +645,7 @@ export class EmailInputComponent {
     this.validEmails = [];
     this.invalidEmails = [];
     const existing = new Set<string>();
-    this.data.forEach((d: any) => {
+    this.selectedParticipants.forEach((d: any) => {
       const e = d?.['email'] || d?.['mail'];
       if (e) existing.add(e.trim().toLowerCase());
     });
@@ -716,12 +743,47 @@ export class EmailInputComponent {
     );
   }
 
+  checkSameDay(date: any) {
+    const plannerDate: Date | null = date?.toDate ? date.toDate() : date instanceof Date ? date : null;
+    const today = new Date();
+    if (!plannerDate) return true;
+    return plannerDate?.getDate() === today?.getDate() &&
+      plannerDate.getMonth() === today.getMonth() &&
+      plannerDate.getFullYear() === today.getFullYear();
+  }
+
+  // surya
+  isValidPlannedCommunication(){
+    if(![null , undefined , ''].includes(this.communicationPlanner)){
+      const plannedEmailTemplate = this.communicationPlanner?.emailtemplate?.docid ?? null;
+      if(!this.checkSameDay(this.communicationPlanner?.date)){
+        const date = this.communicationPlanner?.date?.toDate ? this.communicationPlanner?.date?.toDate() : new Date(this.communicationPlanner?.date);
+        alert(`You can't send email which is planner for ${date.toDateString()} instead you can queue it`);
+        return false
+      }
+
+      if ([null , undefined , ''].includes(plannedEmailTemplate)) {
+        alert(`Please Select Email Template for Titled : ${this.communicationPlanner?.title} in communication grid planner before sending email`);
+        return false;
+      }
+
+      if (this.selectedTemplate && this.selectedTemplate['docid'] !== plannedEmailTemplate) {
+        alert(`You can't send email selected template is invalid`);
+        return false
+      }
+
+    }
+    return true;
+  }
+
   async onSubmit(): Promise<void> {
+    const status = this.isQueuedEmailSelected()? 'validated' : 'send';
+    if (!this.isValidPlannedCommunication()) { return }
     if (this.formValidation()) { alert('Please fill in all required fields...'); return; }
     if (confirm('Are you sure to send email to Participants?')) {
       if (!this.applyDeliveryHoldFilter()) return;
       await this.maybeUploadSheet();
-      this.closeWithPayload('send');
+      this.closeWithPayload(status);
     }
   }
 
@@ -864,7 +926,7 @@ export class EmailInputComponent {
 
   getRecipientCount(): number { return this.bufferDoc.profileid.length; }
 
-  getRecipientList(): any[] { return this.data || []; }
+  getRecipientList(): any[] { return this.selectedParticipants || []; }
 
   // ─── Delivery hold (profile_data.deliveryonhold === true) ────────────────────
   isDeliveryOnHold(profileid: string): boolean {

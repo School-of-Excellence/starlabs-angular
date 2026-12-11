@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, inject, Input, TemplateRef, ViewChild } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
-import { Subject, Subscription, takeUntil } from 'rxjs';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Subject, Subscription, firstValueFrom, takeUntil } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { Router } from '@angular/router';
 import { collection, collectionSnapshots, doc, Firestore, getDocs, orderBy, query, where, updateDoc, arrayRemove, arrayUnion, setDoc, deleteDoc, collectionData  , WriteBatch , getDoc} from '@angular/fire/firestore';
@@ -24,6 +24,7 @@ import { AhNotificationComponent } from '../../Participants Profile Management/p
 import { MapRecommendedplaylistToparticipantComponentComponent } from '../../Participants Profile Management/participants-analytics/map-recommendedplaylist-toparticipant.component/map-recommendedplaylist-toparticipant.component.component';
 import { MatCheckboxChange , MatCheckboxModule } from '@angular/material/checkbox';
 import { writeBatch } from 'firebase/firestore';
+import { diffCohortMembers, isRandomizeCategory } from '../cohort-randomize-dialog/cohort-randomize.logic';
 
 
 @Component({
@@ -49,6 +50,11 @@ export class CohortManagementComponent {
 
   @ViewChild('cohortsearch') cohortSearch !: ElementRef<HTMLInputElement>;
   @ViewChild('chatConfig') chatConfig !: TemplateRef<ElementRef>;
+  @ViewChild('duplicateConfig') duplicateConfig !: TemplateRef<ElementRef>;
+  // ==== Duplicate cohorts ====
+  duplicateModelRef : MatDialogRef<any> | null = null;
+  duplicateTargetMarathon: string | null = null
+  private destroyed = false
   // ==== Design B additions ====
   selectMode = false
   selectedCohortIds = new Set<string>()
@@ -348,6 +354,7 @@ export class CohortManagementComponent {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.subscription.next();
     this.subscription.complete();
   }
@@ -3136,6 +3143,137 @@ export class CohortManagementComponent {
     const subset = full.filter((c: any) => this.selectedCohortIds.has(c.docid))
     this.filteredCohortsList = subset
     try { (this as any).exportCohortsData?.() } finally { this.filteredCohortsList = full }
+  }
+
+  // function to duplicate selected cohorts: pick a target marathon (same or another),
+  // then walk each selected cohort through the create cohort dialog in 'duplicate' mode
+  // Randomize is offered only when every ticked cohort is educational or operational.
+  getRandomizeSourceCohorts(): any[] {
+    const ticked = this.cohortsList.filter((c: any) => this.selectedCohortIds.has(c.docid))
+    return ticked.every((c: any) => isRandomizeCategory(c['cohortCategory'])) ? ticked : []
+  }
+
+  async openRandomizeDialog(): Promise<void> {
+    const sources = this.getRandomizeSourceCohorts()
+    if (sources.length === 0) return
+
+    const { CohortRandomizeDialogComponent } = await import('../cohort-randomize-dialog/cohort-randomize-dialog.component')
+    const dialogRef = this.dialog.open(CohortRandomizeDialogComponent, {
+      width: '1100px',
+      maxWidth: '95vw',
+      height: '90vh',
+      autoFocus: false,
+      disableClose: true,
+      data: {
+        sources,
+        cohorts: this.cohortsList,
+        events: Object.values(this.mapEvent),
+        // A function, not the map: mapProfile is replaced when it finishes loading, which can be after the dialog opens.
+        profileName: (id: string) => this.mapProfile[id] || this.mapParticipantMetaData[id]?.['name'] || id,
+        mapMarathon: this.mapMarathon,
+      },
+    })
+    const result = await firstValueFrom(dialogRef.afterClosed())
+    if (result?.plan?.length) await this.applyRandomizePlan(result.plan)
+  }
+
+  // Overwrites each selected cohort with its shuffled list. Nobody leaves the source or specialist cohorts.
+  private async applyRandomizePlan(plan: any[]): Promise<void> {
+    try {
+      const batch = writeBatch(this.firestore)
+      const saved: { cohort: any, added: string[], removed: string[] }[] = []
+
+      for (const group of plan) {
+        const participantIds: string[] = [...group.specialistIds, ...group.participantIds]
+
+        // Read the cohort again so the logs and chat match what is actually being replaced.
+        const cohortRef = doc(this.firestore, 'big cohorts', group.cohort.docid)
+        const currentIds: string[] = (await getDoc(cohortRef)).data()?.['participantidlist'] ?? []
+        const { added, removed } = diffCohortMembers(currentIds, participantIds)
+        batch.update(cohortRef, { participantidlist: participantIds })
+
+        if (group.cohort.enableGroupChat && group.cohort.chatref) {
+          const chatFields = { group_name: group.cohort.name, last_modification: new Date(), type: 'group' }
+          const addedUids = await this.getUidsFromProfileIds(added)
+          const removedUids = await this.getUidsFromProfileIds(removed)
+          if (addedUids.length > 0) batch.update(group.cohort.chatref, { ...chatFields, members: arrayUnion(...addedUids) })
+          if (removedUids.length > 0) batch.update(group.cohort.chatref, { ...chatFields, members: arrayRemove(...removedUids) })
+        }
+        saved.push({ cohort: group.cohort, added, removed })
+      }
+
+      await batch.commit()
+      for (const entry of saved) {
+        await this.createLogsForParticipants(entry.cohort, entry.added, 'added')
+        await this.createLogsForParticipants(entry.cohort, entry.removed, 'removed')
+      }
+
+      const added = saved.reduce((total, entry) => total + entry.added.length, 0)
+      const removed = saved.reduce((total, entry) => total + entry.removed.length, 0)
+      this.toggleSelectMode()
+      this.selectbarExpanded = false
+      this.loadCohorts()
+      this.authguard.openSnackBar(`${saved.length} cohort(s) updated: ${added} added, ${removed} removed`, 'ok', 3000)
+    } catch (error) {
+      console.error('Error saving randomized cohorts:', error)
+      alert('Error saving randomized cohorts. Please try again.')
+    }
+  }
+
+  async duplicateSelectedCohorts(): Promise<void> {
+    if (this.selectedCohortIds.size === 0) return
+    const sources = this.cohortsList.filter((c: any) => this.selectedCohortIds.has(c.docid))
+    if (sources.length === 0) return
+
+    this.duplicateTargetMarathon = this.selectedMarathon
+    this.duplicateModelRef = this.dialog.open(this.duplicateConfig, { width: '440px', maxWidth: '95vw', autoFocus: false })
+    const targetMarathonId: string | undefined = await firstValueFrom(this.duplicateModelRef.afterClosed())
+    this.duplicateModelRef = null
+    if (!targetMarathonId || !this.mapMarathon[targetMarathonId]) return
+
+    // Closing one dialog skips that cohort; the rest still open (stops if the screen is left mid-way).
+    let created = 0
+    for (let i = 0; i < sources.length; i++) {
+      if (this.destroyed) return
+      const dialogRef = this.openDuplicateCohortDialog(sources[i], targetMarathonId, i + 1, sources.length)
+      const result = await firstValueFrom(dialogRef.afterClosed())
+      if (result) created++
+    }
+
+    if (created > 0) {
+      this.loadCohorts()
+      const marathon = this.mapMarathon[targetMarathonId]
+      this.authguard.openSnackBar(`${created} cohort(s) duplicated into ${marathon['title'] || marathon['name']}`, 'ok', 3000)
+    }
+    this.selectedCohortIds.clear()
+    this.selectbarExpanded = false
+    this.selectMode = false
+  }
+
+  // function to open the create cohort dialog pre-filled from a source cohort, marathon patched to the target
+  private openDuplicateCohortDialog(source: any, targetMarathonId: string, index: number, total: number) {
+    return this.dialog.open(ManageCohertsComponent, {
+      width: '560px',
+      maxWidth: '95vw',
+      maxHeight: '90vh',
+      panelClass: 'cohort-dialog-container',
+      data: {
+        type: 'duplicate',
+        doc: source,
+        duplicateIndex: index,
+        duplicateTotal: total,
+        selectedMarathon: this.mapMarathon[targetMarathonId],
+        selectedParticipants: [],
+        totalParticipants: this.participantlist || [],
+        // events of the TARGET marathon, so an event-type copy can pick one there
+        eventCollectionList: this.acceleratorEventList.filter(e => e['bigmarathonref']?.id === targetMarathonId),
+        mapEventCollection: this.mapAcceleratorEvent,
+        participantTagsList: this.participantTagsList,
+        loggedInProfile: this.loggedInProfile,
+        queueList : this.searchableQueueList,
+      },
+      disableClose: false
+    });
   }
   
 

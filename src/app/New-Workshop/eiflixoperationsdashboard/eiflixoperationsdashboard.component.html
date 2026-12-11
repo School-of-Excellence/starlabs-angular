@@ -13,11 +13,38 @@
   </header>
 
   <!-- ============ New Users section ============ -->
-  <section class="eod-section">
-    <div class="eod-section-head">
+  <section class="eod-section" data-testid="eif-users-section">
+    <div class="eod-section-head eod-section-head-controls">
       <h2 class="eod-section-title">Users</h2>
       <span class="eod-section-rule"></span>
+
+      <!-- One range drives both cards: Total New Users by signup date,
+           New Users to Paid by move date. -->
+      <div class="eod-eng-controls">
+        <div class="eod-seg" role="group" aria-label="Users date range">
+          <button data-testid="eif-users-range-all" type="button" [class.eod-seg-active]="usersRange === 'all'" [attr.aria-pressed]="usersRange === 'all'" (click)="setUsersRange('all')">All</button>
+          <button data-testid="eif-users-range-today" type="button" [class.eod-seg-active]="usersRange === 'today'" [attr.aria-pressed]="usersRange === 'today'" (click)="setUsersRange('today')">Today</button>
+          <button data-testid="eif-users-range-7d" type="button" [class.eod-seg-active]="usersRange === '7d'" [attr.aria-pressed]="usersRange === '7d'" (click)="setUsersRange('7d')">7D</button>
+          <button data-testid="eif-users-range-30d" type="button" [class.eod-seg-active]="usersRange === '30d'" [attr.aria-pressed]="usersRange === '30d'" (click)="setUsersRange('30d')">30D</button>
+        </div>
+        <label class="eod-datefield">
+          <span>From</span>
+          <input data-testid="eif-users-range-from" type="date" [(ngModel)]="usersCustomStart" (change)="applyUsersCustom()" [max]="usersCustomEnd || todayStr">
+        </label>
+        <label class="eod-datefield">
+          <span>To</span>
+          <input data-testid="eif-users-range-to" type="date" [(ngModel)]="usersCustomEnd" (change)="applyUsersCustom()" [min]="usersCustomStart" [max]="todayStr">
+        </label>
+        @if (usersRange !== 'all') {
+          <button data-testid="eif-users-range-clear" type="button" class="eod-clear" (click)="setUsersRange('all')">
+            <mat-icon>close</mat-icon>&nbsp;Clear
+          </button>
+        }
+      </div>
     </div>
+    @if (usersCustomHint) {
+      <span class="eod-date-hint eod-date-hint-head" role="status">Pick both dates to apply the range</span>
+    }
 
     @if (loadError) {
       <div class="eod-error">
@@ -27,40 +54,67 @@
     }
 
     <div class="eod-grid">
-      @for (card of cards; track card.key; let i = $index) {
-        <button
-          type="button"
-          class="eod-card"
-          [class.eod-accent-indigo]="card.accent === 'indigo'"
-          [class.eod-accent-emerald]="card.accent === 'emerald'"
-          [class.eod-accent-violet]="card.accent === 'violet'"
-          [style.animation-delay.ms]="80 + i * 90"
-          (click)="openPanel(card)"
-          [attr.aria-label]="card.title + ', ' + card.users.length + ' users. Open details panel'">
-          <div class="eod-card-top">
-            <span class="eod-chip"><mat-icon>{{ card.icon }}</mat-icon></span>
-            <mat-icon class="eod-card-arrow" aria-hidden="true">north_east</mat-icon>
-          </div>
-          <span class="eod-card-label">{{ card.title }}</span>
-          @if (cardLoading(card)) {
-            <span class="eod-skeleton eod-gh-num" aria-hidden="true"></span>
-          } @else {
-            <div class="eod-count-row">
-              <span class="eod-count">{{ card.displayCount | number }}</span>
-              @if (card.breakdown?.length) {
-                <div class="eod-card-chips">
-                  @for (b of card.breakdown; track b.label) {
-                    <span class="eod-card-chip"><strong>{{ b.count | number }}</strong>{{ b.label }}</span>
-                  }
-                </div>
-              }
-            </div>
-          }
-          <span class="eod-card-caption">{{ card.caption }}</span>
-        </button>
+      @for (card of userCards; track card.key; let i = $index) {
+        <ng-container *ngTemplateOutlet="opsCardTpl; context: { $implicit: card, i: i }"></ng-container>
       }
     </div>
   </section>
+
+  <!-- ============ B!G section ============ -->
+  <!-- Same card, same panel — only where it renders changed. Not under the
+       Users date range: it has no comparable date. -->
+  <section class="eod-section eod-section-gap" data-testid="eif-big-section">
+    <div class="eod-section-head">
+      <h2 class="eod-section-title">B!G</h2>
+      <span class="eod-section-rule"></span>
+    </div>
+    <div class="eod-grid">
+      @for (card of bigCards; track card.key; let i = $index) {
+        <ng-container *ngTemplateOutlet="opsCardTpl; context: { $implicit: card, i: i }"></ng-container>
+      }
+    </div>
+  </section>
+
+  <!-- One stat card, rendered by both the Users and the B!G grids. -->
+  <ng-template #opsCardTpl let-card let-i="i">
+    <button data-testid="eif-open-panel-1"
+      type="button"
+      class="eod-card"
+      [class.eod-accent-indigo]="card.accent === 'indigo'"
+      [class.eod-accent-emerald]="card.accent === 'emerald'"
+      [class.eod-accent-violet]="card.accent === 'violet'"
+      [class.eod-accent-amber]="card.accent === 'amber'"
+      [style.animation-delay.ms]="80 + i * 90"
+      (click)="openPanel(card)"
+      [attr.aria-label]="card.title + ', ' + card.users.length + ' users. Open details panel'">
+      <div class="eod-card-top">
+        <span class="eod-chip"><mat-icon>{{ card.icon }}</mat-icon></span>
+        <mat-icon class="eod-card-arrow" aria-hidden="true">north_east</mat-icon>
+      </div>
+      <span class="eod-card-label">{{ card.title }}</span>
+      @if (cardLoading(card)) {
+        <span class="eod-skeleton eod-gh-num" aria-hidden="true"></span>
+      } @else {
+        <div class="eod-count-row">
+          <span class="eod-count">{{ card.displayCount | number }}</span>
+          @if (card.breakdown?.length) {
+            <div class="eod-card-chips">
+              @for (b of card.breakdown; track b.label) {
+                <span class="eod-card-chip"><strong>{{ b.count | number }}</strong>{{ b.label }}</span>
+              }
+            </div>
+          }
+        </div>
+      }
+      @if (card.highlight && !cardLoading(card)) {
+        <span class="eod-card-amount" data-testid="eif-mc-card-amount">{{ card.highlight }}@if (card.highlightLabel) {<small class="eod-card-amount-label">{{ card.highlightLabel }}</small>}</span>
+      }
+      @if (card.highlightWords && !cardLoading(card)) {
+        <span class="eod-card-amount-words">{{ card.highlightWords }}</span>
+      }
+      <span class="eod-card-caption">{{ card.caption }}</span>
+    </button>
+  </ng-template>
 
   <!-- ============ Engagement section ============ -->
   <section class="eod-section eod-section-gap" #engSection tabindex="-1">
@@ -71,20 +125,20 @@
       <!-- one shared filter drives BOTH engagement cards -->
       <div class="eod-eng-controls">
         <div class="eod-seg" role="group" aria-label="Engagement date range">
-          <button type="button" [class.eod-seg-active]="engRange === 'today'" [attr.aria-pressed]="engRange === 'today'" (click)="setEngRange('today')">Today</button>
-          <button type="button" [class.eod-seg-active]="engRange === '7d'" [attr.aria-pressed]="engRange === '7d'" (click)="setEngRange('7d')">7D</button>
-          <button type="button" [class.eod-seg-active]="engRange === '30d'" [attr.aria-pressed]="engRange === '30d'" (click)="setEngRange('30d')">30D</button>
+          <button data-testid="eif-set-eng-range-2" type="button" [class.eod-seg-active]="engRange === 'today'" [attr.aria-pressed]="engRange === 'today'" (click)="setEngRange('today')">Today</button>
+          <button data-testid="eif-set-eng-range-3" type="button" [class.eod-seg-active]="engRange === '7d'" [attr.aria-pressed]="engRange === '7d'" (click)="setEngRange('7d')">7D</button>
+          <button data-testid="eif-set-eng-range-4" type="button" [class.eod-seg-active]="engRange === '30d'" [attr.aria-pressed]="engRange === '30d'" (click)="setEngRange('30d')">30D</button>
         </div>
         <label class="eod-datefield">
           <span>From</span>
-          <input type="date" [(ngModel)]="engCustomStart" (change)="applyEngCustom()" [max]="engCustomEnd || todayStr">
+          <input data-testid="eif-change-apply-eng-custom-5" type="date" [(ngModel)]="engCustomStart" (change)="applyEngCustom()" [max]="engCustomEnd || todayStr">
         </label>
         <label class="eod-datefield">
           <span>To</span>
-          <input type="date" [(ngModel)]="engCustomEnd" (change)="applyEngCustom()" [min]="engCustomStart" [max]="todayStr">
+          <input data-testid="eif-change-apply-eng-custom-6" type="date" [(ngModel)]="engCustomEnd" (change)="applyEngCustom()" [min]="engCustomStart" [max]="todayStr">
         </label>
         @if (engRange === 'custom') {
-          <button type="button" class="eod-clear" (click)="setEngRange('today')">
+          <button data-testid="eif-set-eng-range-7" type="button" class="eod-clear" (click)="setEngRange('today')">
             <mat-icon>close</mat-icon>&nbsp;Clear
           </button>
         }
@@ -98,7 +152,7 @@
       <div class="eod-error">
         <mat-icon>error_outline</mat-icon>
         <span>Couldn&rsquo;t load watch data.</span>
-        <button type="button" class="eod-retry" (click)="retryEngagement()">Retry</button>
+        <button data-testid="eif-retry-engagement-8" type="button" class="eod-retry" (click)="retryEngagement()">Retry</button>
       </div>
     }
 
@@ -116,7 +170,7 @@
           </div>
         </header>
 
-        <button
+        <button data-testid="eif-open-viewers-panel-9"
           type="button"
           class="eod-bigcard-metric"
           (click)="openViewersPanel('all')"
@@ -144,13 +198,13 @@
           <span class="eod-skeleton eod-skeleton-trend" aria-hidden="true"></span>
         } @else if (!engError) {
           <div class="eod-cohorts">
-            <button type="button" class="eod-cohort" (click)="openViewersPanel('nud')"
+            <button data-testid="eif-open-viewers-panel-10" type="button" class="eod-cohort" (click)="openViewersPanel('nud')"
               [attr.aria-label]="'New users: ' + (engNudHours | number: '1.0-1') + ' hours, ' + engNudViewers + ' viewers. Open viewers panel'">
               <span class="eod-cohort-value">{{ engNudHours | number: '1.0-1' }}h</span>
               <span class="eod-cohort-label">New Users</span>
               <span class="eod-cohort-sub">{{ engNudViewers | number }} viewers</span>
             </button>
-            <button type="button" class="eod-cohort" (click)="openViewersPanel('pm')"
+            <button data-testid="eif-open-viewers-panel-11" type="button" class="eod-cohort" (click)="openViewersPanel('pm')"
               [attr.aria-label]="'Participants: ' + (engPmHours | number: '1.0-1') + ' hours, ' + engPmViewers + ' viewers. Open viewers panel'">
               <span class="eod-cohort-value">{{ engPmHours | number: '1.0-1' }}h</span>
               <span class="eod-cohort-label">Participants</span>
@@ -245,11 +299,11 @@
 
         @if (!engLoading && !engError && engContentAll.length > engContentPageSize) {
           <footer class="eod-pager">
-            <button type="button" class="eod-clear" [disabled]="!engContentHasPrev" (click)="prevContentPage()" aria-label="Previous 10">
+            <button data-testid="eif-prev-content-page-12" type="button" class="eod-clear" [disabled]="!engContentHasPrev" (click)="prevContentPage()" aria-label="Previous 10">
               <mat-icon>chevron_left</mat-icon>&nbsp;Prev
             </button>
             <span class="eod-pager-label">{{ engContentPageLabel }}</span>
-            <button type="button" class="eod-clear" [disabled]="!engContentHasNext" (click)="nextContentPage()" aria-label="Next 10">
+            <button data-testid="eif-next-content-page-13" type="button" class="eod-clear" [disabled]="!engContentHasNext" (click)="nextContentPage()" aria-label="Next 10">
               Next&nbsp;<mat-icon>chevron_right</mat-icon>
             </button>
           </footer>
@@ -264,12 +318,12 @@
     <div class="eod-section-head">
       <h2 class="eod-section-title">🔥 Hot Leads Today</h2>
       <span class="eod-section-rule"></span>
-      <button type="button" class="eod-clear" (click)="openHotSettings()" aria-label="Configure hot leads threshold and date range">
+      <button data-testid="eif-open-hot-settings-14" type="button" class="eod-clear" (click)="openHotSettings()" aria-label="Configure hot leads threshold and date range">
         <mat-icon>tune</mat-icon>&nbsp;Configure
       </button>
     </div>
 
-    <button
+    <button data-testid="eif-hot-error-15"
       type="button"
       class="eod-hotcard"
       (click)="hotError ? retryHot() : openHotLeadsPanel()"
@@ -312,7 +366,7 @@
       <div class="eod-error">
         <mat-icon>error_outline</mat-icon>
         <span>Couldn&rsquo;t load the watch register.</span>
-        <button type="button" class="eod-retry" (click)="loadNaRegister()">Retry</button>
+        <button data-testid="eif-load-na-register-16" type="button" class="eod-retry" (click)="loadNaRegister()">Retry</button>
       </div>
     }
 
@@ -328,7 +382,7 @@
             </div>
           </div>
         } @else {
-          <article
+          <article data-testid="eif-open-non-active-panel-17"
             class="eod-card"
             role="button"
             tabindex="0"
@@ -348,14 +402,14 @@
             <div class="eod-count-row">
               <span class="eod-count">{{ bucket.total | number }}</span>
               <div class="eod-card-chips">
-                <button
+                <button data-testid="eif-event-18"
                   type="button"
                   class="eod-card-chip eod-chip-btn"
                   (click)="$event.stopPropagation(); openNonActivePanel(bucket, 'nud')"
                   [attr.aria-label]="bucket.title + ', new users only: ' + bucket.nudCount + '. Open list'">
                   <strong>{{ bucket.nudCount | number }}</strong>New Users
                 </button>
-                <button
+                <button data-testid="eif-event-19"
                   type="button"
                   class="eod-card-chip eod-chip-btn"
                   (click)="$event.stopPropagation(); openNonActivePanel(bucket, 'pm')"
@@ -373,15 +427,35 @@
 
   <!-- ============ Device Breakdown ============ -->
   <section class="eod-section eod-section-gap">
-    <div class="eod-section-head">
+    <div class="eod-section-head eod-section-head-controls">
       <h2 class="eod-section-title">Device Breakdown</h2>
       <span class="eod-section-rule"></span>
-      <div class="eod-seg" role="group" aria-label="Device breakdown period">
-        <button type="button" [class.eod-seg-active]="dbRange === 1" [attr.aria-pressed]="dbRange === 1" (click)="setDbRange(1)">1M</button>
-        <button type="button" [class.eod-seg-active]="dbRange === 2" [attr.aria-pressed]="dbRange === 2" (click)="setDbRange(2)">2M</button>
-        <button type="button" [class.eod-seg-active]="dbRange === 3" [attr.aria-pressed]="dbRange === 3" (click)="setDbRange(3)">3M</button>
+      <!-- From is floored at the register's first day: this section is summed
+           from register pages only, so earlier dates would show nothing. -->
+      <div class="eod-eng-controls">
+        <div class="eod-seg" role="group" aria-label="Device breakdown period">
+          <button data-testid="eif-set-db-range-20" type="button" [class.eod-seg-active]="dbRange === 1" [attr.aria-pressed]="dbRange === 1" (click)="setDbRange(1)">1M</button>
+          <button data-testid="eif-set-db-range-21" type="button" [class.eod-seg-active]="dbRange === 2" [attr.aria-pressed]="dbRange === 2" (click)="setDbRange(2)">2M</button>
+          <button data-testid="eif-set-db-range-22" type="button" [class.eod-seg-active]="dbRange === 3" [attr.aria-pressed]="dbRange === 3" (click)="setDbRange(3)">3M</button>
+        </div>
+        <label class="eod-datefield">
+          <span>From</span>
+          <input data-testid="eif-db-range-from" type="date" [(ngModel)]="dbFrom" (change)="applyDbCustom()" [min]="dbMinDate" [max]="dbTo || todayStr">
+        </label>
+        <label class="eod-datefield">
+          <span>To</span>
+          <input data-testid="eif-db-range-to" type="date" [(ngModel)]="dbTo" (change)="applyDbCustom()" [min]="dbFrom || dbMinDate" [max]="todayStr">
+        </label>
+        @if (dbRange === 'custom') {
+          <button data-testid="eif-db-range-clear" type="button" class="eod-clear" (click)="setDbRange(1)">
+            <mat-icon>close</mat-icon>&nbsp;Clear
+          </button>
+        }
       </div>
     </div>
+    @if (dbCustomHint) {
+      <span class="eod-date-hint eod-date-hint-head" role="status">Pick both dates to apply the range</span>
+    }
 
     <article class="eod-bigcard eod-dbcard" [style.animation-delay.ms]="120">
       @if (naLoading) {
@@ -433,7 +507,7 @@
           </div>
           <div class="eod-db-legend">
             @for (row of dbRows; track row.key) {
-              <button
+              <button data-testid="eif-open-platform-panel-23"
                 type="button"
                 class="eod-db-row"
                 (click)="openPlatformPanel(row.key)"
@@ -451,11 +525,286 @@
     </article>
   </section>
 
+  <!-- ============ EiFlix App Logs ============ -->
+  <section class="eod-section eod-section-gap" data-testid="eif-logs-section">
+    <div class="eod-section-head eod-section-head-controls">
+      <h2 class="eod-section-title">EiFlix App Logs</h2>
+      <span class="eod-section-rule"></span>
+      <div class="eod-eng-controls">
+        <div class="eod-seg" role="group" aria-label="Login log period">
+          <button data-testid="eif-logs-range-today" type="button" [class.eod-seg-active]="logRange === 1" [attr.aria-pressed]="logRange === 1" (click)="setLogRange(1)">Today</button>
+          <button data-testid="eif-logs-range-7d" type="button" [class.eod-seg-active]="logRange === 7" [attr.aria-pressed]="logRange === 7" (click)="setLogRange(7)">7D</button>
+          <button data-testid="eif-logs-range-30d" type="button" [class.eod-seg-active]="logRange === 30" [attr.aria-pressed]="logRange === 30" (click)="setLogRange(30)">30D</button>
+        </div>
+        <label class="eod-datefield">
+          <span>From</span>
+          <input data-testid="eif-logs-range-from" type="date" [(ngModel)]="logCustomStart" (change)="applyLogCustom()" [max]="logCustomEnd || todayStr">
+        </label>
+        <label class="eod-datefield">
+          <span>To</span>
+          <input data-testid="eif-logs-range-to" type="date" [(ngModel)]="logCustomEnd" (change)="applyLogCustom()" [min]="logCustomStart" [max]="todayStr">
+        </label>
+        @if (logRange === 'custom' || logCustomStart || logCustomEnd) {
+          <button data-testid="eif-logs-range-clear" type="button" class="eod-clear" (click)="setLogRange(1)">
+            <mat-icon>close</mat-icon>&nbsp;Clear
+          </button>
+        }
+      </div>
+    </div>
+    @if (logCustomHint) {
+      <span class="eod-date-hint eod-date-hint-head" role="status">Pick both dates to apply the range</span>
+    }
+
+    <article class="eod-bigcard eod-logcard" [style.animation-delay.ms]="140">
+      <div class="eod-log-tools">
+        <label class="eod-log-search">
+          <mat-icon aria-hidden="true">search</mat-icon>
+          <input data-testid="eif-logs-search" type="search" [(ngModel)]="logSearch" (ngModelChange)="onLogFilterChange()"
+                 placeholder="Search name, id, OS, version…" autocomplete="off" spellcheck="false" aria-label="Search app logs">
+        </label>
+        <mat-form-field appearance="outline" class="eod-log-select" subscriptSizing="dynamic">
+          <mat-label>Filter by name</mat-label>
+          <mat-select data-testid="eif-logs-name-filter" [(value)]="logNameFilter" (selectionChange)="onLogFilterChange()">
+            <mat-option>
+              <ngx-mat-select-search data-testid="eif-logs-name-search" [(ngModel)]="logNameSearch" ngDefaultControl
+                                     [placeholderLabel]="'Search names'" [noEntriesFoundLabel]="'No matching name'"></ngx-mat-select-search>
+            </mat-option>
+            <mat-option value="all">All names</mat-option>
+            @for (o of logNameOptionsShown; track o.profileid) {
+              <mat-option data-testid="eif-logs-name-option" [value]="o.profileid">{{ o.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="eod-log-select eod-log-select-sm" subscriptSizing="dynamic">
+          <mat-label>Device OS</mat-label>
+          <mat-select data-testid="eif-logs-os-filter" [(value)]="logOsFilter" (selectionChange)="onLogFilterChange()">
+            <mat-option value="all">All</mat-option>
+            @for (o of logOsOptions; track o) {
+              <mat-option data-testid="eif-logs-os-option" [value]="o">{{ o }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="eod-log-select eod-log-select-md" subscriptSizing="dynamic">
+          <mat-label>User type</mat-label>
+          <mat-select data-testid="eif-logs-usertype-filter" [(value)]="logUserTypeFilter" (selectionChange)="onLogFilterChange()">
+            <mat-option data-testid="eif-logs-usertype-all" value="all">All users</mat-option>
+            <mat-option data-testid="eif-logs-usertype-new" value="new">New users</mat-option>
+            <mat-option data-testid="eif-logs-usertype-existing" value="existing">Existing users</mat-option>
+          </mat-select>
+        </mat-form-field>
+        @if (logFilterCount) {
+          <button data-testid="eif-logs-clear" type="button" class="eod-log-clear" (click)="clearLogFilters()">
+            <mat-icon aria-hidden="true">filter_alt_off</mat-icon>Clear {{ logFilterCount }}
+          </button>
+        }
+        <span class="eod-log-count" data-testid="eif-logs-count" aria-live="polite">
+          @if (logLoading) { loading… } @else {
+            <strong>{{ logShown.length }}</strong> of {{ logAll.length }} EiFlix log(s) {{ logRangeLabel }}
+            <span class="eod-log-dot" aria-hidden="true">·</span>
+            <span data-testid="eif-logs-unique"><strong>{{ logUniquePeopleShown }}</strong> of {{ logUniquePeople }} unique people</span>
+          }
+        </span>
+      </div>
+
+      @if (logLoading) {
+        <div class="eod-log-skel" aria-hidden="true">
+          @for (i of [0, 1, 2, 3, 4]; track i) { <span class="eod-skeleton eod-log-skelrow"></span> }
+        </div>
+      } @else if (logError) {
+        <div class="eod-empty eod-empty-slim">
+          <mat-icon>error_outline</mat-icon>
+          <p>Couldn&rsquo;t load the login log.</p>
+        </div>
+      } @else if (logAll.length === 0) {
+        <div class="eod-empty eod-empty-slim">
+          <mat-icon>phonelink_off</mat-icon>
+          <p>No EiFlix app logins {{ logRangeLabel }}.</p>
+        </div>
+      } @else {
+        <div class="eod-log-tablewrap">
+          <table class="eod-log-table" aria-label="EiFlix app logins">
+            <thead>
+              <tr>
+                <th [attr.aria-sort]="logSortKey === 'name' ? (logSortDir === 'asc' ? 'ascending' : 'descending') : 'none'">
+                  <button data-testid="eif-logs-sort-name" type="button" class="eod-log-th" [class.on]="logSortKey === 'name'" (click)="setLogSort('name')">
+                    Name <mat-icon aria-hidden="true">{{ logSortKey === 'name' ? (logSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}</mat-icon>
+                  </button>
+                </th>
+                <th [attr.aria-sort]="logSortKey === 'date' ? (logSortDir === 'asc' ? 'ascending' : 'descending') : 'none'">
+                  <button data-testid="eif-logs-sort-date" type="button" class="eod-log-th" [class.on]="logSortKey === 'date'" (click)="setLogSort('date')">
+                    Date <mat-icon aria-hidden="true">{{ logSortKey === 'date' ? (logSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}</mat-icon>
+                  </button>
+                </th>
+                <th [attr.aria-sort]="logSortKey === 'device_os' ? (logSortDir === 'asc' ? 'ascending' : 'descending') : 'none'">
+                  <button data-testid="eif-logs-sort-os" type="button" class="eod-log-th" [class.on]="logSortKey === 'device_os'" (click)="setLogSort('device_os')">
+                    Device OS <mat-icon aria-hidden="true">{{ logSortKey === 'device_os' ? (logSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}</mat-icon>
+                  </button>
+                </th>
+                <th [attr.aria-sort]="logSortKey === 'current_version' ? (logSortDir === 'asc' ? 'ascending' : 'descending') : 'none'">
+                  <button data-testid="eif-logs-sort-version" type="button" class="eod-log-th" [class.on]="logSortKey === 'current_version'" (click)="setLogSort('current_version')">
+                    Version <mat-icon aria-hidden="true">{{ logSortKey === 'current_version' ? (logSortDir === 'asc' ? 'arrow_upward' : 'arrow_downward') : 'unfold_more' }}</mat-icon>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of logPage; track r.id) {
+                <tr data-testid="eif-logs-row">
+                  <td class="eod-log-name"><span class="eod-log-nm">{{ r.name }}</span></td>
+                  <td class="eod-log-mono">{{ r.dateLabel }}</td>
+                  <td><span class="eod-log-os" [attr.data-os]="r.device_os">{{ r.device_os || '—' }}</span></td>
+                  <td class="eod-log-mono">{{ r.current_version || '—' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="eod-log-none">Nobody matches these filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="eod-log-pager">
+          <label class="eod-log-pagesize">Rows
+            <select data-testid="eif-logs-page-size" [ngModel]="logPageSize" (ngModelChange)="setLogPageSize($event)" aria-label="Rows per page">
+              @for (n of logPageSizes; track n) { <option [ngValue]="n">{{ n }}</option> }
+            </select>
+          </label>
+          <span class="eod-log-pagelabel" data-testid="eif-logs-page-label">{{ logPageFrom }}–{{ logPageTo }} of {{ logShown.length }}</span>
+          <button data-testid="eif-logs-prev" type="button" class="eod-log-pgbtn" (click)="logPrev()" [disabled]="logPageIndex === 0" aria-label="Previous page"><mat-icon>chevron_left</mat-icon></button>
+          <button data-testid="eif-logs-next" type="button" class="eod-log-pgbtn" (click)="logNext()" [disabled]="logPageIndex >= logPageCount - 1" aria-label="Next page"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+      }
+    </article>
+  </section>
+
+  <!-- ============ EiFlix Report ============ -->
+  <section class="eir" data-testid="eif-report-section">
+
+    <header class="eir-top">
+      <div class="eir-id">
+        <span class="eir-eyebrow">Report</span>
+        <h2 class="eir-title">EiFlix</h2>
+        <span class="eir-period">{{ repRangeLabel }}</span>
+      </div>
+      <div class="eir-tools">
+        <div class="eod-seg eir-seg" role="group" aria-label="Report period">
+          <button data-testid="eif-rep-range-today" type="button" [class.eod-seg-active]="repRange === 1" [attr.aria-pressed]="repRange === 1" (click)="setRepRange(1)">Today</button>
+          <button data-testid="eif-rep-range-7d" type="button" [class.eod-seg-active]="repRange === 7" [attr.aria-pressed]="repRange === 7" (click)="setRepRange(7)">7D</button>
+          <button data-testid="eif-rep-range-30d" type="button" [class.eod-seg-active]="repRange === 30" [attr.aria-pressed]="repRange === 30" (click)="setRepRange(30)">30D</button>
+        </div>
+        <button data-testid="eif-rep-export" type="button" class="eir-export" (click)="exportReport()"
+                [disabled]="repExporting" aria-label="Export this report as an Excel file">
+          <mat-icon aria-hidden="true">{{ repExporting ? 'hourglass_top' : 'file_download' }}</mat-icon>
+          <span>{{ repExporting ? 'Preparing' : 'Export' }}</span>
+        </button>
+        <span class="eir-export-err" *ngIf="repExportError" role="alert">Export failed</span>
+      </div>
+    </header>
+
+    <div class="eod-empty eod-empty-slim" *ngIf="repError">
+      <mat-icon>error_outline</mat-icon>
+      <p>Couldn&rsquo;t build the report.</p>
+    </div>
+
+    <div class="eir-body" *ngIf="!repError">
+
+      <!-- ─── surfaces ─── -->
+      <div class="eir-pair">
+
+        <article class="eir-card">
+          <div class="eir-card-top">
+            <h3 class="eir-card-title">EiFlix Mobile App Users</h3>
+          </div>
+
+          <div class="eir-figs" [class.eir-dim]="repLoading">
+            <div class="eir-fig" data-testid="eif-rep-android">
+              <span class="eir-fig-k">Android</span>
+              <span class="eir-fig-n" data-testid="eif-rep-android-total">{{ repCounts.android.total }}</span>
+              <span class="eir-fig-s"><b data-testid="eif-rep-android-existing">{{ repCounts.android.existing }}</b> existing<i>·</i><b data-testid="eif-rep-android-new">{{ repCounts.android.new }}</b> new</span>
+            </div>
+            <div class="eir-fig" data-testid="eif-rep-ios">
+              <span class="eir-fig-k">iOS</span>
+              <span class="eir-fig-n" data-testid="eif-rep-ios-total">{{ repCounts.ios.total }}</span>
+              <span class="eir-fig-s"><b data-testid="eif-rep-ios-existing">{{ repCounts.ios.existing }}</b> existing<i>·</i><b data-testid="eif-rep-ios-new">{{ repCounts.ios.new }}</b> new</span>
+            </div>
+            <div class="eir-fig eir-fig--lead" data-testid="eif-rep-mobile-total">
+              <span class="eir-fig-k">Total</span>
+              <span class="eir-fig-n" data-testid="eif-rep-mobile-total-count">{{ repCounts.mobileTotal.total }}</span>
+              <span class="eir-fig-s"><b data-testid="eif-rep-mobile-total-existing">{{ repCounts.mobileTotal.existing }}</b> existing<i>·</i><b data-testid="eif-rep-mobile-total-new">{{ repCounts.mobileTotal.new }}</b> new</span>
+            </div>
+          </div>
+
+          <div class="eir-cons" data-testid="eif-rep-cons-app" [class.eir-dim]="repConsLoading">
+            <div class="eir-cons-h">
+              <span>Total Content Consumption</span>
+              <span class="eir-cons-err" *ngIf="repConsError">unavailable</span>
+            </div>
+            <dl class="eir-cons-l" *ngIf="!repConsError">
+              <div><dt>Existing Users</dt><dd data-testid="eif-rep-cons-app-existing">{{ formatConsumption(repConsumption.app.existingSeconds) }}</dd></div>
+              <div><dt>New Users</dt><dd data-testid="eif-rep-cons-app-new">{{ formatConsumption(repConsumption.app.newSeconds) }}</dd></div>
+              <div class="is-total"><dt>Total</dt><dd data-testid="eif-rep-cons-app-total">{{ formatConsumption(repConsumption.app.totalSeconds) }}</dd></div>
+              <div class="is-sub"><dt>Workshop Videos</dt><dd data-testid="eif-rep-cons-app-workshop">{{ formatConsumption(repConsumption.app.workshopSeconds) }}</dd></div>
+              <div class="is-sub"><dt>Library Videos</dt><dd data-testid="eif-rep-cons-app-library">{{ formatConsumption(repConsumption.app.librarySeconds) }}</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <article class="eir-card">
+          <div class="eir-card-top">
+            <h3 class="eir-card-title">EiFlix Web App Users</h3>
+          </div>
+
+          <div class="eir-figs eir-figs--one" [class.eir-dim]="repConsLoading">
+            <div class="eir-fig eir-fig--lead" data-testid="eif-rep-web">
+              <span class="eir-fig-k">Web</span>
+              <span class="eir-fig-n" data-testid="eif-rep-web-total">{{ repWebUsers.total }}</span>
+              <span class="eir-fig-s"><b data-testid="eif-rep-web-existing">{{ repWebUsers.existing }}</b> existing<i>·</i><b data-testid="eif-rep-web-new">{{ repWebUsers.new }}</b> new</span>
+            </div>
+          </div>
+
+          <div class="eir-cons" data-testid="eif-rep-cons-web" [class.eir-dim]="repConsLoading">
+            <div class="eir-cons-h">
+              <span>Total Content Consumption</span>
+              <span class="eir-cons-err" *ngIf="repConsError">unavailable</span>
+            </div>
+            <dl class="eir-cons-l" *ngIf="!repConsError">
+              <div><dt>Existing Users</dt><dd data-testid="eif-rep-cons-web-existing">{{ formatConsumption(repConsumption.web.existingSeconds) }}</dd></div>
+              <div><dt>New Users</dt><dd data-testid="eif-rep-cons-web-new">{{ formatConsumption(repConsumption.web.newSeconds) }}</dd></div>
+              <div class="is-total"><dt>Total</dt><dd data-testid="eif-rep-cons-web-total">{{ formatConsumption(repConsumption.web.totalSeconds) }}</dd></div>
+              <div class="is-sub"><dt>Workshop Videos</dt><dd data-testid="eif-rep-cons-web-workshop">{{ formatConsumption(repConsumption.web.workshopSeconds) }}</dd></div>
+              <div class="is-sub"><dt>Library Videos</dt><dd data-testid="eif-rep-cons-web-library">{{ formatConsumption(repConsumption.web.librarySeconds) }}</dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+
+      <!-- ─── purchases ─── -->
+      <article class="eir-card eir-card--row" data-testid="eif-rep-purchases">
+        <div class="eir-card-top">
+          <h3 class="eir-card-title">Purchases &amp; Signups</h3>
+        </div>
+        <div class="eir-figs">
+          <div class="eir-fig" data-testid="eif-rep-journey">
+            <span class="eir-fig-k">Journey Purchased</span>
+            <span class="eir-fig-n" data-testid="eif-rep-journey-count">{{ repJourneyPurchased }}</span>
+          </div>
+          <div class="eir-fig" data-testid="eif-rep-joined">
+            <span class="eir-fig-k">New Users Joined in EiFlix</span>
+            <span class="eir-fig-n" data-testid="eif-rep-joined-count">{{ repNewUsersJoined }}</span>
+          </div>
+          <div class="eir-fig" data-testid="eif-rep-masterclass" [class.eir-dim]="repMasterclassLoading">
+            <span class="eir-fig-k">Masterclass Purchase</span>
+            <span class="eir-fig-n" data-testid="eif-rep-masterclass-count">{{ repMasterclass }}</span>
+            <span class="eir-fig-s" *ngIf="repMasterclassError">unavailable</span>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
   <!-- ============ Detail side panel ============ -->
   @if (activePanel; as p) {
-    <div class="eod-backdrop" @fade (click)="closePanel()" aria-hidden="true"></div>
+    <div data-testid="eif-close-panel-24" class="eod-backdrop" @fade (click)="closePanel()" aria-hidden="true"></div>
 
-    <aside
+    <aside data-testid="eif-p-25"
       class="eod-panel"
       @slide
       role="dialog"
@@ -482,7 +831,7 @@
         </div>
         <div class="eod-panel-actions">
           <span class="eod-panel-count">{{ p.count | number }}</span>
-          <button type="button" class="eod-close" (click)="closePanel()" aria-label="Close panel">
+          <button data-testid="eif-close-panel-26" type="button" class="eod-close" (click)="closePanel()" aria-label="Close panel">
             <mat-icon>close</mat-icon>
           </button>
         </div>
@@ -498,21 +847,21 @@
             [ngModel]="p.q"
             (ngModelChange)="onPanelSearch(p, $event)" />
           @if (p.q) {
-            <button type="button" class="eod-psearch-clear" (click)="onPanelSearch(p, '')" aria-label="Clear search">
+            <button data-testid="eif-on-panel-search-27" type="button" class="eod-psearch-clear" (click)="onPanelSearch(p, '')" aria-label="Clear search">
               <mat-icon>close</mat-icon>
             </button>
           }
         </div>
-        <div class="eod-ptool-row">
+        <div class="eod-ptool-row" [class.eod-ptool-row-hot]="p.kind === 'hotleads'">
           @if (p.showCohort) {
             <div class="eod-seg eod-pseg" role="group" aria-label="Filter by cohort">
-              <button type="button" [class.eod-seg-active]="p.cohort === 'all'" [attr.aria-pressed]="p.cohort === 'all'" (click)="setPanelCohort(p, 'all')">All</button>
-              <button type="button" [class.eod-seg-active]="p.cohort === 'nud'" [attr.aria-pressed]="p.cohort === 'nud'" (click)="setPanelCohort(p, 'nud')">New Users</button>
-              <button type="button" [class.eod-seg-active]="p.cohort === 'pm'" [attr.aria-pressed]="p.cohort === 'pm'" (click)="setPanelCohort(p, 'pm')">Participants</button>
+              <button data-testid="eif-set-panel-cohort-28" type="button" [class.eod-seg-active]="p.cohort === 'all'" [attr.aria-pressed]="p.cohort === 'all'" (click)="setPanelCohort(p, 'all')">All</button>
+              <button data-testid="eif-set-panel-cohort-29" type="button" [class.eod-seg-active]="p.cohort === 'nud'" [attr.aria-pressed]="p.cohort === 'nud'" (click)="setPanelCohort(p, 'nud')">New Users</button>
+              <button data-testid="eif-set-panel-cohort-30" type="button" [class.eod-seg-active]="p.cohort === 'pm'" [attr.aria-pressed]="p.cohort === 'pm'" (click)="setPanelCohort(p, 'pm')">Participants</button>
             </div>
           }
           <div class="eod-psort">
-            <button
+            <button data-testid="eif-event-31"
               type="button"
               class="eod-psort-btn"
               (click)="$event.stopPropagation(); p.sortOpen = !p.sortOpen"
@@ -521,14 +870,14 @@
               <mat-icon aria-hidden="true">swap_vert</mat-icon>{{ sortLabel(p.sortKey) }}
             </button>
             @if (p.sortOpen) {
-              <div class="eod-psort-menu" (click)="$event.stopPropagation()">
+              <div data-testid="eif-event-32" class="eod-psort-menu" (click)="$event.stopPropagation()">
                 @for (opt of p.sortOptions; track opt) {
-                  <button type="button" [class.eod-psort-on]="p.sortKey === opt" (click)="setPanelSort(p, opt)">{{ sortLabel(opt) }}</button>
+                  <button data-testid="eif-set-panel-sort-33" type="button" [class.eod-psort-on]="p.sortKey === opt" (click)="setPanelSort(p, opt)">{{ sortLabel(opt) }}</button>
                 }
               </div>
             }
           </div>
-          <button
+          <button data-testid="eif-export-panel-34"
             type="button"
             class="eod-psort-btn eod-pexport"
             (click)="exportPanel(p)"
@@ -536,6 +885,16 @@
             aria-label="Export the shown rows as Excel">
             <mat-icon aria-hidden="true">download</mat-icon>Export
           </button>
+          @if (p.kind === 'hotleads') {
+            <button data-testid="eif-send-to-slack"
+              type="button"
+              class="eod-psort-btn eod-pexport eod-pslack"
+              (click)="openSendToSlack(p)"
+              [disabled]="p.loading || p.error || !p.viewRows.length"
+              aria-label="Send the shown hot leads to Slack">
+              <mat-icon aria-hidden="true">send</mat-icon>Send to Slack
+            </button>
+          }
         </div>
         @if (p.journeyOptions.length) {
           <mat-form-field class="eod-pjourney" appearance="outline" subscriptSizing="dynamic">
@@ -580,18 +939,22 @@
             <mat-icon>{{ p.q ? 'search_off' : 'hourglass_empty' }}</mat-icon>
             @if (p.q) {
               <p>No matches for &ldquo;{{ p.q }}&rdquo;</p>
-              <button type="button" class="eod-clear" (click)="onPanelSearch(p, '')">Clear search</button>
+              <button data-testid="eif-on-panel-search-35" type="button" class="eod-clear" (click)="onPanelSearch(p, '')">Clear search</button>
             } @else {
               <p>{{ p.emptyText }}</p>
             }
           </div>
         } @else {
           @for (row of p.viewRows; track row.id) {
-            <article
+            <article data-testid="eif-on-row-click-36"
               class="eod-row"
               role="button"
               tabindex="0"
               [attr.aria-expanded]="row.expandable ? !!row.expanded : null"
+              (mouseenter)="showPlanTip(row, $any($event.currentTarget))"
+              (mouseleave)="hidePlanTip()"
+              (focus)="showPlanTip(row, $any($event.currentTarget))"
+              (blur)="hidePlanTip()"
               (click)="onRowClick(p, row)"
               (keydown.enter)="onRowClick(p, row)"
               (keydown.space)="$event.preventDefault(); onRowClick(p, row)">
@@ -607,11 +970,19 @@
                       <span class="eod-tag eod-tag-journey">{{ row.journeyTag }}</span>
                     }
                   </span>
+                  <!-- Own line under the name: workshop titles are long and must wrap
+                       inside this column, not run under the phone/date column. -->
+                  @if (row.workshopTag) {
+                    <span class="eod-tag eod-tag-workshop" data-testid="eif-mc-workshop">{{ row.workshopTag }}</span>
+                  }
                   <span class="eod-row-email">@if (row.hl) {{{ row.hl.email[0] }}@if (row.hl.email[1]) {<mark>{{ row.hl.email[1] }}</mark>}{{ row.hl.email[2] }}} @else {{{ row.email || '—' }}}</span>
                 </div>
                 <div class="eod-row-side">
                   @if (row.hoursLabel) {
                     <span class="eod-row-hours">{{ row.hoursLabel }}</span>
+                  }
+                  @if (row.amountLabel) {
+                    <span class="eod-row-hours eod-row-amount" data-testid="eif-mc-amount">{{ row.amountLabel }}</span>
                   }
                   <span class="eod-row-phone">@if (row.hl) {{{ row.hl.phone[0] }}@if (row.hl.phone[1]) {<mark>{{ row.hl.phone[1] }}</mark>}{{ row.hl.phone[2] }}} @else {{{ row.phonenumber || '—' }}}</span>
                   @if (row.lastSeenLabel) {
@@ -644,3 +1015,32 @@
   }
 
 </div>
+
+<!-- Purchases hover card for New Users to Paid (operator 2026-10-14): one line per product bought
+     (Watson ParticipantPurchases, read-only). Fixed, above the side panel (z-index 1002 > 1001). -->
+@if (planTipRow) {
+  <div class="eod-plan-tip" data-testid="eif-plan-tip" role="tooltip" [ngStyle]="planTipStyle"
+    (mouseenter)="keepPlanTip()" (mouseleave)="hidePlanTip()">
+    <div class="eod-plan-tip-head">
+      <span class="eod-plan-tip-name">{{ planTipRow.name }}</span>
+      <span class="eod-plan-tip-sub">Purchases · excl. GST</span>
+    </div>
+    <div class="eod-plan-tip-list">
+      @for (s of planTipRow.planPurchases; track $index) {
+        <div class="eod-plan-tip-row">
+          <span class="eod-plan-tip-when">
+            <span class="eod-plan-tip-date">{{ s.dateLabel }}</span>
+            @if (s.product) {
+              <span class="eod-plan-tip-product">{{ s.product }}</span>
+            }
+          </span>
+          <span class="eod-plan-tip-amt">{{ s.amountLabel }}</span>
+        </div>
+      }
+    </div>
+    <div class="eod-plan-tip-foot">
+      <span>Total · {{ planTipRow.planPurchases.length }} {{ planTipRow.planPurchases.length === 1 ? 'product' : 'products' }}</span>
+      <span class="eod-plan-tip-amt">{{ planTipRow.planPurchaseTotalLabel }}</span>
+    </div>
+  </div>
+}

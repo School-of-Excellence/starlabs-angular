@@ -1,92 +1,211 @@
+<!-- Source for auto Picture-in-Picture on tab switch (Chrome/Edge). Positioned off-screen at a
+     real size (a 1px/opacity:0 video is rejected by Chrome's PiP). Muted — audio plays through
+     the normal elements; this only carries the active remote's video. -->
+<video #pipVideo class="pip-source" playsinline muted autoplay autopictureinpicture></video>
+
 <div *ngIf="loading" class="text-center">
   Connecting...
 </div>
 
-<!-- Server Check -->
-<div *ngIf="!room() && meetingRoomStatus == 'servercheck'" class="text-center mt-3">
-  Wating for server response...
-</div>
+<!-- Ready check (plan 2026-11-27-join-ready-check): ONE card from page open until Join, so the
+     camera / mic / speaker checks run — and keep their state — while the video server starts.
+     The card is exactly the viewport's height at most: its body scrolls, its footer (server status,
+     then Check again / Join Call) never leaves the screen. The server lines keep their 2026-11-14
+     hooks; joinroom-prejoin still appears only once the server is ready (LKJ-01/02 assert that). -->
+<div *ngIf="!room() && !loading && (meetingRoomStatus == 'servercheck' || meetingRoomStatus == 'serverstarting' || meetingRoomStatus == 'serverfailed' || meetingRoomStatus == null)" class="rw" data-testid="lkj-ready-wrap">
+  <div class="rw-card">
 
-<div *ngIf="!room() && meetingRoomStatus == 'serverstarting'" class="text-center mt-3">
-  Booting up server. This might take some time...
-</div>
+    <header class="rw-head">
+      <div class="rw-eyebrow"><span class="material-icons">verified_user</span> Ready check</div>
+      <div class="rw-title">{{ roomDetail?.title }}</div>
+    </header>
 
-<div *ngIf="!room() && meetingRoomStatus == 'serverfailed'" class="text-center mt-3">
-  Server Failed to start. Try again later.
-</div>
-
-<!-- Preview - Not Joined the meeting -->
-<div *ngIf="!room() && !loading && meetingRoomStatus == null" class="prejoin-container" data-testid="joinroom-prejoin">
-  
-  <div class="title">{{roomDetail.title}}</div>
-  
-  <!-- Video Preview -->
-  <div class="video-preview">
-    <app-openvidu-video-element
-      *ngIf="localParticipant()"
-      [track]="localParticipant()"
-      [participantIdentity]="'You'">
-    </app-openvidu-video-element>
-
-    <!-- Placeholder if video not yet allowed -->
-    <div class="video-placeholder" *ngIf="!localParticipant()">
-      <span class="material-icons">videocam_off</span>
+    <div class="rw-body">
+      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)" (joinPrefsChange)="joinPrefs = $event"></app-ready-check>
     </div>
-  </div>
 
-  <!-- Status Row -->
-  <div class="status-row">
-    <!-- Camera Status -->
-    <div class="status-item">
-      <span class="material-icons" [ngClass]="'status-' + cameraStatus">
-        {{ cameraStatus === 'granted' ? 'videocam' : 'videocam_off' }}
-      </span>
-      <div>
-        <div class="status-label">Camera</div>
-        <div class="status-value" [ngClass]="'status-' + cameraStatus">
-          {{ cameraStatus === 'granted' ? 'Ready' : cameraStatus === 'denied' ? 'Blocked' : 'Not enabled' }}
+    <footer class="rw-foot">
+      <!-- Server Check -->
+      <div *ngIf="meetingRoomStatus == 'servercheck'" class="rw-status" data-testid="lkj-server-check">
+        <div class="server-wait-spinner" aria-hidden="true"></div>
+        <div class="rw-status-text"><div class="rw-status-title">Checking the video server...</div></div>
+      </div>
+
+      <!-- 2026-11-14 plan item 2.1: the server is off or still booting. The 5-minute job starts it for
+           this room; Join appears here by itself once a media server is ready. -->
+      <div *ngIf="meetingRoomStatus == 'serverstarting'" class="rw-status" data-testid="lkj-server-starting">
+        <div class="server-wait-spinner" aria-hidden="true"></div>
+        <div class="rw-status-text">
+          <div class="rw-status-title">Starting the video server, about 10 minutes…</div>
+          <div class="rw-status-note">Keep this tab open — Join appears here when it's ready. Finish the checks meanwhile.</div>
+        </div>
+        <div class="rw-elapsed" data-testid="lkj-server-wait-elapsed">Waiting {{ waitElapsed(serverWaitStartedAt) }}</div>
+      </div>
+
+      <div *ngIf="meetingRoomStatus == 'serverfailed'" class="rw-status rw-status-fail" data-testid="lkj-server-failed">
+        <span class="material-icons">error</span>
+        <div class="rw-status-text">
+          <div class="rw-status-title">The video server didn't start in time.</div>
+          <div class="rw-status-note">Please refresh this page to try again, or contact support if it keeps happening.</div>
         </div>
       </div>
-    </div>
-    
-    <!-- Microphone Status -->
-    <div class="status-item">
-      <span class="material-icons" [ngClass]="'status-' + micStatus">
-        {{ micStatus === 'granted' ? 'mic' : 'mic_off' }}
-      </span>
-      <div>
-        <div class="status-label">Microphone</div>
-        <div class="status-value" [ngClass]="'status-' + micStatus">
-          {{ micStatus === 'granted' ? 'Ready' : micStatus === 'denied' ? 'Blocked' : 'Not enabled' }}
+
+      <!-- Server ready: Join controls -->
+      <div *ngIf="meetingRoomStatus == null" class="rw-actions" data-testid="joinroom-prejoin">
+        <p class="rw-hint" *ngIf="!devicesReady" data-testid="lkj-join-hint">{{ joinHint() }}</p>
+        <p class="rw-hint rw-hint-ok" *ngIf="devicesReady"><span class="material-icons">check_circle</span> You're all set</p>
+        <div class="rw-buttons">
+          <button class="rw-btn rw-btn-secondary" (click)="prepareParticipant()" data-testid="joinroom-enable-btn" [disabled]="isRequesting">
+            <span class="material-icons">refresh</span>{{ devicesReady ? 'Check again' : 'Enable Access' }}
+          </button>
+          <button class="rw-btn rw-btn-primary" (click)="joinCall()" data-testid="joinroom-join-btn" [disabled]="!devicesReady">
+            <span class="material-icons">videocam</span>Join Call
+          </button>
         </div>
       </div>
-    </div>
+    </footer>
+
   </div>
-
-  <!-- Buttons -->
-  <div class="buttons">
-    <button class="btn-enable" (click)="prepareParticipant()" data-testid="joinroom-enable-btn" [disabled]="isRequesting">
-      Enable Access
-    </button>
-    <button class="btn-join" (click)="joinCall()" data-testid="joinroom-join-btn" [disabled]="cameraStatus !== 'granted' || micStatus !== 'granted'">
-      Join Call
-    </button>
-  </div>
-
-  <!-- Warning hint for denied permissions -->
-  <p class="hint" *ngIf="cameraStatus === 'denied' || micStatus === 'denied'">
-    ⚠️ Permissions blocked. Please allow camera & microphone in browser settings.
-  </p>
-
 </div>
 
 <!-- Connecting to the Meeting -->
-<div *ngIf="!loading && meetingRoomStatus == 'connecting'" class="text-center w-100 p-5 fw-700 fs-4">
-  Connecting the Call...
+<div *ngIf="!loading && meetingRoomStatus == 'connecting'" class="text-center w-100 p-5 fw-700 fs-4" data-testid="lkj-connecting">
+  <ng-container *ngIf="!tokenWaitStartedAt; else tokenWait">Connecting the Call...</ng-container>
+  <!-- 2026-11-14 plan item 2.1b: a media server is booting or all are busy — keep retrying. -->
+  <ng-template #tokenWait>
+    <div class="server-wait-spinner" aria-hidden="true"></div>
+    <div>Getting a video server ready for you…</div>
+    <div class="server-wait-note">This can take a few minutes. Keep this tab open.</div>
+    <div class="server-wait-elapsed" data-testid="lkj-token-wait-elapsed">Waiting {{ waitElapsed(tokenWaitStartedAt) }}</div>
+  </ng-template>
+</div>
+
+<!-- Plan 2026-11-27-openvidu-call-resilience, phase 4: participant in the waiting room. -->
+<div *ngIf="!loading && meetingRoomStatus == 'waiting'" class="lkj-state" data-testid="lkj-waiting">
+  <div class="server-wait-spinner" aria-hidden="true"></div>
+  <div class="lkj-state-title">Waiting for the coach to let you in</div>
+  <div class="server-wait-note">Your camera and microphone are ready. Keep this tab open — you'll join automatically.</div>
+  <div class="server-wait-elapsed" data-testid="lkj-waiting-elapsed">Waiting {{ elapsedSince(waitingSince) }}</div>
+  <button class="lkj-state-btn lkj-state-btn-ghost" (click)="leaveRoom(false)" data-testid="lkj-waiting-leave-btn">Leave</button>
+</div>
+
+<div *ngIf="!loading && meetingRoomStatus == 'denied'" class="lkj-state" data-testid="lkj-denied">
+  <mat-icon class="lkj-state-icon">block</mat-icon>
+  <div class="lkj-state-title">The coach couldn't let you in to this call</div>
+  <div class="server-wait-note">If this was a mistake, keep this tab open — you'll join automatically if the coach lets you in.</div>
+</div>
+
+<!-- Phase 3: rebuilding the call after a network drop. -->
+<div *ngIf="!loading && meetingRoomStatus == 'reconnecting'" class="lkj-state" data-testid="lkj-rejoining">
+  <div class="server-wait-spinner" aria-hidden="true"></div>
+  <div class="lkj-state-title">Reconnecting…</div>
+  <div class="server-wait-note">Your connection dropped. We're getting you back into the call.</div>
+  <div class="server-wait-elapsed" data-testid="lkj-rejoining-elapsed">{{ elapsedSince(rejoinStartedAt) }}</div>
+</div>
+
+<div *ngIf="!loading && meetingRoomStatus == 'disconnected'" class="lkj-state" data-testid="lkj-disconnected">
+  <mat-icon class="lkj-state-icon">wifi_off</mat-icon>
+  <div class="lkj-state-title">You were disconnected</div>
+  <div class="server-wait-note">We couldn't reconnect for 2 minutes. Check your internet, then rejoin.</div>
+  <button class="lkj-state-btn" (click)="rejoinNow()" data-testid="lkj-rejoin-btn">Rejoin</button>
 </div>
 
 <!-- Connected to the Meeting -->
 <div #meetingContainer *ngIf="room() && meetingRoomStatus == 'connected'" class="zoom-container" data-testid="joinroom-connected">
+
+  <!-- 2026-11-14 plan item 2.2: the browser blocked sound until a tap (Safari / iPhone). -->
+  <button *ngIf="audioBlocked" class="sound-blocked-btn" (click)="enableSound()" data-testid="lkj-enablesound">
+    <mat-icon>volume_up</mat-icon> Tap to enable sound
+  </button>
+  <!-- Phase 3: LiveKit's own silent retry after a short drop. -->
+  <div *ngIf="reconnectingOverlay" class="lkj-reconnecting" role="status" data-testid="lkj-reconnecting">
+    <div class="server-wait-spinner" aria-hidden="true"></div>
+    <div>Reconnecting…</div>
+  </div>
+
+  <!-- Phase 2: my connection is weak. -->
+  <div *ngIf="poorNet && !poorNetDismissed" class="lkj-poor-net" role="status" data-testid="lkj-poor-net">
+    <mat-icon>signal_cellular_connected_no_internet_4_bar</mat-icon>
+    <span>Your connection is weak — video lowered to keep the call going.</span>
+    <button *ngIf="!isVideoHidden()" (click)="turnOffMyVideo()" data-testid="lkj-poor-net-video-off-btn">Turn off my video</button>
+    <button class="lkj-poor-net-x" (click)="poorNetDismissed = true" aria-label="Dismiss" data-testid="lkj-poor-net-close-btn">✕</button>
+  </div>
+
+  <!-- Phase 4: waiting-room alerts need the browser's notification permission (one click). -->
+  <div *ngIf="isHost() && alertPermission !== 'granted' && !alertChipDismissed" class="wr-alert-chip" data-testid="lkj-wr-alerts-chip">
+    <mat-icon>notifications_off</mat-icon>
+    <ng-container *ngIf="alertPermission === 'default'">
+      <span>Get a pop-up when someone is waiting</span>
+      <button (click)="enableAlerts()" data-testid="lkj-wr-alerts-on-btn">Turn on</button>
+    </ng-container>
+    <ng-container *ngIf="alertPermission === 'denied'">
+      <span>Pop-ups are blocked for this site. Click the icon left of the address bar → Notifications → Allow, then reload.</span>
+    </ng-container>
+    <ng-container *ngIf="alertPermission === 'unsupported'">
+      <span>This browser can't show pop-ups — you'll hear a sound instead.</span>
+    </ng-container>
+    <button class="wr-alert-x" (click)="alertChipDismissed = true" aria-label="Dismiss" data-testid="lkj-wr-alerts-close-btn">✕</button>
+  </div>
+
+  <!-- Phase 4: specialist's waiting room. -->
+  <div *ngIf="isHost() && (waitingList.length || deniedList.length)" class="wr-panel" (click)="stopRinging()" data-testid="lkj-wr-panel">
+    <button class="wr-head" (click)="waitingPanelOpen = !waitingPanelOpen" data-testid="lkj-wr-toggle-btn">
+      <mat-icon>hourglass_top</mat-icon>
+      <span>Waiting room ({{ waitingList.length }})</span>
+      <mat-icon class="wr-caret">{{ waitingPanelOpen ? 'expand_less' : 'expand_more' }}</mat-icon>
+    </button>
+    <div *ngIf="waitingPanelOpen" class="wr-body">
+      <div *ngFor="let w of waitingList" class="wr-row" [class.wr-lost]="waitingLost(w.id)" data-testid="lkj-wr-row">
+        <div class="wr-who">
+          <div class="wr-name">{{ w.name }}</div>
+          <div class="wr-when">{{ waitingLost(w.id) ? 'Lost contact' : 'waiting ' + waitedFor(w.since) }}</div>
+          <div *ngIf="oldRelease(w.id)" class="wr-old" data-testid="lkj-wr-old-release">{{ oldReleaseText(w.id) }}</div>
+        </div>
+        <button class="wr-btn wr-admit" (click)="admit(w.id)" data-testid="lkj-wr-admit-btn">Admit</button>
+        <button class="wr-btn" (click)="deny(w)" data-testid="lkj-wr-deny-btn">Deny</button>
+      </div>
+      <button class="wr-test" (click)="testAlert()" data-testid="lkj-wr-test-alert-btn">Test sound &amp; pop-up</button>
+      <div *ngIf="alertTestSent" class="wr-hint">Didn't see a pop-up? Your computer may be blocking it — allow your browser in System Settings → Notifications (Mac) or Settings → System → Notifications (Windows), and turn off Focus / Do not disturb.</div>
+      <button *ngIf="waitingList.length > 1" class="wr-btn wr-admit wr-all" (click)="admitAll()" data-testid="lkj-wr-admit-all-btn">Admit all</button>
+      <ng-container *ngIf="deniedList.length">
+        <div class="wr-sub">Denied</div>
+        <div *ngFor="let d of deniedList" class="wr-row wr-denied" data-testid="lkj-wr-denied-row">
+          <div class="wr-who"><div class="wr-name">{{ d.name }}</div></div>
+          <button class="wr-btn" (click)="admit(d.id)" data-testid="lkj-wr-letin-btn">Let in</button>
+        </div>
+      </ng-container>
+    </div>
+  </div>
+
+  <!-- 2026-11-15 test: mute / remove cold-start for a few seconds — show that it is working. -->
+  <div *ngIf="hostActionNote" class="host-action-note" role="status">{{ hostActionNote }}</div>
+
+  <!-- 2026-11-27 Ready check, Phase 4: specialist only — participants still on the check page and
+       why (records exist only until they join; hosts are never recorded). -->
+  <div *ngIf="isHost() && (notJoined.length || droppedRows().length || oldInCall().length)" class="nj-panel" data-testid="lkj-notjoined">
+    <div *ngIf="notJoined.length || droppedRows().length" class="nj-title">Not joined yet</div>
+    <div *ngFor="let r of notJoined" class="nj-row" [class.nj-stuck]="r.state === 'stuck'" [class.nj-left]="r.state === 'left' || isLostContact(r.at)" data-testid="lkj-notjoined-row">
+      <div class="nj-name">{{ r.name }}</div>
+      <div class="nj-msg">{{ notJoinedText(r) }}</div>
+      <div class="nj-when">{{ notJoinedWhen(r) }}</div>
+      <div *ngIf="oldRelease(r.id)" class="nj-old" data-testid="lkj-notjoined-old-release">{{ oldReleaseText(r.id) }}</div>
+    </div>
+    <!-- Seen by the specialist's own screen: works even when the participant is fully offline. -->
+    <div *ngFor="let d of droppedRows()" class="nj-row nj-dropped" data-testid="lkj-dropped-row">
+      <div class="nj-name">{{ d.name }}</div>
+      <div class="nj-msg">{{ droppedText(d) }}</div>
+      <div class="nj-when">{{ droppedWhen(d) }}</div>
+      <button class="nj-x" (click)="dismissDropped(d.id)" aria-label="Dismiss" data-testid="lkj-dropped-dismiss-btn">✕</button>
+    </div>
+    <!-- Plan 2026-12-02-participant-web-release: in the call, but on an older STARLABS release. -->
+    <ng-container *ngIf="oldInCall().length">
+      <div class="nj-title nj-sub">Old STARLABS version</div>
+      <div *ngFor="let o of oldInCall()" class="nj-row nj-oldrow" data-testid="lkj-old-release-row">
+        <div class="nj-name">{{ o.name }}</div>
+        <div class="nj-old">{{ oldReleaseText(o.id) }}</div>
+      </div>
+    </ng-container>
+  </div>
   
 
   <!-- Zoom-style Header -->
@@ -104,7 +223,7 @@
       <span *ngIf="roomDetail.recordingstatus === 'ended' || roomDetail?.recordingstatus === 'idle'">Recording is stopped</span>
 
       <!-- Host buttons only -->
-      <button 
+      <button data-testid="lkj-togglerecording" 
         *ngIf="(
           roomDetail.hosts.includes(loggedinProfileid) || loggedinProfileRole['developer'] || loggedinProfileRole['tester']
         ) && roomDetail.recordingstatus === 'started'" 
@@ -113,7 +232,7 @@
         Stop Recording
       </button>
 
-      <button 
+      <button data-testid="lkj-togglerecording-2" 
         *ngIf="(
           roomDetail.hosts.includes(loggedinProfileid) || loggedinProfileRole['developer'] || loggedinProfileRole['tester']
         ) && (roomDetail?.recordingstatus === 'ended' || roomDetail?.recordingstatus === 'idle')" 
@@ -141,9 +260,14 @@
 
           <!-- Name badge with mute + network bars -->
           <div class="zoom-name-badge main-badge">
-            <mat-icon class="material-icons text-danger" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
-            <span class="dfn-badge" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.dfn-on]="info.dfn">{{ info.dfn ? ('🔇 NR ' + info.atten + ' · ' + (info.norm || 1).toFixed(1) + '×') : 'NR off' }}</span>
-            {{ remote.participantName }}
+            <span class="badge-name">{{ remote.participantName }}</span>
+            <mat-icon class="badge-icon mute-icon" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
+            <span class="nr-chip" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.nr-on]="info.dfn"
+                  [title]="info.dfn ? ('Noise reduction ON · ' + info.atten + ' dB attenuation') : 'Noise reduction OFF'">
+              <mat-icon class="badge-icon">graphic_eq</mat-icon>
+              <span class="nr-atten" *ngIf="info.dfn">{{ info.atten }}</span>
+            </span>
+            <span class="weak-chip" *ngIf="isRemoteWeak(remote.participantIdentity)" data-testid="lkj-weak-chip">Connection weak</span>
             <span class="network-bars">
               <span class="bar" [class.active]="getNetworkBars(remote.participantIdentity).bars >= 1"
                 [style.background]="getNetworkBars(remote.participantIdentity).color"></span>
@@ -157,21 +281,21 @@
           </div>
 
           <!-- Host controls (optional) -->
-          <button *ngIf="isHost()" class="participant-options-btn" [matMenuTriggerFor]="spotlightRemoteMenu" (click)="$event.stopPropagation()">
+          <button data-testid="lkj-event-stoppropagation" *ngIf="isHost()" class="participant-options-btn" [matMenuTriggerFor]="spotlightRemoteMenu" (click)="$event.stopPropagation()">
             <span class="material-icons">more_vert</span>
           </button>
           <mat-menu #spotlightRemoteMenu="matMenu">
-            <button mat-menu-item *ngIf="!isRemoteAudioMuted(remote.participantIdentity)" (click)="toggleParticipantMute(remote.participantIdentity, remote.participantName, false)">
+            <button data-testid="lkj-toggleparticipantmute" mat-menu-item *ngIf="!isRemoteAudioMuted(remote.participantIdentity)" [disabled]="!!hostActionBusy[remote.participantIdentity]" (click)="toggleParticipantMute(remote.participantIdentity, remote.participantName, false)">
               <mat-icon>mic_off</mat-icon>
-              <span>Mute</span>
+              <span>{{ hostActionBusy[remote.participantIdentity] === 'muting' ? 'Muting…' : 'Mute' }}</span>
             </button>
-            <button mat-menu-item disabled *ngIf="isRemoteAudioMuted(remote.participantIdentity)">
+            <button data-testid="lkj-button" mat-menu-item disabled *ngIf="isRemoteAudioMuted(remote.participantIdentity)">
               <mat-icon>mic_off</mat-icon>
               <span>Already Muted</span>
             </button>
-            <button mat-menu-item class="text-danger" (click)="removePanticipant(remote.participantIdentity, remote.participantName)">
+            <button data-testid="lkj-removepanticipant" mat-menu-item class="text-danger" [disabled]="!!hostActionBusy[remote.participantIdentity]" (click)="removePanticipant(remote.participantIdentity, remote.participantName)">
               <mat-icon>person_remove</mat-icon>
-              <span>Remove from Call</span>
+              <span>{{ hostActionBusy[remote.participantIdentity] === 'removing' ? 'Removing…' : 'Remove from Call' }}</span>
             </button>
           </mat-menu>
 
@@ -224,8 +348,8 @@
       </div>
       
       <!-- PiP minimize/expand control -->
-      <div class="pip-controls" (click)="$event.stopPropagation()">
-        <button (click)="togglePipSize(); $event.stopPropagation()">
+      <div data-testid="lkj-event-stoppropagation-2" class="pip-controls" (click)="$event.stopPropagation()">
+        <button data-testid="lkj-togglepipsize" (click)="togglePipSize(); $event.stopPropagation()">
           {{ videoLayout.isPipMinimized() ? '⬜' : '—' }}
         </button>
       </div>
@@ -252,8 +376,17 @@
         </ng-container>
       </div>
 
+      <!-- DRAG HANDLE: horizontal resize between screen share and participant sidebar -->
+      <div class="screen-resize-divider" (mousedown)="startSidebarResize($event)" title="Drag to resize">
+        <div class="grip-dots">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+
       <!-- SIDEBAR: All Participants (Scrollable) -->
-      <div class="participants-sidebar">
+      <div class="participants-sidebar"
+           [style.width.px]="screenSidebarWidth()"
+           [style.min-width.px]="screenSidebarWidth()">
         
         <!-- LOCAL VIDEO -->
         <div class="zoom-video-tile-small" [class.active-speaker]="activeSpeakers().includes(localParticipantIdentity)">
@@ -291,9 +424,14 @@
             </app-openvidu-video-element>
 
             <div class="zoom-name-badge">
-              <mat-icon class="material-icons text-danger" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
-            <span class="dfn-badge" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.dfn-on]="info.dfn">{{ info.dfn ? ('🔇 NR ' + info.atten + ' · ' + (info.norm || 1).toFixed(1) + '×') : 'NR off' }}</span>
-              {{ remote.participantName }}
+              <span class="badge-name">{{ remote.participantName }}</span>
+              <mat-icon class="badge-icon mute-icon" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
+              <span class="nr-chip" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.nr-on]="info.dfn"
+                    [title]="info.dfn ? ('Noise reduction ON · ' + info.atten + ' dB attenuation') : 'Noise reduction OFF'">
+                <mat-icon class="badge-icon">graphic_eq</mat-icon>
+                <span class="nr-atten" *ngIf="info.dfn">{{ info.atten }}</span>
+              </span>
+              <span class="weak-chip" *ngIf="isRemoteWeak(remote.participantIdentity)" data-testid="lkj-weak-chip">Connection weak</span>
               <span class="network-bars">
                 <span class="bar" [class.active]="getNetworkBars(remote.participantIdentity).bars >= 1"
                   [style.background]="getNetworkBars(remote.participantIdentity).color"></span>
@@ -349,28 +487,33 @@
         </app-openvidu-video-element>
 
         <!-- Host controls menu -->
-        <button *ngIf="isHost()" class="participant-options-btn" [matMenuTriggerFor]="remoteTileMenu" (click)="$event.stopPropagation()">
+        <button data-testid="lkj-event-stoppropagation-3" *ngIf="isHost()" class="participant-options-btn" [matMenuTriggerFor]="remoteTileMenu" (click)="$event.stopPropagation()">
           <span class="material-icons">more_vert</span>
         </button>
         <mat-menu #remoteTileMenu="matMenu">
-          <button mat-menu-item *ngIf="!isRemoteAudioMuted(remote.participantIdentity)" (click)="toggleParticipantMute(remote.participantIdentity, remote.participantName, false)">
+          <button data-testid="lkj-toggleparticipantmute-2" mat-menu-item *ngIf="!isRemoteAudioMuted(remote.participantIdentity)" [disabled]="!!hostActionBusy[remote.participantIdentity]" (click)="toggleParticipantMute(remote.participantIdentity, remote.participantName, false)">
             <mat-icon>mic_off</mat-icon>
-            <span>Mute</span>
+            <span>{{ hostActionBusy[remote.participantIdentity] === 'muting' ? 'Muting…' : 'Mute' }}</span>
           </button>
-          <button mat-menu-item disabled *ngIf="isRemoteAudioMuted(remote.participantIdentity)">
+          <button data-testid="lkj-button-2" mat-menu-item disabled *ngIf="isRemoteAudioMuted(remote.participantIdentity)">
             <mat-icon>mic_off</mat-icon>
             <span>Already Muted</span>
           </button>
-          <button mat-menu-item class="text-danger" (click)="removePanticipant(remote.participantIdentity, remote.participantName)">
+          <button data-testid="lkj-removepanticipant-2" mat-menu-item class="text-danger" [disabled]="!!hostActionBusy[remote.participantIdentity]" (click)="removePanticipant(remote.participantIdentity, remote.participantName)">
             <mat-icon>person_remove</mat-icon>
-            <span>Remove from Call</span>
+            <span>{{ hostActionBusy[remote.participantIdentity] === 'removing' ? 'Removing…' : 'Remove from Call' }}</span>
           </button>
         </mat-menu>
 
         <div class="zoom-name-badge">
-          <mat-icon class="material-icons text-danger" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
-            <span class="dfn-badge" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.dfn-on]="info.dfn">{{ info.dfn ? ('🔇 NR ' + info.atten + ' · ' + (info.norm || 1).toFixed(1) + '×') : 'NR off' }}</span>
-          {{ remote.participantName }}
+          <span class="badge-name">{{ remote.participantName }}</span>
+          <mat-icon class="badge-icon mute-icon" *ngIf="isRemoteAudioMuted(remote.participantIdentity)">mic_off</mat-icon>
+          <span class="nr-chip" *ngIf="dfnState.infoFor(remote.participantIdentity) as info" [class.nr-on]="info.dfn"
+                [title]="info.dfn ? ('Noise reduction ON · ' + info.atten + ' dB attenuation') : 'Noise reduction OFF'">
+            <mat-icon class="badge-icon">graphic_eq</mat-icon>
+            <span class="nr-atten" *ngIf="info.dfn">{{ info.atten }}</span>
+          </span>
+          <span class="weak-chip" *ngIf="isRemoteWeak(remote.participantIdentity)" data-testid="lkj-weak-chip">Connection weak</span>
           <span class="network-bars" [title]="'Network: ' + getNetworkBars(remote.participantIdentity).bars + ' bars'">
             <span class="bar" [class.active]="getNetworkBars(remote.participantIdentity).bars >= 1"
               [style.background]="getNetworkBars(remote.participantIdentity).color"></span>
@@ -391,7 +534,8 @@
   <ng-container *ngFor="let remote of returnRemoteParticipantTrack()">
     <app-openvidu-audio-element
       *ngIf="remote.trackPublication.kind === 'audio'"
-      [track]="remote.trackPublication.audioTrack">
+      [track]="remote.trackPublication.audioTrack"
+      (playbackBlocked)="audioBlocked = true">
     </app-openvidu-audio-element>
   </ng-container>
 
@@ -400,88 +544,145 @@
 
     <div class="zoom-controls">
 
-      <button class="zoom-btn" [class.muted]="isAudioMuted()" (click)="toggleMute()">
-        <span class="material-icons">{{isAudioMuted() ? "mic_off" : "mic"}}</span>
-        <span class="zoom-btn-label">{{isAudioMuted() ? "Unmute" : "Mute"}}</span>
-      </button>
-
-      <!-- DeepFilterNet3 noise filter (exact DfnControls config) -->
-      <div class="camera-btn-group">
-        <button class="zoom-btn" [class.active]="dfnEnabled" (click)="toggleDfn()">
-          <span class="material-icons">{{ dfnEnabled ? 'graphic_eq' : 'noise_control_off' }}</span>
-          <span class="zoom-btn-label">{{ dfnEnabled ? 'Noise Filter: On' : 'Noise Filter: Off' }}</span>
-        </button>
-        <button class="zoom-btn blur-menu-trigger" (click)="dfnPanelOpen = !dfnPanelOpen">
+      <!-- Advanced DFN tuning — ops only, first/leftmost, behind ?diag=1 / #diag -->
+      <div class="camera-btn-group" *ngIf="diagEnabled">
+        <button data-testid="lkj-button-3" class="zoom-btn blur-menu-trigger" (click)="dfnPanelOpen = !dfnPanelOpen" title="Advanced noise-filter tuning (diag)">
           <span class="material-icons">tune</span>
+          <span class="zoom-btn-label">NR Tune</span>
         </button>
-
-        <div class="dfn-panel" *ngIf="dfnPanelOpen" (click)="$event.stopPropagation()">
+        <div data-testid="lkj-event-stoppropagation-4" class="dfn-panel" *ngIf="dfnPanelOpen" (click)="$event.stopPropagation()">
+          <div class="dfn-row">
+            <label><input data-testid="lkj-toggledfn" type="checkbox" [checked]="dfnEnabled" (change)="toggleDfn()"> Noise Filter</label>
+          </div>
           <div class="dfn-row" [class.dfn-dim]="!dfnEnabled">
             <span>Attenuation</span>
-            <input type="range" min="0" max="100" [value]="dfnAtten" [disabled]="!dfnEnabled"
+            <input data-testid="lkj-input" type="range" min="0" max="100" [value]="dfnAtten" [disabled]="!dfnEnabled"
                    (input)="onDfnAttenChange(+$any($event.target).value)">
             <b>{{ dfnAtten }}</b>
           </div>
           <div class="dfn-row" [class.dfn-dim]="!dfnEnabled">
-            <label><input type="checkbox" [checked]="dfnNormOn" [disabled]="!dfnEnabled"
+            <label><input data-testid="lkj-ondfnnormonchange" type="checkbox" [checked]="dfnNormOn" [disabled]="!dfnEnabled"
                    (change)="onDfnNormOnChange($any($event.target).checked)"> Normalize</label>
-            <input type="range" min="1" max="2.5" step="0.1" [value]="dfnNorm" [disabled]="!dfnEnabled || !dfnNormOn"
+            <input data-testid="lkj-input-2" type="range" min="1" max="2.5" step="0.1" [value]="dfnNorm" [disabled]="!dfnEnabled || !dfnNormOn"
                    (input)="onDfnNormChange(+$any($event.target).value)">
             <b>{{ dfnNormOn ? (dfnNorm.toFixed(1) + '×') : 'off' }}</b>
           </div>
           <div class="dfn-row" [class.dfn-dim]="!dfnEnabled">
-            <label><input type="checkbox" [checked]="dfnGateOn" [disabled]="!dfnEnabled"
+            <label><input data-testid="lkj-ondfngateonchange" type="checkbox" [checked]="dfnGateOn" [disabled]="!dfnEnabled"
                    (change)="onDfnGateOnChange($any($event.target).checked)"> Gate</label>
-            <input type="range" min="-70" max="-25" step="1" [value]="dfnGateDb" [disabled]="!dfnEnabled || !dfnGateOn"
+            <input data-testid="lkj-input-3" type="range" min="-70" max="-25" step="1" [value]="dfnGateDb" [disabled]="!dfnEnabled || !dfnGateOn"
                    (input)="onDfnGateDbChange(+$any($event.target).value)">
             <b>{{ dfnGateOn ? (dfnGateDb + ' dB') : 'off' }}</b>
+          </div>
+          <div class="dfn-row" [class.dfn-dim]="!dfnEnabled">
+            <label><input data-testid="lkj-dfn-leveller-toggle" type="checkbox" [checked]="dfnLevelOn" [disabled]="!dfnEnabled"
+                   (change)="onDfnLevelOnChange($any($event.target).checked)"> Voice leveller</label>
+            <b>{{ dfnLevelOn ? 'auto' : 'off' }}</b>
+          </div>
+          <div class="dfn-row" [class.dfn-dim]="!dfnEnabled || !dfnLevelOn">
+            <label><input data-testid="lkj-dfn-follow-toggle" type="checkbox" [checked]="dfnFollowOn" [disabled]="!dfnEnabled || !dfnLevelOn"
+                   (change)="onDfnFollowOnChange($any($event.target).checked)"> Step-back re-lock</label>
+            <b>{{ dfnFollowOn ? 'on' : 'off' }}</b>
+          </div>
+          <div class="dfn-row" [class.dfn-dim]="!dfnEnabled || !dfnLevelOn">
+            <label><input data-testid="lkj-dfn-echo-fade-toggle" type="checkbox" [checked]="dfnTailOn" [disabled]="!dfnEnabled || !dfnLevelOn"
+                   (change)="onDfnTailOnChange($any($event.target).checked)"> Room-echo fade</label>
+            <b>{{ dfnTailOn ? 'on' : 'off' }}</b>
           </div>
         </div>
       </div>
 
-      <div class="camera-btn-group">
-        <button class="zoom-btn" [class.muted]="isVideoHidden()" (click)="toggleCamera()">
-          <span class="material-icons">{{isVideoHidden() ? "videocam_off" : "videocam"}}</span>
-          <span class="zoom-btn-label">{{isVideoHidden() ? "Start Video" : "Stop Video"}}</span>
+      <!-- AUDIO: mute toggle + caret menu (mic / speaker) -->
+      <div class="zoom-split">
+        <button data-testid="lkj-togglemute" class="zoom-btn" [class.muted]="isAudioMuted()" (click)="toggleMute()">
+          <span class="material-icons">{{isAudioMuted() ? "mic_off" : "mic"}}</span>
+          <span class="zoom-btn-label">Audio</span>
         </button>
-        <button class="zoom-btn blur-menu-trigger" [matMenuTriggerFor]="blurMenu">
+        <button class="zoom-caret" [matMenuTriggerFor]="audioMenu" aria-label="Audio settings">
           <span class="material-icons">expand_less</span>
         </button>
       </div>
 
-      <mat-menu #blurMenu="matMenu">
-        <button mat-menu-item (click)="applyBlur('mid')" [disabled]="blurLevel === 'mid'">
-          <mat-icon>blur_on</mat-icon>
-          <span>Blur Mid (60%)</span>
+      <mat-menu #audioMenu="matMenu" class="device-menu" xPosition="after" yPosition="above">
+        <div class="device-menu-header" mat-menu-item disabled>Select a Microphone</div>
+        <button mat-menu-item *ngFor="let d of mics" (click)="selectMic(d.deviceId)">
+          <mat-icon>{{ d.deviceId === selectedMicId ? 'check' : '' }}</mat-icon>
+          <span>{{ d.label || 'Microphone' }}</span>
         </button>
-        <button mat-menu-item (click)="applyBlur('high')" [disabled]="blurLevel === 'high'">
-          <mat-icon>blur_on</mat-icon>
-          <span>Blur High (100%)</span>
+        <div class="device-menu-header" mat-menu-item disabled>Select a Speaker</div>
+        <button mat-menu-item *ngFor="let d of speakers" (click)="selectSpeaker(d.deviceId)">
+          <mat-icon>{{ d.deviceId === selectedSpeakerId ? 'check' : '' }}</mat-icon>
+          <span>{{ d.label || 'Speaker' }}</span>
         </button>
-        <button mat-menu-item (click)="applyBlur('none')" [disabled]="blurLevel === 'none'">
-          <mat-icon>blur_off</mat-icon>
-          <span>Remove Blur</span>
+        <div class="device-menu-header" mat-menu-item disabled>Noise Cancellation</div>
+        <button mat-menu-item (click)="setNcMode('builtin')">
+          <mat-icon>{{ !dfnEnabled ? 'check' : '' }}</mat-icon>
+          <span>In-Built Noise Cancellation</span>
+        </button>
+        <button mat-menu-item (click)="setNcMode('dfn')">
+          <mat-icon>{{ dfnEnabled ? 'check' : '' }}</mat-icon>
+          <span>Deep Filter Noise</span>
         </button>
       </mat-menu>
 
-      <button class="zoom-btn" [class.active]="isScreenSharing()" (click)="toggleScreenShare()">
+      <!-- VIDEO: show/hide toggle + caret menu (blur / camera) -->
+      <div class="zoom-split">
+        <button data-testid="lkj-togglecamera" class="zoom-btn" [class.muted]="isVideoHidden()" (click)="toggleCamera()">
+          <span class="material-icons">{{isVideoHidden() ? "videocam_off" : "videocam"}}</span>
+          <span class="zoom-btn-label">Video</span>
+        </button>
+        <button data-testid="lkj-button-4" class="zoom-caret" [matMenuTriggerFor]="videoMenu" aria-label="Video settings">
+          <span class="material-icons">expand_less</span>
+        </button>
+      </div>
+
+      <mat-menu #videoMenu="matMenu" class="device-menu" xPosition="after" yPosition="above">
+        <div class="device-menu-header" mat-menu-item disabled>Background Blur</div>
+        <button data-testid="lkj-applyblur-3" mat-menu-item (click)="applyBlur('none')">
+          <mat-icon>{{ blurLevel === 'none' ? 'check' : '' }}</mat-icon>
+          <span>No Blur</span>
+        </button>
+        <button data-testid="lkj-applyblur" mat-menu-item (click)="applyBlur('mid')">
+          <mat-icon>{{ blurLevel === 'mid' ? 'check' : '' }}</mat-icon>
+          <span>Blur (Mid)</span>
+        </button>
+        <button data-testid="lkj-applyblur-2" mat-menu-item (click)="applyBlur('high')">
+          <mat-icon>{{ blurLevel === 'high' ? 'check' : '' }}</mat-icon>
+          <span>Blur (High)</span>
+        </button>
+        <div class="device-menu-header" mat-menu-item disabled>Select a Camera</div>
+        <button mat-menu-item *ngFor="let d of cameras" (click)="selectCamera(d.deviceId)">
+          <mat-icon>{{ d.deviceId === selectedCameraId ? 'check' : '' }}</mat-icon>
+          <span>{{ d.label || 'Camera' }}</span>
+        </button>
+        <div class="device-menu-header" mat-menu-item disabled>Picture-in-Picture</div>
+        <button mat-menu-item (click)="togglePip()">
+          <mat-icon>{{ pipEnabled ? 'picture_in_picture' : 'picture_in_picture_alt' }}</mat-icon>
+          <span>{{ pipEnabled ? 'Turn off pop-out' : 'Pop out video (stays while you switch tabs)' }}</span>
+        </button>
+      </mat-menu>
+
+      <!-- SHARE -->
+      <button data-testid="lkj-togglescreenshare" class="zoom-btn" [class.active]="isScreenSharing()" (click)="toggleScreenShare()">
         <span class="material-icons">{{isScreenSharing() ? "stop_screen_share" : "screen_share"}}</span>
-        <span class="zoom-btn-label">{{isScreenSharing() ? "Stop Share" : "Share"}}</span>
+        <span class="zoom-btn-label">Share</span>
       </button>
 
-      <button class="zoom-btn" [class.fullscreen]="isFullscreen" (click)="toggleFullscreen()">
+      <!-- FULL SCREEN -->
+      <button data-testid="lkj-togglefullscreen" class="zoom-btn" [class.fullscreen]="isFullscreen" (click)="toggleFullscreen()">
         <span class="material-icons">fullscreen</span>
         <span class="zoom-btn-label">Full Screen</span>
       </button>
 
-      <!-- <button class="zoom-btn" (click)="takeSnapshot()">
-        <span class="material-icons">photo_camera</span>
-        <span class="zoom-btn-label">Snapshot</span>
-      </button> -->
-
     </div>
 
-    <button 
+    <!-- Journey plan — bottom-center, hosts only, journey-coach/onboarding appointments -->
+    <button *ngIf="journeyPlanProfileId && roomDetail.hosts.includes(loggedinProfileid)"
+      class="journeyplanbtn journeyplan-center" (click)="openJourneyPlan()">
+      Open Journey Plan
+    </button>
+
+    <button data-testid="lkj-isfullscreen-togglefullscreen"
       *ngIf="roomDetail.hosts.includes(loggedinProfileid) || loggedinProfileRole['developer'] || loggedinProfileRole['tester']; else leaveMenu"
       class="zoom-btn-end" mat-icon-button [matMenuTriggerFor]="userMenu" (click)="isFullscreen ? toggleFullscreen() : null"
     >
@@ -489,18 +690,18 @@
       <span class="zoom-btn-label">End Meeting</span>
     </button>
     <mat-menu #userMenu="matMenu">
-      <button class="text-danger" mat-menu-item (click)="endCall()">
+      <button data-testid="lkj-endcall" class="text-danger" mat-menu-item (click)="endCall()">
         <mat-icon>call_end</mat-icon>
         <span>End Meeting for All</span>
       </button>
-      <button mat-menu-item (click)="leaveRoom(true)">
+      <button data-testid="lkj-leaveroom" mat-menu-item (click)="leaveRoom(true)">
         <mat-icon>exit_to_app</mat-icon>
         <span>Leave Meeting</span>
       </button>
     </mat-menu>
 
     <ng-template #leaveMenu>
-      <button class="zoom-btn-end" (click)="leaveRoom(true)">
+      <button data-testid="lkj-leaveroom-2" class="zoom-btn-end" (click)="leaveRoom(true)">
         <span class="material-icons">call_end</span>
         <span class="zoom-btn-label">Leave Meeting</span>
       </button>
@@ -511,14 +712,21 @@
 </div>
 
 <div *ngIf="!loading && meetingRoomStatus == 'left'" class="text-center w-100 p-5 fw-700 fs-4">
-  You left the Meeting.
-  <br>
-  Refresh to Join the Call again.
+  <ng-container *ngIf="!joinError; else joinFailed">
+    You left the Meeting.
+    <br>
+    Refresh to Join the Call again.
+    <div *ngIf="feedbackSaved" class="lkj-feedback-saved" data-testid="lkj-feedback-saved">Thanks — feedback saved</div>
+  </ng-container>
+  <ng-template #joinFailed>
+    <div data-testid="lkj-join-error">{{ joinError }}</div>
+  </ng-template>
 </div>
 
 <div *ngIf="!loading && meetingRoomStatus == 'ended'" class="text-center w-100 p-5 fw-700 fs-4">
   <div *ngIf="roomDetail.hosts.includes(loggedinProfileid); else nonHostTest">
     The Meeting is Ended. Close and Join Meeting to start again.
+    <div *ngIf="feedbackSaved" class="lkj-feedback-saved" data-testid="lkj-feedback-saved-ended">Thanks — feedback saved</div>
   </div>
   <ng-template #nonHostTest>
     The Meeting is Closed or not Started yet. Only Host can Start the Meeting.

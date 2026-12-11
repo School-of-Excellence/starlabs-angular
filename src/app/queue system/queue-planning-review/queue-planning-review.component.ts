@@ -1,5 +1,5 @@
 import { Component, ElementRef, inject, OnDestroy, OnInit, TemplateRef, ViewChild, AfterViewInit } from '@angular/core';
-import { collection, collectionData, doc, DocumentData, Firestore, getDoc, getDocs, orderBy, Query, query,runTransaction, deleteField, setDoc, Timestamp, updateDoc, where } from '@angular/fire/firestore';
+import { collection, collectionData, doc, DocumentData, Firestore, getDoc, getDocs, orderBy, Query, query,runTransaction, deleteField, setDoc, Timestamp,serverTimestamp, updateDoc, where, onSnapshot,writeBatch } from '@angular/fire/firestore';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { AuthguardService } from '../../authguard.service';
 import { LoadingProgressComponent } from '../../loading-progress/loading-progress.component';
@@ -54,6 +54,7 @@ interface MergedSlot {
       variationName: string;
       stageData: {
         [stageName: string]: {
+          docid: string;
           maxslot: number;
           usedslot: number;
           title: string; 
@@ -97,6 +98,7 @@ interface MergedSlot {
 export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterViewInit {
 
   @ViewChild('slotplanner') slotPlanner: TemplateRef<Element>;
+  @ViewChild('apptNotesDialog') apptNotesDialog: TemplateRef<Element>;
   @ViewChild('dayButtonsScroll') dayButtonsScroll!: ElementRef;
 
   searchQueue: string;
@@ -130,6 +132,8 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   // Panel properties
   showSlotPanel: boolean = false;
   selectedSlot: MergedSlot | null = null;
+  selectedAppt: any = null;
+  apptSegmentCount: { [segmentid: string]: number } = {};
   selectedStageForPanel: string | null = null;
   loadingPanel: boolean = false;
   expandAllRow = true;
@@ -138,8 +142,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   showFromToday: boolean = true;
 
   // NEW: Panel view type
-  panelViewType: 'slot' | 'queue-tokens' | 'segment-participants' | 'overall-queue-tokens' | 'overall-segment-participants' | null = null;
-  selectedStageForCount: string | null = null;
+  panelViewType: 'slot' | 'appointment' | 'queue-tokens' | 'segment-participants' | 'overall-queue-tokens' | 'overall-segment-participants' | null = null;  selectedStageForCount: string | null = null;
 
   // Participant lists for panel
   confirmedParticipants: any[] = [];
@@ -163,8 +166,15 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   selectedStageFilter: string[] = [];
   // NEW: Segment filter for overall views
   selectedSegmentFilter: string[] = [];
-
   overallSegmentFilter: string[] = []; // -- surya
+  // appointmentfilters
+  overallSpecialistFilter: string[] = [];
+  overallParticipantFilter: string[] = [];
+  overallAvailability: 'all' | 'booked' | 'not-booked' = 'all';
+  overallSlotType: 'all' | 'appointment' | 'queue' = 'all';
+  overallShowPast: boolean = false;
+  specialistSearch = '';
+  participantSearch = '';
 
   // multi-queue export 
   liveQueueExportSelection: Set<string> = new Set();
@@ -173,7 +183,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   liveQueueExportModeOn: boolean = false;
   private liveQueueExportCache = new Map<string, {
     stages: string[];
-    planningData: any;
+    slotList: any[];
     tokens: any[];
   }>();
 
@@ -187,7 +197,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   activeSlotPlannerTab: 'appointment' | 'queue' = 'appointment';
 
   // Cached planning data
-  cachedPlanningData: any = null;
+  queueSlotList: any[] = [];
   private dataReadyFlags = { tokens: false, planners: false, planning: false };
   private planningSlotLookup = new Map<string, Set<string>>();
 
@@ -241,14 +251,25 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   showOverallSlotRevertHistory: boolean = false;
   overallSlotRevertHistory: { profileId: string; stageName: string; log: any }[] = [];
   revertHistoryLoading: boolean = false;
+  revertingAppt: boolean = false;
+  bookApptProfileId: string = '';
+  bookApptLoading: boolean = false;
   revertHistorySearchTerm: string = '';
   revertHistoryAllEntries: { profileId: string; stageName: string; type: string; log: any }[] = [];
   activeHistoryTab: 'reverted' | 'booked' = 'reverted';
+  
+  overallDateFilter = { startDate: null, endDate: null };
+  overallDates: string[] = [];
 
   slotPlannerFilter = {
     startDate: null,
     endDate: null,
   }
+  //appointment slot notes
+  notesAppt: any = null;
+  notesSlotIds: string[] = [];
+  newNoteText: string = '';
+  notesSaving: boolean = false;
 
   selectedDates = [];
 
@@ -308,14 +329,18 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
               this.selectedQueue = tempSelectedQueue;
             });
 
+      // soft-deleted (isdeleted, set by Participant Intelligence) counts as deleted
       const segmentsSub = collectionData(collection(this.firestore, 'segments'), { idField: 'id' }).subscribe(segments => {
-        this.segmentList = segments;
+        this.segmentList = segments.filter(s => s['isdeleted'] !== true);
+        this.apptSegmentCount = Object.fromEntries(this.segmentList.map(s => [s['id'], this.getParticipantsForSegment(s['id']).length]));
       });
       this.subscriptions.push(segmentsSub);
 
       const participantListsSub = collectionData(collection(this.firestore, 'participant list'), { idField: 'id' }).subscribe(lists => {
-        this.participantLists = lists;
+        this.participantLists = lists.filter(l => l['isdeleted'] !== true);
+        this.apptSegmentCount = Object.fromEntries(this.segmentList.map(s => [s['id'], this.getParticipantsForSegment(s['id']).length]));
       });
+      this.subscriptions.push(participantListsSub);
 
       getDocs(queueQuery).then(queue => {
         this.queueList = queue.docs.map((doc) => ({
@@ -335,68 +360,22 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
     }));
   }
 
-  private updateSlotConfiguredFlags(planningData: any, variationId?: string, segmentId?: string): void {
-    this.queueStagesConfig.forEach(stage => stage.slotConfigured = false);
+    private updateSlotConfiguredFlags(slotDocs: any[]): void {
+      const stagesWithSlots = new Set(slotDocs.map(slot => slot.stagename));
 
-    if (!planningData || !planningData.planning) return;
-
-    const stagesWithSlots = new Set<string>();
-
-    for (const variationPlanning of planningData.planning) {
-      if (variationId && variationPlanning.variationid !== variationId) continue;
-
-      if (variationPlanning.segments && variationPlanning.segments.length > 0) {
-        for (const segmentData of variationPlanning.segments) {
-          if (segmentId && segmentData.segmentid !== segmentId) continue;
-
-          if (segmentData.slots && segmentData.slots.length > 0) {
-            for (const slot of segmentData.slots) {
-              if (slot.stagename) {
-                stagesWithSlots.add(slot.stagename);
-              }
-            }
-          }
-        }
-      }
+      this.queueStagesConfig.forEach(stage => {
+        stage.slotConfigured = stagesWithSlots.has(stage.stageName);
+      });
     }
 
-    this.queueStagesConfig.forEach(stage => {
-      stage.slotConfigured = stagesWithSlots.has(stage.stageName);
-    });
-  }
-
-  private getStageConfigForVariationSegment(variationId: string, segmentId: string): StageConfig[] {
-    const stageConfig: StageConfig[] = this.queueStages.map(stageName => ({
-      stageName: stageName,
-      slotConfigured: false
-    }));
-
-    if (!this.cachedPlanningData || !this.cachedPlanningData.planning) {
-      return stageConfig;
+    private getStageConfigForVariationSegment(variationId: string, segmentId: string): StageConfig[] {
+      return this.queueStages.map(stageName => ({
+        stageName: stageName,
+        slotConfigured: this.queueSlotList.some(slot =>
+          slot.variationid === variationId && slot.segmentid === segmentId && slot.stagename === stageName
+        )
+      }));
     }
-
-    for (const variationPlanning of this.cachedPlanningData.planning) {
-      if (variationPlanning.variationid !== variationId) continue;
-
-      if (variationPlanning.segments) {
-        for (const segmentData of variationPlanning.segments) {
-          if (segmentData.segmentid !== segmentId) continue;
-
-          if (segmentData.slots) {
-            for (const slot of segmentData.slots) {
-              const stageName = slot.stagename;
-              const stageIdx = stageConfig.findIndex(s => s.stageName === stageName);
-              if (stageIdx >= 0) {
-                stageConfig[stageIdx].slotConfigured = true;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    return stageConfig;
-  }
 
   private findLastPreviousStageWithSlot(
     currentStageIndex: number,
@@ -436,7 +415,9 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
     this.cohortQueuePlannerList = [];
     this.mergedSlots = [];
     this.queuePlanningSegmentList = [];
-    this.cachedPlanningData = null;
+    this.queueSlotList = [];
+    this.overallSpecialistFilter = [];
+    this.overallParticipantFilter = [];
     this.dataReadyFlags = { tokens: false, planners: false, planning: false };
     this.selectedQueueArenaEventId = null;
     this.selectedQueueProductRef = null;
@@ -531,7 +512,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       this.subscriptions.push(cohortPlannerSub);
 
       const planningQuery = query(
-        collection(this.firestore, 'queue planning'),
+        collection(this.firestore, 'queue availability'),
         where('queueid', '==', this.selectedQueue['docid'])
       );
 
@@ -546,11 +527,11 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       const queueEligibleProduct = await getDocs(query(collection(this.firestore, 'products'), where('checkforqueue', '==', true)));
       this.selectedQueueProductRef = !queueEligibleProduct.empty ? queueEligibleProduct.docs[0].ref : null;
 
-      const planningSub = collectionData(planningQuery, { idField: 'id' }).subscribe(async (planningDocs) => {
-        if (planningDocs.length > 0) {
-          this.updateSlotConfiguredFlags(planningDocs[0]);
-          this.queuePlanningSegmentList = planningDocs[0]['segmentlist'] || [];
-          this.cachedPlanningData = planningDocs[0];
+      const planningSub = collectionData(planningQuery, { idField: 'id' }).subscribe(async (slotDocs) => {
+        if (slotDocs.length > 0) {
+          this.queueSlotList = slotDocs;
+          this.updateSlotConfiguredFlags(slotDocs);
+          this.queuePlanningSegmentList = [...new Set(slotDocs.map(slot => slot['segmentid']))] as string[];
           this.dataReadyFlags.planning = true;
           this.rebuildIfAllReady();
         }
@@ -590,11 +571,6 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
     this.subscriptions = [];
   }
 
-  async loadQueuePlanning(planningData: any) {
-    this.cachedPlanningData = planningData;
-    this.rebuildIfAllReady();
-  }
-
   rebuildIfAllReady() {
     const { tokens, planners, planning } = this.dataReadyFlags;
     if (!tokens || !planners || !planning) return;
@@ -612,73 +588,61 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
   }
 
   rebuildMergedSlots() {
-    const planningData = this.cachedPlanningData;
-    if (!planningData) return;
+    if (this.queueSlotList.length === 0) return;
+
+    const toSafeDate = (d: any): Date | null => {
+      if (!d) return null;
+      if (d.toDate && typeof d.toDate === 'function') return d.toDate();
+      if (d.seconds !== undefined) return new Date(d.seconds * 1000);
+      if (d instanceof Date) return d;
+      return null;
+    };
 
     const slotsMap = new Map<string, any>();
 
-    if (planningData.planning && planningData.planning.length > 0) {
-      for (const variationPlanning of planningData.planning) {
-        const variationId = variationPlanning.variationid;
+    for (const slot of this.queueSlotList) {
+      if (slot.slottype === 'appointment') continue;
 
-        if (variationPlanning.segments && variationPlanning.segments.length > 0) {
-          for (const segmentData of variationPlanning.segments) {
-            const segmentId = segmentData.segmentid;
+      const startDate = toSafeDate(slot.startdate);
+      const endDate = toSafeDate(slot.enddate);
+      if (!startDate || !endDate) continue;
 
-            if (segmentData.slots && segmentData.slots.length > 0) {
-              for (const slot of segmentData.slots) {
-              const toSafeDate = (d: any): Date | null => {
-                if (!d) return null;
-                if (d.toDate && typeof d.toDate === 'function') return d.toDate();
-                if (d.seconds !== undefined) return new Date(d.seconds * 1000);
-                if (d instanceof Date) return d;
-                return null;
-              };
+      const stageName = slot.stagename;
+      const variationId = slot.variationid;
+      const segmentId = slot.segmentid;
+      const slotKey = this.generateSlotKey(startDate, endDate);
 
-              const startDate = toSafeDate(slot.startdate);
-              const endDate = toSafeDate(slot.enddate);
-                const stageName = slot.stagename;
-
-                if (startDate && endDate) {
-                  const slotKey = this.generateSlotKey(startDate, endDate);
-
-                  if (!slotsMap.has(slotKey)) {
-                    slotsMap.set(slotKey, {
-                      startdate: startDate,
-                      enddate: endDate,
-                      starttime: this.formatTimeTo24Hour(startDate),
-                      endtime: this.formatTimeTo24Hour(endDate),
-                      stages: new Set<string>(),
-                      segmentVariationsData: new Map()
-                    });
-                  }
-
-                  const slotData = slotsMap.get(slotKey);
-                  slotData.stages.add(stageName);
-
-                  const segmentVariationKey = `${segmentId}_${variationId}`;
-                  if (!slotData.segmentVariationsData.has(segmentVariationKey)) {
-                    slotData.segmentVariationsData.set(segmentVariationKey, {
-                      segmentId,
-                      variationId,
-                      stageData: {}
-                    });
-                  }
-
-                  const segVariationData = slotData.segmentVariationsData.get(segmentVariationKey);
-                  segVariationData.stageData[stageName] = {
-                    maxslot: slot.maxslot || 0,
-                    usedslot: slot.usedslot || 0,
-                    title: slot.title || '', 
-                    startdate: startDate,
-                    enddate: endDate
-                  };
-                }
-              }
-            }
-          }
-        }
+      if (!slotsMap.has(slotKey)) {
+        slotsMap.set(slotKey, {
+          startdate: startDate,
+          enddate: endDate,
+          starttime: this.formatTimeTo24Hour(startDate),
+          endtime: this.formatTimeTo24Hour(endDate),
+          stages: new Set<string>(),
+          segmentVariationsData: new Map()
+        });
       }
+
+      const slotData = slotsMap.get(slotKey);
+      slotData.stages.add(stageName);
+
+      const segmentVariationKey = `${segmentId}_${variationId}`;
+      if (!slotData.segmentVariationsData.has(segmentVariationKey)) {
+        slotData.segmentVariationsData.set(segmentVariationKey, {
+          segmentId,
+          variationId,
+          stageData: {}
+        });
+      }
+
+      slotData.segmentVariationsData.get(segmentVariationKey).stageData[stageName] = {
+        docid: slot.id,
+        maxslot: slot.maxslot || 0,
+        usedslot: slot.usedslot || 0,
+        title: slot.title || '',
+        startdate: startDate,
+        enddate: endDate
+      };
     }
 
     // BUILD LOOKUP MAP FIRST
@@ -814,6 +778,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       );
 
       result[stageName] = {
+        docid: slot.docid,
         maxslot: slot.maxslot || 0,
         usedslot: confirmedParticipants.length,
         title: slot.title || '',
@@ -915,7 +880,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
 
     this.queueTokenList.forEach(token => {
       const profileId = token.profile_id || token.profileid;
-      const stages = Object.keys(token.selectedstageslot || {});
+      const stages = Object.keys(token.bookedslot || {});
 
       stages.forEach(stageName => {
         const slotExists = this.checkParticipantSlotExistsInStage(token, stageName);
@@ -934,7 +899,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
 
     this.queueTokenList.forEach(token => {
       if (token.tokenstatus === 'Active' && token.stagestatus === 'Approved' && [null, undefined, false].includes(token.delete)) {
-        const stages = Object.keys(token.selectedstageslot || {});
+        const stages = Object.keys(token.bookedslot || {});
         if (stages.length > 0) {
           const profileId = token.profile_id || token.profileid;
           confirmedParticipants.add(profileId);
@@ -958,7 +923,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
 
     this.queueTokenList.forEach(token => {
       if (token.tokenstatus === 'Active' && token.stagestatus === 'Approved' && [null, undefined, false].includes(token.delete)) {
-        const stages = Object.keys(token.selectedstageslot || {});
+        const stages = Object.keys(token.bookedslot || {});
         if (stages.length > 0) {
           const profileId = token.profile_id || token.profileid;
           confirmedParticipants.add(profileId);
@@ -1044,7 +1009,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       if (tokenCurrentStageIndex > currentStageIndex) return;
 
       if (tokenCurrentStageIndex >= checkFromStageIndex && tokenCurrentStageIndex <= currentStageIndex) {
-        const stageSlots = token.selectedstageslot || {};
+        const stageSlots = token.bookedslot || {};
 
         const hasConfirmedThisStage = stageSlots[stagename] != null;
         if (!hasConfirmedThisStage) {
@@ -1184,7 +1149,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       if (token.stagestatus !== 'Approved') continue;
       if (![null, undefined, false].includes(token.delete)) continue;
 
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       const slot = stageSlots[stagename];
 
       if (
@@ -1244,7 +1209,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       }
 
       // Check if token has selected slot for this stage
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       return stageSlots[stage] != null;
     }).length;
   }
@@ -1259,7 +1224,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       }
 
       // Check if token does NOT have selected slot for this stage
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       return stageSlots[stage] == null;
     }).length;
   }
@@ -1292,7 +1257,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         );
 
         if (queueToken) {
-          const stageSlots = queueToken.selectedstageslot || {};
+          const stageSlots = queueToken.bookedslot || {};
           if (stageSlots[stage] != null) {
             confirmedParticipants.add(profileId);
           }
@@ -1317,7 +1282,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         );
 
         if (queueToken) {
-          const stageSlots = queueToken.selectedstageslot || {};
+          const stageSlots = queueToken.bookedslot || {};
           if (stageSlots[stage] == null) {
             nonConfirmedParticipants.add(profileId);
           }
@@ -1377,7 +1342,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
 
   // NEW: Check if participant's selected slot exists in any stage's slots
   checkParticipantSlotExistsInStage(participant: any, stageName: string): boolean {
-    const stageSlots = participant.selectedstageslot || {};
+    const stageSlots = participant.bookedslot || {};
     const selectedSlot = stageSlots[stageName];
 
     if (!selectedSlot) return true; // No slot selected, so not a deleted slot case
@@ -1542,7 +1507,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         return false;
       }
 
-      const stages = Object.keys(token.selectedstageslot || {});
+      const stages = Object.keys(token.bookedslot || {});
       return stages.length > 0;
     });
 
@@ -1571,7 +1536,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         return false;
       }
 
-      const stages = Object.keys(token.selectedstageslot || {});
+      const stages = Object.keys(token.bookedslot || {});
       return stages.length === 0;
     });
 
@@ -1608,7 +1573,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         );
 
         if (queueToken) {
-          const stages = Object.keys(queueToken.selectedstageslot || {});
+          const stages = Object.keys(queueToken.bookedslot || {});
           if (stages.length > 0 && !confirmedParticipants.has(profileId)) {
             confirmedParticipants.set(profileId, {
               ...queueToken,
@@ -1642,7 +1607,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
         );
 
         if (queueToken) {
-          const stages = Object.keys(queueToken.selectedstageslot || {});
+          const stages = Object.keys(queueToken.bookedslot || {});
           if (stages.length === 0 && !nonConfirmedParticipants.has(profileId)) {
             nonConfirmedParticipants.set(profileId, {
               ...queueToken,
@@ -1680,7 +1645,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
     this.queueTokenList.forEach(token => {
       const profileId = token.profile_id || token.profileid;
       const participantSegmentId = this.getParticipantSegment(profileId);
-      const stages = Object.keys(token.selectedstageslot || {});
+      const stages = Object.keys(token.bookedslot || {});
       console.log('segmentid3', participantSegmentId);
 
       stages.forEach(stageName => {
@@ -1842,7 +1807,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       ).join('; ') || 'No slots';
 
       // Check for deleted slots
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       const stages = Object.keys(stageSlots);
       const deletedSlotStages: string[] = [];
       stages.forEach(stageName => {
@@ -1944,7 +1909,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
           stageStatus = queueToken.stagestatus || '';
 
           // Check for deleted slots
-          const stageSlots = queueToken.selectedstageslot || {};
+          const stageSlots = queueToken.bookedslot || {};
           const stages = Object.keys(stageSlots);
           stages.forEach(stageName => {
             const slotExists = this.checkParticipantSlotExistsInStage(queueToken, stageName);
@@ -2087,62 +2052,28 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
     }
   }
 
-  exportAppointmentTabData() {
-    const allParticipants: any[] = [];
+    exportAppointmentTabData() {
+    const exportData: any[] = [];
 
-    const queueTokenMap = new Map<string, any>();
-    this.queueTokenList.forEach(token => {
-      if (token.tokenstatus === 'Active' && token.stagestatus === 'Approved' && [null, undefined, false].includes(token.delete)) {
-        const profileId = token.profile_id || token.profileid;
-        if (profileId) queueTokenMap.set(profileId, token);
-      }
-    });
-
-    const stage = this.selectedStage;
-    const slots = this.getSlotsForStage(stage);
-
-    slots.forEach((slot) => {
-      const key = slot.startdate.toDateString();
-      if (this.selectedDates.length > 0 && !this.selectedDates.includes(key)) return;
-
-      const slotTiming = `${this.getBookedSlotFormatedString(slot.startdate)} - ${this.getBookedSlotFormatedString(slot.enddate)}`;
-      slot.segmentVariations.forEach(segmentVar => {
-        segmentVar.variations.forEach(variation => {
-          if (variation.stageData && variation.stageData[stage]) {
-            variation.stageData[stage].confirmedParticipants.forEach((participant) => {
-              const participantId = participant.profile_id || participant.profileid;
-              const slotTitle = this.getSlotTitle(slot, stage);
-              if (participantId) {
-                allParticipants.push({
-                  participantId,
-                  segmentName: segmentVar.segmentName,
-                  variationName: variation.variationName,
-                  stageName: stage,
-                  slotTitle,
-                  slotBooked: slotTiming,
-                  slotBookedTiming: queueTokenMap.get(participantId)?.selectedstageslot[stage]?.slotconfirmation
-                });
-              }
-            });
-          }
+    this.getApptView().days.forEach(day => {
+      day.slots.forEach(appt => {
+        if (!appt.bookedby) return;
+        const pid = appt.bookedby.id;
+        exportData.push({
+          'Name': this.getProfileName(pid) || 'N/A',
+          'Email': this.getParticipantEmail(pid) ?? 'N/A',
+          'Phone Number': this.getParticipantPhoneNumber(pid) ?? 'N/A',
+          'Segment': this.getSegmentName(appt.segmentid) || 'N/A',
+          'Variation': this.getVariationName(appt.variationid) || 'N/A',
+          'Current Stage': this.selectedStage,
+          'Specialist': this.getProfileName(appt.hostref?.id) || 'N/A',
+          'Slot Booked': `${this.getBookedSlotFormatedString(appt.startdate.toDate())} - ${this.getBookedSlotFormatedString(appt.enddate.toDate())}`,
+          'Notes': appt.notes || ''
         });
       });
     });
 
-    if (allParticipants.length === 0) { alert('No participants to export'); return; }
-    
-    const exportData = allParticipants.map((p) => ({
-      'Name': this.getProfileName(p.participantId) || 'N/A',
-      'Email': this.getParticipantEmail(p.participantId) ?? 'N/A',
-      'Phone Number': this.getParticipantPhoneNumber(p.participantId) ?? 'N/A',
-      'Segment': p.segmentName || 'N/A',
-      'Variation': p.variationName || 'N/A',
-      'Current Stage': p.stageName || 'N/A',
-      'Title': p.slotTitle || 'N/A',
-      'Slot Booked': p.slotBooked || 'N/A',
-      'SlotTiming': p.slotBookedTiming || '',
-    }));
-
+    if (exportData.length === 0) { alert('No participants to export'); return; }
     this.downloadExcel(exportData, 'Appointment Participants');
   }
 
@@ -2266,7 +2197,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       const queueDataResults = await Promise.all(
         queues.map(async (q): Promise<{ stages: string[]; slots: MergedSlot[]; tokens: any[] } | null> => {
           const docid = q['docid'];
-          if (this.selectedQueue?.['docid'] === docid && this.cachedPlanningData) {
+          if (this.selectedQueue?.['docid'] === docid && this.queueSlotList.length > 0) {
             return {
               stages: this.queueStages,
               slots: this.mergedSlots,
@@ -2278,27 +2209,27 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
           if (cached) {
             return {
               stages: cached.stages,
-              slots: this.buildSlotsForExport(cached.planningData, cached.stages, cached.tokens),
+              slots: this.buildSlotsForExport(cached.slotList, cached.stages, cached.tokens),
               tokens: cached.tokens
             };
           }
           const queueRef = doc(this.firestore, 'queue generation', docid);
-          const [queueDoc, planningDocs, tokenDocs] = await Promise.all([getDoc(queueRef),
-            getDocs(query(collection(this.firestore, 'queue planning'), where('queueid', '==', docid))),
+          const [queueDoc, slotDocs, tokenDocs] = await Promise.all([getDoc(queueRef),
+            getDocs(query(collection(this.firestore, 'queue availability'), where('queueid', '==', docid))),
             getDocs(query(collection(this.firestore, 'queue_token'), where('queueref', '==', queueRef)))
           ]);
 
-          if (!queueDoc.exists() || planningDocs.empty) return null;
+          if (!queueDoc.exists() || slotDocs.empty) return null;
 
           const stages: string[] = queueDoc.data()['stages'] || [];
           const tokens = tokenDocs.docs.map((d: any) => d.data());
-          const planningData = planningDocs.docs[0].data();
+          const slotList = slotDocs.docs.map((d: any) => ({ ...d.data(), id: d.id }));
 
-          this.liveQueueExportCache.set(docid, { stages, planningData, tokens });
+          this.liveQueueExportCache.set(docid, { stages, slotList, tokens });
 
           return {
             stages,
-            slots: this.buildSlotsForExport(planningData, stages, tokens),
+            slots: this.buildSlotsForExport(slotList, stages, tokens),
             tokens
           };
         })
@@ -2319,7 +2250,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
       tokens.forEach(t => {
         const pid = t.profile_id || t.profileid;
         if (!pid) return;
-        const otherSlots = Object.values(t.selectedstageslot || {});
+        const otherSlots = Object.values(t.bookedslot || {});
         if (otherSlots.length > 0) {
           const segmentId = (otherSlots[0] as any).segmentid;
           const name = segmentIdToName.get(segmentId) || this.getSegmentName(segmentId);
@@ -2354,7 +2285,7 @@ export class QueuePlanningReviewComponent implements OnInit, OnDestroy, AfterVie
           const currentIdx = stages.indexOf(t.currentstage);
           return currentIdx !== -1 &&
                 currentIdx <= stageIdx &&
-                t.selectedstageslot?.[stage] == null;
+                t.bookedslot?.[stage] == null;
         }).forEach(t => {
           const pid = t.profile_id || t.profileid;
           if (!pid || addedNonConfirmed.has(pid) || confirmedIds.has(pid)) return;
@@ -2421,7 +2352,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
   });
 }
 
-  private buildSlotsForExport(planningData: any, stages: string[], tokens: any[]): MergedSlot[] {
+    private buildSlotsForExport(slotList: any[], stages: string[], tokens: any[]): MergedSlot[] {
     const toDate = (d: any): Date | null => {
       if (!d) return null;
       if (d.toDate) return d.toDate();
@@ -2430,37 +2361,34 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
     };
 
     const slotsMap = new Map<string, any>();
-    (planningData?.planning || []).forEach((variationPlanning: any) => {
-      const variationId = variationPlanning.variationid;
-      (variationPlanning.segments || []).forEach((segmentData: any) => {
-        const segmentId = segmentData.segmentid;
-        (segmentData.slots || []).forEach((slot: any) => {
-          const startdate = toDate(slot.startdate);
-          const enddate = toDate(slot.enddate);
-          if (!startdate || !enddate) return;
+    slotList.forEach((slot: any) => {
+      // Appointment slots are added in a later step
+      if (slot.slottype === 'appointment') return;
 
-          const key = this.generateSlotKey(startdate, enddate);
-          if (!slotsMap.has(key)) {
-            slotsMap.set(key, {
-              startdate,
-              enddate,
-              starttime: this.formatTimeTo24Hour(startdate),
-              endtime: this.formatTimeTo24Hour(enddate),
-              stages: new Set<string>(),
-              segVar: new Map()
-            });
-          }
+      const startdate = toDate(slot.startdate);
+      const enddate = toDate(slot.enddate);
+      if (!startdate || !enddate) return;
 
-          const entry = slotsMap.get(key);
-          entry.stages.add(slot.stagename);
-
-          const svKey = `${segmentId}_${variationId}`;
-          if (!entry.segVar.has(svKey)) {
-            entry.segVar.set(svKey, { segmentId, variationId, stageData: {} });
-          }
-          entry.segVar.get(svKey).stageData[slot.stagename] = { startdate, enddate, title: slot.title || '' };
+      const key = this.generateSlotKey(startdate, enddate);
+      if (!slotsMap.has(key)) {
+        slotsMap.set(key, {
+          startdate,
+          enddate,
+          starttime: this.formatTimeTo24Hour(startdate),
+          endtime: this.formatTimeTo24Hour(enddate),
+          stages: new Set<string>(),
+          segVar: new Map()
         });
-      });
+      }
+
+      const entry = slotsMap.get(key);
+      entry.stages.add(slot.stagename);
+
+      const svKey = `${slot.segmentid}_${slot.variationid}`;
+      if (!entry.segVar.has(svKey)) {
+        entry.segVar.set(svKey, { segmentId: slot.segmentid, variationId: slot.variationid, stageData: {} });
+      }
+      entry.segVar.get(svKey).stageData[slot.stagename] = { startdate, enddate, title: slot.title || '' };
     });
 
     return Array.from(slotsMap.values()).map(entry => {
@@ -2474,7 +2402,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
 
           const confirmed = tokens.filter(t => {
             if (!this.isActiveToken(t)) return false;
-            const slot = t.selectedstageslot?.[stageName];
+            const slot = t.bookedslot?.[stageName];
             if (!slot || slot.segmentid !== sv.segmentId) return false;
             return toDate(slot.startdate)?.getTime() === startdate.getTime() && 
                   toDate(slot.enddate)?.getTime() === enddate.getTime();
@@ -2488,7 +2416,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
             const pid = t.profile_id || t.profileid;
             if (confirmedIds.has(pid)) return false;
             const currentIdx = stages.indexOf(t.currentstage);
-            return currentIdx !== -1 && currentIdx <= stageIdx && t.selectedstageslot?.[stageName] == null;
+            return currentIdx !== -1 && currentIdx <= stageIdx && t.bookedslot?.[stageName] == null;
           });
 
           stageData[stageName] = { title, confirmedParticipants: confirmed, nonConfirmedParticipants: nonConfirmed };
@@ -2646,7 +2574,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
         return false;
       }
 
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       return stageSlots[stage] != null;
     });
 
@@ -2675,7 +2603,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
         return false;
       }
 
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       return stageSlots[stage] == null;
     });
 
@@ -2709,7 +2637,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
         );
 
         if (queueToken) {
-          const stageSlots = queueToken.selectedstageslot || {};
+          const stageSlots = queueToken.bookedslot || {};
           if (stageSlots[stage] != null && !confirmedParticipants.has(profileId)) {
             const slotExists = this.checkParticipantSlotExistsInStage(queueToken, stage);
 
@@ -2746,7 +2674,7 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
         );
 
         if (queueToken) {
-          const stageSlots = queueToken.selectedstageslot || {};
+          const stageSlots = queueToken.bookedslot || {};
           if (stageSlots[stage] == null && !nonConfirmedParticipants.has(profileId)) {
             nonConfirmedParticipants.set(profileId, {
               ...queueToken,
@@ -2927,9 +2855,9 @@ private pushSlotRows(exportData: any[], queueName: string, stage: string, slot: 
   getParticipantSelectedSlots(participant: any): any[] {
     const slots = [];
 
-    if (participant.selectedstageslot) {
-      Object.keys(participant.selectedstageslot).forEach(stageName => {
-        const slot = participant.selectedstageslot[stageName];
+    if (participant.bookedslot) {
+      Object.keys(participant.bookedslot).forEach(stageName => {
+        const slot = participant.bookedslot[stageName];
 
         if ([null, undefined, ''].includes(slot.segmentid)) {
           console.log(participant.profile_name);
@@ -3245,11 +3173,26 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
       nonConfirmedCount: number;
       bigCount: number;
     }>;
-  }> {
+   }> {
+    if (this.panelViewType === 'appointment' && this.selectedAppt) {
+      const appt = this.selectedAppt;
+      return (appt.bookedby ? [appt.segmentid] : (appt.segmentids || [])).map(segmentId => {
+        const confirmedCount = appt.bookedby ? 1 : 0;
+        const nonConfirmedCount = appt.bookedby ? 0 : (this.apptSegmentCount[segmentId] || 0);
+        return {
+          segmentId,
+          segmentName: this.getSegmentName(segmentId),
+          confirmedCount, nonConfirmedCount, bigCount: 0,
+          variations: [{
+            variationId: appt.variationid,
+            variationName: this.getVariationName(appt.variationid),
+            confirmedCount, nonConfirmedCount, bigCount: 0
+          }]
+        };
+      });
+    }
     if (!this.selectedSlot || !this.selectedStageForPanel) return [];
-
     const result = [];
-
     this.selectedSlot.segmentVariations.forEach(segmentVar => {
       let segmentConfirmedCount = 0;
       let segmentNonConfirmedCount = 0;
@@ -3331,6 +3274,34 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     this.variationsExpanded = false;
   }
 
+  openApptPanel(appt: any, stage: string, section: 'confirmed' | 'non-confirmed' = appt.bookedby ? 'confirmed' : 'non-confirmed') {
+      this.panelViewType = 'appointment';
+      this.selectedAppt = appt;
+      this.selectedStageForPanel = stage;
+      this.showSlotPanel = true;
+      this.currentStatusView = 'all';
+      this.activePanelSection = section;
+
+      const bookedId = appt.bookedby?.id;
+      const list: any[] = [];
+
+      if (section === 'confirmed') {
+        if (bookedId) {
+          list.push({ profileid: bookedId, segmentName: this.getSegmentName(appt.segmentid), selected: false });
+        }
+        this.confirmedParticipants = list;
+      } else {
+        if (!bookedId) {
+          (appt.segmentids || []).forEach((segmentId: string) => {
+            this.getParticipantsForSegment(segmentId).forEach(profileId => {
+              list.push({ profileid: profileId, segmentName: this.getSegmentName(segmentId), selected: false });
+            });
+          });
+        }
+        this.nonConfirmedParticipants = list;
+      }
+  }
+
   // closeSlotPanel() {
   //   this.showSlotPanel = false;
   //   this.selectedSlot = null;
@@ -3356,6 +3327,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     this.nonSegmentedParticipants = false; // -- surya
     this.currentStatusView = 'all'; // Add this
     this.allParticipantsForStage = [];
+    this.selectedAppt = null;
   }
 
   showConfirmedParticipants(segmentId: string, variationId: string) {
@@ -3619,8 +3591,378 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
 
   // surya
   getSlotsForStage(stage: string): MergedSlot[] {
-    const slotsForStage = this.mergedSlots.filter(slot => slot.stages.includes(stage));
+    const showQueueSlots = this.overallSlotType !== 'appointment'
+      && !this.overallSpecialistFilter.length && !this.overallParticipantFilter.length && this.overallAvailability === 'all';
+    const slotsForStage = this.mergedSlots.filter(slot => showQueueSlots && slot.stages.includes(stage) && this.inOverallDateRange(slot.startdate) && (this.overallShowPast || slot.enddate >= new Date()));
     return this.applySegmentFilter(slotsForStage, stage);
+  }
+
+  inOverallDateRange(date: Date): boolean {
+    return !this.overallDates.length || this.overallDates.includes(date.toDateString());
+  }
+
+  getOverallSlotDates(): string[] {
+    const dates = new Set<string>();
+    const now = new Date();
+    this.mergedSlots.forEach(slot => {
+      if (this.overallShowPast || slot.enddate >= now) {
+        dates.add(slot.startdate.toDateString());
+      }
+    });
+    this.queueSlotList.forEach(slot => {
+      if (slot.slottype === 'appointment' && (this.overallShowPast || slot.enddate.toDate() >= now)) {
+        dates.add(slot.startdate.toDate().toDateString());
+      }
+    });
+    return [...dates].sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+  }
+
+  onOverallDate(date?: string) {
+    if (date) {
+      this.overallDates = this.overallDates.includes(date)? this.overallDates.filter(d => d !== date): [...this.overallDates, date];
+      this.overallDateFilter = { startDate: null, endDate: null };
+      return;
+    }
+    const { startDate, endDate } = this.overallDateFilter;
+    if (!startDate || !endDate) return;
+    const from = new Date(startDate).setHours(0, 0, 0, 0);
+    const to = new Date(endDate).setHours(0, 0, 0, 0);
+    const dates = this.getOverallSlotDates().filter(d => new Date(d).getTime() >= from && new Date(d).getTime() <= to);
+    if (dates.length === 0) {
+      alert('No slots in this date range');
+      this.overallDateFilter = { startDate: null, endDate: null };
+      return;
+    }
+    this.overallDates = dates;
+  }
+
+  // Appointment slots stage
+  getAppointmentSlotsForStage(stage: string): any[] {
+    if (this.overallSlotType === 'queue') return [];
+    const now = new Date();
+    const bookedIds = new Set<string>();
+    const groups = new Map<string, any[]>();
+
+    this.queueSlotList.forEach(slot => {
+      if (slot.slottype !== 'appointment' || slot.stagename !== stage) return;
+      if (slot.bookedby) bookedIds.add(slot.bookedby.id);
+
+      if (!this.inOverallDateRange(slot.startdate.toDate())) return;
+      if (this.overallSegmentFilter?.length && !this.overallSegmentFilter.includes(slot.segmentid)) return;
+      if (this.overallSpecialistFilter.length && !this.overallSpecialistFilter.includes(slot.hostref?.id)) return;
+      if (!this.overallShowPast && slot.enddate.toDate() < now) return;
+
+    const key = `${slot.hostref?.id}_${slot.startdate.toMillis()}_${slot.enddate.toMillis()}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(slot);
+    });
+
+    const cards: any[] = [];
+    groups.forEach(list => {
+      const card = list.find(s => s.bookedby) ?? list[0];
+      card.segmentids = [...new Set(list.map(s => s.segmentid))];
+      card.slotids = list.map(s => s.id);
+      if (this.overallAvailability !== 'all' && (this.overallAvailability === 'booked') !== !!card.bookedby) return;
+      if (this.overallParticipantFilter.length) {
+        const matches = card.bookedby
+          ? this.overallParticipantFilter.includes(card.bookedby.id)
+          : card.segmentids.some(sid => this.getParticipantsForSegment(sid).some(pid => this.overallParticipantFilter.includes(pid) && !bookedIds.has(pid)));
+        if (!matches) return;
+      }
+
+      cards.push(card);
+    });
+
+    return cards.sort((a, b) => a.startdate.toMillis() - b.startdate.toMillis());
+  }
+
+  getApptNonConfirmed(appt: any): number {
+    return appt?.bookedby ? 0 : (appt?.segmentids || []).reduce((n: number, id: string) => n + (this.apptSegmentCount[id] || 0), 0);
+  }
+
+  getApptFilterIds(field: 'hostref' | 'bookedby', search: string, selected: string[]): string[] {
+    const term = (search || '').toLowerCase().trim();
+    let ids = new Set<string>();
+    if (field === 'hostref') {
+      this.queueSlotList.forEach(s => {
+        if (s.slottype === 'appointment' && s.hostref) ids.add(s.hostref.id);
+      });
+    } else {
+      ids = this.getAllSegmentParticipantIds();
+    }
+    const result: string[] = [];
+    ids.forEach(id => {
+      if (!term || selected.includes(id) || this.getProfileName(id).toLowerCase().includes(term)) result.push(id);
+    });
+
+    return result.sort((a, b) => this.getProfileName(a).localeCompare(this.getProfileName(b)));
+  }
+
+   getSlotTypeCount(type: 'all' | 'appointment' | 'queue'): number {
+    const now = new Date();
+    let queue = 0;
+    this.mergedSlots.forEach(slot => {
+      if (this.overallShowPast || slot.enddate >= now) queue++;
+    });
+    if (type === 'queue') return queue;
+    const appointmentSlots = new Set<string>();
+    this.queueSlotList.forEach(s => {
+      if (s.slottype === 'appointment' && (this.overallShowPast || s.enddate.toDate() >= now)) {
+        appointmentSlots.add(`${s.stagename}_${s.hostref?.id}_${s.startdate.toMillis()}_${s.enddate.toMillis()}`);
+      }
+    });
+
+    return type === 'appointment' ? appointmentSlots.size : queue + appointmentSlots.size;
+  }
+
+  openApptNotes(appt: any) {
+    this.notesAppt = appt;
+    this.notesSlotIds = appt.slotids;
+    this.newNoteText = '';
+    this.dialog.open(this.apptNotesDialog, { width: '500px', maxWidth: '95vw' });
+  }
+
+  async saveApptNote() {
+    const text = this.newNoteText.trim();
+    if (!text || this.notesSaving) return;
+
+    this.notesSaving = true;
+    try {
+      const note = { author: this.profileid, text, updatedon: Timestamp.fromDate(new Date()) };
+      const batch = writeBatch(this.firestore);
+      this.queueSlotList.forEach(s => {
+        if (!this.notesSlotIds.includes(s.id)) return;
+        batch.update(doc(this.firestore, 'queue availability', s.id), {
+          notes: text,
+          notesList: [note, ...(s.notesList || [])]
+        });
+      });
+      await batch.commit();
+      this.notesAppt.notes = text;
+      this.notesAppt.notesList = [note, ...(this.notesAppt.notesList || [])];
+      this.newNoteText = '';
+    } catch (err) {
+      alert('Unable to save note: ' + err);
+    } finally {
+      this.notesSaving = false;
+    }
+  }
+  // queue participants who can book appointment slots
+  getApptBookable(appt: any): any[] {
+    const segmentParticipants = new Set<string>();
+    (appt.segmentids || []).forEach((sid: string) => {
+      this.getParticipantsForSegment(sid).forEach(pid => segmentParticipants.add(pid));
+    });
+    const bookable: any[] = [];
+    this.queueTokenList.forEach(t => {
+      const pid = t.profile_id || t.profileid;
+      if (!pid || !segmentParticipants.has(pid)) return;
+      if (t.tokenstatus !== 'Active' || t.stagestatus !== 'Approved') return;
+      if (![null, undefined, false].includes(t.delete)) return;
+      if (t.bookedslot?.[appt.stagename]) return;
+      if (this.mapProfileData[pid]?.queue_appointment !== true) return;
+      bookable.push(t);
+    });
+    return bookable;
+  }
+
+  async bookAppointmentForParticipant(appt: any) {
+    if (this.bookApptLoading || !(this.roles['developer'] || this.roles['tester'])) return;
+    const profileId = this.bookApptProfileId;
+    const token = this.queueTokenList.find(t => (t.profile_id || t.profileid) === profileId);
+    if (!token) { alert('Select a participant'); return; }
+    if (!confirm(`Book ${this.getProfileName(profileId)} into this appointment slot?`)) return;
+
+    const segmentId = (appt.segmentids || []).find((sid: string) => this.getParticipantsForSegment(sid).includes(profileId));
+    const slot = this.queueSlotList.find(s => appt.slotids.includes(s.id)
+      && s.segmentid === segmentId && s.variationid === token.variationid);
+    if (!slot || !slot.availabilityid) { alert('Slot details not found'); return; }
+
+    this.bookApptLoading = true;
+    try {
+      const stage = slot.stagename;
+      const queueSnap = await getDoc(slot.queueref);
+      const typeId = (queueSnap.data() as any)?.stageproperty?.[stage]?.actionresource?.id;
+      if (!typeId) { alert('Could not resolve appointment type for this stage.'); return; }
+      const tokenId = token.tokenid || token.id;
+      const slotRef = doc(this.firestore, 'queue availability', slot.id);
+      const availabilityRef = doc(this.firestore, 'availability', slot.availabilityid);
+      const tokenRef = doc(this.firestore, 'queue_token', tokenId);
+      const profileRef = doc(this.firestore, 'profile_data', profileId);
+      const apptRef = doc(collection(this.firestore, 'appointments'));
+      const selStart = slot.startdate.toDate();
+      const selEnd = slot.enddate.toDate();
+      const { id, segmentids, slotids, ...slotFields } = slot;
+      const slotData = {
+        ...slotFields,
+        docid:        slot.id,
+        productid:    token.productref?.id ?? null,
+        queuetokenid: tokenId
+      };
+      await runTransaction(this.firestore, async (tx) => {
+        const tokenSnap = await tx.get(tokenRef);
+        const existingRef = (tokenSnap.data() as any)?.bookedslot?.[stage]?.appointmentref;
+        if (existingRef) {
+          const existingSnap = await tx.get(existingRef);
+          if (existingSnap.exists() && !(existingSnap.data() as any).cancelled) throw new Error('Already Booked');
+        }
+
+        const availabilitySnap = await tx.get(availabilityRef);
+        if (!availabilitySnap.exists()) throw new Error('No Availability');
+        const slots = ((availabilitySnap.data() as any)[typeId] || []).map((s: any) => ({ ...s }));
+
+        let matched = -1, count = 0;
+        slots.forEach((s: any, i: number) => {
+          if (s.slotstart.toDate().getTime() === selStart.getTime() && s.slotend.toDate().getTime() === selEnd.getTime()
+            && s.booked === false && s.available === true) { count++; matched = i; }
+        });
+        if (count === 0) throw new Error('Slot No Longer Available');
+        if (count > 1) throw new Error('Ambiguous Slot Match');
+
+        slots.forEach((s: any, i: number) => {
+          if (s.slotstart.toDate() < selEnd && s.slotend.toDate() > selStart) {
+            if (s.booked !== true) s.available = false;
+            if (i === matched) s.booked = true;
+          }
+        });
+        tx.update(availabilityRef, { [typeId]: slots });
+
+        tx.set(apptRef, {
+          docid:            apptRef.id,
+          starttime:        slot.startdate,
+          endtime:          slot.enddate,
+          appointment:      doc(this.firestore, 'appointmenttype', typeId),
+          bookedby:         profileRef,
+          hosts:            [slot.hostref],
+          slotdata:         [{ id: slot.availabilityid, index: matched }],
+          attended:         false,
+          cancelled:        false,
+          created:          serverTimestamp(),
+          loggedid:         profileId,
+          productid:        slotData.productid,
+          queueref:         slot.queueref,
+          queuestagename:   stage,
+          queuesegmentid:   slot.segmentid,
+          queuevariationid: slot.variationid,
+          queuetokenref:    tokenRef
+        });
+
+        tx.update(slotRef, { bookedby: profileRef, appointmentref: apptRef });
+        tx.update(tokenRef, {
+          [`bookedslot.${stage}`]: { ...slotData, bookedby: profileRef, appointmentref: apptRef }
+        });
+        const logRef = doc(collection(this.firestore, 'queue_slot_log'));
+        tx.set(logRef, {
+          docid:          logRef.id,
+          queueid:        this.selectedQueue['docid'],
+          type:           'confirmed',
+          slottype:       'appointment',
+          profileid:      profileId,
+          tokenid:        tokenId,
+          stagename:      stage,
+          segmentid:      slot.segmentid,
+          variationid:    slot.variationid,
+          startdate:      slot.startdate,
+          enddate:        slot.enddate,
+          hostref:        slot.hostref,
+          appointmentref: apptRef,
+          updatedby:      this.profileid,
+          createdon:      Timestamp.fromDate(new Date())
+        });
+      });
+      this.bookApptProfileId = '';
+      this.expandedQueueRows = [];
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      alert(msg.includes('Already Booked') ? 'This participant already has a slot booked for this stage.'
+        : msg.includes('Slot') ? 'This slot is no longer available. Please refresh.'
+        : 'Unable to book appointment: ' + msg);
+    } finally {
+      this.bookApptLoading = false;
+    }
+  }
+
+  async revertAppointmentSlot(slot) {
+    if (this.revertingAppt) return;
+    if (!slot.appointmentref) { alert('Appointment reference not found'); return; }
+    const apptSnap = await getDoc(slot.appointmentref);
+    if (!apptSnap.exists()) { alert('Appointment not found'); return; }
+    const apptData = apptSnap.data() as any;
+    if (apptData.cancelled) { alert('Appointment already cancelled'); return; }
+
+    this.revertingAppt = true;
+    try {
+      await this.guard.cancelAppointment({ ...apptData, bookingid: apptSnap.id });
+
+      const after = await getDoc(slot.appointmentref);
+      if (!(after.data() as any)?.cancelled) return;
+
+      const logRef = doc(collection(this.firestore, 'queue_slot_log'));
+      await setDoc(logRef, {
+        docid:          logRef.id,
+        queueid:        this.selectedQueue['docid'],
+        type:           'reverted',
+        slottype:       'appointment',
+        profileid:      slot.bookedby.id,
+        tokenid:        apptData.queuetokenref?.id ?? null,
+        stagename:      slot.stagename,
+        segmentid:      slot.segmentid,
+        startdate:      slot.startdate,
+        enddate:        slot.enddate,
+        hostref:        slot.hostref,
+        appointmentref: slot.appointmentref,
+        updatedby:      this.profileid,
+        createdon:      Timestamp.fromDate(new Date())
+      });
+      await new Promise<void>(resolve => {
+        const unsubscribe = onSnapshot(doc(this.firestore, 'queue availability', slot.id), snap => {
+          if (!(snap.data() as any)?.bookedby) { clearTimeout(timer); unsubscribe(); resolve(); }
+        });
+        const timer = setTimeout(() => { unsubscribe(); resolve(); }, 30000);
+      });
+    } catch (err) {
+      alert('Unable to cancel appointment: ' + err);
+    } finally {
+      this.revertingAppt = false;
+    }
+  }
+
+  // Appointment slots for the planner
+  getApptView(byDate: boolean = true) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = new Map<string, any>();
+    let max = 0, booked = 0;
+
+    this.getAppointmentSlotsForStage(this.selectedStage).forEach(appt => {
+      const start = appt.startdate.toDate();
+      const key = start.toDateString();
+      const visible = byDate && this.selectedDates.length > 0
+        ? this.selectedDates.includes(key)
+        : !this.showFromToday || start.setHours(0, 0, 0, 0) >= today.getTime();
+      if (!visible) return;
+
+      const day = days.get(key) ?? { date: key, totalBooked: 0, totalOpen: 0, slots: [] };
+      day.totalBooked += appt.bookedby ? 1 : 0;
+      day.totalOpen += appt.bookedby ? 0 : 1;
+      day.slots.push(appt);
+      days.set(key, day);
+      max++;
+      booked += appt.bookedby ? 1 : 0;
+    });
+
+    return { days: Array.from(days.values()), max, booked, open: max - booked };
+  }
+
+  clearOverallFilters() {
+    this.overallSegmentFilter = [];
+    this.overallSpecialistFilter = [];
+    this.overallParticipantFilter = [];
+    this.overallAvailability = 'all';
+    this.overallDates = [];
+    this.overallDateFilter = { startDate: null, endDate: null };
+    this.specialistSearch = '';
+    this.participantSearch = '';
   }
 
   getUniqueSegments(): string[] {
@@ -4143,7 +4485,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
   // Add new method to get participant's variation
   getParticipantVariation(participant: any): string {
     if (!participant) return '';
-    const stageSlots = participant.selectedstageslot || {};
+    const stageSlots = participant.bookedslot || {};
     const stages = Object.keys(stageSlots);
 
     if (stages.length > 0) {
@@ -4230,7 +4572,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
       const profileId = token.profile_id || token.profileid;
       if (!profileId || addedProfileIds.has(profileId)) return;
 
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = token.bookedslot || {};
       const stages = Object.keys(stageSlots);
       const deletedSlotStages: string[] = [];
 
@@ -4506,7 +4848,9 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     const dates: Set<string> = new Set();
     if (this.selectedStage) {
       const stage = this.selectedStage;
-      const slots = this.getSlotsForStage(stage);
+      const slots: any[] = this.activeSlotPlannerTab === 'appointment'
+        ? this.getAppointmentSlotsForStage(stage).map(appt => ({ startdate: appt.startdate.toDate() }))
+        : this.getSlotsForStage(stage);
 
       slots.forEach((slot) => {
         if (slot.startdate) {
@@ -4593,8 +4937,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
         ? this.getSlotsFromToday()
         : this.getSlotsForStage(this.selectedStage);
 
-      const groupDates = baseSlots.map(slot => slot.startdate.toDateString());
-
+      const groupDates = this.activeSlotPlannerTab === 'appointment'? this.getSlotDatesOfStage(): baseSlots.map(slot => slot.startdate.toDateString());
       let current = new Date(this.slotPlannerFilter.startDate);
       while (current <= new Date(this.slotPlannerFilter.endDate)) {
         const key = current.toDateString();
@@ -4938,6 +5281,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
 
   // Total slots count based on toggle
   getTotalSlotsForScoreboard(): number {
+    if (this.activeSlotPlannerTab === 'appointment') return this.getApptView(false).max;
     if (this.showFromToday) {
       return this.getSlotsFromToday().reduce((sum, slot) => {
         return sum + this.getMaxSlotsCount(slot, this.selectedStage);
@@ -4948,6 +5292,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
 
   // Booked count based on toggle
   getTotalBookedForScoreboard(): number {
+    if (this.activeSlotPlannerTab === 'appointment') return this.getApptView(false).booked;
     if (this.showFromToday) {
       return this.getSlotsFromToday().reduce((sum, slot) => {
         return sum + this.getConfirmedCountForSlot(slot, this.selectedStage);
@@ -4958,6 +5303,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
 
   // Open count based on toggle
   getTotalOpenForScoreboard(): number {
+    if (this.activeSlotPlannerTab === 'appointment') return this.getApptView(false).open;
     if (this.showFromToday) {
       return this.getSlotsFromToday().reduce((sum, slot) => {
         return sum + this.getRemainingSlotsCount(slot, this.selectedStage);
@@ -4979,6 +5325,23 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
   isQueueRowExpanded(slot: MergedSlot): boolean {
     const key = `${slot.startdate.getTime()}_${slot.enddate.getTime()}`;
     return this.expandedQueueRows.includes(key);
+  }
+
+  trackByDay(index: number, day: any) {
+    return day.date;
+  }
+
+  trackByAppt(index: number, appt: any) {
+    return `${appt.hostref?.id}_${appt.startdate.toMillis()}_${appt.enddate.toMillis()}`;
+  }
+
+  // expand for  appointment row
+  toggleApptRow(appt: any) {
+    const key = appt.appointmentref?.id ?? appt.id;
+    this.bookApptProfileId = '';
+    this.expandedQueueRows = this.expandedQueueRows.includes(key)
+      ? this.expandedQueueRows.filter(k => k !== key)
+      : [...this.expandedQueueRows, key];
   }
 
   getConfirmedCountForSegmentSlot(slot: MergedSlot, stage: string, segmentId: string): number {
@@ -5313,7 +5676,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
             variationid: variationId,
             maxslot: maxSlot,
             usedslot: usedSlot,
-            queueplanid: this.cachedPlanningData.docid
+            docid: stageData.docid
           });
         }
       }
@@ -5383,95 +5746,27 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     return `${dayFormat(start)} ${timeFormat(start)} - ${dayFormat(end)} ${timeFormat(end)}`;
   }
 
-  // Update slot count in queue planning 
-  async updateSlotCount(
-    queuePlanId: string,
-    segmentId: string,
-    stageName: string,
-    variationId: string,
-    increment: boolean,
-    selectedSlot: any
-  ): Promise<boolean> {
 
-    const planningRef = doc(this.firestore, 'queue planning', queuePlanId);
-    let updated = false;
-
-    const toMillis = (d: any): number => {
-      if (!d) return 0;
-      if (d.seconds !== undefined) return d.seconds * 1000;
-      if (d.toDate && typeof d.toDate === 'function') return d.toDate().getTime();
-      if (d instanceof Date) return d.getTime();
-      return new Date(d).getTime();
-    };
-
-    const selectedStart = toMillis(selectedSlot.startdate);
-    const selectedEnd = toMillis(selectedSlot.enddate);
+  async updateSlotCount(slotDocId: string, increment: boolean): Promise<boolean> {
+    const slotRef = doc(this.firestore, 'queue availability', slotDocId);
 
     try {
       await runTransaction(this.firestore, async (transaction) => {
-        const queueDoc = await transaction.get(planningRef);
-        if (!queueDoc.exists()) throw new Error('No Planning');
+        const slotDoc = await transaction.get(slotRef);
+        if (!slotDoc.exists()) throw new Error('Slot not found');
 
-        const data = queueDoc.data();
-        const planningList = data['planning'] as any[];
-        let found = false;
+        const currentUsed = slotDoc.data()['usedslot'] || 0;
+        const maxSlot = slotDoc.data()['maxslot'] || 0;
 
-        for (let i = 0; i < planningList.length; i++) {
-          if (planningList[i]['variationid'] !== variationId) continue;
+        if (increment && maxSlot !== 0 && currentUsed >= maxSlot) throw new Error('Slot Full');
 
-          const segments = planningList[i]['segments'] as any[];
-          for (let j = 0; j < segments.length; j++) {
-            if (segments[j]['segmentid'] !== segmentId) continue;
-
-            const slots = segments[j]['slots'] as any[];
-            for (let k = 0; k < slots.length; k++) {
-              const slot = slots[k];
-
-              const slotStart = toMillis(slot.startdate);
-              const slotEnd = toMillis(slot.enddate);
-
-              if (
-                slot['stagename'] !== stageName ||
-                slotStart !== selectedStart ||
-                slotEnd !== selectedEnd
-              ) continue;
-
-              // Found the slot — update usedslot
-              const currentUsed = slot['usedslot'] || 0;
-              const maxSlot = slot['maxslot'] || 0;
-
-              if (increment) {
-                if (maxSlot === 0 || currentUsed < maxSlot) {
-                  slot['usedslot'] = currentUsed + 1;
-                  updated = true;
-                  found = true;
-                } else {
-                  throw new Error('Slot Full');
-                }
-              } else {
-                slot['usedslot'] = currentUsed > 0 ? currentUsed - 1 : 0;
-                updated = true;
-                found = true;
-              }
-              break;
-            }
-            if (found) break;
-          }
-          if (found) break;
-        }
-
-        if (updated) {
-          transaction.update(planningRef, { 'planning': planningList });
-        } else {
-          throw new Error('Slot not found');
-        }
+        transaction.update(slotRef, { usedslot: increment ? currentUsed + 1 : Math.max(currentUsed - 1, 0) });
       });
+      return true;
     } catch (err) {
       console.error('Transaction error:', err);
-      updated = false;
+      return false;
     }
-
-    return updated;
   }
 
   async confirmBookSlot() {
@@ -5492,9 +5787,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     try {
       // In-queue participant 
       if (!participant.isNonQueueParticipant) {
-        const updated = await this.updateSlotCount(
-          queuePlanId, segmentId, stageName, variationId, true, selectedSlot
-        );
+        const updated = await this.updateSlotCount(selectedSlot.docid, true);
 
         if (!updated) {
           alert('Failed to book slot. Slot may be full. Please try again.');
@@ -5516,7 +5809,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
         const logRef = doc(collection(this.firestore, 'queue_slot_log'));
         await Promise.all([
           updateDoc(tokenRef, {
-            [`selectedstageslot.${stageName}`]: slotData
+            [`bookedslot.${stageName}`]: slotData
           }),
           setDoc(logRef, {
             docid:       logRef.id,
@@ -5536,9 +5829,9 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
         const tokenIndex = this.queueTokenList.findIndex(t => t.tokenid === tokenId || t.id === tokenId);
         if (tokenIndex !== -1) {
           const updatedToken = { ...this.queueTokenList[tokenIndex] };
-          const updatedStageSlot = { ...(updatedToken.selectedstageslot || {}) };
+          const updatedStageSlot = { ...(updatedToken.bookedslot || {}) };
           updatedStageSlot[stageName] = slotData;
-          updatedToken.selectedstageslot = updatedStageSlot;
+          updatedToken.bookedslot = updatedStageSlot;
           this.queueTokenList[tokenIndex] = updatedToken;
         }
 
@@ -5581,10 +5874,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
       const pendingProductDoc = pendingProductResult.docs[0];
       const pendingProductData = pendingProductDoc.data();
 
-      // Increment usedslot
-      const updated = await this.updateSlotCount(
-        queuePlanId, segmentId, stageName, variationId, true, selectedSlot
-      );
+      const updated = await this.updateSlotCount(selectedSlot.docid, true);
 
       if (!updated) {
         alert('Failed to book slot. Slot may be full. Please try again.');
@@ -5652,7 +5942,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     const confirmed = window.confirm(`Are you sure you want to revert the slot`);
     if (!confirmed) return;
 
-    const stageSlots = participant.selectedstageslot || {};
+    const stageSlots = participant.bookedslot || {};
     const selectedSlot = stageSlots[stageName];
 
     if (!selectedSlot) {
@@ -5662,10 +5952,8 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
 
     const segmentId = selectedSlot.segmentid;
     const variationId = selectedSlot.variationid || participant.variationId;
-    const queuePlanId = this.cachedPlanningData?.docid;
-
-    if (!queuePlanId) {
-      alert('Queue planning data not found.');
+    if (!selectedSlot.docid) {
+      alert('Slot reference not found');
       return;
     }
 
@@ -5675,10 +5963,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
     });
 
     try {
-      const updated = await this.updateSlotCount(
-        queuePlanId, segmentId, stageName, variationId, false, selectedSlot
-      );
-
+      const updated = await this.updateSlotCount(selectedSlot.docid, false);
       if (!updated) {
         loading.close();
         alert('Failed to revert slot. Please try again.');
@@ -5690,7 +5975,7 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
       const logRef = doc(collection(this.firestore, 'queue_slot_log'));
       await Promise.all([
         updateDoc(tokenRef, {
-          [`selectedstageslot.${stageName}`]: deleteField()
+          [`bookedslot.${stageName}`]: deleteField()
         }),
         setDoc(logRef, {
           docid:      logRef.id,
@@ -5707,9 +5992,9 @@ getConfirmedCountForSlot(slot: MergedSlot, stage: string): number {
       const tokenIndex = this.queueTokenList.findIndex(t => t.tokenid === tokenId || t.id === tokenId);
       if (tokenIndex !== -1) {
         const updatedToken = { ...this.queueTokenList[tokenIndex] };
-        const updatedStageSlot = { ...(updatedToken.selectedstageslot || {}) };
+        const updatedStageSlot = { ...(updatedToken.bookedslot || {}) };
         delete updatedStageSlot[stageName];
-        updatedToken.selectedstageslot = updatedStageSlot;
+        updatedToken.bookedslot = updatedStageSlot;
         this.queueTokenList[tokenIndex] = updatedToken;
       }
       this.confirmedParticipants = this.confirmedParticipants.filter(p => (p.profile_id || p.profileid) !== profileId);

@@ -290,12 +290,13 @@
   justify-content: center;
 }
 
-/* Video element fills tile */
+/* Video element fills tile — CONTAIN preserves the camera's real aspect ratio (no crop,
+   letterboxed) and renders identically in Chrome and Safari. */
 .zoom-video-tile app-openvidu-video-element,
 .zoom-video-tile video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 /* Name label like Zoom */
@@ -317,7 +318,38 @@
 
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+}
+
+/* --- Name-badge chips: Name · Mute · NR · Network, one consistent row --- */
+.zoom-name-badge .badge-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+/* All badge icons share a compact size so they line up with the text */
+.zoom-name-badge .badge-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+}
+.zoom-name-badge .mute-icon {
+  color: #ff5252;   /* muted = red mic */
+}
+/* Noise-reduction indicator: greyed when off, green (+ attenuation) when on */
+.zoom-name-badge .nr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: rgba(255, 255, 255, 0.4);   /* NR off = dim */
+}
+.zoom-name-badge .nr-chip.nr-on {
+  color: #4caf50;                     /* NR on = green */
+}
+.zoom-name-badge .nr-chip .nr-atten {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 
@@ -394,6 +426,43 @@
 
 .zoom-btn-label {
   font-size: 11px;
+}
+
+/* Zoom-style split button: main action + small caret that opens a device menu.
+   align-items:flex-start keeps the ^ caret at the TOP, next to the button. */
+.zoom-split {
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+}
+.zoom-caret {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: transparent;
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  padding: 2px;
+  padding-left: 0;
+  border-radius: 6px;
+  transition: background 0.2s ease;
+}
+.zoom-caret:hover { background: #333; }
+.zoom-caret .material-icons { font-size: 16px; }
+
+/* Device menu (mic / speaker / camera / noise filter) */
+.device-menu .device-menu-header {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.7;
+  pointer-events: none;
+  min-height: 32px;
+  line-height: 32px;
+}
+.device-menu .mat-mdc-menu-item .mat-icon {
+  margin-right: 6px;
+  color: #2e7d32;
 }
 
 /* End Call */
@@ -824,7 +893,6 @@
   border-radius: 0 6px 6px 0 !important;
   padding: 6px 6px !important;
   min-width: unset;
-  border-left: 1px solid rgba(255,255,255,0.15);
 }
 
 .blur-menu-trigger .material-icons {
@@ -965,10 +1033,42 @@
   object-fit: contain;
 }
 
-/* Participants sidebar (right side - SCROLLABLE) */
+/* Draggable horizontal divider between screen share and the participant sidebar */
+.screen-resize-divider {
+  width: 10px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 4px;
+  transition: background 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.screen-resize-divider:hover,
+.screen-resize-divider:active {
+  background: rgba(255, 255, 255, 0.28);
+}
+/* Grip affordance — three dots so it's obviously draggable */
+.screen-resize-divider .grip-dots {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.screen-resize-divider .grip-dots span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+}
+.screen-resize-divider:hover .grip-dots span {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+/* Participants sidebar (right side - SCROLLABLE). Width is set inline (draggable);
+   these are fallbacks only. */
 .participants-sidebar {
   width: 280px;
-  min-width: 280px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1015,7 +1115,7 @@
 .zoom-video-tile-small video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .zoom-video-tile-small .zoom-name-badge {
@@ -1104,3 +1204,338 @@
   pointer-events: none;
 }
 .dfn-badge.dfn-on { background: rgba(31, 157, 85, 0.82); }
+
+/* PiP source video — off-screen at a REAL size (Chrome refuses to PiP a 1px/hidden video),
+   kept rendered (not display:none) and playing so auto-PiP can grab it on tab switch. */
+.pip-source {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 320px;
+  height: 180px;
+  pointer-events: none;
+}
+
+/* "Open Journey Plan" — same look as appointment-studio's journeyplanbtn, centered in the
+   fixed toolbar (absolute so the left controls / right end-button keep their positions). */
+.journeyplanbtn {
+  background: transparent !important;
+  color: #28a745 !important;
+  border: none;
+  padding: 12px 30px;
+  border-radius: 25px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 15px rgba(40, 167, 69, 0.3);
+}
+
+.journeyplan-center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Small screens: the centered pill would collide with the control cluster — tighten it. */
+@media (max-width: 760px) {
+  .journeyplanbtn { padding: 8px 14px; font-size: 0.8rem; }
+}
+
+/* ── 2026-11-14 plan items 2.1 / 2.1b / 2.2: waiting messages + "Tap to enable sound" ── */
+.server-wait {
+  max-width: 520px;
+  margin: 48px auto 0;
+  padding: 0 16px;
+  text-align: center;
+}
+.server-wait-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.server-wait-note {
+  font-size: 0.95rem;
+  font-weight: 400;
+  opacity: 0.75;
+  margin-top: 4px;
+}
+.server-wait-elapsed {
+  font-size: 0.9rem;
+  font-weight: 400;
+  opacity: 0.6;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.server-wait-spinner {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 16px;
+  border: 3px solid rgba(127, 127, 127, 0.25);
+  border-top-color: #2d8cff;
+  border-radius: 50%;
+  animation: server-wait-spin 1s linear infinite;
+}
+@keyframes server-wait-spin { to { transform: rotate(360deg); } }
+
+.sound-blocked-btn {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 999px;
+  background: #2d8cff;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.sound-blocked-btn:hover { background: #1a73e8; }
+
+/* 2026-11-15: "Muting Vignesh…" / "Removing Vignesh…" while the host action runs. */
+.host-action-note {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(32, 33, 36, 0.92);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* ── 2026-11-27 Ready check (plan 2026-11-27-join-ready-check) ──
+   One card, never taller than the viewport: header, scrolling body, footer that always stays on
+   screen (server status while waiting, then Check again / Join Call). */
+.rw {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 60%);
+  box-sizing: border-box;
+}
+.rw-card {
+  width: min(1040px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 10px 40px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+.rw-head { padding: 18px 24px 14px; border-bottom: 1px solid #eef0f4; flex: none; }
+.rw-eyebrow {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #4f46e5;
+}
+.rw-eyebrow .material-icons { font-size: 16px; }
+.rw-title {
+  margin-top: 4px; font-size: 19px; font-weight: 700; color: #111827; line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px; overscroll-behavior: contain; }
+.rw-foot {
+  flex: none; padding: 14px 24px;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #eef0f4; background: #fcfcfe;
+}
+
+/* Server status in the footer */
+.rw-status { display: flex; align-items: center; gap: 12px; }
+.rw-status .server-wait-spinner { width: 22px; height: 22px; margin: 0; flex: none; border-width: 3px; }
+.rw-status-text { flex: 1; min-width: 0; }
+.rw-status-title { font-size: 14px; font-weight: 600; color: #111827; }
+.rw-status-note { font-size: 12.5px; color: #6b7280; margin-top: 2px; }
+.rw-elapsed {
+  flex: none; font-size: 13px; color: #4b5563; font-variant-numeric: tabular-nums;
+  padding: 4px 10px; border-radius: 999px; background: #eef2ff;
+}
+.rw-status-fail .material-icons { color: #dc2626; }
+
+/* Join controls in the footer */
+.rw-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.rw-hint { margin: 0; font-size: 13px; color: #b45309; line-height: 1.4; min-width: 0; }
+.rw-hint-ok { color: #15803d; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.rw-hint-ok .material-icons { font-size: 18px; }
+.rw-buttons { display: flex; gap: 10px; flex: none; }
+.rw-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 44px; padding: 0 20px; border-radius: 10px; font-size: 15px; font-weight: 600;
+  cursor: pointer; transition: background 150ms, opacity 150ms; white-space: nowrap; border: 1px solid transparent;
+}
+.rw-btn .material-icons { font-size: 20px; }
+.rw-btn:disabled { cursor: not-allowed; }
+.rw-btn-secondary { background: #fff; border-color: #d1d5db; color: #374151; }
+.rw-btn-secondary:hover:not(:disabled) { background: #f9fafb; }
+.rw-btn-secondary:disabled { opacity: 0.55; }
+.rw-btn-primary { background: #4f46e5; color: #fff; min-width: 150px; }
+.rw-btn-primary:hover:not(:disabled) { background: #4338ca; }
+.rw-btn-primary:disabled { background: #c7cbd6; color: #fff; }
+
+/* Tablets / phones: full-bleed card, stacked footer, full-width buttons */
+@media (max-width: 899px) {
+  .rw { padding: 0; align-items: stretch; }
+  .rw-card { max-height: none; height: 100vh; height: 100dvh; width: 100%; border-radius: 0; box-shadow: none; }
+  .rw-head { padding: 14px 16px 12px; }
+  .rw-title { font-size: 17px; white-space: normal; }
+  .rw-body { padding: 14px 16px; }
+  .rw-foot { padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .rw-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .rw-buttons { width: 100%; }
+  .rw-btn { flex: 1; padding: 0 12px; }
+  .rw-btn-primary { min-width: 0; }
+  .rw-elapsed { font-size: 12px; }
+  .rw-status-note { display: none; }
+}
+/* Short landscape screens (small laptops at 125 % zoom, phones sideways) */
+@media (max-height: 560px) and (min-width: 900px) {
+  .rw { padding: 8px; }
+  .rw-card { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  .rw-head { padding: 10px 20px; }
+  .rw-body { padding: 12px 20px; }
+}
+
+/* Specialist's "Not joined yet" panel on the call screen */
+.nj-panel {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  z-index: 900;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: 40vh;
+  overflow-y: auto;
+  background: rgba(17, 24, 39, 0.92);
+  color: #f9fafb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.nj-title { font-weight: 700; margin-bottom: 6px; }
+.nj-row { padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.nj-name { font-weight: 600; }
+.nj-msg { opacity: 0.9; }
+.nj-when { opacity: 0.6; font-size: 12px; }
+.nj-stuck .nj-msg { color: #fca5a5; }
+.nj-left .nj-msg { color: #d1d5db; font-style: italic; }
+
+/* ── Plan 2026-11-27-openvidu-call-resilience ─────────────────────────────────────────────── */
+/* Full-page states: waiting room, denied, reconnecting, disconnected. */
+.lkj-state {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  max-width: 520px; margin: 12vh auto 0; padding: 32px 20px; text-align: center;
+}
+.lkj-state-title { font-size: 20px; font-weight: 700; color: #111827; }
+.lkj-state-icon { font-size: 40px; width: 40px; height: 40px; color: #6b7280; }
+.lkj-state-btn {
+  margin-top: 8px; height: 40px; padding: 0 22px; border-radius: 10px; border: 0;
+  background: #4f46e5; color: #fff; font-weight: 600; cursor: pointer;
+}
+.lkj-state-btn-ghost { background: #fff; color: #111827; border: 1px solid #d1d5db; }
+
+/* LiveKit's silent retry: covers the call, layout stays. */
+.lkj-reconnecting {
+  position: absolute; inset: 0; z-index: 1000; display: flex; flex-direction: column; gap: 10px;
+  align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.6); color: #fff;
+  font-size: 18px; font-weight: 600; backdrop-filter: blur(2px);
+}
+
+/* Weak-connection banner. */
+.lkj-poor-net {
+  position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 950;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 8px 10px 8px 14px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a;
+  color: #92400e; font-size: 13.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+.lkj-poor-net mat-icon { color: #d97706; flex: none; }
+.lkj-poor-net button {
+  flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #f59e0b;
+  background: #fff; color: #92400e; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.lkj-poor-net .lkj-poor-net-x { border: 0; background: transparent; padding: 0 6px; }
+
+.weak-chip {
+  margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #dc2626; color: #fff;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+
+/* Specialist's waiting room. */
+.wr-panel {
+  position: absolute; top: 56px; right: 12px; z-index: 950; width: 300px; max-width: calc(100% - 24px);
+  border-radius: 12px; background: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); overflow: hidden;
+}
+.wr-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 0;
+  background: #4f46e5; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; text-align: left;
+}
+.wr-head span { flex: 1; }
+.wr-body { max-height: 50vh; overflow-y: auto; padding: 6px 10px 10px; }
+.wr-row { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+.wr-who { flex: 1; min-width: 0; }
+.wr-name { font-weight: 600; font-size: 13.5px; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wr-when { font-size: 12px; color: #6b7280; }
+.wr-lost .wr-when { color: #b91c1c; }
+.wr-btn {
+  flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #d1d5db;
+  background: #fff; color: #111827; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.wr-admit { background: #16a34a; border-color: #16a34a; color: #fff; }
+.wr-all { width: 100%; margin-top: 8px; }
+.wr-sub { margin-top: 10px; font-size: 11.5px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.04em; }
+.wr-denied .wr-name { color: #6b7280; }
+
+/* Specialist: participant dropped (seen from the call itself). */
+.nj-row.nj-dropped { position: relative; padding-right: 26px; }
+.nj-x {
+  position: absolute; top: 6px; right: 4px; border: 0; background: transparent; color: inherit;
+  opacity: 0.6; cursor: pointer; font-size: 12px; line-height: 1;
+}
+.nj-x:hover { opacity: 1; }
+
+/* Waiting-room alert permission chip + test (operator 2026-11-28). */
+.wr-alert-chip {
+  position: absolute; top: 56px; right: 324px; z-index: 950; display: flex; align-items: center; gap: 8px;
+  max-width: min(420px, calc(100% - 24px)); padding: 8px 10px 8px 12px; border-radius: 12px;
+  background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.wr-alert-chip mat-icon { flex: none; color: #4f46e5; }
+.wr-alert-chip button {
+  flex: none; height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
+  background: #4f46e5; color: #fff; font-weight: 600; cursor: pointer;
+}
+.wr-alert-chip .wr-alert-x { background: transparent; color: #312e81; padding: 0 6px; }
+@media (max-width: 760px) { .wr-alert-chip { right: 12px; top: 104px; } }
+.wr-test {
+  display: block; width: 100%; margin-top: 8px; padding: 6px 0; border: 0; background: transparent;
+  color: #4f46e5; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.wr-hint { font-size: 12px; color: #6b7280; line-height: 1.4; margin-top: 2px; }
+
+/* Plan 2026-12-02-participant-web-release: someone on an older STARLABS release. */
+.nj-old { color: #fcd34d; font-size: 12px; margin-top: 2px; }
+.wr-old { color: #b45309; font-size: 12px; margin-top: 2px; white-space: normal; }
+.nj-title.nj-sub { margin-top: 8px; }
+.nj-title.nj-sub:first-child { margin-top: 0; }
+
+/* Specialist call feedback (plan 2026-12-05-specialist-call-feedback): thank-you line after saving. */
+.lkj-feedback-saved { margin-top: 12px; font-size: 15px; font-weight: 600; color: #15803d; }

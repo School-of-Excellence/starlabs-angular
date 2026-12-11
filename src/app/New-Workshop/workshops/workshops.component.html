@@ -1,121 +1,267 @@
-<div class="workshops-page">
-  <div class="page-header">
-    <div class="header-left">
-      <h1 class="page-title">Workshops</h1>
-      <p class="page-subtitle">Configure, monitor and manage all workshop sessions</p>
-    </div>
-    <div class="header-actions">
-      <button mat-stroked-button class="action-btn secondary-btn" (click)="openPopupBannerDialog()">
-        <mat-icon>web_asset</mat-icon>
-        <span>Popup Banner</span>
-      </button>
-      <button mat-stroked-button class="action-btn secondary-btn" (click)="openNewUsersTab()">
-        <span>New Users</span>
-        <!-- <span>{{'New Users ( ' + objectKeys(mapProfileNew).length + ' )'}}</span> -->
-      </button>
-      <button mat-stroked-button class="action-btn secondary-btn" (click)="openRefferalcodeDialog()">
-        <mat-icon>card_giftcard</mat-icon>
-        <span>Referral Code</span>
-      </button>
-      <button mat-stroked-button class="action-btn secondary-btn" (click)="openEiflixBannerDialog()">
-        <mat-icon>movie_filter</mat-icon>
-        <span>EiFlix Banner</span>
-      </button>
-      <button mat-stroked-button class="action-btn secondary-btn" (click)="routeToProducts()">
-        <mat-icon>storefront</mat-icon>
-        <span>Products</span>
-      </button>
-      <button mat-flat-button class="action-btn primary-btn" (click)="route('create')">
-        <mat-icon>add</mat-icon>
-        <span>New Workshop</span>
-      </button>
-    </div>
-  </div>
-  <div class="filter-bar">
-    <div class="filter-group">
-      <label class="filter-label">Status</label>
-      <div class="filter-chips">
-        <button class="chip" [class.chip-active]="statusFilter === 'all'"
-          (click)="statusFilter = 'all'; applyFilters()">All</button>
-        <button class="chip chip-active-color" [class.chip-active]="statusFilter === 'active'"
-          (click)="statusFilter = 'active'; applyFilters()">
-          <span class="chip-dot dot-green"></span>Active
+<!-- ═════ /workshops — "Heritage Ledger" redesign (2026-12-01; mockup specs/journals/2026-12-01-workshops-redesign/).
+     Header · at a glance (each card is a filter) · Needs attention · Live now cards · All workshops = the previous
+     table (same columns and hooks), with search, status, type and sort above it. ═════ -->
+<div class="wsx-root wsx-shell workshops-page">
+  <main class="wsx-page">
+
+    <header class="wsx-head page-header">
+      <div class="wsx-id">
+        <span class="wsx-pill-gold">Workshop programme</span>
+        <h1 class="wsx-title page-title">Workshops</h1>
+        <span class="wsx-rule" aria-hidden="true"></span>
+        <p class="wsx-lede page-subtitle">Configure, monitor and manage every workshop.</p>
+      </div>
+      <div class="wsx-actions header-actions">
+        <button data-testid="wor-actions-menu" type="button" class="wsx-tool" [matMenuTriggerFor]="actionsMenu">
+          <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
+          More
         </button>
-        <button class="chip chip-inactive-color" [class.chip-active]="statusFilter === 'inactive'"
-          (click)="statusFilter = 'inactive'; applyFilters()">
-          <span class="chip-dot dot-red"></span>Inactive
+        <button data-testid="wor-route-6" type="button" class="wsx-primary" (click)="route('create')" *ngIf="canEdit">
+          <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+          Create workshop
         </button>
-        <button class="chip chip-completed-color" [class.chip-active]="statusFilter === 'completed'"
-          (click)="statusFilter = 'completed'; applyFilters()">
-          <span class="chip-dot dot-blue"></span>Completed
-        </button>
+        <mat-menu #actionsMenu="matMenu" xPosition="before" class="wsx-menu-panel">
+          <button data-testid="wor-open-popup-banner-dialog-1" mat-menu-item class="actions-item" (click)="openPopupBannerDialog()">
+            <mat-icon>web_asset</mat-icon><span>Popup Banner</span>
+          </button>
+          <button data-testid="wor-open-new-users-tab-2" mat-menu-item class="actions-item" (click)="openNewUsersTab()" *ngIf="canNewUsers">
+            <mat-icon>person_add</mat-icon><span>New Users</span>
+          </button>
+          <button data-testid="wor-open-refferalcode-dialog-3" mat-menu-item class="actions-item" (click)="openRefferalcodeDialog()">
+            <mat-icon>card_giftcard</mat-icon><span>Referral Code</span>
+          </button>
+          <button data-testid="wor-open-eiflix-banner-dialog-4" mat-menu-item class="actions-item" (click)="openEiflixBannerDialog()">
+            <mat-icon>movie_filter</mat-icon><span>EiFlix Banner</span>
+          </button>
+          <button data-testid="wor-route-to-products-5" mat-menu-item class="actions-item" (click)="routeToProducts()">
+            <mat-icon>storefront</mat-icon><span>Products</span>
+          </button>
+        </mat-menu>
+      </div>
+    </header>
+
+    <!-- ═════ Loading ═════ -->
+    <div class="wsx-sheet" *ngIf="!all">
+      <div class="wsx-msg loading-state" role="status">
+        <span class="wsx-spin wsx-spin--lg" aria-hidden="true"></span>
+        <h3 class="wsx-msg-title">Loading workshops…</h3>
       </div>
     </div>
 
-    <div class="filter-divider"></div>
+    <ng-container *ngIf="all">
+      <!-- ═════ Live now ═════ -->
+      <ng-container *ngIf="spotlight.length">
+        <div class="wsx-sh">
+          <div>
+            <h2 class="wsx-h2">Live now</h2>
+            <p class="wsx-sub">Most recent start first · {{ spotlight.length }} live {{ spotlight.length === 1 ? 'workshop' : 'workshops' }}</p>
+          </div>
+          <button data-testid="wor-spot-all" type="button" class="wsx-link" (click)="showAllLive()">
+            See all live
+            <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg>
+          </button>
+        </div>
+        <section class="wsx-spot">
+          <article class="wsx-lc" data-testid="wor-spot-card" *ngFor="let w of spotlight | slice:0:spotLimit; trackBy: trackById">
+            <div class="wsx-lc-band" aria-hidden="true"></div>
+            <div class="wsx-lc-body">
+              <div class="wsx-lc-top">
+                <span class="wsx-type">{{ typeLabel(w) }}</span>
+                <span class="wsx-tag wsx-tag--live">Live</span>
+                <span class="wsx-tag wsx-tag--test" *ngIf="isTestMode(w)">Test mode</span>
+                <span class="wsx-chan" aria-label="Live on">
+                  <span *ngFor="let c of channels(w)" [class.on]="c.on">{{ c.label }}</span>
+                </span>
+              </div>
+              <h3 class="wsx-lc-title" data-testid="wor-spot-title">{{ w?.detailpage?.title || '—' }}</h3>
+              <span class="wsx-dates">
+                <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17M8 3v4M16 3v4"/></svg>
+                {{ progress(w).kind === 'evergreen' ? 'Evergreen · ' + progress(w).sub : dateRange(w) }}
+              </span>
+              <div class="wsx-prog" data-testid="wor-spot-progress">
+                <div class="wsx-prog-row"><b>{{ progress(w).label }}</b><span>{{ progress(w).kind === 'evergreen' ? '' : progress(w).sub }}</span></div>
+                <div class="wsx-bar" aria-hidden="true"><i [style.width.%]="progress(w).pct"></i></div>
+              </div>
+            </div>
+            <div class="wsx-lc-foot">
+              <button data-testid="wor-spot-dashboard" type="button" class="wsx-primary wsx-primary--sm wsx-grow" (click)="dashboardNavigation(w)">
+                <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="4" rx="1"/><rect x="13" y="10" width="7" height="10" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/></svg>
+                Open dashboard
+              </button>
+              <button data-testid="wor-spot-live" type="button" class="wsx-iconbtn" (click)="openLive(w)" matTooltip="Live feed" aria-label="Live feed">
+                <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>
+              </button>
+              <button data-testid="wor-spot-edit" type="button" class="wsx-iconbtn" *ngIf="canEdit" (click)="route('edit', w)" matTooltip="Edit workshop" aria-label="Edit workshop">
+                <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg>
+              </button>
+              <button data-testid="wor-spot-more" type="button" class="wsx-iconbtn" [matMenuTriggerFor]="cardMenu" [matMenuTriggerData]="{ w: w }" aria-label="More actions">
+                <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
+              </button>
+            </div>
+          </article>
+        </section>
+      </ng-container>
 
-    <div class="filter-group">
-      <label class="filter-label">Sort By</label>
-      <div class="filter-chips">
-        <button class="chip" [class.chip-active]="sortField === 'created'" (click)="setSortField('created')">
-          Created
-          <mat-icon class="sort-icon" *ngIf="sortField === 'created'">
-            {{ sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward' }}
-          </mat-icon>
-        </button>
-        <button class="chip" [class.chip-active]="sortField === 'startDate'" (click)="setSortField('startDate')">
-          Start Date
-          <mat-icon class="sort-icon" *ngIf="sortField === 'startDate'">
-            {{ sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward' }}
-          </mat-icon>
-        </button>
-        <button class="chip" [class.chip-active]="sortField === 'endDate'" (click)="setSortField('endDate')">
-          End Date
-          <mat-icon class="sort-icon" *ngIf="sortField === 'endDate'">
-            {{ sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward' }}
-          </mat-icon>
-        </button>
+      <!-- ═════ At a glance + Needs attention: right above the table they filter (operator 2026-12-01) ═════ -->
+      <div class="wsx-glance">
+        <section class="wsx-kpis" aria-label="At a glance">
+          <button data-testid="wor-glance-live" type="button" class="wsx-kpi" style="--tone: var(--live)"
+                  [class.is-on]="isGlanceOn('live')" (click)="pickGlance('live')">
+            <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></svg>Live now</span>
+            <span class="wsx-kpi-n">{{ overview.live }}</span>
+            <span class="wsx-kpi-s">on the app, web or EiFlix</span>
+          </button>
+          <button data-testid="wor-glance-running" type="button" class="wsx-kpi" style="--tone: var(--primary-light)"
+                  [class.is-on]="isGlanceOn('running')" (click)="pickGlance('running')">
+            <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17M8 3v4M16 3v4"/></svg>Running today</span>
+            <span class="wsx-kpi-n">{{ overview.running }}</span>
+            <span class="wsx-kpi-s">between start and end</span>
+          </button>
+          <button data-testid="wor-glance-soon" type="button" class="wsx-kpi" style="--tone: var(--accent)"
+                  [class.is-on]="isGlanceOn('soon')" (click)="pickGlance('soon')">
+            <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Starting soon</span>
+            <span class="wsx-kpi-n">{{ overview.soon }}</span>
+            <span class="wsx-kpi-s">in the next 14 days</span>
+          </button>
+          <button data-testid="wor-glance-testmode" type="button" class="wsx-kpi" style="--tone: var(--test)"
+                  [class.is-on]="isGlanceOn('testmode')" (click)="pickGlance('testmode')">
+            <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3.5h6M10 3.5v6L4.8 18a1.8 1.8 0 0 0 1.6 2.7h11.2a1.8 1.8 0 0 0 1.6-2.7L14 9.5v-6"/></svg>Test mode</span>
+            <span class="wsx-kpi-n">{{ overview.testmode }}</span>
+            <span class="wsx-kpi-s">visible to test viewers only</span>
+          </button>
+          <button data-testid="wor-glance-completed" type="button" class="wsx-kpi" style="--tone: var(--done)"
+                  [class.is-on]="isGlanceOn('completed')" (click)="pickGlance('completed')">
+            <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Completed</span>
+            <span class="wsx-kpi-n">{{ overview.completed }}</span>
+            <span class="wsx-kpi-s">{{ overview.completedRecent }} in the last 30 days</span>
+          </button>
+        </section>
+
+        <!-- ═════ Needs attention: only when there is something; test workshops (test mode on) are left out ═════ -->
+        <div class="wsx-attn" data-testid="wor-attention" *ngIf="overview.ended">
+          <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>
+          <b>Needs attention</b>
+          <button data-testid="wor-attention-ended" type="button" class="wsx-attn-i" *ngIf="overview.ended" (click)="setFocus('ended')">
+            <span class="n">{{ overview.ended }}</span>Ended, not marked completed
+          </button>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <div class="table-container" *ngIf="workshops$ | async as workshops; else loading">
-    <ng-container *ngIf="applyAllFilters(workshops) as filtered">
-      <div class="result-count-bar">
-        <span class="count-badge">{{ filtered.length }}</span>
-        <span class="count-label">{{ filtered.length === 1 ? 'workshop' : 'workshops' }}</span>
+      <!-- ═════ All workshops ═════ -->
+      <div class="wsx-sh" id="wsx-all">
+        <div>
+          <h2 class="wsx-h2">All workshops</h2>
+          <p class="wsx-sub" data-testid="wor-result-count">{{ filteredWorkshops.length }} {{ filteredWorkshops.length === 1 ? 'workshop' : 'workshops' }}</p>
+        </div>
       </div>
+      <section class="wsx-sheet table-container">
+        <div class="wsx-tb filter-bar">
+          <label class="wsx-search">
+            <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg>
+            <input data-testid="wor-search" type="search" placeholder="Search workshops" aria-label="Search workshops" autocomplete="off"
+                   [ngModel]="search" (ngModelChange)="onSearch($event)">
+          </label>
+          <div class="wsx-seg filter-chips" role="group" aria-label="Status">
+            <button data-testid="wor-status-filter-8" type="button" class="chip" [class.chip-active]="!focus && statusFilter === 'active'" (click)="setStatus('active')">
+              <span class="chip-dot dot-green"></span>Active <span class="c">{{ overview.live }}</span>
+            </button>
+            <button data-testid="wor-status-filter-7" type="button" class="chip" [class.chip-active]="!focus && statusFilter === 'all'" (click)="setStatus('all')">
+              All <span class="c">{{ overview.total }}</span>
+            </button>
+            <button data-testid="wor-status-filter-9" type="button" class="chip" [class.chip-active]="!focus && statusFilter === 'inactive'" (click)="setStatus('inactive')">
+              <span class="chip-dot dot-red"></span>Inactive <span class="c">{{ overview.inactive }}</span>
+            </button>
+            <button data-testid="wor-status-filter-10" type="button" class="chip" [class.chip-active]="!focus && statusFilter === 'completed'" (click)="setStatus('completed')">
+              <span class="chip-dot dot-blue"></span>Completed <span class="c">{{ overview.completed }}</span>
+            </button>
+            <button data-testid="wor-status-filter-testmode" type="button" class="chip" [class.chip-active]="!focus && statusFilter === 'testmode'" (click)="setStatus('testmode')">
+              <span class="chip-dot dot-orange"></span>Test mode <span class="c">{{ overview.testmode }}</span>
+            </button>
+          </div>
+          <div class="wsx-tb-end">
+            <div class="wsx-seg" role="group" aria-label="Type">
+              <button data-testid="wor-type-filter-all" type="button" class="chip" [class.chip-active]="typeFilter === 'all'" (click)="setType('all')">All types</button>
+              <button data-testid="wor-type-filter-cp" type="button" class="chip" [class.chip-active]="typeFilter === 'CP Workshop'" (click)="setType('CP Workshop')">CP</button>
+              <button data-testid="wor-type-filter-live" type="button" class="chip" [class.chip-active]="typeFilter === 'Workshop'" (click)="setType('Workshop')">Workshop</button>
+              <button data-testid="wor-type-filter-evergreen" type="button" class="chip" [class.chip-active]="typeFilter === 'Evergreen Workshop'" (click)="setType('Evergreen Workshop')">Evergreen</button>
+            </div>
+            <div class="wsx-seg" role="group" aria-label="Sort by">
+              <button data-testid="wor-set-sort-field-11" type="button" class="chip" [class.chip-active]="sortField === 'created'" (click)="setSortField('created')">
+                Created <span class="wsx-arrow" *ngIf="sortField === 'created'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+              <button data-testid="wor-set-sort-field-12" type="button" class="chip" [class.chip-active]="sortField === 'startDate'" (click)="setSortField('startDate')">
+                Start <span class="wsx-arrow" *ngIf="sortField === 'startDate'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+              <button data-testid="wor-set-sort-field-13" type="button" class="chip" [class.chip-active]="sortField === 'endDate'" (click)="setSortField('endDate')">
+                End <span class="wsx-arrow" *ngIf="sortField === 'endDate'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
 
-      <div class="table-wrapper" *ngIf="filtered.length > 0; else empty">
-        <table mat-table [dataSource]="filtered" class="workshops-table">
+        <!-- A focus from an at-a-glance card or Needs attention replaces the status until cleared. -->
+        <div class="wsx-focus" data-testid="wor-focus" *ngIf="focus">
+          <span>Showing <b>{{ focusLabel[focus] }}</b></span>
+          <button data-testid="wor-focus-clear" type="button" class="wsx-link" (click)="clearFocus()">Clear</button>
+        </div>
 
+        <!-- The previous table, same columns and hooks, restyled (operator 2026-12-01: "like the table we had") -->
+        <div class="table-wrapper" *ngIf="filteredWorkshops.length">
+        <table mat-table [dataSource]="filteredWorkshops" class="workshops-table">
+
+          <!-- Active column hidden for now (operator 2026-10-15). Kept, not removed: to restore it, uncomment
+               this block and put 'active' back in displayedColumns.
+               Breakthroughs App, Web and EiFlix Mobile switches side by side; a completed workshop shows one label.
           <ng-container matColumnDef="active">
             <th mat-header-cell *matHeaderCellDef class="col-center col-active">Active</th>
             <td mat-cell *matCellDef="let workshop" class="col-center col-active">
-              <mat-slide-toggle
-                [checked]="workshop.active"
-                (change)="onWorkshopStatusChange(workshop, $event)"
-                color="primary">
-              </mat-slide-toggle>
+              <span data-testid="wor-completed-pill" class="completed-pill" *ngIf="workshop.workshopcompleted; else liveToggles">Completed</span>
+              <ng-template #liveToggles>
+                <div class="live-toggles">
+                  <div class="live-toggle">
+                    <span class="live-toggle-name">Breakthroughs App</span>
+                    <mat-slide-toggle data-testid="wor-change-on-workshop-status-change-14"
+                      [checked]="workshop.active"
+                      [disabled]="!canEdit"
+                      (change)="onWorkshopStatusChange(workshop, $event)"
+                      color="primary">
+                    </mat-slide-toggle>
+                  </div>
+                  <div class="live-toggle">
+                    <span class="live-toggle-name">Web</span>
+                    <mat-slide-toggle data-testid="wor-change-on-workshop-web-status-change-15"
+                      [checked]="workshop.webactive"
+                      [disabled]="!canEdit"
+                      (change)="onWorkshopWebStatusChange(workshop, $event)"
+                      color="primary">
+                    </mat-slide-toggle>
+                  </div>
+                  <div class="live-toggle">
+                    <span class="live-toggle-name">EiFlix Mobile</span>
+                    <mat-slide-toggle data-testid="wor-change-on-workshop-mobile-status-change"
+                      [checked]="workshop.eiflixmobileactive"
+                      [disabled]="!canEdit"
+                      (change)="onWorkshopMobileStatusChange(workshop, $event)"
+                      color="primary">
+                    </mat-slide-toggle>
+                  </div>
+                </div>
+              </ng-template>
             </td>
           </ng-container>
-
-          <ng-container matColumnDef="webactive">
-            <th mat-header-cell *matHeaderCellDef class="col-center col-active">Web Active</th>
-            <td mat-cell *matCellDef="let workshop" class="col-center col-active">
-              <mat-slide-toggle
-                [checked]="workshop.webactive"
-                (change)="onWorkshopWebStatusChange(workshop, $event)"
-                color="primary">
-              </mat-slide-toggle>
-            </td>
-          </ng-container>
+          -->
 
           <ng-container matColumnDef="title">
             <th mat-header-cell *matHeaderCellDef>Workshop</th>
             <td mat-cell *matCellDef="let workshop">
               <div class="workshop-title-cell">
                 <div class="workshop-name">{{ workshop?.detailpage?.title || '—' }}</div>
+                <span class="title-chips" *ngIf="isActive(workshop) || isTestMode(workshop)">
+                  <span data-testid="wor-active-chip" class="active-chip" *ngIf="isActive(workshop)">Active</span>
+                  <span data-testid="wor-testmode-chip" class="testmode-chip" *ngIf="isTestMode(workshop)"
+                        title="Only the listed test viewers can see this workshop">Test mode</span>
+                </span>
+                <span class="row-note" data-testid="wor-row-ended" *ngIf="isEnded(workshop)">{{ progress(workshop).label }} — not marked completed</span>
                 <!-- <div class="workshop-id">{{ workshop?.id }}</div> -->
               </div>
             </td>
@@ -164,8 +310,9 @@
             <th mat-header-cell *matHeaderCellDef class="col-center">Completed</th>
             <td mat-cell *matCellDef="let workshop" class="col-center">
               <div class="status-cell">
-                <mat-slide-toggle
+                <mat-slide-toggle data-testid="wor-change-on-workshop-completed-change-16"
                   [checked]="workshop.workshopcompleted"
+                  [disabled]="!canEdit"
                   (change)="onWorkshopCompletedChange(workshop, $event)"
                   color="accent">
                 </mat-slide-toggle>
@@ -181,15 +328,21 @@
             <th mat-header-cell *matHeaderCellDef class="col-center col-actions">Actions</th>
             <td mat-cell *matCellDef="let workshop" class="col-center col-actions">
               <div class="action-cell">
-                <button mat-icon-button class="icon-btn dashboard-btn"
+                <button data-testid="wor-dashboard-navigation-17" mat-icon-button class="icon-btn dashboard-btn"
                   matTooltip="Open Dashboard" (click)="dashboardNavigation(workshop)">
                   <mat-icon>dashboard</mat-icon>
                 </button>
-                <button mat-icon-button class="icon-btn edit-btn"
+                <button data-testid="wor-live" mat-icon-button class="icon-btn live-btn" *ngIf="isActive(workshop)"
+                  matTooltip="Live" aria-label="Live" (click)="openLive(workshop)">
+                  <mat-icon>sensors</mat-icon>
+                </button>
+                <!-- keeps Edit and Duplicate in the same place on rows without the Live button -->
+                <span class="live-slot" *ngIf="!isActive(workshop)" aria-hidden="true"></span>
+                <button data-testid="wor-route-18" mat-icon-button class="icon-btn edit-btn" *ngIf="canEdit"
                   matTooltip="Edit Workshop" (click)="route('edit', workshop)">
                   <mat-icon>edit</mat-icon>
                 </button>
-                <button mat-icon-button class="icon-btn duplicate-btn"
+                <button data-testid="wor-duplicate-workshop-19" mat-icon-button class="icon-btn duplicate-btn" *ngIf="canEdit"
                   matTooltip="Duplicate" (click)="duplicateWorkshop(workshop)">
                   <mat-icon>content_copy</mat-icon>
                 </button>
@@ -199,31 +352,38 @@
 
           <tr mat-header-row *matHeaderRowDef="displayedColumns" class="table-header-row"></tr>
           <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row"
-            [class.row-active]="row.active"
+            [class.row-active]="isActive(row)"
             [class.row-completed]="row.workshopcompleted">
           </tr>
         </table>
-      </div>
-
-      <ng-template #empty>
-        <div class="empty-state">
-          <mat-icon class="empty-icon">event_busy</mat-icon>
-          <h3>No workshops found</h3>
-          <p>Try adjusting your filters or create a new workshop.</p>
-          <button mat-flat-button class="primary-btn" (click)="route('create')">
-            <mat-icon>add</mat-icon> Create Workshop
-          </button>
         </div>
-      </ng-template>
 
+        <!-- Nothing matches -->
+        <div class="wsx-msg empty-state" data-testid="wor-empty" *ngIf="!filteredWorkshops.length">
+          <span class="wsx-msg-ic"><svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg></span>
+          <h3 class="wsx-msg-title">{{ search ? 'No workshops match “' + search + '”' : 'No workshops here' }}</h3>
+          <p class="wsx-msg-text">Try another word, or look in All.</p>
+          <div class="wsx-msg-actions">
+            <button data-testid="wor-empty-show-all" type="button" class="wsx-tool wsx-tool--sm" (click)="clearSearchAndShowAll()">Clear and show all</button>
+            <button data-testid="wor-route-20" type="button" class="wsx-primary wsx-primary--sm" (click)="route('create')" *ngIf="canEdit">Create workshop</button>
+          </div>
+        </div>
+      </section>
     </ng-container>
-  </div>
-
-  <ng-template #loading>
-    <div class="loading-state">
-      <div class="loading-spinner"></div>
-      <p>Loading workshops…</p>
-    </div>
-  </ng-template>
-
+  </main>
 </div>
+
+<!-- The Live now cards' ⋯ menu: dashboard, live feed, edit, duplicate, mark completed. -->
+<mat-menu #cardMenu="matMenu" xPosition="before" class="wsx-menu-panel">
+  <ng-template matMenuContent let-w="w">
+    <button data-testid="wor-menu-dashboard" mat-menu-item (click)="dashboardNavigation(w)"><mat-icon>dashboard</mat-icon><span>Open dashboard</span></button>
+    <button data-testid="wor-menu-live" mat-menu-item *ngIf="isActive(w)" (click)="openLive(w)"><mat-icon>sensors</mat-icon><span>Live feed</span></button>
+    <button data-testid="wor-menu-edit" mat-menu-item *ngIf="canEdit" (click)="route('edit', w)"><mat-icon>edit</mat-icon><span>Edit workshop</span></button>
+    <button data-testid="wor-menu-duplicate" mat-menu-item *ngIf="canEdit" (click)="duplicateWorkshop(w)"><mat-icon>content_copy</mat-icon><span>Duplicate</span></button>
+    <mat-divider *ngIf="canEdit"></mat-divider>
+    <button data-testid="wor-menu-complete" mat-menu-item *ngIf="canEdit" (click)="markCompleted(w, !w.workshopcompleted)">
+      <mat-icon>{{ w.workshopcompleted ? 'undo' : 'task_alt' }}</mat-icon>
+      <span>{{ w.workshopcompleted ? 'Mark not completed…' : 'Mark completed…' }}</span>
+    </button>
+  </ng-template>
+</mat-menu>

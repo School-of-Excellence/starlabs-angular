@@ -1,7 +1,7 @@
 import { Component, Input, OnInit, OnDestroy, AfterViewInit, HostListener, NgZone, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormArray, FormControl, AbstractControl, Validators, ReactiveFormsModule, FormsModule } from '@angular/forms';
-import { Firestore, doc, updateDoc, collection, collectionSnapshots, getDocs, query, where, orderBy } from '@angular/fire/firestore';
+import { Firestore, doc, updateDoc, collection, collectionSnapshots, getDocs, query, where, orderBy, getDoc, setDoc, deleteField, FieldPath } from '@angular/fire/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -13,10 +13,41 @@ import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { AuthguardService } from '../../../authguard.service';
 import { WorkshopCategoryComponent } from '../../workshop-category/workshop-category.component';
+import { WorkshopAccessService, WorkshopPerson } from '../../workshop-access/workshop-access.service';
+import {
+  EMPTY_ADMIN_LISTS,
+  GRANTABLE_ACCESS_KEYS,
+  OPEN_DASHBOARD_KEYS,
+  WorkshopAccessGrants,
+  accessLabel,
+  WorkshopAccessKey,
+  WorkshopAdminLists,
+  readGrants,
+} from '../../workshop-access/workshop-access.model';
+import { EMPTY_QNA, QNA_FIELD, QnaSettings, buildQnaSettings, qnaFingerprint, readQnaSettings } from './qna-settings';
+import {
+  MAIL_SOURCES,
+  MAIL_TEMPLATES_COLLECTION,
+  WORKSHOP_SETTINGS_COLLECTION,
+  MailEmailData,
+  MailSource,
+  MailTemplateOption,
+  buildEmailData,
+  emptyStaticCount,
+  mailFingerprint,
+  readEmailData,
+  reservedVariables,
+  storedMailFingerprint,
+  templateFromDoc,
+  unsetCount,
+} from './mail-template-map';
+
+/** The three lists that live in one shared document and apply to every workshop. */
+type AdminListKey = keyof WorkshopAdminLists;
 
 type SaveState = 'idle' | 'dirty' | 'blocked' | 'saving' | 'saved' | 'error';
 
-interface SectionDef { id: string; title: string; group: 'General' | 'Access' | 'Communication'; controls: string[]; }
+interface SectionDef { id: string; title: string; group: 'General' | 'Access' | 'Communication' | 'Dashboard'; controls: string[]; }
 
 /**
  * Workshop Configuration v2 — Settings tab.
@@ -51,6 +82,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
       this.hasInitializedForm = true;
       setTimeout(() => this.onScroll());
     }
+    if (v) this.ensureMailLoaded();
   }
   get workshopData(): any { return this._data; }
   private _isNew = false;
@@ -113,9 +145,13 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     { id: 'mail', title: 'Mail template', group: 'Communication', controls: ['mailTemplate'] },
     { id: 'messages', title: 'Messages', group: 'Communication', controls: ['enrollwattimessage', 'enrolledcongrats', 'enrollmentnotallowedmessage', 'enrollmentnotallowedmessagenew'] },
     { id: 'hero', title: 'Hero', group: 'Communication', controls: ['hero', 'heromobile', 'heroeiflixmobile', 'heroHeading', 'heroDescription', 'heroshowtype', 'heroImage', 'heroImageMobile', 'heroVideo', 'heroAccent'] },
+    // No form controls: this section saves itself, into its own documents.
+    { id: 'access', title: 'Dashboard Access', group: 'Dashboard', controls: [] },
   ];
-  readonly groups: SectionDef['group'][] = ['General', 'Access', 'Communication'];
-  collapsed = new Set<string>();
+  readonly groups: SectionDef['group'][] = ['General', 'Access', 'Communication', 'Dashboard'];
+  // Dashboard Access starts closed: opening it reads the whole participant
+  // directory, and most visits to Settings never touch it.
+  collapsed = new Set<string>(['access']);
   activeSection = 'mode';
 
   // ───────────────────────── UI state ─────────────────────────
@@ -134,6 +170,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     private dialog: MatDialog,
     private snackBar: MatSnackBar,
     private guard: AuthguardService,
+    private accessService: WorkshopAccessService,
     private zone: NgZone,
     private host: ElementRef<HTMLElement>,
   ) {
@@ -145,6 +182,10 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
   ngOnInit(): void {
     this.cpwelcomeFields.forEach(f => { this.cpwelcomeeditors[f.key] = new Editor(); });
     this.loadReferenceData();
+    // Warm the people list in the background so Dashboard Access opens ready.
+    // It is cached for ten minutes, so this normally costs nothing at all.
+    this.accessService.getParticipantDirectory().catch(() => { });
+    this.ensureMailLoaded();
     this.settingsForm.valueChanges.pipe(takeUntil(this.destroy$)).subscribe(() => {
       if (this.justSaved && this.settingsForm.dirty) this.justSaved = false;
       if (this.saveError && this.settingsForm.dirty) this.saveError = false;
@@ -161,6 +202,8 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     this.destroy$.complete();
     Object.values(this.cpwelcomeeditors).forEach(e => e?.destroy());
     if (this.savedTimer) clearTimeout(this.savedTimer);
+    if (this.mailSavedTimer) clearTimeout(this.mailSavedTimer);
+    this.mailDestroyed = true;
   }
 
   @HostListener('document:click', ['$event'])
@@ -654,12 +697,16 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
   }
   closePopover(): void { this.openPopover = null; this.popSearch = ''; }
   isCollapsed(id: string): boolean { return this.collapsed.has(id); }
-  toggleSection(id: string): void { this.collapsed.has(id) ? this.collapsed.delete(id) : this.collapsed.add(id); }
+  toggleSection(id: string): void {
+    this.collapsed.has(id) ? this.collapsed.delete(id) : this.collapsed.add(id);
+    if (id === 'access' && !this.collapsed.has(id)) this.ensureAccessLoaded();
+  }
   collapseAll(): void { this.sections.forEach(s => this.collapsed.add(s.id)); }
-  expandAll(): void { this.collapsed.clear(); }
+  expandAll(): void { this.collapsed.clear(); this.ensureAccessLoaded(); }
   sectionsIn(group: string): SectionDef[] { return this.sections.filter(s => s.group === group); }
   jumpTo(id: string): void {
     this.collapsed.delete(id);
+    if (id === 'access') this.ensureAccessLoaded();
     this.activeSection = id;
     // Expanding a collapsed section changes the height of everything below it, so a
     // scroll measured in this same tick lands in the wrong place — the reason a rail
@@ -677,6 +724,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
       case 'audience': return `${this.countOn(['activeparticipants', 'newusersonly', 'journeybased', 'tierbased', 'facilitator'])} on`;
       case 'category': return this.v('categorybased') ? 'On' : 'Off';
       case 'evergreen': return this.v('evergreenWorkshop') ? 'On' : 'Off';
+      case 'access': return this.accessSummary;
       case 'hero': {
         const a: string[] = [];
         if (this.v('hero')) a.push('Web');
@@ -688,6 +736,9 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     }
   }
   railHasContent(id: string): boolean {
+    if (id === 'access') return this.accessAnyone;
+    // The enrolment email is the chosen template (2026-12-10); the old subject/description no longer count.
+    if (id === 'mail') return !!this.mailTemplateId;
     const s = this.sections.find(x => x.id === id)!;
     return s.controls.some(k => { const val = this.v(k); return Array.isArray(val) ? val.length > 0 : typeof val === 'object' && val ? Object.values(val).some(x => Array.isArray(x) ? x.length : !!x) : !!val; });
   }
@@ -868,5 +919,505 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
   removeHeroAsset(field: 'heroImage' | 'heroImageMobile' | 'heroVideo'): void {
     this.settingsForm.get(field)?.setValue('');   // config only; the Storage file stays, as legacy
     this.settingsForm.get(field)?.markAsDirty();
+  }
+
+  // ═══════════════════════════ Dashboard Access ═══════════════════════════
+  // Two independent things are edited here.
+  //  · Three lists that are shared by EVERY workshop (full dashboard access,
+  //    workshop editing, the new users screen). They live in one document; the
+  //    section says so on screen, because they are edited from inside a single
+  //    workshop but are not about that workshop.
+  //  · What each person may do on THIS workshop's dashboard. Stored beside the
+  //    workshop under the workshop's own id, so one workshop has exactly one.
+  // The section saves itself — it writes different documents from the rest of
+  // Settings, and it must stay usable on a workshop that has not been saved yet.
+  /** Only the actions that change something are ticked (2026-12-02); reading and export are open to everyone. */
+  readonly accessKeys = GRANTABLE_ACCESS_KEYS;
+  /** "Export, Participant progress, …" — what everyone who opens a dashboard gets without a tick. */
+  readonly accessOpenLabels = OPEN_DASHBOARD_KEYS.map(k => accessLabel(k)).join(', ');
+  readonly accessListDefs: { key: AdminListKey; title: string; hint: string }[] = [
+    { key: 'dashboardAdmins', title: 'Full dashboard access', hint: 'Everything on every workshop dashboard except Clear. People here are not given actions one by one.' },
+    { key: 'editAccess', title: 'Workshop editing', hint: 'Create, edit and duplicate a workshop, and change its Active, Web Active and Completed switches.' },
+    { key: 'newUsersAccess', title: 'New users screen', hint: 'Open the new users screen from the workshops list.' },
+  ];
+  accessLoading = false;
+  accessLoaded = false;
+  accessSaving = false;
+  accessJustSaved = false;
+  accessError = '';
+  accessDirty = false;
+  adminLists: WorkshopAdminLists = { ...EMPTY_ADMIN_LISTS };
+  /** People with something ticked, plus anyone just added and not ticked yet. */
+  accessRows: string[] = [];
+  accessGrants: WorkshopAccessGrants = {};
+  accessPeople: WorkshopPerson[] = [];
+  private accessNameMap: Record<string, string> = {};
+  private accessSavedTimer: any = null;
+  /** Long lists are cut off in the popover — searching is faster than scrolling. */
+  private readonly accessPickerLimit = 200;
+
+  /** Read the two access documents and the directory, once, when first opened. */
+  async ensureAccessLoaded(): Promise<void> {
+    if (this.accessLoaded || this.accessLoading) return;
+    this.accessLoading = true;
+    try {
+      // One read of this workshop's settings document gives both its grants and its Q&A. A failed
+      // read fails the section (and so blocks Save) rather than showing empty values a save would store.
+      const [people, lists, settingsDoc] = await Promise.all([
+        this.accessService.getParticipantDirectory(),
+        this.accessService.refreshAdminLists(),
+        this.workshopId
+          ? getDoc(doc(this.firestore, WORKSHOP_SETTINGS_COLLECTION, this.workshopId)).then(s => (s.exists() ? s.data() : null))
+          : Promise.resolve(null),
+      ]);
+      const grants = readGrants(settingsDoc);
+      const qna = readQnaSettings(settingsDoc);
+      this.zone.run(() => {
+        this.qna = qna;
+        this.qnaSavedPrint = qnaFingerprint(qna);
+        this.accessPeople = people;
+        this.accessNameMap = people.reduce((acc: Record<string, string>, p) => { acc[p.id] = p.name; return acc; }, {});
+        this.adminLists = { dashboardAdmins: [...lists.dashboardAdmins], editAccess: [...lists.editAccess], newUsersAccess: [...lists.newUsersAccess], clearWorkshop: [...lists.clearWorkshop] };
+        this.accessGrants = Object.keys(grants).reduce((acc: WorkshopAccessGrants, id) => { acc[id] = [...grants[id]]; return acc; }, {});
+        this.accessRows = Object.keys(this.accessGrants).sort((a, b) => this.accessNameFor(a).localeCompare(this.accessNameFor(b)));
+        this.accessDirty = false;
+        this.accessLoaded = true;
+      });
+    } catch (err) {
+      console.error('Could not load dashboard access:', err);
+      this.zone.run(() => { this.accessError = 'Could not load access. Reopen this section to try again.'; });
+    } finally {
+      this.zone.run(() => { this.accessLoading = false; });
+    }
+  }
+
+  accessNameFor(id: string): string { return this.accessNameMap[id] || this.profileNameMap[id] || id; }
+  accessEmailFor(id: string): string { return this.accessPeople.find(p => p.id === id)?.email || ''; }
+
+  /**
+   * The picker list, filtered by the search box and capped.
+   *
+   * Memoised: the template reads this inside *ngFor AND for an empty check, in three pickers
+   * at once, and every read is a scan of the whole participant directory. Without the cache
+   * that is six full scans on every change-detection pass while a popover is open. The key
+   * covers everything the result depends on.
+   */
+  private pickerCache = new Map<string, WorkshopPerson[]>();
+  accessPickerList(excludeAdmins: boolean): WorkshopPerson[] {
+    const q = this.popSearch.trim().toLowerCase();
+    const key = `${excludeAdmins ? 1 : 0}|${this.accessPeople.length}|${this.adminLists.dashboardAdmins.join(',')}|${q}`;
+    const hit = this.pickerCache.get(key);
+    if (hit) return hit;
+    const admins = new Set(this.adminLists.dashboardAdmins);
+    const out: WorkshopPerson[] = [];
+    for (const p of this.accessPeople) {
+      if (excludeAdmins && admins.has(p.id)) continue;
+      if (q && !(p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q))) continue;
+      out.push(p);
+      if (out.length >= this.accessPickerLimit) break;
+    }
+    // One entry per (list, search) pair; typing drops the old ones rather than growing forever.
+    if (this.pickerCache.size > 24) this.pickerCache.clear();
+    this.pickerCache.set(key, out);
+    return out;
+  }
+  get accessPickerTruncated(): boolean {
+    return this.accessPickerList(false).length >= this.accessPickerLimit;
+  }
+
+  // ── the three shared lists ──
+  adminList(key: AdminListKey): string[] { return this.adminLists[key] || []; }
+  inAdminList(key: AdminListKey, id: string): boolean { return this.adminList(key).includes(id); }
+  toggleAdminList(key: AdminListKey, id: string): void {
+    const cur = this.adminList(key);
+    this.adminLists = { ...this.adminLists, [key]: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] };
+    // Someone with access to everything is no longer given actions one by one.
+    if (key === 'dashboardAdmins' && this.adminLists.dashboardAdmins.includes(id)) this.removeAccessPerson(id);
+    this.markAccessDirty();
+  }
+  removeFromAdminList(key: AdminListKey, id: string): void {
+    this.adminLists = { ...this.adminLists, [key]: this.adminList(key).filter(x => x !== id) };
+    this.markAccessDirty();
+  }
+
+  // ── this workshop's people ──
+  /** Admins are filtered out: they already have everything. */
+  get accessRowsShown(): string[] {
+    const admins = new Set(this.adminLists.dashboardAdmins);
+    return this.accessRows.filter(id => !admins.has(id));
+  }
+  addAccessPerson(id: string): void {
+    if (!id || this.accessRows.includes(id)) return;
+    this.accessRows = [...this.accessRows, id];
+    if (!this.accessGrants[id]) this.accessGrants = { ...this.accessGrants, [id]: [] };
+    this.markAccessDirty();
+  }
+  removeAccessPerson(id: string): void {
+    this.accessRows = this.accessRows.filter(x => x !== id);
+    const next = { ...this.accessGrants };
+    delete next[id];
+    this.accessGrants = next;
+    this.markAccessDirty();
+  }
+  hasGrant(id: string, key: WorkshopAccessKey): boolean { return (this.accessGrants[id] || []).includes(key); }
+  toggleGrant(id: string, key: WorkshopAccessKey): void {
+    const cur = this.accessGrants[id] || [];
+    this.accessGrants = { ...this.accessGrants, [id]: cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key] };
+    this.markAccessDirty();
+  }
+  grantAll(id: string): void {
+    this.accessGrants = { ...this.accessGrants, [id]: this.accessKeys.map(k => k.key) };
+    this.markAccessDirty();
+  }
+  grantNone(id: string): void {
+    this.accessGrants = { ...this.accessGrants, [id]: [] };
+    this.markAccessDirty();
+  }
+  grantCount(id: string): number { return (this.accessGrants[id] || []).length; }
+
+  // ── Q&A for this workshop ──
+  // Stored as `q&a` in workshopsettings/{workshop id} (see qna-settings.ts) and saved by Save Access,
+  // but only when it changed, so saving access alone never creates the map on a workshop.
+  qna: QnaSettings = { ...EMPTY_QNA, admin: [] };
+  private qnaSavedPrint = qnaFingerprint(EMPTY_QNA);
+  get qnaDirty(): boolean { return qnaFingerprint(this.qna) !== this.qnaSavedPrint; }
+  setQnaText(key: 'title' | 'admintext', value: string): void {
+    this.qna = { ...this.qna, [key]: value ?? '' };
+    this.markAccessDirty();
+  }
+  inQnaAdmins(id: string): boolean { return this.qna.admin.includes(id); }
+  toggleQnaAdmin(id: string): void {
+    const cur = this.qna.admin;
+    this.qna = { ...this.qna, admin: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] };
+    this.markAccessDirty();
+  }
+  removeQnaAdmin(id: string): void {
+    this.qna = { ...this.qna, admin: this.qna.admin.filter(x => x !== id) };
+    this.markAccessDirty();
+  }
+  toggleQnaFlag(key: 'enablesplit' | 'enablevideotime' | 'samequestion' | 'allowlike'): void {
+    this.qna = { ...this.qna, [key]: !this.qna[key] };
+    this.markAccessDirty();
+  }
+
+  private markAccessDirty(): void {
+    this.accessDirty = true;
+    this.accessJustSaved = false;
+    this.accessError = '';
+  }
+
+  /** Somebody has more than the open actions: on the full list, or picked under This workshop. */
+  get accessAnyone(): boolean {
+    return this.adminLists.dashboardAdmins.length > 0 || this.accessRowsShown.length > 0;
+  }
+  get accessSummary(): string {
+    if (!this.accessLoaded) return '';
+    if (!this.accessAnyone) return 'Nobody picked';
+    const n = this.accessRowsShown.length;
+    return `${this.adminLists.dashboardAdmins.length} full · ${n} ${n === 1 ? 'person' : 'people'}`;
+  }
+
+  async saveDashboardAccess(): Promise<void> {
+    if (this.accessSaving || !this.accessLoaded) return;
+    this.accessSaving = true;
+    this.accessError = '';
+    try {
+      const savedBy = await this.accessService.currentProfileId();
+      await this.accessService.saveAdminLists(this.adminLists);
+      if (this.workshopId) await this.accessService.saveWorkshopGrants(this.workshopId, this.accessGrants, savedBy);
+      if (this.workshopId && this.qnaDirty) {
+        const qna = buildQnaSettings(this.qna);
+        // mergeFields: `q&a` is replaced whole and the rest of the document (access, mail) is left as it is.
+        // A FieldPath names it, because the field name contains `&`.
+        await setDoc(
+          doc(this.firestore, WORKSHOP_SETTINGS_COLLECTION, this.workshopId),
+          { workshopid: this.workshopId, [QNA_FIELD]: qna },
+          { mergeFields: ['workshopid', new FieldPath(QNA_FIELD)] },
+        );
+        this.zone.run(() => {
+          this.qna = { ...qna, admin: [...qna.admin] };
+          this.qnaSavedPrint = qnaFingerprint(qna);
+        });
+      }
+      this.zone.run(() => {
+        this.accessDirty = false;
+        this.accessJustSaved = true;
+        if (this.accessSavedTimer) clearTimeout(this.accessSavedTimer);
+        this.accessSavedTimer = setTimeout(() => { this.accessJustSaved = false; }, 4000);
+        this.snackBar.open('Dashboard access saved', 'Close', { duration: 2000, panelClass: 'sx-snack' });
+      });
+    } catch (err) {
+      console.error('Error saving dashboard access:', err);
+      this.zone.run(() => { this.accessError = 'Could not save access. Please try again.'; });
+    } finally {
+      this.zone.run(() => { this.accessSaving = false; });
+    }
+  }
+
+  // ═══════════════════════════ Mail template · email template ═══════════════════════════
+  // Which approved email template this workshop sends, and what fills each of its
+  // variables. Stored as `mail` in workshopsettings/{workshop id} (see mail-template-map.ts).
+  // Like Dashboard Access it saves itself: it writes a different document from the
+  // Save Settings bar, which only ever writes workshopconfiguration.
+  readonly mailSources = MAIL_SOURCES;
+  /** Active, approved templates, read the first time the picker opens. */
+  mailTemplates: MailTemplateOption[] = [];
+  mailTemplatesLoading = false;
+  mailTemplatesLoaded = false;
+  mailTemplatesError = '';
+  /** The stored choice, read once with the page. */
+  mailLoading = false;
+  mailLoaded = false;
+  mailLoadError = '';
+  /** Chosen template id ('' = none). Kept apart from the details: a saved template may have been deleted. */
+  mailTemplateId = '';
+  mailTemplate: MailTemplateOption | null = null;
+  mailTemplateMissing = false;
+  /** The saved template could not be read (as opposed to: it no longer exists). */
+  mailTemplateUnreadable = false;
+  mailData: MailEmailData = {};
+  mailSaving = false;
+  mailJustSaved = false;
+  mailSaveError = '';
+  /** What is stored, every key included (storedMailFingerprint). Unsaved = the screen differs from it. */
+  private mailSavedPrint = '';
+  /** What the screen showed on arrival. Differs from mailSavedPrint when the stored map has drifted. */
+  private mailLoadPrint = '';
+  private mailSavedTimer: any = null;
+  private mailLoadStarted = false;
+  private mailDestroyed = false;
+
+  /**
+   * Read what is stored for this workshop. Called with the page; runs once per component
+   * instance (the parent reads the workshop id once, from the route snapshot).
+   */
+  async ensureMailLoaded(): Promise<void> {
+    if (this.mailLoadStarted || !this.workshopId) return;
+    this.mailLoadStarted = true;
+    this.mailLoading = true;
+    this.mailLoadError = '';
+    const workshopId = this.workshopId;
+    try {
+      const snap = await getDoc(doc(this.firestore, WORKSHOP_SETTINGS_COLLECTION, workshopId));
+      const mail: any = snap.exists() ? (snap.data() as any)?.mail : null;
+      const templateId = typeof mail?.templateid === 'string' ? mail.templateid.trim() : '';
+      let template: MailTemplateOption | null = null;
+      let missing = false;
+      let unreadable = false;
+      if (templateId) {
+        // Its own try: a template that cannot be read must not lock the section. The screen
+        // then offers another template, or Remove, like it does for a deleted one.
+        try {
+          const t = await getDoc(doc(this.firestore, MAIL_TEMPLATES_COLLECTION, templateId));
+          if (t.exists()) template = templateFromDoc(t.id, t.data());
+          else missing = true;
+        } catch (err) {
+          console.warn('Could not read the saved email template:', err);
+          missing = true;
+          unreadable = true;
+        }
+      }
+      if (this.mailDestroyed) return;
+      const variables = template?.variables || [];
+      const data = readEmailData(mail?.emailData, variables);
+      const shown = mailFingerprint(templateId, variables, data);
+      this.zone.run(() => {
+        this.mailTemplateId = templateId;
+        this.mailTemplate = template;
+        this.mailTemplateMissing = missing;
+        this.mailTemplateUnreadable = unreadable;
+        this.mailData = data;
+        this.mailLoadPrint = shown;
+        // With the template at hand, compare against the map as stored, so entries the template no
+        // longer has (or an older shape) show as unsaved and Save can write it clean. Without it
+        // there is nothing to compare the stored keys with.
+        this.mailSavedPrint = template ? storedMailFingerprint(templateId, mail?.emailData) : shown;
+        this.mailLoaded = true;
+      });
+    } catch (err) {
+      console.error('Could not read the email template settings:', err);
+      this.mailLoadStarted = false;   // Try again may run it once more
+      if (!this.mailDestroyed) this.zone.run(() => { this.mailLoadError = 'Could not read the saved email template.'; });
+    } finally {
+      if (!this.mailDestroyed) this.zone.run(() => { this.mailLoading = false; });
+    }
+  }
+
+  async ensureMailTemplatesLoaded(): Promise<void> {
+    if (this.mailTemplatesLoaded || this.mailTemplatesLoading) return;
+    this.mailTemplatesLoading = true;
+    this.mailTemplatesError = '';
+    try {
+      const snap = await getDocs(query(collection(this.firestore, MAIL_TEMPLATES_COLLECTION), where('active', '==', true)));
+      const list = snap.docs
+        .map(d => templateFromDoc(d.id, d.data()))
+        .filter(t => t.approved)
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      if (this.mailDestroyed) return;
+      this.zone.run(() => { this.mailTemplates = list; this.mailTemplatesLoaded = true; });
+    } catch (err) {
+      console.error('Could not read the email templates:', err);
+      if (!this.mailDestroyed) this.zone.run(() => { this.mailTemplatesError = 'Could not load the templates.'; });
+    } finally {
+      if (!this.mailDestroyed) this.zone.run(() => { this.mailTemplatesLoading = false; });
+    }
+  }
+
+  openMailTemplatePicker(): void {
+    this.togglePopover('mailtemplate');
+    if (this.openPopover === 'mailtemplate') this.ensureMailTemplatesLoaded();
+  }
+
+  get filteredMailTemplates(): MailTemplateOption[] {
+    const q = this.popSearch.trim().toLowerCase();
+    return q ? this.mailTemplates.filter(t => t.name.toLowerCase().includes(q)) : this.mailTemplates;
+  }
+
+  get mailVariables(): string[] { return this.mailTemplate?.variables || []; }
+
+  get mailTemplateLabel(): string {
+    if (this.mailTemplate) return this.mailTemplate.name;
+    if (this.mailTemplateUnreadable) return 'Saved template (could not be read)';
+    if (this.mailTemplateMissing) return 'Deleted template';
+    return 'Choose a template…';
+  }
+
+  /** Why the saved template would not be offered today, if it would not. */
+  get mailTemplateWarning(): string {
+    if (this.mailTemplateUnreadable) return 'Could not read the saved template. Choose another, or remove it.';
+    if (this.mailTemplateMissing) return 'The saved template has been deleted. Choose another, or remove it.';
+    const t = this.mailTemplate;
+    if (!t) return '';
+    if (!t.active && !t.approved) return 'This template is no longer active or approved.';
+    if (!t.active) return 'This template is no longer active.';
+    if (!t.approved) return 'This template is no longer approved.';
+    return '';
+  }
+
+  pickMailTemplate(t: MailTemplateOption): void {
+    if (t.id !== this.mailTemplateId) {
+      // Keep what was already chosen for any variable the new template shares.
+      const next: MailEmailData = {};
+      for (const v of t.variables) if (this.mailData[v]) next[v] = { ...this.mailData[v] };
+      this.mailTemplateId = t.id;
+      this.mailTemplate = t;
+      this.mailTemplateMissing = false;
+      this.mailTemplateUnreadable = false;
+      this.mailData = next;
+      this.markMailChanged();
+    }
+    this.closePopover();
+  }
+
+  removeMailTemplate(): void {
+    this.mailTemplateId = '';
+    this.mailTemplate = null;
+    this.mailTemplateMissing = false;
+    this.mailTemplateUnreadable = false;
+    this.mailData = {};
+    this.markMailChanged();
+  }
+
+  mailSourceOf(variable: string): MailSource | null { return this.mailData[variable]?.type || null; }
+  mailSourceLabel(variable: string): string {
+    const type = this.mailSourceOf(variable);
+    return type ? (this.mailSources.find(s => s.key === type)?.label || type) : 'Choose…';
+  }
+  mailSourceHint(variable: string): string {
+    const type = this.mailSourceOf(variable);
+    return type ? (this.mailSources.find(s => s.key === type)?.hint || '') : '';
+  }
+  mailStaticText(variable: string): string { return this.mailData[variable]?.value ?? ''; }
+  /** How the variable is written in the template body. */
+  mailToken(variable: string): string { return '{{' + variable + '}}'; }
+
+  setMailSource(variable: string, type: MailSource): void {
+    const cur = this.mailData[variable];
+    const next = type === 'static'
+      ? { type, value: cur?.type === 'static' ? (cur.value ?? '') : '' }
+      : { type };
+    this.mailData = { ...this.mailData, [variable]: next };
+    this.markMailChanged();
+    this.closePopover();
+  }
+
+  setMailStatic(variable: string, text: string): void {
+    this.mailData = { ...this.mailData, [variable]: { type: 'static', value: text ?? '' } };
+    this.markMailChanged();
+  }
+
+  get mailUnset(): number { return unsetCount(this.mailVariables, this.mailData); }
+  get mailEmptyStatic(): number { return emptyStaticCount(this.mailVariables, this.mailData); }
+  /** Variables that are ready to send: chosen, and a Static value only once it has text. */
+  get mailSetCount(): number { return this.mailVariables.length - this.mailUnset - this.mailEmptyStatic; }
+
+  private get mailPrint(): string { return mailFingerprint(this.mailTemplateId, this.mailVariables, this.mailData); }
+
+  get mailDirty(): boolean { return this.mailLoaded && this.mailPrint !== this.mailSavedPrint; }
+
+  /** Untouched since arrival, yet saving would change what is stored: the stored map has drifted. */
+  get mailOutOfDate(): boolean {
+    return this.mailDirty && this.mailLoadPrint !== this.mailSavedPrint && this.mailPrint === this.mailLoadPrint;
+  }
+
+  /**
+   * Show what stops Save while editing, and also for a saved choice that is incomplete
+   * (say the template gained a variable since), so it is not left looking finished.
+   */
+  get mailShowBlocker(): boolean { return !!this.mailBlocker && (this.mailDirty || !!this.mailTemplate); }
+
+  /** What still stops Save, in words; '' when nothing does. */
+  get mailBlocker(): string {
+    if (this.isNew || !this.workshopId) return this.blockedReason;
+    if (!this.mailTemplateId) return '';
+    if (!this.mailTemplate) return 'Choose another template, or remove it.';
+    if (!this.mailTemplate.variablesRecorded) return "This template's variables were not recorded";
+    const reserved = reservedVariables(this.mailVariables);
+    if (reserved.length) {
+      return `${reserved.map(v => this.mailToken(v)).join(', ')} cannot be stored: names that begin and end with __ are reserved. Rename ${reserved.length === 1 ? 'it' : 'them'} in the template`;
+    }
+    const n = this.mailUnset;
+    if (n) return `Choose a value for ${n} ${n === 1 ? 'variable' : 'variables'}`;
+    const s = this.mailEmptyStatic;
+    if (s) return `Type the text for ${s} static ${s === 1 ? 'value' : 'values'}`;
+    return '';
+  }
+
+  get mailCanSave(): boolean { return this.mailDirty && !this.mailSaving && !this.mailBlocker; }
+
+  private markMailChanged(): void {
+    this.mailJustSaved = false;
+    this.mailSaveError = '';
+  }
+
+  async saveMailTemplate(): Promise<void> {
+    if (!this.mailCanSave || !this.workshopId) return;
+    const workshopId = this.workshopId;
+    const templateId = this.mailTemplateId;
+    const variables = [...this.mailVariables];
+    const emailData = buildEmailData(variables, this.mailData);
+    this.mailSaving = true;
+    this.mailSaveError = '';
+    try {
+      // mergeFields: `mail` is replaced whole, so variables the template no longer has drop
+      // out, and Dashboard Access in the same document is left exactly as it is.
+      await setDoc(
+        doc(this.firestore, WORKSHOP_SETTINGS_COLLECTION, workshopId),
+        { workshopid: workshopId, mail: templateId ? { templateid: templateId, emailData } : deleteField() },
+        { mergeFields: ['workshopid', 'mail'] },
+      );
+      this.zone.run(() => {
+        this.mailSavedPrint = this.mailLoadPrint = mailFingerprint(templateId, variables, emailData);
+        this.mailJustSaved = true;
+        if (this.mailSavedTimer) clearTimeout(this.mailSavedTimer);
+        this.mailSavedTimer = setTimeout(() => { this.mailJustSaved = false; }, 4000);
+        this.snackBar.open(templateId ? 'Email template saved' : 'Email template removed', 'Close', { duration: 2000, panelClass: 'sx-snack' });
+      });
+    } catch (err) {
+      console.error('Error saving the email template:', err);
+      this.zone.run(() => { this.mailSaveError = 'Could not save the email template. Please try again.'; });
+    } finally {
+      this.zone.run(() => { this.mailSaving = false; });
+    }
   }
 }

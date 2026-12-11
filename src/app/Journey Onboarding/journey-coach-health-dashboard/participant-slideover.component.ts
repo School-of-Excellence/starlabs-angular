@@ -3,10 +3,11 @@ import { CommonModule, DatePipe, SlicePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
-  Firestore, collection, query, where, getDocs,
+  Firestore, collection, query, where, getDocs, orderBy, limit,
   doc, getDoc, getFirestore, DocumentReference,
 } from '@angular/fire/firestore';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
+import { exportXlsx, objectsToRows, fmtExportDate } from './export-xlsx';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -46,6 +47,7 @@ export interface SlideoverRow {
   notStarted: boolean;
   balance: number | null;
   totalpurchasevalue: number | null;
+  opportunitiesConsumed?: string[];
 }
 
 /** One display row of the unified activity timeline (mapped by the dashboard from
@@ -65,6 +67,9 @@ export interface SlideoverActivityItem {
   toCoachName?: string | null;   // coach_change
 }
 
+/** One open scheduled follow-up shown in the slide-over's Upcoming section (item 5). */
+export interface SlideoverFollowUp { id: string; dueDate: Date | null; note: string; actorName: string; overdue: boolean; }
+
 /** Payload the inline Log composer hands back to the dashboard via onLog(type, payload). Only the
  *  fields for the chosen `type` are populated; the dashboard maps these to the right write. */
 export interface SlideoverLogPayload {
@@ -74,6 +79,12 @@ export interface SlideoverLogPayload {
   state?: CoachHealthState;                                  // health
   dueDate?: Date | null;                                     // schedule
 }
+
+export const UP_LIVE_PRODUCT_IDS: readonly string[] = [
+  '0ayiNALL1HDVvCXDHcZ4',
+  'N0MhGQnxP9S8TdavuRJR',
+  'Rq9cu2Z3FSuILXdwYtca',
+];
 
 /** Dialog data for the slide-over. The panel is presentational: the DASHBOARD owns every Firestore
  *  read/write. The Log composer, flag toggle and coach control delegate via these callbacks; the
@@ -93,6 +104,12 @@ export interface SlideoverData {
   addressed: boolean;
   needsAttention: boolean;
   onMarkAddressed: (next: boolean) => void;
+  // open scheduled follow-ups (read live, so a new Schedule log or Mark done shows at once) + Mark done.
+  followUps?: () => SlideoverFollowUp[];
+  onFollowUpDone?: (scheduleId: string) => Promise<void> | void;
+  // resolved dashboard theme (the slide-over + its composer render in CDK overlays outside .jchd-wrap,
+  // so they can't inherit the dashboard's [data-theme]; used to add the dark overlay panelClass).
+  isDark?: boolean;
 }
 
 interface TicketItem { subject: string; status: string; category: string; date: Date | null; }
@@ -103,6 +120,7 @@ interface ReportItem { types: string; status: string; date: Date | null; }
 interface BreakthroughItem { message: string; date: Date | null; }
 interface AelItem { status: string; date: Date | null; }
 interface CoachNoteItem { text: string; author: string; date: Date | null; }
+interface LoveNoteItem { text: string; tags: string[]; date: Date | null; }
 
 /** Composer type switch options. */
 type ComposerType = 'call' | 'health' | 'schedule' | 'note';
@@ -140,6 +158,12 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
             <span class="so-num" *ngIf="!row.email && !row.number">—</span>
           </div>
         </div>
+        <!-- Close sits beside the name; the labelled actions get their own row below. Three pills +
+             close never fit next to the name in a ≤520px panel, and the overflow made the autofocused
+             close button scroll the whole panel sideways (2026-11-23). -->
+        <button class="so-close" type="button" matTooltip="Close" aria-label="Close panel" (click)="close()">
+          <mat-icon>close</mat-icon>
+        </button>
         <div class="so-head-actions">
           <!-- Always rendered (operator directive, 2026-08-26): the *ngIf used to hide this whenever
                the participant had no Needs-Attention issue, so coaches saw no control at all and
@@ -159,8 +183,9 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
             <mat-icon>{{ row.flagged ? 'flag' : 'outlined_flag' }}</mat-icon>
             <span>{{ row.flagged ? 'Flagged' : 'Flag' }}</span>
           </button>
-          <button class="so-close" type="button" matTooltip="Close" aria-label="Close panel" (click)="close()">
-            <mat-icon>close</mat-icon>
+          <button class="so-flag-btn" type="button" data-testid="jcso-export" aria-label="Export participant"
+                  matTooltip="Download this participant's profile, logs, follow-ups and every section as Excel" (click)="exportParticipant()">
+            <mat-icon>download</mat-icon><span>Export</span>
           </button>
         </div>
       </header>
@@ -182,7 +207,68 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
           <dl class="so-kv">
             <div><dt>Journey</dt><dd>{{ row.journeyname || '—' }}</dd></div>
             <div><dt>Product</dt><dd class="cap">{{ row.productType || '—' }}</dd></div>
+            <div><dt>uP! count</dt><dd class="num" data-testid="jcso-up-count">{{ upCount }}</dd></div>
           </dl>
+        </section>
+
+        <!-- Products -->
+        <section class="so-sec" aria-live="polite">
+          <button type="button" class="so-sec-h so-sec-toggle" data-testid="jcso-prod-toggle" [attr.aria-expanded]="!isCollapsed('products')" (click)="toggleCollapsed('products')">
+            <span>Products <span class="so-count" data-testid="jcso-prod-count" *ngIf="!productsLoading">{{ purchases.length }}</span></span>
+            <mat-icon class="so-chev" [class.open]="!isCollapsed('products')">expand_more</mat-icon>
+          </button>
+          <div *ngIf="!isCollapsed('products')">
+            <div *ngIf="productsLoading" class="so-skel-group">
+              <div class="so-skel"></div><div class="so-skel"></div>
+            </div>
+            <p class="so-empty" *ngIf="!productsLoading && productsError">Couldn't load products.</p>
+            <p class="so-empty" *ngIf="!productsLoading && !productsError && !purchases.length">No purchases found.</p>
+
+            <nav class="so-jt" aria-label="Journey timeline" *ngIf="!productsLoading && purchases.length">
+              <div class="so-jt-item" *ngFor="let p of purchases">
+                <button type="button" class="so-jt-node" data-testid="jcso-prod-node" [class.sel]="p === openPurchase"
+                        [attr.data-status]="p.status" [attr.aria-expanded]="p === openPurchase"
+                        (click)="togglePurchase(p)">
+                  <span class="so-jt-dot"></span>
+                  <span class="so-jt-body">
+                    <span class="so-jt-name">{{ p.name }}<span class="so-jt-st">{{ p.status }}</span></span>
+                    <span class="so-jt-meta">{{ p.start ? (p.start | date:'d MMM y') : '—' }} – {{ p.end ? (p.end | date:'d MMM y') : '—' }}</span>
+                  </span>
+                  <mat-icon class="so-chev" [class.open]="p === openPurchase">expand_more</mat-icon>
+                </button>
+
+                <div class="so-jt-detail" data-testid="jcso-prod-detail" *ngIf="p === openPurchase">
+                  <div data-testid="jcso-prod-consumed">
+                    <p class="so-group-label">Consumed ({{ p.consumed }})</p>
+                    <ng-container *ngIf="p.consumedRows.length; else noCons">
+                      <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.consumedRows }"></ng-container>
+                    </ng-container>
+                    <ng-template #noCons><p class="so-empty">Nothing consumed yet.</p></ng-template>
+                  </div>
+
+                  <div data-testid="jcso-prod-unconsumed">
+                    <p class="so-group-label">Unconsumed ({{ p.products.length - p.consumed }})</p>
+                    <ng-container *ngIf="p.unconsumedRows.length; else noUncons">
+                      <ng-container *ngTemplateOutlet="prodRows; context: { $implicit: p.unconsumedRows }"></ng-container>
+                    </ng-container>
+                    <ng-template #noUncons><p class="so-empty">Nothing left unconsumed.</p></ng-template>
+                  </div>
+                </div>
+              </div>
+            </nav>
+
+            <!-- shared product row list -->
+            <ng-template #prodRows let-rows>
+              <ul class="so-list">
+                <li *ngFor="let r of rows" class="so-list-row" data-testid="jcso-prod-row">
+                  <span class="so-list-main">
+                    {{ r.name }}<span class="so-jt-x" *ngIf="r.count > 1"> ×{{ r.count }}</span>
+                    <span class="so-cat" *ngIf="r.tag">{{ r.tag }}</span>
+                  </span>
+                </li>
+              </ul>
+            </ng-template>
+          </div>
         </section>
 
         <!-- Finance -->
@@ -264,6 +350,18 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
               <ng-template #noUpcoming><p class="so-empty">No upcoming events.</p></ng-template>
             </div>
           </ng-container>
+          <!-- Follow-ups (item 5): scheduled via New log > Schedule; Mark done closes one -->
+          <p class="so-group-label">Follow-ups</p>
+          <ul class="so-list" data-testid="jcso-fu-list" *ngIf="followUpList().length; else noFollowUps">
+            <li *ngFor="let f of followUpList()" class="so-list-row" data-testid="jcso-fu-item">
+              <span class="so-list-main">{{ f.note || 'Follow-up' }}</span>
+              <span class="so-list-side">
+                <span class="so-pill" [ngClass]="f.overdue ? 'so-pill-cancel' : 'so-pill-neutral'">{{ f.dueDate ? ('Due ' + (f.dueDate | date:'d MMM')) : 'No date' }}</span>
+                <button type="button" class="so-fu-done" data-testid="jcso-fu-done" [disabled]="fuBusy.has(f.id)" (click)="openFollowUpDone(f)">Mark done</button>
+              </span>
+            </li>
+          </ul>
+          <ng-template #noFollowUps><p class="so-empty" data-testid="jcso-fu-empty">No open follow-ups.</p></ng-template>
         </section>
 
         <!-- Appointments -->
@@ -432,6 +530,58 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
           </div>
         </section>
 
+        <!-- Recent Love Letter (doc item 7) -->
+        <section class="so-sec" aria-live="polite">
+          <button data-testid="jcso-ll-toggle" type="button" class="so-sec-h so-sec-toggle" [attr.aria-expanded]="!isCollapsed('loveletters')" (click)="toggleCollapsed('loveletters')">
+            <span>Recent Love Letter <span class="so-count" *ngIf="!loveLettersLoading">{{ loveLetters.length }}</span></span>
+            <mat-icon class="so-chev" [class.open]="!isCollapsed('loveletters')">expand_more</mat-icon>
+          </button>
+          <div *ngIf="!isCollapsed('loveletters')">
+            <div *ngIf="loveLettersLoading" class="so-skel-group"><div class="so-skel"></div><div class="so-skel"></div></div>
+            <ng-container *ngIf="!loveLettersLoading">
+              <ul class="so-list" *ngIf="loveLetters.length; else noLoveLetters">
+                <li data-testid="jcso-ll-row" *ngFor="let x of (loveLetters | slice:0:(isShowAll('loveletters') ? loveLetters.length : 3))" class="so-list-row">
+                  <span class="so-list-main so-clamp">{{ x.text || 'Love letter' }}</span>
+                  <span class="so-list-side">
+                    <span class="so-status" *ngFor="let t of x.tags">{{ t }}</span>
+                    <span class="so-sub" *ngIf="x.date">{{ x.date | date:'shortDate' }}</span>
+                  </span>
+                </li>
+              </ul>
+              <button data-testid="jcso-ll-showall" type="button" class="so-showall" *ngIf="loveLetters.length > 3" (click)="toggleShowAll('loveletters')">
+                {{ isShowAll('loveletters') ? 'Show less' : 'Show all (' + loveLetters.length + ')' }}
+              </button>
+              <ng-template #noLoveLetters><p class="so-empty">No love letters yet.</p></ng-template>
+            </ng-container>
+          </div>
+        </section>
+
+        <!-- Recent Ask A&H (doc item 7) -->
+        <section class="so-sec" aria-live="polite">
+          <button data-testid="jcso-ah-toggle" type="button" class="so-sec-h so-sec-toggle" [attr.aria-expanded]="!isCollapsed('askah')" (click)="toggleCollapsed('askah')">
+            <span>Recent Ask A&amp;H <span class="so-count" *ngIf="!askAHLoading">{{ askAH.length }}</span></span>
+            <mat-icon class="so-chev" [class.open]="!isCollapsed('askah')">expand_more</mat-icon>
+          </button>
+          <div *ngIf="!isCollapsed('askah')">
+            <div *ngIf="askAHLoading" class="so-skel-group"><div class="so-skel"></div><div class="so-skel"></div></div>
+            <ng-container *ngIf="!askAHLoading">
+              <ul class="so-list" *ngIf="askAH.length; else noAskAH">
+                <li data-testid="jcso-ah-row" *ngFor="let x of (askAH | slice:0:(isShowAll('askah') ? askAH.length : 3))" class="so-list-row">
+                  <span class="so-list-main so-clamp">{{ x.text || 'Ask A&H' }}</span>
+                  <span class="so-list-side">
+                    <span class="so-status" *ngFor="let t of x.tags">{{ t }}</span>
+                    <span class="so-sub" *ngIf="x.date">{{ x.date | date:'shortDate' }}</span>
+                  </span>
+                </li>
+              </ul>
+              <button data-testid="jcso-ah-showall" type="button" class="so-showall" *ngIf="askAH.length > 3" (click)="toggleShowAll('askah')">
+                {{ isShowAll('askah') ? 'Show less' : 'Show all (' + askAH.length + ')' }}
+              </button>
+              <ng-template #noAskAH><p class="so-empty">No Ask A&amp;H entries yet.</p></ng-template>
+            </ng-container>
+          </div>
+        </section>
+
         <!-- Breakthroughs -->
         <section class="so-sec" aria-live="polite">
           <button type="button" class="so-sec-h so-sec-toggle" [attr.aria-expanded]="!isCollapsed('breakthroughs')" (click)="toggleCollapsed('breakthroughs')">
@@ -518,14 +668,16 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
       <div class="so-composer">
         <div class="so-comp-top">
           <div class="so-comp-titles">
-            <div class="so-comp-eyebrow">New log</div>
+            <div class="so-comp-eyebrow">{{ fuDoneFor ? 'Mark follow-up done' : 'New log' }}</div>
             <h3 class="so-comp-title">{{ row.name }}</h3>
           </div>
           <button class="so-comp-x" type="button" aria-label="Cancel" (click)="cancelComposer()">
             <mat-icon>close</mat-icon>
           </button>
         </div>
-        <div class="so-seg" role="tablist" aria-label="Log type">
+        <!-- Mark done (2026-11-20): the composer opens locked to Note; Save writes the note AND closes the follow-up. -->
+        <p class="so-fu-ctx" *ngIf="fuDoneFor" data-testid="jcso-fu-done-ctx">Follow-up: {{ fuDoneFor.note || 'Follow-up' }}<span *ngIf="fuDoneFor.dueDate"> · due {{ fuDoneFor.dueDate | date:'d MMM' }}</span></p>
+        <div class="so-seg" role="tablist" aria-label="Log type" *ngIf="!fuDoneFor">
           <button type="button" class="so-seg-btn" [class.on]="composerType==='call'"
                   role="tab" [attr.aria-selected]="composerType==='call'" (click)="composerType='call'">Call</button>
           <button type="button" class="so-seg-btn" [class.on]="composerType==='health'"
@@ -589,14 +741,14 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
           <ng-container *ngIf="composerType==='note'">
             <label class="so-field">
               <span class="so-field-l">Note</span>
-              <textarea class="so-input" rows="3" [(ngModel)]="composerNote" placeholder="Add a note"></textarea>
+              <textarea class="so-input" rows="3" [(ngModel)]="composerNote" placeholder="Add a note" data-testid="jcso-comp-note"></textarea>
             </label>
           </ng-container>
         </div>
 
         <div class="so-comp-actions">
-          <button type="button" class="so-btn so-btn-ghost" (click)="cancelComposer()">Cancel</button>
-          <button type="button" class="so-btn so-btn-primary" [disabled]="!composerValid()" (click)="submitComposer()">Save</button>
+          <button type="button" class="so-btn so-btn-ghost" data-testid="jcso-comp-cancel" (click)="cancelComposer()">Cancel</button>
+          <button type="button" class="so-btn so-btn-primary" data-testid="jcso-comp-save" [disabled]="!composerValid()" (click)="submitComposer()">{{ fuDoneFor ? 'Save & mark done' : 'Save' }}</button>
         </div>
       </div>
     </ng-template>
@@ -616,6 +768,8 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-root {
       display: flex; flex-direction: column; height: 100%; background: var(--so-bg);
       color: var(--so-ink); font-size: 13px;
+      /* size rules below follow the PANEL width, not the viewport */
+      container-type: inline-size; container-name: so; overflow-x: hidden;
     }
     .num, .so-num, .so-tl-date, .so-count, .so-sub, .so-status {
       font-family: var(--so-mono); font-variant-numeric: tabular-nums;
@@ -623,9 +777,13 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     }
 
     .so-header {
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+      column-gap: 12px; row-gap: 12px;
       padding: 18px 20px 12px; border-bottom: 1px solid var(--so-border);
     }
+    .so-id { min-width: 0; }
+    .so-meta .so-copy { min-width: 0; overflow-wrap: anywhere; }
+    .so-copy-name { overflow-wrap: anywhere; }
     .so-name { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.4px; }
     .so-meta { margin-top: 3px; color: var(--so-ink2); font-size: 12.5px; display: flex; align-items: baseline; flex-wrap: wrap; }
     .so-dot { margin: 0 6px; color: var(--so-muted); }
@@ -647,7 +805,9 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-close:active { transform: scale(0.94); }
     .so-close mat-icon { font-size: 18px; width: 18px; height: 18px; }
 
-    .so-head-actions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; }
+    .so-head-actions {
+      grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+    }
     .so-flag {
       width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
       border: none; border-radius: 999px; background: rgba(118,118,128,.12); color: var(--so-muted);
@@ -688,10 +848,10 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     }
     .so-body::-webkit-scrollbar { width: 9px; }
     .so-body::-webkit-scrollbar-thumb {
-      background: #cdd6e3; border-radius: 999px;
+      background: var(--so-border); border-radius: 999px;
       border: 2px solid var(--so-bg); background-clip: padding-box;
     }
-    .so-body::-webkit-scrollbar-thumb:hover { background: #aebccd; background-clip: padding-box; }
+    .so-body::-webkit-scrollbar-thumb:hover { background: var(--so-muted); background-clip: padding-box; }
     .so-body::-webkit-scrollbar-track { background: transparent; }
 
     .so-sec { padding: 14px 20px; border-top: 1px solid var(--so-border-soft); }
@@ -731,8 +891,8 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 
     .so-kv { margin: 0; display: grid; grid-template-columns: 1fr; gap: 7px; }
     .so-kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-    .so-kv dt { margin: 0; color: var(--so-ink2); font-size: 12px; flex: 0 0 auto; }
-    .so-kv dd { margin: 0; text-align: right; font-weight: 600; color: var(--so-ink); font-size: 12.5px; }
+    .so-kv dt { margin: 0; color: var(--so-ink2); font-size: 12px; flex: 0 1 auto; min-width: 0; }
+    .so-kv dd { margin: 0; text-align: right; font-weight: 600; color: var(--so-ink); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
     .so-kv dd.cap { text-transform: capitalize; }
     .so-sub { color: var(--so-muted); font-weight: 500; }
 
@@ -740,6 +900,56 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-note { margin: 8px 0 0; font-size: 12.5px; color: var(--so-ink2); }
     .so-empty { margin: 0; font-size: 12.5px; color: var(--so-muted); }
     .so-muted { color: var(--so-muted); }
+
+    /* ---- journey timeline ---- */
+    .so-jt { position: relative; display: flex; flex-direction: column; gap: 2px; }
+    .so-jt::before {
+      content: ''; position: absolute; left: 7px; top: 14px; bottom: 14px; width: 2px;
+      background: var(--so-border); border-radius: 2px;
+    }
+    .so-jt-item { position: relative; }
+    .so-jt-node {
+      display: flex; gap: 9px; align-items: flex-start; width: 100%;
+      padding: 8px 8px 8px 2px; border: 0; border-radius: 10px;
+      background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer;
+      transition: background-color .12s ease;
+    }
+    .so-jt-node:hover, .so-jt-node.sel { background: var(--so-accent-soft); }
+    .so-jt-node .so-chev { margin-left: auto; margin-top: 2px; }
+
+    .so-jt-dot {
+      position: relative; flex: none; width: 12px; height: 12px; margin-top: 3px;
+      border: 2px solid var(--so-muted); border-radius: 50%; box-sizing: border-box;
+      background: var(--so-bg);
+      transition: box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
+    }
+    .so-jt-node[data-status="ongoing"] .so-jt-dot,
+    .so-jt-node[data-status="initiated"] .so-jt-dot { border-color: #1f9d55; background: #1f9d55; }
+    .so-jt-node[data-status="completed"] .so-jt-dot { border-color: var(--so-accent); background: var(--so-accent); }
+    .so-jt-node[data-status="cancelled"] .so-jt-st,
+    .so-jt-node[data-status="shifted"] .so-jt-st { color: #d70015; }
+    .so-jt-node.sel .so-jt-dot { box-shadow: 0 0 0 3px var(--so-accent-soft); }
+    .so-jt-node[data-status="ongoing"].sel .so-jt-dot,
+    .so-jt-node[data-status="initiated"].sel .so-jt-dot { box-shadow: 0 0 0 3px rgba(31,157,85,.18); }
+
+    .so-jt-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+    .so-jt-name { font-size: 12.5px; font-weight: 600; color: var(--so-ink); overflow-wrap: anywhere; }
+    .so-jt-meta { font-size: 11px; color: var(--so-ink2); text-transform: capitalize; }
+    /* status line (2nd span in .so-jt-body) takes the status colour */
+    .so-jt-st { margin-left: 6px; font-size: 11px; font-weight: 600; text-transform: capitalize; color: var(--so-ink2); }
+    .so-jt-node[data-status="ongoing"] .so-jt-st,
+    .so-jt-node[data-status="initiated"] .so-jt-st { color: #1d7a3a; }
+    .so-jt-node[data-status="completed"] .so-jt-st,
+    .so-jt-node[data-status="upgraded"] .so-jt-st { color: var(--so-accent); }
+    .so-jt-node[data-status="cancelled"] .so-jt-st,
+    .so-jt-node[data-status="shifted"] .so-jt-st { color: #d70015; }
+
+    .so-jt-x { color: var(--so-muted); font-weight: 600; }
+
+    /* expanded branch */
+    .so-jt-detail { padding: 0 0 8px 23px; }
+    .so-jt-detail > div:first-child .so-group-label { margin-top: 4px; }
+
     .so-group-label {
       margin: 12px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
       letter-spacing: 0.05em; color: var(--so-muted);
@@ -760,8 +970,9 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
 
     .so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
     .so-list-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-    .so-list-main { font-size: 12.5px; color: var(--so-ink); }
+    .so-list-main { font-size: 12.5px; color: var(--so-ink); min-width: 0; overflow-wrap: anywhere; }
     .so-list-side { display: flex; align-items: baseline; gap: 8px; flex: 0 0 auto; }
+
     .so-status { font-size: 11.5px; font-weight: 600; color: #c25e00; text-transform: capitalize; }
 
     /* status pills for events / appointments (compact, list-side) */
@@ -770,6 +981,10 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-pill-neutral { color: rgba(60,60,67,.6); background: rgba(120,120,128,.12); border: none; }
     .so-pill-amber { color: #c25e00; background: rgba(255,149,0,.14); border: none; }
     .so-pill-cancel { color: #d70015; background: rgba(255,59,48,.12); border: none; }
+    .so-fu-done { font: inherit; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 8px; border: none; cursor: pointer;
+      color: var(--so-accent); background: rgba(0,122,255,.10); }
+    .so-fu-done:disabled { opacity: .5; cursor: default; }
+    .so-fu-ctx { margin: 0 0 12px; font-size: 13px; color: var(--so-ink2, #6e6e73); }
 
     /* ticket category soft chip */
     .so-cat {
@@ -841,7 +1056,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-coach-current { font-size: 13px; font-weight: 600; color: var(--so-ink); }
     .so-coach-select {
       font: inherit; font-size: 12.5px; padding: 6px 10px; border-radius: 9px;
-      border: 1px solid var(--so-border); background: #fff; color: var(--so-ink); cursor: pointer;
+      border: 1px solid var(--so-border); background: var(--so-bg); color: var(--so-ink); cursor: pointer;
       max-width: 55%;
     }
 
@@ -861,7 +1076,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
       --so-bg: #ffffff; --so-ink: #1c1c1e; --so-ink2: rgba(60,60,67,.6); --so-muted: rgba(60,60,67,.45);
       --so-border: rgba(60,60,67,.12); --so-border-soft: rgba(60,60,67,.08);
       --so-accent: #007aff; --so-accent-soft: rgba(0,122,255,.08);
-      background: #ffffff; color: var(--so-ink); padding: 22px 24px 22px;
+      background: var(--so-bg); color: var(--so-ink); padding: 22px 24px 22px;
       font-family: -apple-system, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
     }
     .so-comp-top {
@@ -883,7 +1098,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
       transition: color .2s ease, background-color .2s ease, transform .06s ease;
     }
     .so-seg-btn.on {
-      background: #fff; color: var(--so-ink); font-weight: 600;
+      background: var(--so-bg); color: var(--so-ink); font-weight: 600;
       box-shadow: 0 3px 8px rgba(0,0,0,.10), 0 1px 1px rgba(0,0,0,.04);
     }
     .so-seg-btn:active { transform: scale(.97); }
@@ -906,7 +1121,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     }
     .so-input::placeholder { color: var(--so-muted); }
     .so-input:focus {
-      outline: none; background-color: #fff; border-color: var(--so-accent);
+      outline: none; background-color: var(--so-bg); border-color: var(--so-accent);
       box-shadow: 0 0 0 3px var(--so-accent-soft);
     }
     select.so-input {
@@ -916,7 +1131,7 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     textarea.so-input { resize: vertical; min-height: 64px; line-height: 1.4; }
     .so-state-pick { display: flex; flex-wrap: wrap; gap: 8px; }
     .so-state-opt {
-      border: 1px solid var(--so-border); background: #fff; color: var(--so-ink2);
+      border: 1px solid var(--so-border); background: var(--so-bg); color: var(--so-ink2);
       font: inherit; font-size: 13px; font-weight: 500; padding: 8px 14px; border-radius: 999px; cursor: pointer;
       transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .06s ease;
     }
@@ -933,10 +1148,28 @@ type ComposerType = 'call' | 'health' | 'schedule' | 'note';
     .so-btn-primary { background: var(--so-accent); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.10); }
     .so-btn-primary:hover { background: #0a6ae0; }
     .so-btn-primary:disabled { opacity: .4; cursor: default; box-shadow: none; }
+
+    /* narrow panel (phones): tighter gutters, list rows stack, header pills go icon-only */
+    @container so (max-width: 420px) {
+      .so-header { padding: 14px 16px 10px; }
+      .so-pills, .so-sec, .so-footer { padding-left: 16px; padding-right: 16px; }
+      .so-reason { margin-left: 16px; margin-right: 16px; }
+      .so-list-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .so-list-side { flex-wrap: wrap; }
+      .so-coach-row { flex-wrap: wrap; }
+      .so-coach-select { max-width: 100%; }
+    }
+    @container so (max-width: 340px) {
+      .so-head-actions .so-flag-btn { padding: 0 10px; }
+      .so-head-actions .so-flag-btn span { display: none; }
+    }
   `],
 })
 export class ParticipantSlideoverComponent implements OnInit {
   row: SlideoverRow;
+  get upCount(): number {
+    return (this.row.opportunitiesConsumed ?? []).filter(id => UP_LIVE_PRODUCT_IDS.includes(id)).length;
+  }
 
   tickets: TicketItem[] = [];
   ticketsLoading = true;
@@ -958,12 +1191,22 @@ export class ParticipantSlideoverComponent implements OnInit {
   formsLoading = true;
   reports: ReportItem[] = [];
   reportsLoading = true;
+  // A&H feedback (doc item 7): recent Love Letter / Ask A&H entries for this participant, with tags.
+  loveLetters: LoveNoteItem[] = [];
+  loveLettersLoading = true;
+  askAH: LoveNoteItem[] = [];
+  askAHLoading = true;
   breakthroughs: BreakthroughItem[] = [];
   breakthroughsLoading = true;
   ael: AelItem[] = [];
   aelLoading = true;
   coachNotes: CoachNoteItem[] = [];
   coachNotesLoading = true;
+
+  purchases: any[] = [];
+  productsLoading = true;
+  productsError = false;
+  openPurchase: any = null;
 
   // How many rows each intel section FETCHES (most-recent-first). Display defaults to the
   // first 3 (the template slice handles that); a larger fetch lets "Show all" reveal real data.
@@ -999,6 +1242,8 @@ export class ParticipantSlideoverComponent implements OnInit {
   composerOpen = false;
   composerType: ComposerType = 'call';
   composerNote = '';
+  // Set while the composer is open from a follow-up's Mark done: Save logs the note, then closes it.
+  fuDoneFor: SlideoverFollowUp | null = null;
   callOutcome: 'reached' | 'noanswer' | 'scheduled' | 'other' = 'reached';
   callNextDate = '';                                  // yyyy-mm-dd from <input type="date">
   healthChoice: CoachHealthState = 'NEUTRAL';
@@ -1012,6 +1257,39 @@ export class ParticipantSlideoverComponent implements OnInit {
   ) {
     this.row = data.row;
     this.addressedLocal = data.addressed;
+  }
+
+  /** Export (2026-11-20): one workbook — a Profile sheet plus one sheet per loaded section, so the
+   *  download matches what the panel shows. Sections still loading or empty are skipped. */
+  exportParticipant(): void {
+    const r = this.row;
+    const h = r.coachHealthState;
+    const profile: unknown[][] = [['Field', 'Value'],
+      ['Name', r.name], ['Phone', r.number ?? ''], ['Email', r.email ?? ''], ['Profile ID', r.profileid],
+      ['Coach', r.coachname], ['Journey', r.journeyname], ['Journey status', r.journeystatus],
+      ['Customer status', r.customerstatus ?? ''], ['Financial status', r.financialstatus ?? ''],
+      ['Subscription end', fmtExportDate(r.subscriptionend)], ['Days to renewal', r.daysToRenewal ?? ''],
+      ['Last coach date', fmtExportDate(r.lastcoachdate)], ['Open tickets', r.openTickets],
+      ['Coach health', h ? h.state : 'Not assessed'], ['Coach health note', h?.note ?? ''], ['Coach health date', fmtExportDate(h?.date)],
+      ['Priority', `${r.priorityBand} (${r.priority})`], ['Reason', r.reason], ['Flagged', r.flagged ? 'Yes' : 'No'],
+      ['Going quiet', r.goingQuiet ? 'Yes' : 'No'], ['Total purchase', r.totalpurchasevalue ?? ''], ['Balance', r.balance ?? '']];
+    const list = (name: string, items: readonly object[] | null | undefined) => ({ name, rows: items?.length ? objectsToRows(items) : [] });
+    exportXlsx(`${r.name || r.profileid}_participant`, [
+      { name: 'Profile', rows: profile },
+      list('Activity log', this.data.activity ?? []),
+      list('Follow-ups', this.followUpList()),
+      list('Appointments', this.appointments),
+      list('Events', this.events),
+      list('Tickets', this.tickets),
+      list('Forms', this.forms),
+      list('Reports', this.reports),
+      list('Love letters', this.loveLetters),
+      list('Ask A&H', this.askAH),
+      list('Breakthroughs', this.breakthroughs),
+      list('AEL', this.ael),
+      list('Coach notes', this.coachNotes),
+      list('Products', this.purchases.flatMap(j => j.products.map((p: any) => ({ journey: j.name, journeystatus: j.status, product: p.name, status: p.status || 'unconsumed', date: fmtExportDate(p.date) })))),
+    ]);
   }
 
   // local mirror of the addressed state so the button reflects the toggle immediately
@@ -1055,9 +1333,86 @@ export class ParticipantSlideoverComponent implements OnInit {
     void this.loadAppointments();
     void this.loadForms();
     void this.loadReports();
+    void this.loadLoveLetters();
+    void this.loadAskAH();
     void this.loadBreakthroughs();
     void this.loadAel();
     void this.loadCoachNotes();
+    void this.loadProducts();
+  }
+
+  // same data and order as the Manage Purchase screen
+  private async loadProducts(): Promise<void> {
+    const profileid = this.row.profileid;
+    const names: Record<string, Promise<string>> = {};
+    const nameOf = (ref: DocumentReference, field: string) => {
+      if (!ref) return Promise.resolve('');
+      names[ref.path] ??= getDoc(ref).then(snap => snap.data()?.[field] ?? '');
+      return names[ref.path];
+    };
+
+    try {
+      const mapProducts: Record<string, any> = {};
+      const productSnap = await getDocs(query(collection(this.firestore, 'participantsproduct'), where('profileid', '==', profileid)));
+      productSnap.docs.forEach(e => mapProducts[e.data()['docid']] = e.data());
+
+      const mapPurchase: Record<string, any> = {};
+      const purchaseSnap = await getDocs(query(collection(this.firestore, 'journeyproductpurchase'), where('profileid', '==', profileid)));
+      purchaseSnap.docs.forEach(e => mapPurchase[e.id] = e.data());
+
+      const journeySnap = await getDocs(query(collection(this.firestore, 'participantjourneyproduct'), where('profileid', '==', profileid)));
+      const hidden = ['cancelled', 'shifted'];
+      const list = await Promise.all(journeySnap.docs.filter(e => !hidden.includes(String(e.data()['journeystatus'] ?? '').toLowerCase())).map(async e => {
+        const journey = e.data();
+        const products = (await Promise.all((journey['participantproducts'] ?? []).map(async (x: any) => {
+          const pp = mapProducts[x['participantproductid']] ?? {};
+          if (['cancelled', 'shifted'].includes(pp['status'])) return null;
+          const packagename = await nameOf(pp['packageref'], 'package');
+          return {
+            name: await nameOf(x['productref'], 'product'),
+            tag: /^(bonus|addons)$|gift/i.test(packagename) ? packagename : '',
+            status: pp['status'] ?? null,
+            date: this.toDate(pp['status'] == 'completed' ? pp['statusdate']?.['completed'] : pp['subscriptionend']),
+          };
+        }))).filter(p => p);
+        const purchase = mapPurchase[journey['purchaseref']?.id];
+        return {
+          name: await nameOf(journey['journeyref'], 'journey') || purchase?.['watsonpurchaselabel'] || 'Purchase',
+          status: journey['journeystatus'] ?? null,
+          date: this.toDate(journey['purchasedate']) ?? this.toDate(journey['subscriptionstart']) ?? this.toDate(journey['subscriptionend']),
+          start: this.toDate(journey['subscriptionstart']),
+          end: this.toDate(journey['subscriptionend']),
+          products: products,
+          consumed: products.filter(p => p.status == 'completed').length,
+          consumedRows: this.groupRows(products.filter(p => p.status == 'completed')),
+          unconsumedRows: this.groupRows(products.filter(p => p.status != 'completed')),
+        };
+      }));
+
+      // oldest journey first, most recent last
+      this.purchases = list.sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
+      this.openPurchase = this.purchases[this.purchases.length - 1] ?? null;
+    } catch (e) {
+      console.warn('slideover products read failed', e);
+      this.productsError = true;
+    } finally {
+      this.productsLoading = false;
+    }
+  }
+
+  togglePurchase(p: any): void {
+    this.openPurchase = this.openPurchase === p ? null : p;
+  }
+
+  // same product + same status shows once with a count
+  private groupRows(products: any[]): any[] {
+    const rows: any[] = [];
+    for (const p of products) {
+      const same = rows.find(r => r.name == p.name && r.status == p.status);
+      if (same) same.count++;
+      else rows.push({ ...p, count: 1 });
+    }
+    return rows;
   }
 
   private async loadTickets(): Promise<void> {
@@ -1244,6 +1599,68 @@ export class ParticipantSlideoverComponent implements OnInit {
     }
   }
 
+  /** RECENT LOVE LETTER / ASK A&H (doc item 7) — the participant's own A&H feedback docs, newest
+   *  first, with their tag chips. Same one-shot getDocs pattern as the other intel sections (the
+   *  DEFAULT firestore, not the forms DB). The aggregate unresolved/non-happy tags that feed Needs
+   *  Attention are computed on the dashboard side; here we simply surface recent entries. */
+  private toLoveNote(data: any): LoveNoteItem {
+    const tags: string[] = [];
+    if (data['critical']) tags.push('critical');
+    if (data['tagged']) tags.push('needs attention');
+    if (data['opportunity']) tags.push('opportunity');
+    if (data['liked']) tags.push('happy');
+    if (data['resolved']) tags.push('resolved');
+    // love letter -> 'loveletter', ask A&H -> 'askah' (fallback 'installationaskah'); first non-empty.
+    const pick = (...keys: string[]): string => {
+      for (const k of keys) { const v = data[k]; if (typeof v === 'string' && v.trim()) return v.trim(); }
+      return '';
+    };
+    const text = pick('loveletter', 'askah', 'installationaskah', 'message', 'content', 'letter', 'note', 'text');
+    return { text, tags, date: this.toDate(data['created']) };
+  }
+
+  /** Latest 1 doc for a participant from an A&H collection: prefers the indexed
+   *  orderBy(created desc)+limit(1); falls back to an index-free fetch + client-side latest-1 when
+   *  the (profileid, created) composite index isn't deployed yet (so the section never breaks). */
+  private async latestOne(coll: string, pid: string): Promise<LoveNoteItem[]> {
+    try {
+      const snap = await getDocs(query(
+        collection(this.firestore, coll), where('profileid', '==', pid), orderBy('created', 'desc'), limit(1),
+      ));
+      return snap.docs.map(d => this.toLoveNote(d.data() as any));
+    } catch {
+      const snap = await getDocs(query(collection(this.firestore, coll), where('profileid', '==', pid)));
+      return snap.docs.map(d => this.toLoveNote(d.data() as any))
+        .sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0)).slice(0, 1);
+    }
+  }
+
+  private async loadLoveLetters(): Promise<void> {
+    const pid = this.row.profileid;
+    try {
+      // Latest 1 only (item 5). Prefer the indexed orderBy+limit(1); if the ('love letter':
+      // profileid ASC, created DESC) composite index isn't deployed yet, fall back to an index-free
+      // fetch + client-side latest-1 so the section still shows the latest note (no breakage).
+      this.loveLetters = await this.latestOne('love letter', pid);
+    } catch (e) {
+      console.warn('slideover love letter read failed', e);
+    } finally {
+      this.loveLettersLoading = false;
+    }
+  }
+
+  private async loadAskAH(): Promise<void> {
+    const pid = this.row.profileid;
+    try {
+      // Latest 1 only (item 5) — indexed orderBy+limit(1) with an index-free client-side fallback.
+      this.askAH = await this.latestOne('ask AH', pid);
+    } catch (e) {
+      console.warn('slideover ask A&H read failed', e);
+    } finally {
+      this.askAHLoading = false;
+    }
+  }
+
   /** BREAKTHROUGHS — `Achievements/posts/postcollection` where profileid == pid. Short snippet + date. */
   private async loadBreakthroughs(): Promise<void> {
     const pid = this.row.profileid;
@@ -1382,8 +1799,23 @@ export class ParticipantSlideoverComponent implements OnInit {
   }
   /** Dropdown change: '__unassign__' -> unassign (null); a coach id -> assign/reassign. */
   onAssignCoach(value: string): void {
-    if (value === '__unassign__') { this.data.onAssignCoach(null); return; }
-    this.data.onAssignCoach(value);
+    // Capture the current coach BEFORE the parent mutates the row.
+    const from = this.currentCoachName || null;
+    const isUnassign = value === '__unassign__';
+    const toName = isUnassign ? null : (this.data.coaches?.find(c => c.id === value)?.name ?? null);
+    const action = isUnassign ? 'unassign' : (from ? 'reassign' : 'assign');
+    // The parent owns the Firestore write (healthtracker_activity coach_change); the timeline is
+    // one-shot loaded at open, so optimistically prepend the coach change here too (mirrors submit()),
+    // otherwise it only appears after the panel is reopened.
+    this.data.activity = [{
+      type: 'coach_change' as ActivityType,
+      actorName: 'You',
+      date: new Date(),
+      note: '',
+      outcome: null, state: null, flagged: false, dueDate: null,
+      action, fromCoachName: from, toCoachName: toName,
+    }, ...(this.data.activity ?? [])];
+    this.data.onAssignCoach(isUnassign ? null : value);
   }
 
   /** Header flag toggle: prompt for an optional short note, then delegate (parent owns the write). */
@@ -1417,11 +1849,11 @@ export class ParticipantSlideoverComponent implements OnInit {
     this.composerRef = this.dialog.open(this.composerTpl, {
       width: 'min(560px, 92vw)',
       maxHeight: '85vh',
-      panelClass: 'jchd-logcomposer-panel',
+      panelClass: this.data.isDark ? ['jchd-logcomposer-panel', 'jchd-overlay-dark'] : 'jchd-logcomposer-panel',
       autoFocus: false,
       restoreFocus: true,
     });
-    this.composerRef.afterClosed().subscribe(() => { this.composerOpen = false; });
+    this.composerRef.afterClosed().subscribe(() => { this.composerOpen = false; this.fuDoneFor = null; });
   }
 
   cancelComposer(): void {
@@ -1430,7 +1862,26 @@ export class ParticipantSlideoverComponent implements OnInit {
     this.resetComposer();
   }
 
+  /** Open follow-ups, read live from the dashboard (empty when the host passes none). */
+  followUpList(): SlideoverFollowUp[] { return this.data.followUps?.() ?? []; }
+  fuBusy = new Set<string>();
+  /** Mark done → open the Log composer locked to Note. Nothing is closed until the note is saved;
+   *  Cancel leaves the follow-up open. */
+  openFollowUpDone(f: SlideoverFollowUp): void {
+    if (this.fuBusy.has(f.id)) return;
+    this.resetComposer();
+    this.fuDoneFor = f;
+    this.composerType = 'note';
+    this.openComposer();
+  }
+  async markFollowUpDone(id: string): Promise<void> {
+    if (!this.data.onFollowUpDone || this.fuBusy.has(id)) return;
+    this.fuBusy.add(id);
+    try { await this.data.onFollowUpDone(id); } finally { this.fuBusy.delete(id); }
+  }
+
   private resetComposer(): void {
+    this.fuDoneFor = null;
     this.composerType = 'call';
     this.composerNote = '';
     this.callOutcome = 'reached';
@@ -1449,6 +1900,7 @@ export class ParticipantSlideoverComponent implements OnInit {
 
   submitComposer(): void {
     if (!this.composerValid()) return;
+    const fu = this.fuDoneFor;   // captured before resetComposer() clears it
     const note = this.composerNote.trim();
     if (this.composerType === 'call') {
       this.data.onLog('call', { outcome: this.callOutcome, note, nextActionDate: this.parseDate(this.callNextDate) });
@@ -1476,6 +1928,8 @@ export class ParticipantSlideoverComponent implements OnInit {
     this.composerRef?.close();
     this.composerOpen = false;
     this.resetComposer();
+    // Mark-done flow: the note is logged above; now close the follow-up (writes schedule_done).
+    if (fu) void this.markFollowUpDone(fu.id);
   }
 
   // ---- activity timeline display helpers ----
@@ -1484,6 +1938,7 @@ export class ParticipantSlideoverComponent implements OnInit {
       case 'call': return 'is-call';
       case 'health': return 'is-health';
       case 'schedule': return 'is-schedule';
+      case 'schedule_done': return 'is-schedule';
       case 'note': return 'is-note';
       case 'flag': return 'is-flag';
       case 'coach_change': return 'is-coach';
@@ -1497,6 +1952,7 @@ export class ParticipantSlideoverComponent implements OnInit {
       case 'call': return a.outcome ? `Call · ${this.titleCase(a.outcome)}` : 'Call';
       case 'health': return `Health · ${coachHealthLabel(a.state ?? null)}`;
       case 'schedule': return a.dueDate ? `Schedule · due ${this.shortDate(a.dueDate)}` : 'Schedule';
+      case 'schedule_done': return 'Follow-up done';
       case 'note': return 'Note';
       case 'flag': return a.flagged ? 'Flagged' : 'Flag removed';
       case 'coach_change': {

@@ -28,7 +28,7 @@ Firebase projects: `fir-sample-aae4a` = **production**, `starlabs-test` = test, 
 
 ## Critical Constraints — MUST FOLLOW
 
-- **ATC data is OFF-LIMITS** for all CI/CD and automated testing. Never read, write, or seed ATC Firestore collections (`atc_alpha`, `atc_initiated`, `atc_notes`, `atc_to_validate`, `ai_generated_atc_summary(_backup)`, `triple atc`, `temporary_tripleatc`, `assignment_*atc*`, `atc assignment`, `big assignment atc_alpha`, `big assignment_*`, `big temporary_ATC`, `0 atcinvolved issue`). Exclude all `src/app/ATC/**` components and ATC readers from the test pipeline. Reference-only config (`atc taxonomy`, `atc model`, `atcmodel level config`) is safe.
+- **ATC data in the REAL databases is OFF-LIMITS** for all CI/CD and automated testing. NEVER test ATC against the development or production database: never read, write, or seed ATC Firestore collections (`atc_alpha`, `atc_initiated`, `atc_notes`, `atc_to_validate`, `ai_generated_atc_summary(_backup)`, `triple atc`, `temporary_tripleatc`, `assignment_*atc*`, `atc assignment`, `big assignment atc_alpha`, `big assignment_*`, `big temporary_ATC`, `0 atcinvolved issue`) in any real project. **Narrowed 2026-10-13 (operator):** ATC MAY be seeded into and tested against the **Firebase EMULATOR ONLY** — the hub's `atc` suite drives `/prescribeATC`, `/editATC`, `/viewprescribedATC` against a seeded emulator `firestore-atc` (wired in `src/main.ts`'s emulator branch). Every other `src/app/ATC/**` screen and ATC reader stays excluded from the test pipeline. Reference-only config (`atc taxonomy`, `atc model`, `atcmodel level config`) is safe.
 - **Test users (including admin) live in `starlabs-test` / the emulator — NEVER production.** Production must stay untouched by test infrastructure.
 - The production service account is sensitive; use it read-only and never commit it.
 
@@ -39,6 +39,25 @@ Firebase projects: `fir-sample-aae4a` = **production**, `starlabs-test` = test, 
 - **Commit after every self-contained piece of code.** The moment a change is coherent and green — a bug fixed, a test added and passing, a refactor step finished — commit it right away with a clear, scoped message. Prefer small, frequent commits over batching unrelated changes. This is a standing operator instruction: do not wait to be asked to commit.
 - **Branch first if on a protected branch.** The working line is **`cicd`** (feature branches such as `test/queue-e2e` merge into it). **`main`** tracks the upstream School-of-Excellence repo — never merge or push to `main` without explicit operator approval.
 - **Pushing is a separate, gated step** — `git push` publishes; do it only when the operator asks. Committing locally does not.
+
+## e2e coverage — MUST FOLLOW
+
+**Before pushing any new or changed screen, add its e2e coverage, then push.** The pipeline is
+starlabs-angular (screen + `data-testid` hooks) ↔ starlabs-e2e-tests (suites, seeds, specs): find the
+suite whose `suites-manifest.json` glob already owns your folder, seed a world with negative controls,
+write the spec, register the hooks no case drives, and land app hooks FIRST, spec second.
+
+On this machine that playbook is the local `screen-e2e-coverage` skill (`.claude/` is gitignored — a
+skill script is not covered by any suite glob, and the rollout gate blocks on uncovered files).
+
+Two rules that block the readiness gate if broken, so keep them in mind even without the skill loaded:
+- **One hook prefix per component**, declared in the spec's file header (`irl` parent, `ird` child, …).
+- **Literal `data-testid="…"` only.** The gate's scanner drops any id containing `${…}` — generated
+  markup must look up a table of whole literal attribute strings. Same on the spec side:
+  `getByTestId('literal')`, never an id passed through a helper parameter.
+
+Check alignment any time with:
+`python3 .claude/skills/screen-e2e-coverage/scripts/hook-diff.py src/app/<folder> <suite>`
 
 ## Session Protocol
 

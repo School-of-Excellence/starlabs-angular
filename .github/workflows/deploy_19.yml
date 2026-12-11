@@ -49,15 +49,17 @@ jobs:
             WATSON_CONFIG=$WATSON_TEST_CONFIG
             SALESCRM_CONFIG=$SALESCRM_TEST_CONFIG
             CDN_URL='https://breakthroughs-test.web.app/assets/df3'
-            ZOOM_API_URL='https://zoom-to-dropbox-server-rhdwzw46ya-uc.a.run.app'
+            # The starlabs-test zoom-to-dropbox service is retired, and test must
+            # never call the production one — the Migrate panel is off in test.
+            ZOOM_API_URL=''
           else
             FIREBASE_CONFIG=$FIREBASE_PROD_CONFIG
             WATSON_CONFIG=$WATSON_PROD_CONFIG
             SALESCRM_CONFIG=$SALESCRM_PROD_CONFIG
             CDN_URL='https://breakthroughs.app/assets/df3'
-            # TODO: set to the production zoom-to-dropbox server URL when one exists.
-            # Left empty so prod never silently hits the starlabs-test Cloud Run service.
-            ZOOM_API_URL=''
+            # Production zoom-to-dropbox service (project fir-sample-aae4a) — the
+            # same service Zoom's recording.completed webhook calls.
+            ZOOM_API_URL='https://zoom-to-dropbox-server-kakybqnyrq-uc.a.run.app'
           fi
 
           cat > src/environments/environment.development.ts << EOF
@@ -104,10 +106,22 @@ jobs:
         run: npm install
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools@14.4.0
+        run: npm install -g firebase-tools@15.36.0
 
       - name: Install Angular CLI
         run: npm install -g @angular/cli@19.2.13
+
+      # Version = <MAJOR_MINOR below>.<this workflow's run number>, e.g. 1.0.145 — counts up on every
+      # deploy, no manual step. Built into the app and published at /assets/build-info.json so the call screen
+      # can tell a participant on an older version (plan 2026-12-02-participant-web-release).
+      - name: Stamp version
+        run: |
+          MAJOR_MINOR="1.0"   # bump by hand only for a big release (kept out of package.json: the readiness gate treats it as touching every suite)
+          BUILD=${{ github.run_number }}
+          VERSION="$MAJOR_MINOR.$BUILD"
+          printf "export const WEB_BUILD = %s;\nexport const WEB_VERSION = '%s';\n" "$BUILD" "$VERSION" > src/app/build-info.ts
+          printf '{"build": %s, "version": "%s"}\n' "$BUILD" "$VERSION" > src/assets/build-info.json
+          cat src/app/build-info.ts src/assets/build-info.json
 
       - name: Build Angular App
         run: ng build --configuration production

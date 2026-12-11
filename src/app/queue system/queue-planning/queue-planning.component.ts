@@ -1,5 +1,5 @@
 import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
-import { collection, collectionData, doc, DocumentData, Firestore, getDoc, getDocs, orderBy, Query, query, serverTimestamp, setDoc, Timestamp, updateDoc, where } from '@angular/fire/firestore';
+import { collection, collectionData, doc, DocumentData, Firestore, getDoc, getDocs, orderBy, Query, query, serverTimestamp, setDoc, Timestamp, updateDoc, where,deleteDoc,writeBatch } from '@angular/fire/firestore';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { AuthguardService } from '../../authguard.service';
 import { LoadingProgressComponent } from '../../loading-progress/loading-progress.component';
@@ -15,6 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatOptionModule } from '@angular/material/core';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 import { MatProgressSpinner } from "@angular/material/progress-spinner";
 import { MatTableModule } from '@angular/material/table';
@@ -42,16 +43,22 @@ interface PlanningRow {
     [stageName: string]: {
       cohortIds: string[];
       dates: Array<{
-        title: string | null,
-        description: string | null,
-        startdate: Date | null;
-        enddate: Date | null;
-        starttime: string;
-        endtime: string;
-        maxslot: number;
-        usedslot: number;
-        bigparticipants: any[];
-        participants: any[];
+          docid?: string;
+          slottype?: 'queue' | 'appointment';
+          availabilityid?: string;
+          hostref?: any;
+          appointmentref?: any;
+          bookedby?: any;
+          title: string | null,
+          description: string | null,
+          startdate: Date | null;
+          enddate: Date | null;
+          starttime: string;
+          endtime: string;
+          maxslot: number;
+          usedslot: number;
+          bigparticipants: any[];
+          participants: any[];
       }>;
     };
   };
@@ -89,6 +96,7 @@ interface NonSelectedParticipant {
     MatCheckboxModule,
     MatBadgeModule,
     MatHint,
+    MatSlideToggleModule,
 
   ],
   templateUrl: './queue-planning.component.html',
@@ -100,6 +108,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   @ViewChild('dateEditDialog') dateEditDialog: TemplateRef<any>;
   @ViewChild('segmentEditDialog') segmentEditDialog: TemplateRef<any>;
   @ViewChild('variationEditDialog') variationEditDialog: TemplateRef<any>;
+  @ViewChild('reserveSuccessDialog') reserveSuccessDialog: TemplateRef<any>;
 
   searchQueue: string;
   profileid: string;
@@ -119,6 +128,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   segmentList = [];
   cohortsList = [];
   queueStages: string[] = [];
+  stageProperty: any = {};
   queueTokenList = [];
   cohortQueuePlannerList = [];
   planningRows: PlanningRow[] = [];
@@ -138,6 +148,20 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   filterDateEnd: Date | null = null;
   filterSelectedTags: string[] = [];
   filterSelectedLists: string[] = [];
+  //filters
+  filterSlotType: 'queue' | 'appointment' | null = null;
+  filterSpecialists: string[] = [];
+  specialistOptions: Array<{ id: string, name: string }> = [];
+  specialistSearch: string = '';
+  tagSearch: string = '';
+  listSearch: string = '';
+  variationSearch: string = '';
+  segmentSearch: string = '';
+  includePastSlots: boolean = false;
+  reservationSummary: any = null;
+  summaryPopover: { summary: any, top: number, left: number, maxHeight: number } | null = null;
+  summaryHovered: boolean = false;
+  private summaryHideTimer: any;
 
   // For editing segment
   editingRowForSegment: PlanningRow = null;
@@ -160,6 +184,8 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   // For editing date entry
   editingRow: PlanningRow = null;
   editingStageName: string = null;
+  // The slot dialog currently open; its afterClosed reset only runs while it is still current.
+  private activeDateDialogRef: any = null;
   editingDateIndex: number = null;
   editingDateEntry: any = {
     title: null,
@@ -206,6 +232,17 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   slotDialogMode: 'single' | 'multi' = 'single';
   currentSlotInfo: any = null;
 
+  editingSlotType: 'queue' | 'appointment' | null = null;
+  appointmentSlotOptions: any[] = [];
+  selectedAppointmentSlots: any[] = [];
+  loadingAppointmentSlots: boolean = false;
+  appointmentDateStart: Date | null = null;
+  appointmentDateEnd: Date | null = null;
+  appointmentGroups: any[] = [];                      
+  appointmentSpecialistFilter: string | null = null;
+  appointmentDayFilter: 'all' | 'weekdays' | 'weekends' = 'all';
+  appointmentFreeOnly: boolean = false;
+
   private storage = inject(Storage);
   private destroy$ = new Subject<void>();
 
@@ -232,8 +269,9 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
         queueQuery = query(queueCollection, where("queueadmin", "array-contains", this.profileid), orderBy("queuename"));
       }
 
+      // soft-deleted (isdeleted, set by Participant Intelligence) counts as deleted
       const segmentsSub = collectionData(collection(this.firestore, 'segments'), { idField: 'id' }).subscribe(segments => {
-        this.segmentList = segments;
+        this.segmentList = segments.filter(s => s['isdeleted'] !== true);
       });
       this.subscriptions.push(segmentsSub);
 
@@ -248,7 +286,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
       this.subscriptions.push(tagsSub);
 
       const listsSub = collectionData(collection(this.firestore, 'participant list'), { idField: 'id' }).subscribe(lists => {
-        this.participantListsList = lists;
+        this.participantListsList = lists.filter(l => l['isdeleted'] !== true);
       });
       this.subscriptions.push(listsSub);
 
@@ -319,36 +357,57 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
         }
       }
 
-      if (this.filterDateStart || this.filterDateEnd) {
-        let hasMatchingDate = false;
-
-        for (const stageName of this.queueStages) {
-          if (row.stageData[stageName] && row.stageData[stageName].dates) {
-            for (const dateEntry of row.stageData[stageName].dates) {
-              if (dateEntry.startdate && dateEntry.enddate) {
-                const slotStart = new Date(dateEntry.startdate);
-                const slotEnd = new Date(dateEntry.enddate);
-
-                const matchesStart = !this.filterDateStart || slotEnd >= this.filterDateStart;
-                const matchesEnd = !this.filterDateEnd || slotStart <= this.filterDateEnd;
-
-                if (matchesStart && matchesEnd) {
-                  hasMatchingDate = true;
-                  break;
-                }
-              }
-            }
-            if (hasMatchingDate) break;
-          }
-        }
-
-        if (!hasMatchingDate) {
+      if (this.filterDateStart || this.filterDateEnd || this.filterSlotType || this.filterSpecialists.length > 0) {
+        const hasMatchingSlot = this.queueStages.some(stageName =>
+          (row.stageData[stageName]?.dates || []).some(dateEntry => this.slotMatchesFilters(dateEntry))
+        );
+        if (!hasMatchingSlot) {
           return false;
         }
       }
-
       return true;
     });
+  }
+  slotMatchesFilters(dateEntry: any): boolean {
+    if (!dateEntry) return false;
+    if (!this.includePastSlots && dateEntry.enddate &&
+        this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime || '23:59') < new Date()) {
+      return false;
+    }
+    if (this.filterSlotType && (dateEntry.slottype || 'queue') !== this.filterSlotType) return false;
+    if (this.filterSpecialists.length > 0 && !this.filterSpecialists.includes(dateEntry.hostref?.id)) return false;
+    if (this.filterDateStart || this.filterDateEnd) {
+      if (!dateEntry.startdate || !dateEntry.enddate) return false;
+      const slotStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime || '00:00');
+      const slotEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime || '23:59');
+      const from = this.filterDateStart ? new Date(this.filterDateStart) : null;
+      from?.setHours(0, 0, 0, 0);
+      const to = this.filterDateEnd ? new Date(this.filterDateEnd) : null;
+      to?.setHours(23, 59, 59, 999);
+      if (from && slotEnd < from) return false;
+      if (to && slotStart > to) return false;
+    }
+    return true;
+  }
+
+  refreshSpecialistOptions() {
+    const map = new Map<string, string>();
+    this.planningRows.forEach(row =>
+      Object.values(row.stageData).forEach(stage =>
+        (stage.dates || []).forEach(d => {
+          if (d.slottype === 'appointment' && d.hostref?.id) {
+            map.set(d.hostref.id, this.getProfileName(d.hostref.id));
+          }
+        })
+      )
+    );
+    this.specialistOptions = [...map].map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  getFilteredSpecialistOptions() {
+    const term = this.specialistSearch?.toLowerCase().trim();
+    return term ? this.specialistOptions.filter(s => s.name.toLowerCase().includes(term)) : this.specialistOptions;
   }
 
   clearAllFilters() {
@@ -357,6 +416,9 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     this.filterDateEnd = null;
     this.filterSelectedTags = [];
     this.filterSelectedLists = [];
+    this.filterSlotType = null;
+    this.filterSpecialists = [];
+    this.specialistSearch = '';
   }
 
   hasActiveFilters(): boolean {
@@ -365,7 +427,9 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
       this.filterDateStart ||
       this.filterDateEnd ||
       this.filterSelectedTags.length > 0 ||
-      this.filterSelectedLists.length > 0
+      this.filterSelectedLists.length > 0 ||
+      this.filterSlotType ||
+      this.filterSpecialists.length > 0
     );
   }
 
@@ -387,6 +451,10 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     this.filterSelectedLists = this.filterSelectedLists.filter(id => id !== listId);
   }
 
+  removeSpecialistFilter(id: string) {
+    this.filterSpecialists = this.filterSpecialists.filter(x => x !== id);
+  }
+
   async getNonSelectedParticipantsCount(segmentId: string): Promise<number> {
     if (!segmentId || !this.selectedQueue) return 0;
 
@@ -399,7 +467,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
 
     for (const listId of segment['participantlistid']) {
       const participantListDoc = await getDoc(doc(this.firestore, 'participant list', listId));
-      if (participantListDoc.exists()) {
+      if (participantListDoc.exists() && participantListDoc.data()['isdeleted'] !== true) { // soft-deleted (isdeleted, set by Participant Intelligence) counts as deleted
         const members = participantListDoc.data()['profilelist'] || [];
         members.forEach(memberId => allParticipantIds.add(memberId));
       }
@@ -622,7 +690,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
       }
 
       if (shouldHaveConfirmed) {
-        const stageSlots = token.selectedstageslot || {};
+        const stageSlots = this.tokenStageSlots(token);
         const selectedSlot = stageSlots[stageName];
 
         // FIXED: Check if participant has selected ANY slot for this stage
@@ -908,6 +976,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
       const queueDoc = await getDoc(queueRef);
       if (queueDoc.exists()) {
         this.queueStages = queueDoc.data()['stages'] || [];
+        this.stageProperty = queueDoc.data()['stageproperty'] || {};
         this.setupDisplayedColumns();
       }
 
@@ -936,11 +1005,12 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
         var stageSlot = {}
         for (let i = 0; i < tokens.length; i++) {
           const tokenData = tokens[i];
-          if(tokenData["selectedstageslot"]){
-            Object.keys(tokenData["selectedstageslot"]).forEach(stage =>{
-              var slotData = tokenData["selectedstageslot"][stage]
-              slotData["startdate"] = slotData["startdate"].toDate()
-              slotData["enddate"] = slotData["enddate"].toDate()
+          const tokenSlots = this.tokenStageSlots(tokenData);
+          if(Object.keys(tokenSlots).length){
+            Object.keys(tokenSlots).forEach(stage =>{
+              var slotData = tokenSlots[stage]
+              slotData["startdate"] = slotData["startdate"]?.toDate ? slotData["startdate"].toDate() : slotData["startdate"]
+              slotData["enddate"] = slotData["enddate"]?.toDate ? slotData["enddate"].toDate() : slotData["enddate"]
               stageSlot[stage] = stageSlot[stage] ?? []
               stageSlot[stage].push({
                 ...slotData,
@@ -966,43 +1036,46 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
       });
       this.subscriptions.push(cohortPlannerSub);
 
-      const draftQuery = query(
-        collection(this.firestore, 'queue planning draft'),
-        where('queueid', '==', this.selectedQueue['docid']),
-        where('deleted', '==', false),
-        orderBy('updatedAt', 'desc')
-      );
+      // const draftQuery = query(
+      //   collection(this.firestore, 'queue planning draft'),
+      //   where('queueid', '==', this.selectedQueue['docid']),
+      //   where('deleted', '==', false),
+      //   orderBy('updatedAt', 'desc')
+      // );
 
-      const draftDocs = await getDocs(draftQuery);
+      // const draftDocs = await getDocs(draftQuery);
 
-      if (draftDocs.docs.length > 0) {
-        loading.close();
-        const selectedDraft = await this.showDraftSelectionDialog(draftDocs.docs);
+      // if (draftDocs.docs.length > 0) {
+      //   loading.close();
+      //   const selectedDraft = await this.showDraftSelectionDialog(draftDocs.docs);
 
-        if (selectedDraft) {
-          loading = this.dialog.open(LoadingProgressComponent, {
-            data: {
-              msg: "Loading Draft..."
-            },
-            disableClose: true
-          });
-          await this.loadDraftFromFirestore(selectedDraft);
-          loading.close();
-          return;
-        }
-      }
+      //   if (selectedDraft) {
+      //     loading = this.dialog.open(LoadingProgressComponent, {
+      //       data: {
+      //         msg: "Loading Draft..."
+      //       },
+      //       disableClose: true
+      //     });
+      //     await this.loadDraftFromFirestore(selectedDraft);
+      //     loading.close();
+      //     return;
+      //   }
+      // }
 
-      const planningQuery = query(collection(this.firestore, 'queue planning'), where('queueid', '==', this.selectedQueue['docid']));
+      const planningQuery = query(collection(this.firestore, 'queue availability'), where('queueid', '==', this.selectedQueue['docid']));
 
-      const planningSub = collectionData(planningQuery, { idField: 'id' }).subscribe(async (planningDocs) => {
-        if (planningDocs.length > 0) {
-          const existingPlanning = planningDocs[0];
-          this.existingPlanningDocId = existingPlanning.id;
+      // const planningSub = collectionData(planningQuery, { idField: 'id' }).subscribe(async (planningDocs) => {
+      //   if (planningDocs.length > 0) {
+      //     const existingPlanning = planningDocs[0];
+      //     this.existingPlanningDocId = existingPlanning.id;
 
-          await this.loadExistingPlanning(existingPlanning, this.queueTokenList || [], this.cohortQueuePlannerList || []);
-        } else {
-          this.addRow();
-        }
+      //     await this.loadExistingPlanning(existingPlanning, this.queueTokenList || [], this.cohortQueuePlannerList || []);
+      //   } else {
+      //     this.addRow();
+      //   }
+      // });
+      const planningSub = collectionData(planningQuery, { idField: 'id' }).subscribe(planningData =>{
+        this.loadExistingPlanning(planningData, this.queueTokenList || [], this.cohortQueuePlannerList || []);
       });
       this.subscriptions.push(planningSub);
 
@@ -1014,117 +1087,199 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     }
   }
 
-  async loadExistingPlanning(planningData: any, queuetokenlist: any, cohortqueueplannerlist: any) {
+  // async loadExistingPlanning(planningData: any, queuetokenlist: any, cohortqueueplannerlist: any) {
+  //   this.queueTokenList = queuetokenlist;
+  //   this.cohortQueuePlannerList = cohortqueueplannerlist;
+  //   this.planningRows = [];
+
+  //   if (planningData.planning && planningData.planning.length > 0) {
+  //     for (const variationPlanning of planningData.planning) {
+  //       const variationId = variationPlanning.variationid;
+
+  //       if (variationPlanning.segments && variationPlanning.segments.length > 0) {
+  //         for (const segmentData of variationPlanning.segments) {
+  //           const segmentId = segmentData.segmentid;
+
+  //           const newRow: PlanningRow = {
+  //             id: this.generateRowId(),
+  //             selectedSegment: segmentId,
+  //             selectedVariation: variationId,
+  //             stageData: {}
+  //           };
+
+  //           this.queueStages.forEach(stage => {
+  //             newRow.stageData[stage] = {
+  //               cohortIds: [],
+  //               dates: []
+  //             };
+  //           });
+
+  //           if (segmentData.stagecohort && segmentData.stagecohort.length > 0) {
+  //             segmentData.stagecohort.forEach(stageCohort => {
+  //               const stageName = stageCohort.stagename;
+  //               if (this.queueStages.includes(stageName)) {
+  //                 if (!newRow.stageData[stageName]) {
+  //                   newRow.stageData[stageName] = { cohortIds: [], dates: [] };
+  //                 }
+  //                 if (stageCohort.cohort && Array.isArray(stageCohort.cohort)) {
+  //                   newRow.stageData[stageName].cohortIds = stageCohort.cohort;
+  //                 } else if (stageCohort.cohortid) {
+  //                   newRow.stageData[stageName].cohortIds = [stageCohort.cohortid];
+  //                 }
+  //               }
+  //             });
+  //           }
+  //           else if (segmentData.cohortid) {
+  //             this.queueStages.forEach(stage => {
+  //               if (newRow.stageData[stage]) {
+  //                 newRow.stageData[stage].cohortIds = [segmentData.cohortid];
+  //               }
+  //             });
+  //           }
+
+  //           if (segmentData.slots && segmentData.slots.length > 0) {
+  //             const stageMap = new Map<string, any[]>();
+
+  //             segmentData.slots.forEach(slot => {
+  //               const stageName = slot.stagename;
+  //               if (!stageMap.has(stageName)) {
+  //                 stageMap.set(stageName, []);
+  //               }
+
+  //               const startDate = slot.startdate ? slot.startdate.toDate() : null;
+  //               const endDate = slot.enddate ? slot.enddate.toDate() : null;
+
+  //               const bigparticipants = this.getBigParticipantsForSlot(
+  //                 variationId,
+  //                 segmentId,
+  //                 stageName,
+  //                 startDate,
+  //                 endDate
+  //               );
+
+  //               const participants = this.getParticipantsForSlot(
+  //                 variationId,
+  //                 segmentId,
+  //                 stageName,
+  //                 startDate,
+  //                 endDate
+  //               );
+
+  //               stageMap.get(stageName).push({
+  //                 title: slot.title ?? null,
+  //                 description: slot.description ?? null,
+  //                 startdate: startDate ? new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()) : null,
+  //                 enddate: endDate ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) : null,
+  //                 starttime: startDate ? this.formatTimeTo24Hour(startDate) : '09:00',
+  //                 endtime: endDate ? this.formatTimeTo24Hour(endDate) : '17:00',
+  //                 maxslot: slot.maxslot || 0,
+  //                 usedslot: slot.usedslot || 0,
+  //                 bigparticipants: bigparticipants,
+  //                 participants: participants
+  //               });
+  //             });
+
+  //             stageMap.forEach((dates, stageName) => {
+  //               if (this.queueStages.includes(stageName)) {
+  //                 if (!newRow.stageData[stageName]) {
+  //                   newRow.stageData[stageName] = { cohortIds: [], dates: [] };
+  //                 }
+  //                 newRow.stageData[stageName].dates = dates;
+  //               }
+  //             });
+  //           }
+
+  //           this.planningRows.push(newRow);
+  //         }
+  //       }
+  //     }
+  //   }
+
+  //   if (this.planningRows.length === 0) {
+  //     this.addRow();
+  //   }
+  // }
+
+  loadExistingPlanning(planningData: any, queuetokenlist: any, cohortqueueplannerlist: any) {
     this.queueTokenList = queuetokenlist;
     this.cohortQueuePlannerList = cohortqueueplannerlist;
     this.planningRows = [];
 
-    if (planningData.planning && planningData.planning.length > 0) {
-      for (const variationPlanning of planningData.planning) {
-        const variationId = variationPlanning.variationid;
+    const rowMap = new Map<string, PlanningRow>();
 
-        if (variationPlanning.segments && variationPlanning.segments.length > 0) {
-          for (const segmentData of variationPlanning.segments) {
-            const segmentId = segmentData.segmentid;
+    for (const slot of planningData) {
+      const rowKey = slot.variationid + '_' + slot.segmentid;
 
-            const newRow: PlanningRow = {
-              id: this.generateRowId(),
-              selectedSegment: segmentId,
-              selectedVariation: variationId,
-              stageData: {}
-            };
+      if (!rowMap.has(rowKey)) {
+        const newRow: PlanningRow = {
+          id: this.generateRowId(),
+          selectedSegment: slot.segmentid,
+          selectedVariation: slot.variationid,
+          stageData: {}
+        };
 
-            this.queueStages.forEach(stage => {
-              newRow.stageData[stage] = {
-                cohortIds: [],
-                dates: []
-              };
-            });
+        this.queueStages.forEach(stage => {
+          newRow.stageData[stage] = {
+            cohortIds: [],
+            dates: []
+          };
+        });
 
-            if (segmentData.stagecohort && segmentData.stagecohort.length > 0) {
-              segmentData.stagecohort.forEach(stageCohort => {
-                const stageName = stageCohort.stagename;
-                if (this.queueStages.includes(stageName)) {
-                  if (!newRow.stageData[stageName]) {
-                    newRow.stageData[stageName] = { cohortIds: [], dates: [] };
-                  }
-                  if (stageCohort.cohort && Array.isArray(stageCohort.cohort)) {
-                    newRow.stageData[stageName].cohortIds = stageCohort.cohort;
-                  } else if (stageCohort.cohortid) {
-                    newRow.stageData[stageName].cohortIds = [stageCohort.cohortid];
-                  }
-                }
-              });
-            }
-            else if (segmentData.cohortid) {
-              this.queueStages.forEach(stage => {
-                if (newRow.stageData[stage]) {
-                  newRow.stageData[stage].cohortIds = [segmentData.cohortid];
-                }
-              });
-            }
-
-            if (segmentData.slots && segmentData.slots.length > 0) {
-              const stageMap = new Map<string, any[]>();
-
-              segmentData.slots.forEach(slot => {
-                const stageName = slot.stagename;
-                if (!stageMap.has(stageName)) {
-                  stageMap.set(stageName, []);
-                }
-
-                const startDate = slot.startdate ? slot.startdate.toDate() : null;
-                const endDate = slot.enddate ? slot.enddate.toDate() : null;
-
-                const bigparticipants = this.getBigParticipantsForSlot(
-                  variationId,
-                  segmentId,
-                  stageName,
-                  startDate,
-                  endDate
-                );
-
-                const participants = this.getParticipantsForSlot(
-                  variationId,
-                  segmentId,
-                  stageName,
-                  startDate,
-                  endDate
-                );
-
-                stageMap.get(stageName).push({
-                  title: slot.title ?? null,
-                  description: slot.description ?? null,
-                  startdate: startDate ? new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()) : null,
-                  enddate: endDate ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) : null,
-                  starttime: startDate ? this.formatTimeTo24Hour(startDate) : '09:00',
-                  endtime: endDate ? this.formatTimeTo24Hour(endDate) : '17:00',
-                  maxslot: slot.maxslot || 0,
-                  usedslot: slot.usedslot || 0,
-                  bigparticipants: bigparticipants,
-                  participants: participants
-                });
-              });
-
-              stageMap.forEach((dates, stageName) => {
-                if (this.queueStages.includes(stageName)) {
-                  if (!newRow.stageData[stageName]) {
-                    newRow.stageData[stageName] = { cohortIds: [], dates: [] };
-                  }
-                  newRow.stageData[stageName].dates = dates;
-                }
-              });
-            }
-
-            this.planningRows.push(newRow);
-          }
-        }
+        rowMap.set(rowKey, newRow);
       }
+
+      const row = rowMap.get(rowKey);
+      if (!row.stageData[slot.stagename]) continue;
+
+      if (slot.cohort && slot.cohort.length > 0) {
+        row.stageData[slot.stagename].cohortIds = slot.cohort;
+      }
+
+      const startDate = slot.startdate ? slot.startdate.toDate() : null;
+      const endDate = slot.enddate ? slot.enddate.toDate() : null;
+
+      const bigparticipants = this.getBigParticipantsForSlot(
+        slot.variationid,
+        slot.segmentid,
+        slot.stagename,
+        startDate,
+        endDate
+      );
+      const participants = this.getParticipantsForSlot(
+        slot.variationid,
+        slot.segmentid,
+        slot.stagename,
+        startDate,
+        endDate
+      );
+
+      row.stageData[slot.stagename].dates.push({
+        docid: slot.id,
+        slottype: slot.slottype,
+        availabilityid: slot.availabilityid ?? null,
+        hostref: slot.hostref ?? null,
+        appointmentref: slot.appointmentref ?? null,
+        bookedby: slot.bookedby ?? null,
+        title: slot.title ?? null,
+        description: slot.description ?? null,
+        startdate: startDate ? new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()) : null,
+        enddate: endDate ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) : null,
+        starttime: startDate ? this.formatTimeTo24Hour(startDate) : '09:00',
+        endtime: endDate ? this.formatTimeTo24Hour(endDate) : '17:00',
+        maxslot: slot.maxslot || 0,
+        usedslot: slot.usedslot || 0,
+        bigparticipants: bigparticipants,
+        participants: participants
+      });
     }
+
+    this.planningRows = Array.from(rowMap.values());
 
     if (this.planningRows.length === 0) {
       this.addRow();
     }
+
+    this.refreshSpecialistOptions();
   }
 
   private updatePlanningRowsWithTokenData() {
@@ -1276,6 +1431,12 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     return matchingParticipants;
   }
 
+  /** A token's booked slot per stage. queue-planning-review writes bookings to `bookedslot`
+   *  (renamed from `selectedstageslot` in 854ad880); older tokens may still carry the old field. */
+  private tokenStageSlots(token: any): Record<string, any> {
+    return token?.['bookedslot'] ?? token?.['selectedstageslot'] ?? {};
+  }
+
   getParticipantsForSlot(variationid: string, segmentid: string, stagename: string, startdate: Date, enddate: Date): any[] {
     const toTime = (d: any): number | null => {
       if (!d) return null;
@@ -1294,7 +1455,7 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     for (const token of this.queueTokenList || []) {
       if (token.variationid !== variationid) continue;
 
-      const stageSlots = token.selectedstageslot || {};
+      const stageSlots = this.tokenStageSlots(token);
       const slot = stageSlots[stagename];
 
       if (
@@ -1394,17 +1555,102 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   //   });
   // }
 
-  removeDateFromStage(row: PlanningRow, stageName: string, dateIndex: number) {
-    const check = confirm('Are you sure want to remove the slot?');
-    if (!check) {
-      return null;
-    } else {
-      const dateRanges = row.stageData[stageName].dates;
-      if (dateRanges.length > 0) {
-        dateRanges.splice(dateIndex, 1);
-        this.savePlanning();
+  async removeDateFromStage(row: PlanningRow, stageName: string, dateIndex: number) {
+    const dateRanges = row.stageData[stageName].dates;
+    const entry = dateRanges[dateIndex];
+
+    if (this.isSlotBooked(entry)) {
+      alert('This slot is booked. Please cancel the booking first, then delete the slot.');
+      return;
+    }
+
+    if (!confirm('Are you sure want to remove the slot?')) return;
+
+    if (!entry['docid']) {
+      dateRanges.splice(dateIndex, 1);
+      return;
+    }
+
+    try {
+      await deleteDoc(doc(this.firestore, 'queue availability', entry['docid']));
+      dateRanges.splice(dateIndex, 1);
+      this.guard.openSnackBar('Slot removed', 'OK', 600);
+    } catch (err) {
+      console.log(err);
+      alert('Error removing slot');
+    }
+  }
+
+  isSlotBooked(e: any): boolean {
+    if (e?.slottype === 'appointment') {
+      return !!(e?.appointmentref || e?.bookedby);
+    }
+    return (e?.usedslot || 0) > 0 || (e?.participants?.length || 0) > 0;
+  }
+
+  getRowSummary(row: PlanningRow) {
+    const variation = this.queueVariationList.find(v => v.id === row.selectedVariation);
+    const stages = this.queueStages.filter(s => variation?.stages?.includes(s));
+
+    const stagesWithSlots: Array<{ name: string, count: number }> = [];
+    const emptyStages: string[] = [];
+    const appointments: any[] = [];
+    const queues: any[] = [];
+    let seatsTotal = 0, seatsBooked = 0;
+    let first: Date = null, last: Date = null;
+
+    for (const stage of stages) {
+      const dates = (row.stageData[stage]?.dates || []).filter(d => this.slotMatchesFilters(d));
+      if (dates.length === 0) { emptyStages.push(stage); continue; }
+      stagesWithSlots.push({ name: stage, count: dates.length });
+
+      for (const d of dates) {
+        const isAppt = d.slottype === 'appointment';
+        const max = isAppt ? 1 : (d.maxslot || 0);
+        const used = isAppt ? (this.isSlotBooked(d) ? 1 : 0) : (d.usedslot || 0);
+        seatsTotal += max;
+        seatsBooked += used;
+
+        if (d.startdate && (!first || d.startdate < first)) first = d.startdate;
+        const end = d.enddate || d.startdate;
+        if (end && (!last || end > last)) last = end;
+
+        const sortKey = this.combineDateAndTime(d.startdate, d.starttime || '00:00')?.getTime() || 0;
+        if (isAppt) {
+          const name = this.getProfileName(d.hostref?.id) || 'Specialist';
+          const initials = name.split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+          appointments.push({ entry: d, stage, max, used, name, initials, sortKey });
+        } else {
+          queues.push({ entry: d, stage, max, used, sortKey });
+        }
       }
     }
+
+    appointments.sort((a, b) => a.sortKey - b.sortKey);
+    queues.sort((a, b) => a.sortKey - b.sortKey);
+
+    return {
+      total: appointments.length + queues.length,
+      stageCount: stages.length,
+      stagesWithSlots, emptyStages, appointments, queues,
+      seatsTotal, seatsBooked, first, last
+    };
+  }
+
+  showSummary(row: PlanningRow, event: MouseEvent) {
+    clearTimeout(this.summaryHideTimer);
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const width = 440;
+    const left = rect.right + 8 + width > window.innerWidth ? Math.max(8, rect.left - width - 8) : rect.right + 8;
+    const top = Math.max(16, Math.min(rect.top, window.innerHeight - 400));
+    this.summaryPopover = { summary: this.getRowSummary(row), top, left, maxHeight: window.innerHeight - top - 16 };
+  }
+
+  hideSummary() {
+    clearTimeout(this.summaryHideTimer);
+    this.summaryHideTimer = setTimeout(() => {
+      if (!this.summaryHovered) this.summaryPopover = null;
+    }, 150);
   }
 
   isStageAvailableForVariation(row: PlanningRow, stageName: string): boolean {
@@ -1414,6 +1660,10 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     if (!variation) return false;
 
     return variation.stages && variation.stages.includes(stageName);
+  }
+
+  stageSupportsAppointment(stageName: string): boolean {
+    return this.stageProperty?.[stageName]?.actiontype === 'appointment' && this.stageProperty?.[stageName]?.actionresource != null;
   }
 
   getAvailableSegments(currentRowId: string): any[] {
@@ -1619,7 +1869,157 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     }));
   }
 
-  async savePlanning() {
+  // async savePlanning() {
+  //   const rowsToValidate = this.planningRows.filter(row => row.selectedSegment || row.selectedVariation);
+
+  //   for (const row of rowsToValidate) {
+  //     if (!row.selectedSegment) {
+  //       alert('Please select a segment for all rows that have a variation selected');
+  //       return;
+  //     }
+  //     if (!row.selectedVariation) {
+  //       alert('Please select a variation for all rows that have a segment selected');
+  //       return;
+  //     }
+  //   }
+
+  //   const combinations = new Set<string>();
+  //   for (const row of this.planningRows) {
+  //     if (row.selectedSegment && row.selectedVariation) {
+  //       const combinationKey = `${row.selectedSegment}_${row.selectedVariation}`;
+  //       if (combinations.has(combinationKey)) {
+  //         alert(`Duplicate combination found: ${this.getSegmentName(row.selectedSegment)} with ${this.getVariationName(row.selectedVariation)}. Each segment can only be used once per variation.`);
+  //         return;
+  //       }
+  //       combinations.add(combinationKey);
+  //     }
+  //   }
+
+  //   const loading = this.dialog.open(LoadingProgressComponent, {
+  //     data: {
+  //       msg: "Saving Queue Planning..."
+  //     },
+  //     disableClose: true
+  //   });
+
+  //   try {
+  //     const docId = this.existingPlanningDocId || this.generateUniqueId();
+
+  //     const variationMap = new Map<string, any[]>();
+
+  //     this.planningRows.forEach(row => {
+  //       if (row.selectedSegment && row.selectedVariation) {
+  //         if (!variationMap.has(row.selectedVariation)) {
+  //           variationMap.set(row.selectedVariation, []);
+  //         }
+  //         variationMap.get(row.selectedVariation).push(row);
+  //       }
+  //     });
+
+  //     const planning = [];
+
+  //     variationMap.forEach((rows, variationId) => {
+  //       const variationPlanning = {
+  //         variationid: variationId,
+  //         segments: []
+  //       };
+
+  //       rows.forEach(row => {
+  //         const stagecohort = [];
+  //         Object.keys(row.stageData).forEach(stageName => {
+  //           if (row.stageData[stageName].cohortIds && row.stageData[stageName].cohortIds.length > 0) {
+  //             stagecohort.push({
+  //               stagename: stageName,
+  //               cohort: row.stageData[stageName].cohortIds
+  //             });
+  //           }
+  //         });
+
+  //         const slots = [];
+
+  //         Object.keys(row.stageData).forEach(stageName => {
+  //           row.stageData[stageName].dates.forEach(dateEntry => {
+  //             if (dateEntry.startdate && dateEntry.enddate) {
+  //               const startDateTime = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
+  //               const endDateTime = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
+
+  //               const bigparticipants = this.getBigParticipantsForSlot(
+  //                 variationId,
+  //                 row.selectedSegment,
+  //                 stageName,
+  //                 startDateTime,
+  //                 endDateTime
+  //               );
+
+  //               const participants = this.getParticipantsForSlot(
+  //                 variationId,
+  //                 row.selectedSegment,
+  //                 stageName,
+  //                 startDateTime,
+  //                 endDateTime
+  //               );
+
+  //               const slotObj: any = {
+  //                 title: dateEntry.title,
+  //                 description: dateEntry.description,
+  //                 stagename: stageName,
+  //                 startdate: Timestamp.fromDate(startDateTime),
+  //                 enddate: Timestamp.fromDate(endDateTime),
+  //                 maxslot: dateEntry.maxslot || 0,
+  //                 usedslot: participants.length,
+  //                 bigparticipants: bigparticipants.map(p => p.id)
+  //               };
+
+  //               slots.push(slotObj);
+  //             }
+  //           });
+  //         });
+
+  //         variationPlanning.segments.push({
+  //           segmentid: row.selectedSegment,
+  //           stagecohort: stagecohort,
+  //           slots: slots
+  //         });
+  //       });
+
+  //       if (variationPlanning.segments.length > 0) {
+  //         planning.push(variationPlanning);
+  //       }
+  //     });
+
+  //     const planningData = {
+  //       docid: docId,
+  //       queueid: this.selectedQueue['docid'],
+  //       planning: planning,
+  //       queueref: doc(this.firestore, 'queue generation', this.selectedQueue['docid']),
+  //       segmentlist: Array.from(new Set(this.planningRows.map(r => r.selectedSegment).filter(s => s))),
+  //       variationlist: Array.from(new Set(this.planningRows.map(r => r.selectedVariation).filter(v => v))),
+  //       updatedAt: serverTimestamp()
+  //     };
+
+  //     if (!this.existingPlanningDocId) {
+  //       planningData['createdAt'] = serverTimestamp();
+  //     }
+
+  //     const planningRef = doc(this.firestore, 'queue planning', docId);
+  //     await setDoc(planningRef, planningData, { merge: true });
+
+  //     this.existingPlanningDocId = docId;
+
+  //     if (this.currentDraftDocId) {
+  //       await this.clearDraft();
+  //     }
+
+  //     loading.close();
+  //     this.guard.openSnackBar('Queue planning saved successfully', 'OK',600);
+
+  //   } catch (error) {
+  //     console.error('Error saving planning:', error);
+  //     loading.close();
+  //     alert('Error saving queue planning. Please try again.');
+  //   }
+  // }
+  savePlanning() {
     const rowsToValidate = this.planningRows.filter(row => row.selectedSegment || row.selectedVariation);
 
     for (const row of rowsToValidate) {
@@ -1644,130 +2044,6 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
         combinations.add(combinationKey);
       }
     }
-
-    const loading = this.dialog.open(LoadingProgressComponent, {
-      data: {
-        msg: "Saving Queue Planning..."
-      },
-      disableClose: true
-    });
-
-    try {
-      const docId = this.existingPlanningDocId || this.generateUniqueId();
-
-      const variationMap = new Map<string, any[]>();
-
-      this.planningRows.forEach(row => {
-        if (row.selectedSegment && row.selectedVariation) {
-          if (!variationMap.has(row.selectedVariation)) {
-            variationMap.set(row.selectedVariation, []);
-          }
-          variationMap.get(row.selectedVariation).push(row);
-        }
-      });
-
-      const planning = [];
-
-      variationMap.forEach((rows, variationId) => {
-        const variationPlanning = {
-          variationid: variationId,
-          segments: []
-        };
-
-        rows.forEach(row => {
-          const stagecohort = [];
-          Object.keys(row.stageData).forEach(stageName => {
-            if (row.stageData[stageName].cohortIds && row.stageData[stageName].cohortIds.length > 0) {
-              stagecohort.push({
-                stagename: stageName,
-                cohort: row.stageData[stageName].cohortIds
-              });
-            }
-          });
-
-          const slots = [];
-
-          Object.keys(row.stageData).forEach(stageName => {
-            row.stageData[stageName].dates.forEach(dateEntry => {
-              if (dateEntry.startdate && dateEntry.enddate) {
-                const startDateTime = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
-                const endDateTime = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
-
-                const bigparticipants = this.getBigParticipantsForSlot(
-                  variationId,
-                  row.selectedSegment,
-                  stageName,
-                  startDateTime,
-                  endDateTime
-                );
-
-                const participants = this.getParticipantsForSlot(
-                  variationId,
-                  row.selectedSegment,
-                  stageName,
-                  startDateTime,
-                  endDateTime
-                );
-
-                const slotObj: any = {
-                  title: dateEntry.title,
-                  description: dateEntry.description,
-                  stagename: stageName,
-                  startdate: Timestamp.fromDate(startDateTime),
-                  enddate: Timestamp.fromDate(endDateTime),
-                  maxslot: dateEntry.maxslot || 0,
-                  usedslot: participants.length,
-                  bigparticipants: bigparticipants.map(p => p.id)
-                };
-
-                slots.push(slotObj);
-              }
-            });
-          });
-
-          variationPlanning.segments.push({
-            segmentid: row.selectedSegment,
-            stagecohort: stagecohort,
-            slots: slots
-          });
-        });
-
-        if (variationPlanning.segments.length > 0) {
-          planning.push(variationPlanning);
-        }
-      });
-
-      const planningData = {
-        docid: docId,
-        queueid: this.selectedQueue['docid'],
-        planning: planning,
-        queueref: doc(this.firestore, 'queue generation', this.selectedQueue['docid']),
-        segmentlist: Array.from(new Set(this.planningRows.map(r => r.selectedSegment).filter(s => s))),
-        variationlist: Array.from(new Set(this.planningRows.map(r => r.selectedVariation).filter(v => v))),
-        updatedAt: serverTimestamp()
-      };
-
-      if (!this.existingPlanningDocId) {
-        planningData['createdAt'] = serverTimestamp();
-      }
-
-      const planningRef = doc(this.firestore, 'queue planning', docId);
-      await setDoc(planningRef, planningData, { merge: true });
-
-      this.existingPlanningDocId = docId;
-
-      if (this.currentDraftDocId) {
-        await this.clearDraft();
-      }
-
-      loading.close();
-      this.guard.openSnackBar('Queue planning saved successfully', 'OK',600);
-
-    } catch (error) {
-      console.error('Error saving planning:', error);
-      loading.close();
-      alert('Error saving queue planning. Please try again.');
-    }
   }
 
   generateUniqueId(): string {
@@ -1787,11 +2063,24 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
     };
   }
 
-  saveCohortEdit() {
+  async saveCohortEdit() {
     if (this.editingRow && this.editingStageName) {
       this.editingRow.stageData[this.editingStageName].cohortIds = this.editingCohortData.cohortIds || [];
+      
+      const dates=this.editingRow.stageData[this.editingStageName].dates;
+      const batch = writeBatch(this .firestore);
 
-      this.savePlanning();
+      dates.forEach(dateEntry =>{
+        if (dateEntry['docid']){
+          batch.update(doc(this.firestore,'queue availability',dateEntry['docid']),{
+            cohort: this.editingCohortData.cohortIds || []
+          });
+        }
+      });
+
+      if (dates.length > 0) {
+        await batch.commit();
+      }
 
       this.editingRow = null;
       this.editingStageName = null;
@@ -2067,7 +2356,8 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   createSlotMultipleSegments(stageName: string) {
   this.slotDialogMode = 'multi';
   this.editingStageName = stageName;
-  
+  this.editingSlotType = this.stageSupportsAppointment(stageName) ? null : 'queue';
+
   // Reset the multi-slot data
   this.multiSlotData = {
     selectedStage: stageName,
@@ -2094,14 +2384,19 @@ export class QueuePlanningComponent implements OnInit, OnDestroy {
   // Use setTimeout to ensure the view is ready
   setTimeout(() => {
     const dialogRef = this.dialog.open(this.dateEditDialog, {
-      width: '600px',
+      maxWidth: '95vw',
       maxHeight: '90vh',
       disableClose: false
     });
+    this.activeDateDialogRef = dialogRef;
 
     dialogRef.afterClosed().subscribe(() => {
+      // A late close of an earlier dialog must not wipe the state of one opened since.
+      if (this.activeDateDialogRef !== dialogRef) return;
+      this.activeDateDialogRef = null;
       this.searchSegmentForMulti = '';
       this.slotDialogMode = 'single';
+      this.editingSlotType = null;
       this.availableSegmentsCache = []; // Clear cache
     });
   }, 0);
@@ -2168,6 +2463,7 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
     this.editingRow = row;
     this.editingStageName = stageName;
     this.editingDateIndex = null; // null means we're adding, not editing
+    this.editingSlotType = this.stageSupportsAppointment(stageName) ? null : 'queue';
 
     if (!row.stageData[stageName]) {
       row.stageData[stageName] = {
@@ -2191,14 +2487,20 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
     };
 
     const dialogRef = this.dialog.open(this.dateEditDialog, {
-      width: '500px'
+      maxWidth: '95vw'
     });
 
+    this.activeDateDialogRef = dialogRef;
+
     dialogRef.afterClosed().subscribe(() => {
+      // A late close of an earlier dialog must not wipe the state of one opened since.
+      if (this.activeDateDialogRef !== dialogRef) return;
+      this.activeDateDialogRef = null;
       this.editingRow = null;
       this.editingStageName = null;
       this.editingDateIndex = null;
       this.slotDialogMode = 'single';
+      this.editingSlotType = null;
     });
   }
 
@@ -2210,7 +2512,9 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
     this.editingDateIndex = dateIndex;
 
     const dateEntry = row.stageData[stageName].dates[dateIndex];
+    this.editingSlotType = dateEntry.slottype || 'queue';
     this.editingDateEntry = {
+      docid: dateEntry.docid ?? null,
       title: dateEntry.title ? dateEntry.title : null,
       description: dateEntry.description ? dateEntry.description : null,
       startdate: dateEntry.startdate ? new Date(dateEntry.startdate) : null,
@@ -2220,40 +2524,184 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
       maxslot: dateEntry.maxslot || 0,
       usedslot: dateEntry.usedslot || 0,
       bigparticipants: dateEntry.bigparticipants || [],
-      participants: dateEntry.participants || []
+      participants: dateEntry.participants || [],
+      hostref: dateEntry.hostref ?? null,
+      appointmentref: dateEntry.appointmentref ?? null,
+      bookedby: dateEntry.bookedby ?? null
     };
-
+    this.appointmentDateStart = null;
+    this.appointmentDateEnd = null;
+    this.appointmentSlotOptions = [];
+    this.selectedAppointmentSlots = [];
     const dialogRef = this.dialog.open(this.dateEditDialog, {
-      width: '500px'
+      maxWidth: '95vw'
     });
+    this.activeDateDialogRef = dialogRef;
 
     dialogRef.afterClosed().subscribe(() => {
+      // A late close of an earlier dialog must not wipe the state of one opened since.
+      if (this.activeDateDialogRef !== dialogRef) return;
+      this.activeDateDialogRef = null;
       this.editingRow = null;
       this.editingStageName = null;
       this.editingDateIndex = null;
       this.slotDialogMode = 'single';
+      this.editingSlotType = null;
     });
   }
 
   // Update saveDateEntry to handle both adding and editing
-  saveDateEntry() {
-    if (this.editingRow && this.editingStageName !== null) {
-      const startDateTime = this.combineDateAndTime(
-        this.editingDateEntry.startdate,
-        this.editingDateEntry.starttime
-      );
-      const endDateTime = this.combineDateAndTime(
-        this.editingDateEntry.enddate,
-        this.editingDateEntry.endtime
-      );
+  // saveDateEntry() {
+  //   if (this.editingRow && this.editingStageName !== null) {
+  //     const startDateTime = this.combineDateAndTime(
+  //       this.editingDateEntry.startdate,
+  //       this.editingDateEntry.starttime
+  //     );
+  //     const endDateTime = this.combineDateAndTime(
+  //       this.editingDateEntry.enddate,
+  //       this.editingDateEntry.endtime
+  //     );
 
-      if (!startDateTime || !endDateTime) {
-        alert('Please select valid start and end dates');
+  //     if (!startDateTime || !endDateTime) {
+  //       alert('Please select valid start and end dates');
+  //       return;
+  //     }
+
+  //     if (endDateTime <= startDateTime) {
+  //       alert('End date/time must be after start date/time');
+  //       return;
+  //     }
+
+  //     const bigparticipants = this.getBigParticipantsForSlot(
+  //       this.editingRow.selectedVariation,
+  //       this.editingRow.selectedSegment,
+  //       this.editingStageName,
+  //       startDateTime,
+  //       endDateTime
+  //     );
+
+  //     const participants = this.getParticipantsForSlot(
+  //       this.editingRow.selectedVariation,
+  //       this.editingRow.selectedSegment,
+  //       this.editingStageName,
+  //       startDateTime,
+  //       endDateTime
+  //     );
+
+  //     const newDateEntry = {
+  //       ...this.editingDateEntry,
+  //       bigparticipants: bigparticipants,
+  //       participants: participants,
+  //       usedslot: participants.length
+  //     };
+
+  //     if (this.editingDateIndex !== null) {
+  //       // Editing existing slot
+  //       this.editingRow.stageData[this.editingStageName].dates[this.editingDateIndex] = newDateEntry;
+  //     } else {
+  //       // Adding new slot - check for duplicates
+  //       const isDuplicate = this.editingRow.stageData[this.editingStageName].dates.some(dateEntry => {
+  //         const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
+  //         const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
+          
+  //         return existingStart?.getTime() === startDateTime?.getTime() && 
+  //               existingEnd?.getTime() === endDateTime?.getTime();
+  //       });
+
+  //       if (isDuplicate) {
+  //         alert('A slot with the same date and time already exists for this stage');
+  //         return;
+  //       }
+
+  //       // Add new slot
+  //       this.editingRow.stageData[this.editingStageName].dates.push(newDateEntry);
+  //     }
+
+  //     this.dialog.closeAll();
+  //     this.savePlanning();
+  //   }
+  // }
+
+  async saveDateEntry() {
+  if (this.editingRow && this.editingStageName !== null) {
+    const startDateTime = this.combineDateAndTime(
+      this.editingDateEntry.startdate,
+      this.editingDateEntry.starttime
+    );
+    const endDateTime = this.combineDateAndTime(
+      this.editingDateEntry.enddate,
+      this.editingDateEntry.endtime
+    );
+    if (!startDateTime || !endDateTime) {
+      alert('Please select valid start and end dates');
+      return;
+    }
+    if (endDateTime <= startDateTime) {
+      alert('End date/time must be after start date/time');
+      return;
+    }
+
+    const participants = this.getParticipantsForSlot(
+      this.editingRow.selectedVariation,
+      this.editingRow.selectedSegment,
+      this.editingStageName,
+      startDateTime,
+      endDateTime
+    );
+
+    const slotData: any = {
+      queueid: this.selectedQueue['docid'],
+      queueref: doc(this.firestore, 'queue generation', this.selectedQueue['docid']),
+      variationid: this.editingRow.selectedVariation,
+      segmentid: this.editingRow.selectedSegment,
+      stagename: this.editingStageName,
+      slottype: 'queue',
+      title: this.editingDateEntry.title,
+      description: this.editingDateEntry.description,
+      startdate: Timestamp.fromDate(startDateTime),
+      enddate: Timestamp.fromDate(endDateTime),
+      maxslot: this.editingDateEntry.maxslot || 0,
+      usedslot: participants.length,
+      cohort: this.editingRow.stageData[this.editingStageName].cohortIds || [],
+      updatedAt: serverTimestamp()
+    };
+
+    if (this.editingDateIndex !== null) {
+      const existingEntry = this.editingRow.stageData[this.editingStageName].dates[this.editingDateIndex];
+
+      const isDuplicate = this.editingRow.stageData[this.editingStageName].dates.some((dateEntry, index) => {
+        if (index === this.editingDateIndex) return false;
+        const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
+        const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
+        return existingStart?.getTime() === startDateTime?.getTime() &&
+              existingEnd?.getTime() === endDateTime?.getTime();
+      });
+
+      if (isDuplicate) {
+        alert('A slot with the same date and time already exists for this stage');
         return;
       }
 
-      if (endDateTime <= startDateTime) {
-        alert('End date/time must be after start date/time');
+      await setDoc(doc(this.firestore, 'queue availability', existingEntry['docid']), slotData, { merge: true });
+
+      this.editingRow.stageData[this.editingStageName].dates[this.editingDateIndex] = {
+        ...this.editingDateEntry,
+        docid: existingEntry['docid'],
+        slottype: 'queue',
+        bigparticipants: existingEntry.bigparticipants,
+        participants: participants,
+        usedslot: participants.length
+      };
+    } else {
+      const isDuplicate = this.editingRow.stageData[this.editingStageName].dates.some(dateEntry => {
+        const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
+        const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
+        return existingStart?.getTime() === startDateTime?.getTime() &&
+              existingEnd?.getTime() === endDateTime?.getTime();
+      });
+
+      if (isDuplicate) {
+        alert('A slot with the same date and time already exists for this stage');
         return;
       }
 
@@ -2265,56 +2713,32 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
         endDateTime
       );
 
-      const participants = this.getParticipantsForSlot(
-        this.editingRow.selectedVariation,
-        this.editingRow.selectedSegment,
-        this.editingStageName,
-        startDateTime,
-        endDateTime
-      );
+      slotData.createdAt = serverTimestamp();
+      const newDocRef = doc(collection(this.firestore, 'queue availability'));
+      await setDoc(newDocRef, slotData);
 
-      const newDateEntry = {
+      this.editingRow.stageData[this.editingStageName].dates.push({
         ...this.editingDateEntry,
+        docid: newDocRef.id,
+        slottype: 'queue',
         bigparticipants: bigparticipants,
         participants: participants,
         usedslot: participants.length
-      };
-
-      if (this.editingDateIndex !== null) {
-        // Editing existing slot
-        this.editingRow.stageData[this.editingStageName].dates[this.editingDateIndex] = newDateEntry;
-      } else {
-        // Adding new slot - check for duplicates
-        const isDuplicate = this.editingRow.stageData[this.editingStageName].dates.some(dateEntry => {
-          const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
-          const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
-          
-          return existingStart?.getTime() === startDateTime?.getTime() && 
-                existingEnd?.getTime() === endDateTime?.getTime();
-        });
-
-        if (isDuplicate) {
-          alert('A slot with the same date and time already exists for this stage');
-          return;
-        }
-
-        // Add new slot
-        this.editingRow.stageData[this.editingStageName].dates.push(newDateEntry);
-      }
-
-      this.dialog.closeAll();
-      this.savePlanning();
+      });
     }
+
+    this.dialog.closeAll();
+    this.guard.openSnackBar('Slot saved successfully', 'OK', 600);
   }
+}
 
   // Keep the saveMultiSegmentSlot method as is
-  saveMultiSegmentSlot() {
+  async saveMultiSegmentSlot() {
     if (!this.isMultiSlotDataValid()) {
       alert('Please fill in all required fields');
       return;
     }
 
-    // Use editingDateEntry values for the slot data
     const startDateTime = this.combineDateAndTime(this.editingDateEntry.startdate, this.editingDateEntry.starttime);
     const endDateTime = this.combineDateAndTime(this.editingDateEntry.enddate, this.editingDateEntry.endtime);
 
@@ -2329,62 +2753,69 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
     }
 
     const stageName = this.editingStageName;
-    let slotsCreated = 0;
+    const batch = writeBatch(this.firestore);
+    const rowsToUpdate = [];
     let skippedDuplicates = 0;
-    
-    // Create slots for all selected segments - ONLY for the selected stage
-    this.multiSlotData.selectedSegments.forEach(rowId => {
+
+    for (const rowId of this.multiSlotData.selectedSegments) {
       const row = this.planningRows.find(r => r.id === rowId);
-      
-      if (row) {
-        // Double-check stage is available for this variation
-        if (!this.isStageAvailableForVariation(row, stageName)) {
-          console.warn(`Stage ${stageName} is not available for variation ${this.getVariationName(row.selectedVariation)}`);
-          return;
-        }
 
-        // Initialize stage data if it doesn't exist
-        if (!row.stageData[stageName]) {
-          row.stageData[stageName] = {
-            cohortIds: [],
-            dates: []
-          };
-        }
+      if (!row) continue;
 
-        // Check for duplicate slots
-        const isDuplicate = row.stageData[stageName].dates.some(dateEntry => {
-          const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
-          const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
-          
-          return existingStart?.getTime() === startDateTime?.getTime() && 
-                existingEnd?.getTime() === endDateTime?.getTime();
-        });
+      if (!this.isStageAvailableForVariation(row, stageName)) {
+        console.warn(`Stage ${stageName} is not available for variation ${this.getVariationName(row.selectedVariation)}`);
+        continue;
+      }
 
-        if (isDuplicate) {
-          console.warn(`Duplicate slot exists for ${this.getSegmentName(row.selectedSegment)} at ${stageName}`);
-          skippedDuplicates++;
-          return;
-        }
+      if (!row.stageData[stageName]) {
+        row.stageData[stageName] = {
+          cohortIds: [],
+          dates: []
+        };
+      }
 
-        // Calculate participants for this slot
-        const bigparticipants = this.getBigParticipantsForSlot(
-          row.selectedVariation,
-          row.selectedSegment,
-          stageName,
-          startDateTime,
-          endDateTime
-        );
+      const isDuplicate = row.stageData[stageName].dates.some(dateEntry => {
+        const existingStart = this.combineDateAndTime(dateEntry.startdate, dateEntry.starttime);
+        const existingEnd = this.combineDateAndTime(dateEntry.enddate, dateEntry.endtime);
+        return existingStart?.getTime() === startDateTime?.getTime() &&
+              existingEnd?.getTime() === endDateTime?.getTime();
+      });
 
-        const participants = this.getParticipantsForSlot(
-          row.selectedVariation,
-          row.selectedSegment,
-          stageName,
-          startDateTime,
-          endDateTime
-        );
+      if (isDuplicate) {
+        console.warn(`Duplicate slot exists for ${this.getSegmentName(row.selectedSegment)} at ${stageName}`);
+        skippedDuplicates++;
+        continue;
+      }
 
-        // Add the new slot - ONLY to this specific stage
-        row.stageData[stageName].dates.push({
+      const bigparticipants = this.getBigParticipantsForSlot(row.selectedVariation, row.selectedSegment, stageName, startDateTime, endDateTime);
+      const participants = this.getParticipantsForSlot(row.selectedVariation, row.selectedSegment, stageName, startDateTime, endDateTime);
+
+      const slotData = {
+        queueid: this.selectedQueue['docid'],
+        queueref: doc(this.firestore, 'queue generation', this.selectedQueue['docid']),
+        variationid: row.selectedVariation,
+        segmentid: row.selectedSegment,
+        stagename: stageName,
+        slottype: 'queue',
+        title: this.editingDateEntry.title,
+        description: this.editingDateEntry.description,
+        startdate: Timestamp.fromDate(startDateTime),
+        enddate: Timestamp.fromDate(endDateTime),
+        maxslot: this.editingDateEntry.maxslot,
+        usedslot: participants.length,
+        cohort: row.stageData[stageName].cohortIds || [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+
+      const newDocRef = doc(collection(this.firestore, 'queue availability'));
+      batch.set(newDocRef, slotData);
+
+      rowsToUpdate.push({
+        row: row,
+        dateEntry: {
+          docid: newDocRef.id,
+          slottype: 'queue',
           title: this.editingDateEntry.title,
           description: this.editingDateEntry.description,
           startdate: new Date(this.editingDateEntry.startdate),
@@ -2395,27 +2826,38 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
           usedslot: participants.length,
           bigparticipants: bigparticipants,
           participants: participants
-        });
+        }
+      });
+    }
 
-        slotsCreated++;
-      }
-    });
-
-    this.dialog.closeAll();
-
-    if (slotsCreated > 0) {
-      let message = `Successfully created ${slotsCreated} slot(s) for stage "${stageName}"`;
-      if (skippedDuplicates > 0) {
-        message += ` (${skippedDuplicates} duplicate(s) skipped)`;
-      }
-      this.guard.openSnackBar(message, 'OK',600);
-      this.savePlanning();
-    } else {
+    if (rowsToUpdate.length === 0) {
+      this.dialog.closeAll();
       if (skippedDuplicates > 0) {
         alert(`No new slots were created. ${skippedDuplicates} duplicate slot(s) were found.`);
       } else {
         alert('No slots were created. Please check the console for warnings.');
       }
+      return;
+    }
+
+    try {
+      await batch.commit();
+
+      rowsToUpdate.forEach(entry => {
+        entry.row.stageData[stageName].dates.push(entry.dateEntry);
+      });
+
+      this.dialog.closeAll();
+
+      let message = `Successfully created ${rowsToUpdate.length} slot(s) for stage "${stageName}"`;
+      if (skippedDuplicates > 0) {
+        message += ` (${skippedDuplicates} duplicate(s) skipped)`;
+      }
+      this.guard.openSnackBar(message, 'OK', 600);
+    } catch (err) {
+      console.log(err);
+      this.dialog.closeAll();
+      alert('Error creating slots. Please try again.');
     }
   }
 
@@ -2459,7 +2901,7 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
 
     this.queueTokenList.forEach(token => {
       if (token.variationid === variationId) {
-        const stageSlots = token.selectedstageslot || {};
+        const stageSlots = this.tokenStageSlots(token);
         
         // Check if any stage has this segment selected
         Object.keys(stageSlots).forEach(stageName => {
@@ -2522,4 +2964,266 @@ getAvailableSegmentsForMultiSlot(): Array<{rowId: string, segmentId: string, var
     });
   }
 
+  async fetchAppointmentAvailability(stageName: string) {
+    if (!this.appointmentDateStart) return;
+
+    this.loadingAppointmentSlots = true;
+    this.appointmentSlotOptions = [];
+    this.appointmentGroups = [];
+    this.selectedAppointmentSlots = [];
+
+    const appointmentTypeRef = this.stageProperty?.[stageName]?.['actionresource'];
+    if (!appointmentTypeRef) {
+      // No appointment type for this stage (or no stage at all) — nothing to load, never leave the spinner on.
+      this.loadingAppointmentSlots = false;
+      return;
+    }
+    const now = new Date();
+    const from = new Date(this.appointmentDateStart); from.setHours(0, 0, 0, 0);
+    const to = new Date(this.appointmentDateEnd || this.appointmentDateStart); to.setHours(23, 59, 59, 999);
+
+    const availabilityDocs = await getDocs(query(
+      collection(this.firestore, 'availability'),
+      where('appointments', 'array-contains', appointmentTypeRef)
+    ));
+
+    const openSlots = [];
+
+    availabilityDocs.docs.forEach(availDoc => {
+      const data = availDoc.data();
+      const slotsForType = data[appointmentTypeRef.id] || [];
+
+      slotsForType.forEach(s => {
+        const slotStartDate = s.slotstart?.toDate ? s.slotstart.toDate() : new Date(s.slotstart);
+
+        if (s.available === true && slotStartDate >= now && slotStartDate >= from && slotStartDate <= to) {
+          openSlots.push({
+            availabilityid: availDoc.id,
+            hostref: data['profileref'],
+            specialistName: this.mapProfile[data['profileref'].id] || data['profileref'].id,
+            slotstart: s.slotstart,
+            slotend: s.slotend,
+            booked: s.booked === true,
+            selected: false
+          });
+        }
+      });
+    });
+
+    openSlots.sort((a, b) => a.slotstart.toDate().getTime() - b.slotstart.toDate().getTime());
+
+    // Hide slots already reserved in a queue
+    const reservedDocs = await getDocs(query(
+      collection(this.firestore, 'queue availability'),
+      where('slottype', '==', 'appointment'),
+      where('startdate', '>=', Timestamp.fromDate(new Date(from.getTime() - 24 * 60 * 60 * 1000))),
+      where('startdate', '<=', Timestamp.fromDate(to))
+    ));
+    const editingDocId = this.editingDateIndex !== null ? this.editingDateEntry.docid : null;
+    const reserved = reservedDocs.docs.filter(d => d.id !== editingDocId).map(d => d.data());
+
+    this.appointmentSlotOptions = openSlots.map(open => {
+      const reservedInQueue = reserved.some(r =>
+        r['hostref']?.id === open.hostref?.id &&
+        r['startdate'].toMillis() < open.slotend.toMillis() &&
+        r['enddate'].toMillis() > open.slotstart.toMillis()
+      );
+      return { ...open, taken: open.booked ? 'booked' : (reservedInQueue ? 'reserved' : null) };
+    });
+
+    this.appointmentSpecialistFilter = null;
+    this.applyAppointmentFilters();
+    this.loadingAppointmentSlots = false;
+  }
+
+  applyAppointmentFilters() {
+    const bySpecialist = new Map<string, any>();
+
+    for (const slot of this.appointmentSlotOptions) {
+      if (this.appointmentFreeOnly && slot.taken) continue;
+
+      const start = slot.slotstart.toDate();
+      const weekday = start.getDay(); 
+      if (this.appointmentDayFilter === 'weekdays' && (weekday === 0 || weekday === 6)) continue;
+      if (this.appointmentDayFilter === 'weekends' && weekday !== 0 && weekday !== 6) continue;
+
+      const hostId = slot.hostref.id;
+      if (!bySpecialist.has(hostId)) {
+        bySpecialist.set(hostId, { hostId, name: slot.specialistName, days: new Map(), free: 0, total: 0 });
+      }
+      const group = bySpecialist.get(hostId);
+      group.total++;
+      if (!slot.taken) group.free++;
+
+      const dayKey = start.toDateString();
+      if (!group.days.has(dayKey)) group.days.set(dayKey, { date: start, slots: [] });
+      group.days.get(dayKey).slots.push(slot);
+    }
+
+    this.appointmentGroups = [...bySpecialist.values()].map(g => ({ ...g, days: [...g.days.values()] }));
+  }
+
+  async saveAppointmentSlots() {
+    if (this.selectedAppointmentSlots.length === 0) {
+      alert('Please select at least one slot');
+      return;
+    }
+    const stageName = this.editingStageName;
+    let targetRows: PlanningRow[] = [];
+    if (this.slotDialogMode === 'multi') {
+      targetRows = (this.multiSlotData.selectedSegments || [])
+        .map(rowId => this.planningRows.find(r => r.id === rowId))
+        .filter(r => r && this.isStageAvailableForVariation(r, stageName));
+      if (targetRows.length === 0) {
+        alert('Please select at least one segment');
+        return;
+      }
+    } else {
+      targetRows = [this.editingRow];
+    }
+
+    const batch = writeBatch(this.firestore);
+    const isEdit = this.editingDateIndex !== null;
+    if (isEdit) {
+      const oldSnap = await getDoc(doc(this.firestore, 'queue availability', this.editingDateEntry.docid));
+      const oldData = oldSnap.exists() ? oldSnap.data() : null;
+      if (oldData && (oldData['appointmentref'] || oldData['bookedby'])) {
+        alert('This slot has just been booked by a participant, so it cannot be changed.');
+        return;
+      }
+    }
+    const pending: Array<{ row: PlanningRow, entry: any }> = [];
+    let skipped = 0;
+
+    for (const row of targetRows) {
+      if (!row.stageData[stageName]) {
+        row.stageData[stageName] = { cohortIds: [], dates: [] };
+      }
+
+      for (const slot of this.selectedAppointmentSlots) {
+        const slotStartMs = slot.slotstart.toDate().getTime();
+
+        const isDuplicate = row.stageData[stageName].dates.some(d =>
+          d.slottype === 'appointment' &&
+          d.availabilityid === slot.availabilityid &&
+          this.combineDateAndTime(d.startdate, d.starttime)?.getTime() === slotStartMs
+        );
+        if (isDuplicate) { skipped++; continue; }
+
+        const newDocRef = isEdit? doc(this.firestore, 'queue availability', this.editingDateEntry.docid): doc(collection(this.firestore, 'queue availability'));
+
+        if (isEdit) {
+          batch.update(newDocRef, {
+            startdate: slot.slotstart,
+            enddate: slot.slotend,
+            availabilityid: slot.availabilityid,
+            hostref: slot.hostref,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          batch.set(newDocRef, {
+            queueid: this.selectedQueue['docid'],
+            queueref: doc(this.firestore, 'queue generation', this.selectedQueue['docid']),
+            variationid: row.selectedVariation,
+            segmentid: row.selectedSegment,
+            stagename: stageName,
+            slottype: 'appointment',
+            startdate: slot.slotstart,
+            enddate: slot.slotend,
+            availabilityid: slot.availabilityid,
+            appointmenttypeid: this.stageProperty[stageName]['actionresource'].id,
+            hostref: slot.hostref,
+            appointmentref: null,
+            bookedby: null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+
+        pending.push({
+          row,
+          entry: {
+            docid: newDocRef.id,
+            slottype: 'appointment',
+            availabilityid: slot.availabilityid,
+            startdate: slot.slotstart.toDate(),
+            enddate: slot.slotend.toDate(),
+            starttime: this.formatTimeTo24Hour(slot.slotstart.toDate()),
+            endtime: this.formatTimeTo24Hour(slot.slotend.toDate()),
+            hostref: slot.hostref,
+            specialistName: slot.specialistName,
+            bigparticipants: [],
+            participants: []
+          }
+        });
+      }
+    }
+
+    if (pending.length === 0) {
+      alert(skipped > 0 ? `No new slots created. ${skipped} duplicate(s) skipped.` : 'No slots were created.');
+      return;
+    }
+
+    try {
+      await batch.commit();
+      pending.forEach(p => {
+        if (isEdit) p.row.stageData[stageName].dates[this.editingDateIndex] = p.entry;
+        else p.row.stageData[stageName].dates.push(p.entry);
+      });
+      this.dialog.closeAll();
+      if (isEdit) {
+        this.guard.openSnackBar('Appointment slot updated', 'OK', 600);
+        return;
+      }
+      const label = (d: Date) => {
+        const n = d.getDate();
+        const suffix = (n % 10 === 1 && n !== 11) ? 'st' : (n % 10 === 2 && n !== 12) ? 'nd' : (n % 10 === 3 && n !== 13) ? 'rd' : 'th';
+        return `${n}${suffix} ${d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })} ${d.toLocaleDateString('en-GB', { weekday: 'short' })}`;
+      };
+
+      const uniqueSlots = new Map<string, any>();
+      pending.forEach(p => {
+        const key = p.entry.availabilityid + '_' + p.entry.startdate.getTime();
+        if (!uniqueSlots.has(key)) uniqueSlots.set(key, p.entry);
+      });
+      const slots = [...uniqueSlots.values()];
+
+      const startTimes = slots.map(s => s.startdate.getTime());
+      const first = new Date(Math.min(...startTimes));
+      const last = new Date(Math.max(...startTimes));
+
+      const specialistCounts = new Map<string, number>();
+      slots.forEach(s => {
+        const name = s.specialistName || 'Specialist';
+        specialistCounts.set(name, (specialistCounts.get(name) || 0) + 1);
+      });
+
+      this.reservationSummary = {
+        count: slots.length,
+        segments: new Set(pending.map(p => p.row.id)).size,
+        skipped: skipped,
+        dateRange: first.toDateString() === last.toDateString() ? label(first) : `${label(first)} – ${label(last)}`,
+        days: new Set(slots.map(s => s.startdate.toDateString())).size,
+        specialists: [...specialistCounts].map(([name, c]) => `${name} (${c})`).join(', ')
+      };
+
+      this.dialog.open(this.reserveSuccessDialog, { width: '600px', maxWidth: '95vw' });
+    } catch (err) {
+      console.log(err);
+      alert('Error saving appointment slots. Please try again.');
+    }
+  }
+
+  toggleAppointmentSlotSelection(slot: any) {
+    slot.selected = !slot.selected;
+    this.selectedAppointmentSlots = this.appointmentSlotOptions.filter(s => s.selected);
+    // Disable slots that overlap a selected slot of the same specialist
+    this.appointmentSlotOptions.forEach(s => {
+      s.blocked = !s.selected && this.selectedAppointmentSlots.some(o =>
+        o.hostref?.id === s.hostref?.id &&
+        o.slotstart.toMillis() < s.slotend.toMillis() &&
+        o.slotend.toMillis() > s.slotstart.toMillis()
+      );
+    });
+  }
 }

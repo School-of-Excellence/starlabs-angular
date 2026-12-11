@@ -172,7 +172,7 @@ export class ManageRecommendedPlaylistComponent implements OnInit, OnDestroy {
         where('date', '<=', endTimestamp)
       );
       const groupSnap = await getDocs(bufferQuery);
-      this.groupPlaylist = groupSnap.docs.map(d => ({ ...d.data() }));
+      this.groupPlaylist = groupSnap.docs.map(d => ({ ...d.data(), docid: d.id }));
       this.groupDataSource.data = this.groupPlaylist;
       if (this.groupSort) {
         this.groupSort.active = 'date';
@@ -1036,6 +1036,7 @@ async sendNotificationinBreakthrough(){
           .map(participant => {
             const metadata = participant['metadata'];
             return {
+              profileid: participant['profileid'],
               email: metadata['email'],
               name: metadata['name']
             };
@@ -1123,6 +1124,7 @@ async sendNotificationinBreakthrough(){
             }));
 
             return {
+              profileid: participant['profileid'],
               phonenumber: fullPhoneNumber,
               name,
               customParams: processedParams

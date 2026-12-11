@@ -37,6 +37,8 @@ import { UpdateDeliveryComponent } from '../../Product Designer/delivery-set/upd
 import { QuizComponent } from '../quiz/quiz.component';
 import { MatTimepickerModule } from '@angular/material/timepicker';
 import { AuthguardService } from '../../authguard.service';
+import { WorkshopAccessService } from '../workshop-access/workshop-access.service';
+import { canEditWorkshops as canEditWorkshopsRule } from '../workshop-access/workshop-access.model';
 import { WorkshopCategoryComponent } from '../workshop-category/workshop-category.component';
 import { UploadEpisodeDialogComponent } from '../../content/episodes-dashboard/upload-episode-dialog/upload-episode-dialog.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
@@ -108,6 +110,7 @@ interface ChallengeDetail {
   notedescription:string;
   notedescriptionrich:string;
   finalbeforeafter: boolean;
+  allowedit?: boolean;
 }
 
 interface CurriculumItem {
@@ -386,7 +389,7 @@ export class WorkshopConfigurationComponent implements OnInit, OnDestroy {
     private dialog: MatDialog,
     private snackBar: MatSnackBar,
     private guard: AuthguardService,
-  
+    private accessService: WorkshopAccessService,
   ) {
     // this.getWorkshopCategories()
     this.getbigCohorts()
@@ -675,7 +678,24 @@ onTemplateFilterChange(selectedIds: string[]): void {
     this.testimonialData = [];
   }
 }
+/** Set when the signed-in person may not edit workshops. Same gate as the v2 editor. */
+editBlocked = false;
+
 async ngOnInit() {
+  // Editing is granted in a workshop's Dashboard Access settings. This older
+  // editor is reachable on its own URL, so it has to ask the same question.
+  try {
+    const [profileId, lists] = await Promise.all([
+      this.accessService.currentProfileId(),
+      this.accessService.getAdminLists(),
+    ]);
+    this.editBlocked = !canEditWorkshopsRule(profileId, lists);
+  } catch (error) {
+    console.error('Error checking workshop edit access:', error);
+    this.editBlocked = true;
+  }
+  if (this.editBlocked) return;
+
   try {
     const uid = await firstValueFrom(this.guard.uid$.pipe(filter((v): v is string => !!v), take(1)));
     if (uid) {
@@ -1829,7 +1849,12 @@ dropChallengeOuter(event: CdkDragDrop<AbstractControl[]>) {
     this.loading = true;
     this.isSaving = true;
     try {
-      const detailPageData = this.buildDetailPageData();
+      const detailPageData: any = this.buildDetailPageData();
+      // HTML page (2026-12-03) is edited only in the v2 editor. This save replaces the whole detailpage map, so carry
+      // those two fields over exactly as stored instead of deleting them.
+      const storedDetailpage: any = (this.workshopData as any)?.detailpage || {};
+      if ('htmlpage' in storedDetailpage) detailPageData.htmlpage = storedDetailpage.htmlpage;
+      if ('pagelink' in storedDetailpage) detailPageData.pagelink = storedDetailpage.pagelink;
       const ref = doc(this.firestore, `workshopconfiguration/${this.workshopId}`);
       await updateDoc(ref, { detailpage: detailPageData });
 
@@ -1913,7 +1938,6 @@ dropChallengeOuter(event: CdkDragDrop<AbstractControl[]>) {
     const newChallengeId = this.generateId();
     const challengeGroup = this.fb.group({
       challengeid: [newChallengeId],
-      zoomattend: [[]],
       name: ['',],
       description: ['',],
       type:['',],
@@ -1945,8 +1969,8 @@ dropChallengeOuter(event: CdkDragDrop<AbstractControl[]>) {
       uploadtype:['',],
       zoomlinkchallenge:['',],
       meetdate:['',],
-      finalbeforeafter: [false]
-      
+      finalbeforeafter: [false],
+      allowedit: [false]   // set in the v2 editor only; kept here so a save from this editor doesn't drop it
     });
 
     if (insertIndex >= challengeArray.length) {
@@ -2152,7 +2176,6 @@ private rebuildActivityIds(): void {
     const curriculumGroup = this.fb.group({
       type: [challenge.type || ''],
       challengeid: [challenge['challengeid'] || this.generateId()],
-      zoomattend: [challenge['zoomattend'] || []],
       zoomlink: [challenge.zoomlink || ''],
       completedzoomurl: [challenge.completedzoomurl || ''],
       zoomvideoref: [challenge.zoomvideoref || null],
@@ -2197,7 +2220,6 @@ private rebuildActivityIds(): void {
         this.fb.group({
           name: [c.name || ''],
           challengeid: [c['challengeid'] || this.generateId()],
-          zoomattend: [c['zoomattend']], 
           description: [c.description || ''],
           type:[c.type || ''],
           contentref: [c.contentref ||''],
@@ -2226,7 +2248,8 @@ private rebuildActivityIds(): void {
           uploadtype:[c.uploadtype || ''],
           zoomlinkchallenge:[c.zoomlinkchallenge || ''],
           meetdate:[this.convertTimestamp(c.meetdate) || ''],
-          finalbeforeafter: [c.finalbeforeafter || false]
+          finalbeforeafter: [c.finalbeforeafter || false],
+          allowedit: [c.allowedit === true]   // v2-only switch: carried through so this editor's save keeps it
         })
       );
     });

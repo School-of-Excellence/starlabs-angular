@@ -21,6 +21,7 @@ export const routes: Routes = [
   {path: 'productdelivery', loadComponent: () => import('./Product Designer/product-delivery/product-delivery.component').then(m => m.ProductDeliveryComponent), canActivate:[authGuard]},
   {path: 'deliverysequence', loadComponent: () => import('./Product Designer/delivery-sequence/delivery-sequence.component').then(m => m.DeliverySequenceComponent), canActivate:[authGuard]},
   {path: 'profilelist', loadComponent: () => import('./Participants Profile Management/profilelist/profilelist.component').then(m => m.ProfilelistComponent), canActivate:[authGuard]},
+  {path: 'segmentboard', loadComponent: () => import('./Participants Profile Management/segment-board/segment-board.component').then(m => m.SegmentBoardComponent), canActivate:[authGuard]},
   {path: 'app-flow-breaks', loadComponent: () => import('./Participants Profile Management/app-flow-breaks/app-flow-breaks.component').then(m => m.AppFlowBreaksComponent), canActivate:[authGuard]},
   {path: 'participantproduct', loadComponent: () => import('./Participants Profile Management/participant-product/participant-product.component').then(m => m.ParticipantProductComponent), canActivate:[authGuard]},
   {path: 'ProfileScreen', loadComponent: () => import('./Participants Profile Management/new-profile/new-profile.component').then(m => m.NewProfileComponent), canActivate:[authGuard]},
@@ -117,6 +118,7 @@ export const routes: Routes = [
   {path: 'videodashboard/upload', loadComponent: () => import('./content/episodes-dashboard/upload-studio/upload-studio.component').then(m => m.UploadStudioComponent), canActivate:[authGuard], canDeactivate:[pendingUploadsGuard]},
   {path: 'contentanalytics', loadComponent: () => import('./content/content-analytics/content-analytics.component').then(m => m.ContentAnalyticsComponent), canActivate:[authGuard]},
   {path: 'content-analytics-dashboard', loadComponent: () => import('./content/content-analytics-dashboard/content-analytics-dashboard.component').then(m => m.ContentAnalyticsDashboardComponent), canActivate:[authGuard]},
+  // {path: 'contentanalytics', loadComponent: () => import('./content/content-analytics-v2/content-analytics-v2.component').then(m => m.ContentAnalyticsV2Component), canActivate:[authGuard]},
   {path: 'accessscreen', loadComponent: () => import('./content/access-screen/access-screen.component').then(m => m.AccessScreenComponent), canActivate:[authGuard]},
   {path: 'seriesdashboard', loadComponent: () => import('./content/series-dashboard/series-dashboard.component').then(m => m.SeriesDashboardComponent), canActivate:[authGuard], children: [
     {path:'addseries', loadComponent: () => import('./content/series-dashboard/add-series/add-series.component').then(m => m.AddSeriesComponent), canActivate: [authGuard]},
@@ -136,7 +138,7 @@ export const routes: Routes = [
   {path: 'arena_e_ticket_approve', loadComponent: () => import('./Events/arena-e-ticket-approve/arena-e-ticket-approve.component').then(m => m.ArenaETicketApproveComponent), canActivate: [authGuard]},
   {path: 'qr-scanner', loadComponent: () => import('./Events/qr-scanner/qr-scanner.component').then(m => m.QrScannerComponent), canActivate: [authGuard]},
   {path: 'event_attendance_log', loadComponent: () => import('./Events/event-attendance-log/event-attendance-log.component').then(m => m.EventAttendanceLogComponent), canActivate: [authGuard]},
-  {path: 'videoask-display', loadComponent: () => import('./Events/videoask-display/videoask-display.component').then(m => m.VideoaskDisplayComponent), canActivate:[authGuard]},
+  // {path: 'videoask-display', loadComponent: () => import('./Events/videoask-display/videoask-display.component').then(m => m.VideoaskDisplayComponent), canActivate:[authGuard]},
   {path: 'participantvideoask', loadComponent: () => import('./participant-videoask/participant-videoask.component').then(m => m.ParticipantVideoaskComponent), canActivate:[authGuard]},
   {path: 'overall_event_dashboard', loadComponent: () => import('./Events/live-event-dashboard/live-event-dashboard.component').then(m => m.LiveEventDashboardComponent), canActivate:[authGuard]},
   {path: 'live_event_dashboard', loadComponent: () => import('./Events/live-event-dashboard-v2/live-event-dashboard-v2.component').then(m => m.LiveEventDashboardV2Component), canActivate:[authGuard]},
@@ -163,6 +165,7 @@ export const routes: Routes = [
   {path: 'approveofftime', loadComponent: () => import('./Offtime/approve-offtime/approve-offtime.component').then(m => m.ApproveOfftimeComponent), canActivate:[authGuard]},
   {path: 'capacityutilization', loadComponent: () => import('./Scheduling/capacity-utilization/capacity-utilization.component').then(m => m.CapacityUtilizationComponent), canActivate:[authGuard]},
   {path: 'appointmentstudio', loadComponent: () => import('./Scheduling/appointment-studio/appointment-studio.component').then(m => m.AppointmentStudioComponent), canActivate:[authGuard]},
+  {path: 'specialistappointmentstudio', loadComponent: () => import('./Scheduling/specialist-appointment-studio/specialist-appointment-studio.component').then(m => m.SpecialistAppointmentStudioComponent), canActivate:[authGuard]},
   {path: 'openappointmentzoom/:id', loadComponent: () => import('./Scheduling/appointment-zoom-view/appointment-zoom-view.component').then(m => m.AppointmentZoomViewComponent), canActivate:[authGuard]},
   {path: 'appointment-status-update', loadComponent: () => import('./Scheduling/appointment-zoom-view/appointment-status-update/appointment-status-update.component').then(m => m.AppointmentStatusUpdateComponent), canActivate:[authGuard]},
 
@@ -230,6 +233,7 @@ export const routes: Routes = [
 
   // Journey Onboarding
   {path: 'salesleads', loadComponent: () => import('./Journey Onboarding/saleslead/saleslead.component').then(m => m.SalesleadComponent), canActivate:[authGuard]},
+  {path: 'participant-intelligence', loadComponent: () => import('./Participant Intelligence/participant-intelligence/participant-intelligence.component').then(m => m.ParticipantIntelligenceComponent), canActivate: [authGuard]},
   {path: 'sales-numbers', loadComponent: () => import('./Journey Onboarding/sales-numbers/sales-numbers.component').then(m => m.SalesNumbersComponent), canActivate:[authGuard]},
   {path: 'sales-teams', loadComponent: () => import('./Journey Onboarding/sales-teams/sales-teams.component').then(m => m.SalesTeamsComponent), canActivate:[authGuard]},
   {path: 'onboardingremarks', loadComponent: () => import('./Journey Onboarding/onboarding-remark/onboarding-remark.component').then(m => m.OnboardingRemarkComponent), canActivate: [authGuard]},
@@ -269,19 +273,24 @@ export const routes: Routes = [
   {path: 'bigactivity', loadComponent: () => import('./big/big-activity/big-activity.component').then(m => m.BigActivityComponent), canActivate:[authGuard]},
   {path: 'arena_space', loadComponent: () => import('./big/create-arena-space/create-arena-space.component').then(m => m.CreateArenaSpaceComponent), canActivate:[authGuard]},
   {path: 'bigactivitylog', loadComponent: () => import('./big/big-activity-log/big-activity-log.component').then(m => m.BigActivityLogComponent), canActivate:[authGuard]},
+  {path: 'big-leaderboard', loadComponent: () => import('./big/big-ladder/big-ladder.component').then(m => m.BigLadderComponent), canActivate:[authGuard]},
+
 
   // Notifications
   {path: 'notificationlog', loadComponent: () => import('./AppEngagement/notifications-log/notifications-log.component').then(m => m.NotificationsLogComponent), canActivate:[authGuard]},
   {path: 'notificationrecord', loadComponent: () => import('./AppEngagement/notification-record/notification-record.component').then(m => m.NotificationRecordComponent), canActivate:[authGuard]},
 
   // Chat
-  {path: 'group-chat', loadComponent: () => import('./Events/Chat/chat-screen/chat-screen.component').then(m => m.ChatScreenComponent), canActivate:[authGuard]},
-  {path: 'group-chat-screen', loadComponent: () => import('./Events/Chat/group-chat-screen/group-chat-screen.component').then(m => m.GroupChatScreenComponent), canActivate:[authGuard]},
+  {path: 'group-chat', loadComponent: () => import('./Events/Chat/group-chat-screen/group-chat-screen.component').then(m => m.GroupChatScreenComponent), canActivate:[authGuard]},
 
   // Communication Center
   {path: 'zoom-recording-dashboard', loadComponent: () => import('./Communication Center/zoom-recording-dashboard/zoom-recording-dashboard.component').then(m => m.ZoomRecordingDashboardComponent), canActivate:[authGuard]},
   {path: 'email-templates', loadComponent: () => import('./Communication Center/create-email-template/create-email-template.component').then(m => m.CreateEmailTemplateComponent), canActivate:[authGuard]},
-  {path: 'communication', loadComponent: () => import('./Communication Center/communication/communication.component').then(m => m.CommunicationComponent), canActivate:[authGuard]},
+  // Retired 2026-11-18 (call-recording signed-URL migration): this screen played `recordingurl`
+  // straight into <audio [src]>, which silently fails once rows hold object paths. Calls are
+  // played from /notificationrecord → Calls tab via the shared signed-URL player instead.
+  // {path: 'communication', loadComponent: () => import('./Communication Center/communication/communication.component').then(m => m.CommunicationComponent), canActivate:[authGuard]},
+  {path: 'communication-grid-planner', loadComponent: () => import('./Communication Center/communication-grid-planner/communication-grid-planner.component').then(m => m.CommunicationGridPlannerComponent), canActivate:[authGuard]},
 
   // New Workshop
   {path: 'create-workshop', loadComponent: () => import('./New-Workshop/create-workshop/create-workshop.component').then(m => m.CreateWorkshopComponent),canActivate:[authGuard]},
@@ -293,12 +302,16 @@ export const routes: Routes = [
   {path: 'newusersprofile', loadComponent: () => import('./New-Workshop/newusersprofile/newusersprofile.component').then(m => m.NewusersprofileComponent),canActivate:[authGuard]},
   {path: 'eiflixdiscoverpage', loadComponent: () => import('./New-Workshop/eiflixdiscoverpage/eiflixdiscoverpage.component').then(m => m.EiflixdiscoverpageComponent),canActivate:[authGuard]},
   {path: 'workshop_dashboard/:id', loadComponent: () => import('./New-Workshop/workshop-dashboard/workshop-dashboard.component').then(m => m.WorkshopDashboardComponent), canActivate:[authGuard]},
+  {path: 'workshoplive/:id', loadComponent: () => import('./New-Workshop/workshop-live/workshop-live.component').then(m => m.WorkshopLiveComponent), canActivate:[authGuard]},
   {path: 'formtemplateworkshop', loadComponent: () => import('./New-Workshop/form-assignment/form-assignment.component').then(m => m.FormAssignmentComponent)},
   {path: 'productpageworkshop', loadComponent: () => import('./New-Workshop/product-page/product-page.component').then(m => m.ProductPageComponent),canActivate:[authGuard]},
   {path: 'engagementdashboard', loadComponent: () => import('./New-Workshop/engagement-dashboard/engagement-dashboard.component').then(m => m.EngagementDashboardComponent),canActivate:[authGuard]},
+  {path: 'engagementdashboardv2', loadComponent: () => import('./New-Workshop/engagementdashboardv2/engagementdashboardv2.component').then(m => m.Engagementdashboardv2Component)},
   {path: 'bigengagementdashboard', loadComponent: () => import('./New-Workshop/capacity-dashboard/capacity-dashboard.component').then(m => m.CapacityDashboardComponent),canActivate:[authGuard]},
   {path: 'bigeventmentor', loadComponent: () => import('./New-Workshop/bigeventmentor/bigeventmentor.component').then(m => m.BigeventmentorComponent),canActivate:[authGuard]},
   {path: 'eiflixoperationsdashboard', loadComponent: () => import('./New-Workshop/eiflixoperationsdashboard/eiflixoperationsdashboard.component').then(m => m.EiflixoperationsdashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixkpidashboard', loadComponent: () => import('./New-Workshop/eiflix-kpi-dashboard/eiflix-kpi-dashboard.component').then(m => m.EiflixKpiDashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixdailyquestion', loadComponent: () => import('./New-Workshop/eiflix-daily-question/eiflix-daily-question.component').then(m => m.EiflixDailyQuestionComponent),canActivate:[authGuard]},
   {path: 'campaigndashboard', loadComponent: () => import('./New-Workshop/campaigndashboard/campaigndashboard.component').then(m => m.CampaigndashboardComponent)},
   {path: 'wccalendar', loadComponent: () => import('./New-Workshop/wccalendar/wccalendar.component').then(m => m.WccalendarComponent)},
   
@@ -328,10 +341,16 @@ export const routes: Routes = [
 
   // OpenVidu
   {path: 'monitorliveassignment', loadComponent: () => import('./OpenVidu/monitor-liveassignment/monitor-liveassignment.component').then(m => m.MonitorLiveassignmentComponent), canActivate: [authGuard]},
-  {path: 'joinroom/:roomid', loadComponent: () => import('./OpenVidu/join-openvidu-call/join-openvidu-call.component').then(m => m.JoinOpenviduCallComponent), canActivate: [authGuard]},
+  // DEPRECATED 2026-07-17: join-openvidu-call is AWS-only. All /joinroom traffic (appointments,
+  // queue links) now lands on the provider-aware LiveKit component below. Old line kept for rollback.
+  // {path: 'joinroom/:roomid', loadComponent: () => import('./OpenVidu/join-openvidu-call/join-openvidu-call.component').then(m => m.JoinOpenviduCallComponent), canActivate: [authGuard]},
+  {path: 'joinroom/:roomid', loadComponent: () => import('./LiveKit/join-livekit-call/join-livekit-call.component').then(m => m.JoinLivekitCallComponent), canActivate: [authGuard]},
 
   // LiveKit (new call flow with DeepFilterNet3 client-side noise suppression)
   {path: 'joinlivekit/:roomid', loadComponent: () => import('./LiveKit/join-livekit-call/join-livekit-call.component').then(m => m.JoinLivekitCallComponent), canActivate: [authGuard]},
+  // LiveKit Cloud + Krisp variant. NOTE: enter via a full page load (not client-side nav) so the
+  // coi-serviceworker COEP exemption for this path takes effect — Krisp requires NO cross-origin isolation.
+  {path: 'livekit-cloud-room/:roomid', loadComponent: () => import('./LiveKit-Cloud/livekit-cloud-room/livekit-cloud-room.component').then(m => m.LivekitCloudRoomComponent), canActivate: [authGuard]},
   {path: 'participantstudio', loadComponent: () => import('./OpenVidu/list-openvidu-room/list-openvidu-room.component').then(m => m.ListOpenviduRoomComponent), canActivate: [authGuard]},
   {path: 'openvidurecordings', loadComponent: () => import('./OpenVidu/openvidu-recording/openvidu-recording.component').then(m => m.OpenviduRecordingComponent), canActivate: [authGuard]},
 
@@ -365,6 +384,12 @@ export const routes: Routes = [
   // ATC generation pipeline ops
   {path: 'queue-atc-generation', loadComponent: () => import('./ATC-Ops/atc-generation-ops/atc-generation-ops.component').then(m => m.AtcGenerationOpsComponent), canActivate: [authGuard]},
   {path: 'queue-atc-usage', loadComponent: () => import('./ATC-Ops/atc-usage-dashboard/atc-usage-dashboard.component').then(m => m.AtcUsageDashboardComponent), canActivate: [authGuard]},
+  {path: 'scope-enhancement-atc-map', loadComponent: () => import('./ATC-Ops/scope-enhancement-map/scope-enhancement-map.component').then(m => m.ScopeEnhancementMapComponent), canActivate: [authGuard]},
+
+  // Storage signed-URL harness (2026-11-04). Self-contained test screen: owns the
+  // `signed_url_test` collection and the `signed-url-test/` Storage prefix, touches
+  // nothing else. Safe to delete along with both once the model is validated.
+  {path: 'signedurltest', loadComponent: () => import('./Test/signed-url-test/signed-url-test.component').then(m => m.SignedURLTestComponent), canActivate: [authGuard]},
 
   // Wildcard must stay LAST — it catches every unmatched path
   {path: '**',loadComponent: () =>import('./exceptionalrouting/exceptionalrouting.component').then(m => m.ExceptionalroutingComponent)},
