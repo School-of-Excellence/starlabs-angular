@@ -4121,33 +4121,11 @@ export class DeliveryDashboardClone2Component {
             + (this.originalData?.['stuckCases']?.count || 0);
     }
 
-    // ===== Action Center → Participants tab deep-links (Batch A) =====
-    // Maps an attention tile to (outer tab index, participants sub-tab index, optional activeFilter).
-    // Tab indices: outer 0=Overview, 1=Analytics, 2=Participants
-    // Inner sub-tabs: 0=Awaiting Initiation, 1=Initiated–Not Consuming, 2=Stuck Cases
+    // ===== Funnel / attention flags → Participants tab =====
+    // v3: one Participants list with status chips replaces the four cohort sub-tabs,
+    // so a flag now opens that list on the matching chip.
     navToAttention(target: 'stuck' | 'awaiting' | 'ready' | 'idle') {
-        this.outerTabIndex = 2;
-        switch (target) {
-            case 'stuck':    
-                this.currentTabIndex = 3; 
-                this.activeFilter = 'none'; 
-                break;
-            case 'awaiting':
-                this.currentTabIndex = 1; 
-                this.activeFilter = 'none'; 
-                break;
-            case 'ready':    
-                this.currentTabIndex = 1; 
-                this.activeFilter = 'readyForInitiation'; 
-                break;
-            case 'idle':     
-                this.currentTabIndex = 2; 
-                this.activeFilter = 'none'; 
-                break;
-        }
-        if (this.tabGroup) this.tabGroup.selectedIndex = this.currentTabIndex;
-        this.populateActionableCohorts(this.currentSelectedLabels);
-        try { this.filterTableData?.(); } catch { }
+        this.v3OpenParticipants(target);
     }
 
     // Human-readable active sub-tab name for the Export button label
@@ -7523,6 +7501,8 @@ export class DeliveryDashboardClone2Component {
 
     onOuterTabChange(event: any) {
         const label = event?.tab?.textLabel || '';
+        if (label === 'Weekly Report') this.v3EnsureWeekly();
+        if (label === 'Specialist load') this.v3EnsureAppointments();
         if (label === 'Analytics') {
             // Always reload — analytics are computed in-memory so this is instant.
             // This ensures the charts reflect the current product-filter selection.
@@ -8009,6 +7989,8 @@ export class DeliveryDashboardClone2Component {
 
     private readonly IDLE_DAYS = 7;
     private readonly STUCK_DAYS = 7;   // operator 2026-11-19: was 15
+    /** Public copy for the v3 template. */
+    readonly V3_STUCK_DAYS = 7;
     private stuckCasesCache: any[] = [];
     private stuckKey = '';
 
@@ -8279,6 +8261,8 @@ export class DeliveryDashboardClone2Component {
         this.originalData['allParticipants'].count = allRows.length;
         this.currentPage = 1;
         this.calculatePagination();
+        // v3: specialist / session / hours figures need these enrolments' appointments.
+        this.v3EnsureAppointments();
     }
 
     /**
@@ -8469,6 +8453,12 @@ export class DeliveryDashboardClone2Component {
         const dayOnly = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
         const ongoingDays = initiated ? Math.round((dayOnly(start) - dayOnly(initiated)) / 86400000) : '-';
 
+        // v3: the specialist and role of THIS session (implementation first, else diagnostics).
+        const implIds = this.v3HostIds(appointment, 'implementation');
+        const diagIds = this.v3HostIds(appointment, 'diagnostics');
+        const hostIds = implIds.length ? implIds : (diagIds.length ? diagIds : this.v3HostIds(appointment, 'any'));
+        const apptRole = implIds.length ? 'Implementation' : (diagIds.length ? 'Diagnostics' : '');
+
         return {
             start,
             appointmentDate: this.formatDateTime(appointment['starttime']),
@@ -8476,6 +8466,8 @@ export class DeliveryDashboardClone2Component {
             stage: this.resolveAppointmentType(appointment) || '-',
             statusKey,
             status: this.weeklyStatusLabels[statusKey],
+            apptSpecialist: [...new Set(hostIds)].map(id => this.v3PersonName(id)).join(', '),
+            apptRole,
         };
     }
 
@@ -8994,5 +8986,707 @@ export class DeliveryDashboardClone2Component {
         ].join(' · ');
 
         return { pid, product, card, status, summary, inNow: rows.filter(r => r.isIn).map(r => r.label), rows };
+    }
+
+    // =====================================================================================
+    // v3 DESIGN (delivery-dashboard-clone2 only)
+    //
+    // Everything below feeds the v3 layout. It reads the same data the screen already
+    // loads (funnelData, grouped* pools, originalData cohorts) plus ONE extra read:
+    // the `appointments` of the in-delivery / initiated / completed enrolments in scope,
+    // which gives the specialist, first session, next/last session and hours used.
+    // =====================================================================================
+
+    /** Outer tab indices after the v3 tab set: Overview · Participants · Weekly Report · Specialist load. */
+    readonly V3_TAB = { overview: 0, participants: 1, weekly: 2, specialists: 3 } as const;
+
+    /** Appointments per enrolment (participantproductid), cancelled ones included. */
+    private v3Appts = new Map<string, any[]>();
+    private v3ApptRequested = new Set<string>();
+    private v3ApptRunning = false;
+    private v3ApptRerun = false;
+    v3ApptVersion = 0;
+    v3ApptLoading = false;
+    v3ApptError: string | null = null;
+
+    /** Small identity-keyed cache: recomputes when any dependency object/number changes. */
+    private v3Cache = new Map<string, { deps: any[]; value: any }>();
+    private v3Memo<T>(key: string, deps: any[], compute: () => T): T {
+        const hit = this.v3Cache.get(key);
+        if (hit && hit.deps.length === deps.length && hit.deps.every((d, i) => d === deps[i])) return hit.value;
+        const value = compute();
+        this.v3Cache.set(key, { deps, value });
+        return value;
+    }
+    /** Dependencies shared by most v3 figures. */
+    private get v3Deps(): any[] {
+        return [this.funnelData, this.groupedAll, this.allMatchedProductsRaw, this.v3ApptVersion,
+            this.originalData['stuckCases'].data, this.originalData['awaitingInitiation'].data,
+            this.originalData['currentJourneyInitiated'].data, this.productFilterControl?.value,
+            this.showHiddenProducts];
+    }
+
+    private v3Ppid(r: any): string { return r?.docid || r?.id || ''; }
+    private v3Days(a: Date | null, b: Date | null): number | null {
+        if (!a || !b) return null;
+        return Math.round((b.getTime() - a.getTime()) / 86400000);
+    }
+    private v3Avg(values: number[]): number | null {
+        if (!values.length) return null;
+        return Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10;
+    }
+    private v3SubEnd(r: any): Date | null { return this.toDateOrNull(r?.['subscriptionend']); }
+
+    /** Every card the funnel counts (visible + hidden), as the funnel numbers do. */
+    get v3AllCardIds(): string[] { return [...this.visibleCardIds, ...this.hiddenCardIds]; }
+
+    /** Latest record per participant+product that passes the product filter. */
+    private get v3LiveRecords(): any[] {
+        return this.v3Memo('live', [this.allMatchedProductsRaw, this.funnelData, this.productFilterControl?.value], () =>
+            (this.allMatchedProductsRaw || []).filter(r =>
+                this.latestRecordKeys.has(r?.id || r?.docid) && this.itemPassesProductFilter(r)));
+    }
+
+    // ----- appointments loader -----------------------------------------------------------
+
+    /** Enrolments whose appointments the v3 figures need: in delivery, initiated, completed in period. */
+    private v3ApptTargets(): string[] {
+        const ids = new Set<string>();
+        for (const r of this.v3LiveRecords) {
+            const st = (r?.status || '').toString().toLowerCase().trim();
+            if (st === 'ongoing' || st === 'initiated') ids.add(this.v3Ppid(r));
+        }
+        for (const id of this.v3AllCardIds) {
+            for (const r of this.getCardFunnel(id).completed) ids.add(this.v3Ppid(r));
+        }
+        ids.delete('');
+        return [...ids];
+    }
+
+    /** Fetch appointments for any target enrolment not fetched yet. Safe to call often. */
+    async v3EnsureAppointments(): Promise<void> {
+        if (this.v3ApptRunning) { this.v3ApptRerun = true; return; }
+        const missing = this.v3ApptTargets().filter(id => !this.v3ApptRequested.has(id));
+        if (!missing.length) return;
+        this.v3ApptRunning = true;
+        this.v3ApptLoading = true;
+        this.v3ApptError = null;
+        try {
+            await this.loadEisRoles();
+            for (let i = 0; i < missing.length; i += 30) {
+                const chunk = missing.slice(i, i + 30);
+                chunk.forEach(id => this.v3ApptRequested.add(id));
+                try {
+                    const snap = await runInInjectionContext(this.injector, () =>
+                        getDocs(query(collection(this.firestore, 'appointments'), where('participantproductid', 'in', chunk))));
+                    for (const d of snap.docs) {
+                        const a = d.data();
+                        const pp = a['participantproductid'];
+                        if (!this.v3Appts.has(pp)) this.v3Appts.set(pp, []);
+                        this.v3Appts.get(pp)!.push(a);
+                    }
+                } catch (err) {
+                    console.error('v3: appointment lookup failed', err);
+                    this.v3ApptError = 'Some appointment data could not be loaded, so specialist, session and hours figures may be incomplete.';
+                    chunk.forEach(id => this.v3ApptRequested.delete(id));
+                }
+            }
+        } finally {
+            this.v3ApptRunning = false;
+            this.v3ApptLoading = false;
+            this.v3ApptVersion++;
+            this.cdr.markForCheck();
+        }
+        if (this.v3ApptRerun) { this.v3ApptRerun = false; this.v3EnsureAppointments(); }
+    }
+
+    // ----- per-enrolment session facts ----------------------------------------------------
+
+    private v3HostIds(a: any, type: 'implementation' | 'diagnostics' | 'any'): string[] {
+        const idOf = (h: any) => (h?.id || (h?.path || h || '').toString().split('/').pop() || '').toString();
+        const roles = Object.entries<any[]>(a?.['hostRole'] || {});
+        if (type === 'any') {
+            const all = roles.flatMap(([, hosts]) => (hosts || []).map(idOf));
+            return all.length ? all : (a?.['hosts'] || []).map(idOf);
+        }
+        return roles
+            .filter(([rolePath]) => this.eisRoleTypeMap[rolePath.split('/').pop() || ''] === type)
+            .flatMap(([, hosts]) => (hosts || []).map(idOf));
+    }
+    v3PersonName(id: string): string {
+        return this.mapprofile?.[id] || this.mapMetaData?.[id]?.['name'] || id;
+    }
+    /** Session length in hours; 1 h when the appointment has no end time. */
+    private v3Hours(a: any): number {
+        const s = this.toDateOrNull(a?.['starttime']);
+        const e = this.toDateOrNull(a?.['endtime']);
+        if (!s) return 0;
+        if (!e || e <= s) return 1;
+        return (e.getTime() - s.getTime()) / 3600000;
+    }
+
+    /** first attended session, last booked (past) session, next booked session, hours used, specialists. */
+    v3Facts(ppid: string): { first: Date | null; last: Date | null; next: Date | null; hours: number; specialistIds: string[] } {
+        const all = this.v3Memo('facts', [this.v3ApptVersion], () => new Map<string, any>());
+        if (all.has(ppid)) return all.get(ppid);
+        const now = Date.now();
+        let first: Date | null = null, last: Date | null = null, next: Date | null = null, hours = 0;
+        const impl = new Set<string>(), any = new Set<string>();
+        for (const a of this.v3Appts.get(ppid) || []) {
+            if (a['cancelled'] === true) continue;
+            const s = this.toDateOrNull(a['starttime']);
+            if (!s) continue;
+            this.v3HostIds(a, 'implementation').forEach(id => id && impl.add(id));
+            this.v3HostIds(a, 'any').forEach(id => id && any.add(id));
+            if (s.getTime() > now) { if (!next || s < next) next = s; continue; }
+            if (!last || s > last) last = s;
+            if (a['attended']) {
+                hours += this.v3Hours(a);
+                if (!first || s < first) first = s;
+            }
+        }
+        const facts = { first, last, next, hours: Math.round(hours * 10) / 10, specialistIds: [...(impl.size ? impl : any)] };
+        all.set(ppid, facts);
+        return facts;
+    }
+    v3SpecialistLabel(ppid: string): string {
+        const ids = this.v3Facts(ppid).specialistIds;
+        return ids.length ? ids.map(id => this.v3PersonName(id)).join(', ') : '';
+    }
+
+    // ----- funnel ---------------------------------------------------------------------------
+
+    get v3StartedTotal(): number {
+        return this.v3AllCardIds.reduce((s, id) => s + (this.getCardFunnel(id).started?.length || 0), 0);
+    }
+    get v3DnITotal(): number { return Math.max(0, this.kpiOngoingTotal - this.v3StartedTotal); }
+
+    // ----- needs attention -------------------------------------------------------------------
+
+    /** Stuck people with no specialist on any of their (non-cancelled) appointments. */
+    get v3StuckNotAssigned(): any[] {
+        return this.v3Memo('stuckNA', this.v3Deps, () =>
+            (this.originalData['stuckCases'].data || []).filter((s: any) =>
+                s.participantproductid && !this.v3Facts(s.participantproductid).specialistIds.length));
+    }
+
+    /** Eligible, no status, but not Ready to start (so in neither Awaiting list) — nobody has moved them on. */
+    get v3NoStatusRecords(): any[] {
+        return this.v3Memo('noStatus', this.v3Deps, () => {
+            const out: any[] = [];
+            for (const id of this.v3AllCardIds) {
+                const awaiting = new Set(this.getCardFunnel(id).awaiting.map((r: any) => this.v3Ppid(r)));
+                for (const r of this.getCardGroupedFiltered(id)) if (!awaiting.has(this.v3Ppid(r))) out.push(r);
+            }
+            return out;
+        });
+    }
+
+    readonly V3_CARE_DAYS = 90;
+    private v3EndsWithin(r: any, days: number): boolean {
+        const end = this.v3SubEnd(r);
+        if (!end) return false;
+        const now = new Date(); now.setHours(0, 0, 0, 0);
+        const limit = new Date(now); limit.setDate(limit.getDate() + days);
+        return end >= now && end <= limit;
+    }
+    /** Active enrolments (initiated / in delivery / eligible not started) on one card. */
+    private v3ActiveRecordsForCard(cardId: string): any[] {
+        const pids = new Set(this.getCardProductIds(cardId));
+        const live = this.v3LiveRecords.filter(r => {
+            const st = (r?.status || '').toString().toLowerCase().trim();
+            return pids.has(r?.productref?.id) && (st === 'ongoing' || st === 'initiated');
+        });
+        return [...live, ...this.getCardGroupedFiltered(cardId)];
+    }
+    /** Care Queue: DFU enrolments still active whose subscription ends within 90 days. */
+    get v3CareQueue(): any[] {
+        return this.v3Memo('care', this.v3Deps, () =>
+            this.v3AllCardIds.flatMap(id => this.v3ActiveRecordsForCard(id)).filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS)));
+    }
+    v3CardEnding90(cardId: string): number {
+        return this.v3ActiveRecordsForCard(cardId).filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS)).length;
+    }
+
+    // ----- product pipeline -------------------------------------------------------------------
+
+    v3YetToStart(cardId: string): number {
+        const f = this.getCardFunnel(cardId);
+        return (f.awaiting?.length || 0) + (f.initiated?.length || 0);
+    }
+    v3PreProcess(cardId: string): number { return this.getCardFunnel(cardId).started?.length || 0; }
+    v3DnI(cardId: string): number {
+        const f = this.getCardFunnel(cardId);
+        return Math.max(0, (f.ongoing?.length || 0) - (f.started?.length || 0));
+    }
+    v3Completed(cardId: string): number { return this.getCardFunnel(cardId).completed?.length || 0; }
+    /** ⚠ when the stage columns do not add up to Eligible. */
+    v3StagesMismatch(cardId: string): boolean {
+        const stages = this.v3YetToStart(cardId) + this.v3PreProcess(cardId) + this.v3DnI(cardId) + this.v3Completed(cardId);
+        return stages !== this.getCardGroupedFiltered(cardId).length;
+    }
+    get v3PipelineCardIds(): string[] {
+        return this.showHiddenProducts ? this.v3AllCardIds : this.visibleCardIds;
+    }
+    get v3PipelineTotals() {
+        return this.v3Memo('pipeTotals', this.v3Deps, () => {
+            const ids = this.v3PipelineCardIds;
+            const sum = (fn: (id: string) => number) => ids.reduce((s, id) => s + fn(id), 0);
+            return {
+                total: sum(id => this.getCardGroupedAll(id).length),
+                notEligible: sum(id => this.getCardGroupedNotEligible(id).length),
+                eligible: sum(id => this.getCardGroupedFiltered(id).length),
+                purchased: sum(id => this.getCardGroupedPurchased(id).length),
+                bonus: sum(id => this.getCardGroupedBonus(id).length),
+                addon: sum(id => this.getCardGroupedAddons(id).length),
+                yetToStart: sum(id => this.v3YetToStart(id)),
+                preProcess: sum(id => this.v3PreProcess(id)),
+                dni: sum(id => this.v3DnI(id)),
+                completed: sum(id => this.v3Completed(id)),
+                ending90: sum(id => this.v3CardEnding90(id)),
+                ended: sum(id => this.getCardNonActiveSub(id)),
+            };
+        });
+    }
+
+    // ----- delivery speed ----------------------------------------------------------------------
+
+    readonly V3_MIN_SAMPLE = 5;
+    get v3Speed() {
+        return this.v3Memo('speed', this.v3Deps, () => {
+            const ongoing = this.v3AllCardIds.flatMap(id => this.getCardFunnel(id).ongoing);
+            const completed = this.v3AllCardIds.flatMap(id => this.getCardFunnel(id).completed);
+            const initToFirst: number[] = [];
+            let initMissing = 0;
+            for (const r of [...ongoing, ...completed]) {
+                const init = this.toDateOrNull(r?.statusdate?.initiated);
+                const first = this.v3Facts(this.v3Ppid(r)).first;
+                const d = this.v3Days(init, first);
+                if (d === null || d < 0) initMissing++; else initToFirst.push(d);
+            }
+            const firstToDone: number[] = [];
+            let doneMissing = 0;
+            for (const r of completed) {
+                const first = this.v3Facts(this.v3Ppid(r)).first;
+                const done = this.toDateOrNull(r?.statusdate?.completed);
+                const d = this.v3Days(first, done);
+                if (d === null || d < 0) doneMissing++; else firstToDone.push(d);
+            }
+            return {
+                initToFirst: this.v3Avg(initToFirst), initN: initToFirst.length, initMissing,
+                firstToDone: this.v3Avg(firstToDone), doneN: firstToDone.length, doneMissing,
+                tooFew: initToFirst.length < this.V3_MIN_SAMPLE || firstToDone.length < this.V3_MIN_SAMPLE,
+            };
+        });
+    }
+
+    // ----- header / scope -------------------------------------------------------------------------
+
+    get v3ScopeLabel(): string {
+        switch (this.selectedTimeFilter) {
+            case 'all': return 'All time';
+            case 'thismonth': return 'This month';
+            case '30days': return 'Last 30 days';
+            default: {
+                const f = (d: Date | null) => d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '…';
+                return f(this.dateRangeStart) + ' – ' + f(this.dateRangeEnd);
+            }
+        }
+    }
+
+    // ----- "Do this next" bell -----------------------------------------------------------------------
+
+    v3BellOpen = false;
+    readonly V3_LONG_WAIT_DAYS = 14;
+    get v3BellItems(): { n: number; label: string; action: () => void }[] {
+        const longWaiters = (this.originalData['readyForInitiation'].data || [])
+            .filter((r: any) => (r.waitingperiod ?? 0) >= this.V3_LONG_WAIT_DAYS).length;
+        const noSlot = this.v3SpecialistParticipants.filter(p => !p.next).length;
+        const care30 = this.v3CareQueue.filter(r => this.v3EndsWithin(r, 30)).length;
+        return [
+            { n: this.v3StuckNotAssigned.length, label: 'Give stuck people an owner', action: () => this.v3OpenParticipants('notassigned') },
+            { n: care30, label: 'Care Queue: ends within 30 days', action: () => this.v3OpenParticipants('care30') },
+            { n: longWaiters, label: 'Initiate long waiters (' + this.V3_LONG_WAIT_DAYS + '+ days)', action: () => this.v3OpenParticipants('ready') },
+            { n: this.kpiInitiatedNotConsuming, label: 'Nudge the not-consuming', action: () => this.v3OpenParticipants('idle') },
+            { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.outerTabIndex = this.V3_TAB.specialists; } },
+        ];
+    }
+    get v3BellCount(): number { return this.v3BellItems.reduce((s, i) => s + i.n, 0); }
+    v3BellGo(item: { action: () => void }) { this.v3BellOpen = false; item.action(); }
+
+    // =====================================================================================
+    // PARTICIPANTS tab
+    // =====================================================================================
+
+    v3Chip: string = 'all';
+    v3PSearch = '';
+    v3PProduct = '';
+    v3PHow = '';
+    v3PStatus = '';
+    v3PSpecialist = '';
+    v3PPage = 1;
+    v3PPageSize = 10;
+    readonly v3PageSizes = [10, 20, 50, 100];
+
+    readonly V3_CHIPS: { key: string; label: string }[] = [
+        { key: 'all', label: 'All participants' },
+        { key: 'nostatus', label: 'No status' },
+        { key: 'completed', label: 'Completed' },
+        { key: 'needs', label: 'Needs action' },
+        { key: 'ready', label: 'Ready to initiate' },
+        { key: 'payment', label: 'Payment follow-up' },
+        { key: 'idle', label: 'Initiated – not consuming' },
+        { key: 'stuck', label: 'Stuck' },
+    ];
+    /** Chips reached from the funnel / bell that have no button of their own. */
+    readonly V3_FOCUS_LABELS: { [k: string]: string } = {
+        indelivery: 'In delivery', notassigned: 'Stuck, no specialist', care: 'Care Queue · subscription ends ≤ 90 days',
+        care30: 'Care Queue · subscription ends ≤ 30 days', awaiting: 'Awaiting initiation',
+    };
+
+    private v3Key(profileId: string, productId: string): string {
+        return profileId + '|' + this.shortenProductName(this.mapProductName?.[productId] || '');
+    }
+    private v3HowOf(r: any): string {
+        const pkg = r?.packageref?.id;
+        if (pkg && this.bonusPackageLookup[pkg]) return 'Bonus';
+        if (pkg && this.addonsPackageLookup[pkg]) return 'Add-on';
+        return 'Purchased';
+    }
+
+    /** One row per enrolment: the not-started pool (Total) + initiated / in delivery / completed in the period. */
+    get v3ParticipantRows(): any[] {
+        return this.v3Memo('pRows', this.v3Deps, () => {
+            const rows: any[] = [];
+            const push = (r: any, cardId: string, status: string, eligible: boolean, since: any) => {
+                const ppid = this.v3Ppid(r);
+                rows.push({
+                    ppid, profileid: r.profileid, productId: r?.productref?.id,
+                    name: this.mapMetaData?.[r.profileid]?.['name'] || r.profileid,
+                    product: this.getCardName(cardId), how: this.v3HowOf(r), eligible, status,
+                    specialist: status === 'Yet to start' || status === 'No status' || status === 'Not eligible' ? '' : this.v3SpecialistLabel(ppid),
+                    since: this.toDateOrNull(since),
+                    key: this.v3Key(r.profileid, r?.productref?.id),
+                    subEnd: this.v3SubEnd(r),
+                });
+            };
+            for (const id of this.v3PipelineCardIds) {
+                const f = this.getCardFunnel(id);
+                const awaiting = new Set(f.awaiting.map((r: any) => this.v3Ppid(r)));
+                const started = new Set(f.started.map((r: any) => this.v3Ppid(r)));
+                for (const r of this.getCardGroupedFiltered(id)) {
+                    push(r, id, awaiting.has(this.v3Ppid(r)) ? 'Yet to start' : 'No status', true, r.tentativestart || r.subscriptionstart);
+                }
+                for (const r of this.getCardGroupedNotEligible(id)) push(r, id, 'Not eligible', false, r.subscriptionstart);
+                for (const r of f.initiated) push(r, id, 'Initiated', true, r?.statusdate?.initiated);
+                for (const r of f.ongoing) {
+                    const isStarted = started.has(this.v3Ppid(r));
+                    push(r, id, isStarted ? 'Pre-process' : 'D&I', true, r?.statusdate?.ongoing);
+                }
+                for (const r of f.completed) push(r, id, 'Completed', true, r?.statusdate?.completed);
+            }
+            return rows;
+        });
+    }
+
+    /** Membership sets for the cohort chips (matched on participant + product, as the cohorts are built). */
+    private get v3CohortKeys() {
+        return this.v3Memo('cohortKeys', this.v3Deps, () => {
+            const keys = (list: any[]) => new Set((list || []).map((p: any) => p.profileid + '|' + (p.product || '')));
+            const awaiting = this.originalData['awaitingInitiation'].data || [];
+            return {
+                ready: keys(this.originalData['readyForInitiation'].data),
+                payment: keys(awaiting.filter((p: any) => p.financialdata !== 'Cleared')),
+                awaiting: keys(awaiting),
+                idle: keys(this.originalData['currentJourneyInitiated'].data),
+                stuck: keys(this.originalData['stuckCases'].data),
+                notassigned: keys(this.v3StuckNotAssigned),
+                care: new Set(this.v3CareQueue.map(r => this.v3Ppid(r))),
+                care30: new Set(this.v3CareQueue.filter(r => this.v3EndsWithin(r, 30)).map(r => this.v3Ppid(r))),
+            };
+        });
+    }
+
+    private v3InChip(row: any, chip: string): boolean {
+        const k = this.v3CohortKeys;
+        switch (chip) {
+            case 'all': return true;
+            case 'nostatus': return row.status === 'No status';
+            case 'completed': return row.status === 'Completed';
+            case 'indelivery': return row.status === 'Pre-process' || row.status === 'D&I';
+            case 'ready': return k.ready.has(row.key) && row.status === 'Yet to start';
+            case 'payment': return k.payment.has(row.key) && row.status !== 'Completed';
+            case 'awaiting': return k.awaiting.has(row.key) && row.status !== 'Completed';
+            case 'idle': return k.idle.has(row.key) && row.status === 'Initiated';
+            case 'stuck': return k.stuck.has(row.key) && (row.status === 'Pre-process' || row.status === 'D&I');
+            case 'notassigned': return k.notassigned.has(row.key) && (row.status === 'Pre-process' || row.status === 'D&I');
+            case 'care': return k.care.has(row.ppid);
+            case 'care30': return k.care30.has(row.ppid);
+            case 'needs': return ['ready', 'payment', 'idle', 'stuck'].some(c => this.v3InChip(row, c));
+            default: return true;
+        }
+    }
+    v3ChipCount(chip: string): number {
+        return this.v3Memo('chip:' + chip, this.v3Deps, () => this.v3ParticipantRows.filter(r => this.v3InChip(r, chip)).length);
+    }
+
+    get v3Tiles(): { label: string; n: number; alert?: boolean }[] {
+        const rows = this.v3ParticipantRows;
+        const n = (fn: (r: any) => boolean) => rows.filter(fn).length;
+        return [
+            { label: 'Eligible', n: n(r => r.eligible && r.status !== 'Completed') },
+            { label: 'Not eligible', n: n(r => !r.eligible) },
+            { label: 'Yet to start', n: n(r => r.status === 'Yet to start') },
+            { label: 'Initiated', n: n(r => r.status === 'Initiated') },
+            { label: 'Pre-process', n: n(r => r.status === 'Pre-process') },
+            { label: 'D&I', n: n(r => r.status === 'D&I') },
+            { label: 'No status', n: n(r => r.status === 'No status'), alert: true },
+            { label: 'Completed', n: n(r => r.status === 'Completed') },
+        ];
+    }
+
+    get v3FilteredRows(): any[] {
+        return this.v3Memo('pFiltered', [...this.v3Deps, this.v3Chip, this.v3PSearch, this.v3PProduct, this.v3PHow, this.v3PStatus, this.v3PSpecialist], () => {
+            const q = this.v3PSearch.trim().toLowerCase();
+            return this.v3ParticipantRows.filter(r =>
+                this.v3InChip(r, this.v3Chip)
+                && (!q || (r.name || '').toLowerCase().includes(q))
+                && (!this.v3PProduct || r.product === this.v3PProduct)
+                && (!this.v3PHow || r.how === this.v3PHow)
+                && (!this.v3PStatus || r.status === this.v3PStatus)
+                && (!this.v3PSpecialist || (this.v3PSpecialist === '__none' ? !r.specialist : (r.specialist || '').split(', ').includes(this.v3PSpecialist))));
+        });
+    }
+    get v3PagedRows(): any[] {
+        const start = (this.v3PPage - 1) * this.v3PPageSize;
+        return this.v3FilteredRows.slice(start, start + this.v3PPageSize);
+    }
+    get v3PPages(): number { return Math.max(1, Math.ceil(this.v3FilteredRows.length / this.v3PPageSize)); }
+    get v3ProductOptions(): string[] { return [...new Set(this.v3ParticipantRows.map(r => r.product))].sort(); }
+    get v3SpecialistOptions(): string[] {
+        return [...new Set(this.v3ParticipantRows.flatMap(r => (r.specialist || '').split(', ').filter(Boolean)))].sort();
+    }
+    readonly V3_STATUSES = ['Yet to start', 'No status', 'Not eligible', 'Initiated', 'Pre-process', 'D&I', 'Completed'];
+
+    v3SetChip(chip: string) { this.v3Chip = chip; this.v3PPage = 1; }
+    v3ResetPage() { this.v3PPage = 1; }
+    v3OpenParticipants(chip: string) {
+        this.v3SetChip(chip);
+        this.outerTabIndex = this.V3_TAB.participants;
+    }
+    v3StatusClass(status: string): string {
+        switch (status) {
+            case 'No status': return 'v3-st--alert';
+            case 'Not eligible': return 'v3-st--muted';
+            case 'Completed': return 'v3-st--done';
+            case 'Pre-process': case 'D&I': return 'v3-st--active';
+            default: return '';
+        }
+    }
+    v3ExportParticipants() {
+        const rows = this.v3FilteredRows.map(r => ({
+            'Name': r.name, 'Product': r.product, 'How they got it': r.how, 'Eligible': r.eligible ? 'Yes' : 'No',
+            'Status': r.status, 'Implementation specialist': r.specialist || 'Not assigned',
+            'Since': r.since ? r.since.toLocaleDateString('en-GB') : '',
+        }));
+        this.downloadExcel(rows, 'Delivery_Participants_' + (this.V3_CHIPS.find(c => c.key === this.v3Chip)?.label || this.v3Chip));
+    }
+
+    // =====================================================================================
+    // SPECIALIST LOAD tab
+    // =====================================================================================
+
+    v3SpecSearch = '';
+    v3SpecProduct = '';
+    v3SpecFilter: 'all' | 'notbooked' | 'stuck' = 'all';
+    v3SpecOpen: string | null = null;
+
+    /** Monday 00:00 of the current week. */
+    private v3WeekStart(d = new Date()): Date {
+        const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        const dow = (x.getDay() + 6) % 7;
+        x.setDate(x.getDate() - dow);
+        return x;
+    }
+
+    /** One entry per in-delivery enrolment (status ongoing) in scope. */
+    get v3SpecialistParticipants(): any[] {
+        return this.v3Memo('specP', this.v3Deps, () => {
+            const out: any[] = [];
+            for (const id of this.v3AllCardIds) {
+                for (const r of this.getCardFunnel(id).ongoing) {
+                    const ppid = this.v3Ppid(r);
+                    const f = this.v3Facts(ppid);
+                    const since = f.last || this.toDateOrNull(r?.statusdate?.ongoing);
+                    const idleDays = since ? Math.max(0, Math.floor((Date.now() - since.getTime()) / 86400000)) : null;
+                    out.push({
+                        ppid, profileid: r.profileid, name: this.mapMetaData?.[r.profileid]?.['name'] || r.profileid,
+                        product: this.getCardName(id), initiated: this.toDateOrNull(r?.statusdate?.initiated),
+                        hours: f.hours, next: f.next, idleDays,
+                        stuck: !f.next && idleDays !== null && idleDays > this.STUCK_DAYS,
+                        specialistIds: f.specialistIds,
+                    });
+                }
+            }
+            return out;
+        });
+    }
+
+    /** Hours of attended sessions this week, per specialist. */
+    private get v3WeekHours(): Map<string, number> {
+        return this.v3Memo('weekHours', [this.v3ApptVersion], () => {
+            const from = this.v3WeekStart().getTime();
+            const to = from + 7 * 86400000;
+            const map = new Map<string, number>();
+            for (const list of this.v3Appts.values()) {
+                for (const a of list) {
+                    if (a['cancelled'] === true || !a['attended']) continue;
+                    const s = this.toDateOrNull(a['starttime']);
+                    if (!s || s.getTime() < from || s.getTime() >= to) continue;
+                    const impl = this.v3HostIds(a, 'implementation');
+                    const ids = impl.length ? impl : this.v3HostIds(a, 'any');
+                    for (const id of new Set(ids)) map.set(id, (map.get(id) || 0) + this.v3Hours(a));
+                }
+            }
+            return map;
+        });
+    }
+
+    get v3SpecialistRows(): any[] {
+        return this.v3Memo('specRows', this.v3Deps, () => {
+            const by = new Map<string, any[]>();
+            for (const p of this.v3SpecialistParticipants) {
+                const ids = p.specialistIds.length ? p.specialistIds : ['__none'];
+                for (const id of ids) {
+                    if (!by.has(id)) by.set(id, []);
+                    by.get(id)!.push(p);
+                }
+            }
+            const hours = this.v3WeekHours;
+            return [...by.entries()].map(([id, people]) => {
+                const products = new Map<string, number>();
+                people.forEach(p => products.set(p.product, (products.get(p.product) || 0) + 1));
+                return {
+                    id, name: id === '__none' ? 'Not assigned' : this.v3PersonName(id), unassigned: id === '__none',
+                    people: [...people].sort((a, b) => (b.idleDays ?? 0) - (a.idleDays ?? 0)),
+                    ongoing: people.length,
+                    products: [...products.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n),
+                    hoursWeek: Math.round((hours.get(id) || 0) * 10) / 10,
+                    notBooked: people.filter(p => !p.next).length,
+                    stuck: people.filter(p => p.stuck).length,
+                };
+            }).sort((a, b) => (a.unassigned ? 1 : 0) - (b.unassigned ? 1 : 0) || b.ongoing - a.ongoing);
+        });
+    }
+
+    get v3SpecialistRowsFiltered(): any[] {
+        const q = this.v3SpecSearch.trim().toLowerCase();
+        return this.v3SpecialistRows.filter(s =>
+            (!this.v3SpecProduct || s.products.some((p: any) => p.name === this.v3SpecProduct))
+            && (this.v3SpecFilter === 'all' || (this.v3SpecFilter === 'notbooked' ? s.notBooked > 0 : s.stuck > 0))
+            && (!q || s.name.toLowerCase().includes(q) || s.people.some((p: any) => (p.name || '').toLowerCase().includes(q))));
+    }
+    v3SpecPeople(s: any): any[] {
+        return s.people.filter((p: any) =>
+            (!this.v3SpecProduct || p.product === this.v3SpecProduct)
+            && (this.v3SpecFilter === 'all' || (this.v3SpecFilter === 'notbooked' ? !p.next : p.stuck)));
+    }
+    get v3SpecTotals() {
+        const people = this.v3SpecialistParticipants;
+        const hours = [...this.v3WeekHours.values()].reduce((s, h) => s + h, 0);
+        return {
+            ongoing: people.length,
+            specialists: this.v3SpecialistRows.filter(s => !s.unassigned).length,
+            notBooked: people.filter(p => !p.next).length,
+            stuck: people.filter(p => p.stuck).length,
+            hours: Math.round(hours * 10) / 10,
+        };
+    }
+    get v3SpecProductChips(): { name: string; n: number }[] {
+        const m = new Map<string, number>();
+        this.v3SpecialistParticipants.forEach(p => m.set(p.product, (m.get(p.product) || 0) + 1));
+        return [...m.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n);
+    }
+    v3MaxHours(): number { return Math.max(1, ...this.v3SpecialistRows.map(s => s.hoursWeek)); }
+    v3MaxPersonHours(s: any): number { return Math.max(1, ...s.people.map((p: any) => p.hours)); }
+    v3Ago(d: Date | null): string {
+        if (!d) return '';
+        const months = Math.floor((Date.now() - d.getTime()) / (30.44 * 86400000));
+        if (months >= 1) return months + ' month' + (months === 1 ? '' : 's') + ' ago';
+        const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+        return days <= 0 ? 'today' : days + ' day' + (days === 1 ? '' : 's') + ' ago';
+    }
+
+    // =====================================================================================
+    // WEEKLY REPORT: week navigator, KPI tiles, day groups
+    // =====================================================================================
+
+    v3WeekFrom: Date = this.v3WeekStart();
+    get v3WeekTo(): Date { const d = new Date(this.v3WeekFrom); d.setDate(d.getDate() + 6); return d; }
+
+    v3ShiftWeek(delta: number) {
+        const d = new Date(this.v3WeekFrom);
+        d.setDate(d.getDate() + delta * 7);
+        this.v3WeekFrom = d;
+        this.v3ApplyWeek();
+    }
+    v3ApplyWeek() {
+        this.weeklyAppointmentRange.setValue({ start: new Date(this.v3WeekFrom), end: this.v3WeekTo });
+        this.applyWeeklyFilters();
+    }
+    v3OnWeeklyProduct() {
+        this.loadWeeklyReport().then(() => this.v3ApplyWeek());
+    }
+    /** Called when the Weekly Report tab opens: pick a product so the tab is never blank. */
+    v3EnsureWeekly() {
+        if (!this.weeklyReportCardId && this.visibleCardIds.length) {
+            this.weeklyReportCardId = this.visibleCardIds[0];
+            this.v3OnWeeklyProduct();
+        }
+    }
+
+    get v3WeekRows(): any[] {
+        return (this.weeklyReportRows || []).filter(r => r.start instanceof Date);
+    }
+    get v3WeekKpis() {
+        const rows = this.v3WeekRows;
+        const now = Date.now();
+        return {
+            seen: new Set(rows.filter(r => r.statusKey === 'completed').map(r => r.name)).size,
+            completed: rows.filter(r => r.statusKey === 'completed').length,
+            cancelled: rows.filter(r => r.statusKey === 'cancelled').length,
+            bookedAhead: rows.filter(r => r.statusKey === 'booked' && r.start.getTime() > now).length,
+        };
+    }
+    get v3WeekDays(): { day: Date; label: string; summary: string; rows: any[] }[] {
+        const groups = new Map<string, any[]>();
+        for (const r of [...this.v3WeekRows].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+            const k = r.start.toDateString();
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k)!.push(r);
+        }
+        return [...groups.values()].map(rows => {
+            const day = rows[0].start as Date;
+            const c = (k: string) => rows.filter(r => r.statusKey === k).length;
+            const people = new Set(rows.map(r => r.name)).size;
+            const parts = [people + ' participant' + (people === 1 ? '' : 's'), rows.length + ' session' + (rows.length === 1 ? '' : 's')];
+            if (c('completed')) parts.push(c('completed') + ' completed');
+            if (c('cancelled')) parts.push(c('cancelled') + ' cancelled');
+            if (c('booked')) parts.push(c('booked') + ' booked');
+            return {
+                day,
+                label: day.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short' }),
+                summary: parts.join(' · '),
+                rows,
+            };
+        });
+    }
+    v3ExportWeek() {
+        const rows = this.v3WeekRows.map(r => ({
+            'Date': r.start.toLocaleDateString('en-GB'), 'Time': r.start.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+            'Participant': r.name, 'Session': r.stage, 'Status': r.status,
+            'Specialist': r.apptSpecialist || '-', 'Role': r.apptRole || '', 'Initiated': r.initiatedLabel, 'Ongoing days': r.ongoingDays,
+        }));
+        this.downloadExcel(rows, this.getCardName(this.weeklyReportCardId) + '_Week_' + this.v3WeekFrom.toISOString().slice(0, 10));
     }
 }
