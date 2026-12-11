@@ -19536,3 +19536,58 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
   .v3-appt { grid-template-columns: 48px 1fr; }
   .v3-appt__spec, .v3-appt .v3-st { grid-column: 2; }
 }
+
+/* ---- v3 responsive: tablet & phone ---------------------------------------------- */
+#v3-tabs { scroll-margin-top: 72px; }            /* clears the app's fixed top bar */
+.v3-tabs { overflow-x: auto; scrollbar-width: none; }
+.v3-tabs::-webkit-scrollbar { display: none; }
+.v3-tab { white-space: nowrap; }
+.v3-bell-menu { max-width: calc(100vw - 24px); }
+
+@media (max-width: 900px) {
+  .v3-head { padding-bottom: 12px; }
+  .v3-head__controls { width: 100%; }
+  .v3-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .v3-seg::-webkit-scrollbar { display: none; }
+  .v3-hero { padding: 18px 16px 14px; border-radius: 16px; }
+  .v3-fcard__val { font-size: 28px; }
+  .v3-attn__lbl { width: 100%; }
+  .v3-panel { padding: 14px 12px; }
+  .v3-tabs-row { flex-wrap: wrap; }
+  .v3-tabs-row .v3-scope { width: 100%; padding-bottom: 6px; }
+  .v3-pipe__prod { min-width: 150px; max-width: 180px; }
+  .v3-speed__pill { border-radius: 14px; }
+  .v3-panel__head .v3-muted { width: 100%; }
+}
+
+@media (max-width: 600px) {
+  .v3-title { font-size: 21px; }
+  .v3-head__title { width: 100%; justify-content: space-between; }
+  .v3-head__controls { gap: 8px; }
+  .v3-seg { width: 100%; }
+  .v3-seg__btn { flex: 1 0 auto; padding: 0 10px; }
+  .v3-pfilter { flex: 1 1 auto; min-width: 0; }
+  .v3-bell-wrap { margin-left: auto; }
+  .v3-bell-menu { position: fixed; left: 12px; right: 12px; top: 120px; width: auto; }
+  .v3-hero__cap { font-size: 12.5px; }
+  .v3-funnel { gap: 8px; }
+  .v3-fcard { padding: 12px; }
+  .v3-flag { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; }
+  span.v3-flag { padding: 0; }
+  .v3-flag__main, .v3-flag__sub { height: auto; min-height: 32px; }
+  .v3-pcard { min-width: 112px; }
+  .v3-speed__pill { width: 100%; }
+  .v3-tab { padding: 10px; font-size: 13px; }
+  .v3-pipe__prod { min-width: 120px; max-width: 140px; }
+  .v3-prodsub { display: none; }
+  .v3-filters .v3-input { min-width: 0; width: 100%; }
+  .v3-filters .v3-select { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .v3-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v3-pager .v3-grow { display: none; }
+  .v3-weeknav { width: 100%; justify-content: space-between; }
+  .v3-weeknav__lbl { min-width: 0; flex: 1; }
+  .v3-panel__head > .v3-select { flex: 1 1 100%; }
+  .v3-day__head { flex-direction: column; gap: 2px; }
+  .v3-ptable, .v3-stable { font-size: 12.5px; }
+  .v3-sdetail > td { padding-left: 0 !important; }
+}

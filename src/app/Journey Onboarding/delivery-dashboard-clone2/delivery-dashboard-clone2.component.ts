@@ -4462,6 +4462,7 @@ export class DeliveryDashboardClone2Component {
 
     openCardFunnelModal(cardId: string, type: string, event: Event) {
         event.stopPropagation();
+        this.v3ModalTitle = '';
         this.funnelModalProductId = cardId;
         this.funnelModalType = type;
         this.funnelModalOpen = true;
@@ -9199,13 +9200,51 @@ export class DeliveryDashboardClone2Component {
         });
         return [...live, ...this.getCardGroupedFiltered(cardId)];
     }
-    /** Care Queue: DFU enrolments still active whose subscription ends within 90 days. */
-    get v3CareQueue(): any[] {
-        return this.v3Memo('care', this.v3Deps, () =>
-            this.v3AllCardIds.flatMap(id => this.v3ActiveRecordsForCard(id)).filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS)));
+    /** Care Queue records with the product card they belong to. */
+    private get v3CareEntries(): { r: any; cardId: string }[] {
+        return this.v3Memo('careEntries', this.v3Deps, () =>
+            this.v3AllCardIds.flatMap(cardId => this.v3ActiveRecordsForCard(cardId)
+                .filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS))
+                .map(r => ({ r, cardId }))));
     }
-    v3CardEnding90(cardId: string): number {
-        return this.v3ActiveRecordsForCard(cardId).filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS)).length;
+    /** Care Queue: DFU enrolments still active whose subscription ends within 90 days. */
+    get v3CareQueue(): any[] { return this.v3CareEntries.map(e => e.r); }
+    private v3CardEnding90List(cardId: string): any[] {
+        return this.v3ActiveRecordsForCard(cardId).filter(r => this.v3EndsWithin(r, this.V3_CARE_DAYS));
+    }
+    v3CardEnding90(cardId: string): number { return this.v3CardEnding90List(cardId).length; }
+
+    /**
+     * Product pipeline columns that are not a single funnel bucket open the standard
+     * product popup with exactly the records counted in that cell.
+     */
+    v3ModalTitle = '';
+    v3OpenCell(cardId: string, kind: 'yettostart' | 'dni' | 'ending90', event: Event) {
+        event.stopPropagation();
+        const f = this.getCardFunnel(cardId);
+        let source: any[] = [];
+        if (kind === 'yettostart') {
+            source = [...(f.awaiting || []), ...(f.initiated || [])];
+            this.v3ModalTitle = 'Yet to start';
+        } else if (kind === 'dni') {
+            const started = new Set((f.started || []).map((r: any) => this.v3Ppid(r)));
+            source = (f.ongoing || []).filter((r: any) => !started.has(this.v3Ppid(r)));
+            this.v3ModalTitle = 'D&I';
+        } else {
+            source = this.v3CardEnding90List(cardId);
+            this.v3ModalTitle = 'Subscription ending ≤ ' + this.V3_CARE_DAYS + ' days';
+        }
+        const grouped: { [pid: string]: any[] } = {};
+        for (const doc of source) (grouped[doc['profileid']] ||= []).push(doc);
+        this.funnelModalProductId = cardId;
+        this.funnelModalType = kind;
+        this.funnelModalProfiles = grouped;
+        this.funnelModalOpen = true;
+    }
+
+    /** Bring the tab strip (and the list under it) into view after a count is clicked. */
+    v3ScrollToTabs() {
+        setTimeout(() => document.getElementById('v3-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     }
 
     // ----- product pipeline -------------------------------------------------------------------
@@ -9244,7 +9283,7 @@ export class DeliveryDashboardClone2Component {
                 dni: sum(id => this.v3DnI(id)),
                 completed: sum(id => this.v3Completed(id)),
                 ending90: sum(id => this.v3CardEnding90(id)),
-                ended: sum(id => this.getCardNonActiveSub(id)),
+                ended: sum(id => this.getCardGroupedNonActive(id).length),
             };
         });
     }
@@ -9308,7 +9347,7 @@ export class DeliveryDashboardClone2Component {
             { n: care30, label: 'Care Queue: ends within 30 days', action: () => this.v3OpenParticipants('care30') },
             { n: longWaiters, label: 'Initiate long waiters (' + this.V3_LONG_WAIT_DAYS + '+ days)', action: () => this.v3OpenParticipants('ready') },
             { n: this.kpiInitiatedNotConsuming, label: 'Nudge the not-consuming', action: () => this.v3OpenParticipants('idle') },
-            { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.outerTabIndex = this.V3_TAB.specialists; } },
+            { n: noSlot, label: 'Book people with no slot', action: () => { this.v3SpecFilter = 'notbooked'; this.v3SpecProduct = ''; this.v3SpecSearch = ''; this.outerTabIndex = this.V3_TAB.specialists; this.v3ScrollToTabs(); } },
         ];
     }
     get v3BellCount(): number { return this.v3BellItems.reduce((s, i) => s + i.n, 0); }
@@ -9354,23 +9393,30 @@ export class DeliveryDashboardClone2Component {
         return 'Purchased';
     }
 
-    /** One row per enrolment: the not-started pool (Total) + initiated / in delivery / completed in the period. */
+    /** Build one list row from a participantsproduct record. */
+    private v3RowOf(r: any, cardId: string, status: string, eligible: boolean, since: any): any {
+        const ppid = this.v3Ppid(r);
+        return {
+            ppid, profileid: r.profileid, productId: r?.productref?.id,
+            name: this.mapMetaData?.[r.profileid]?.['name'] || r.profileid,
+            product: this.getCardName(cardId), how: this.v3HowOf(r), eligible, status,
+            specialist: status === 'Yet to start' || status === 'No status' || status === 'Not eligible' ? '' : this.v3SpecialistLabel(ppid),
+            since: this.toDateOrNull(since),
+            key: this.v3Key(r.profileid, r?.productref?.id),
+            subEnd: this.v3SubEnd(r),
+        };
+    }
+
+    /**
+     * One row per enrolment: the not-started pool (Total) + initiated / in delivery / completed in the period.
+     * Covers EVERY product the funnel counts (hidden ones too), so a funnel number and its list always agree.
+     */
     get v3ParticipantRows(): any[] {
         return this.v3Memo('pRows', this.v3Deps, () => {
             const rows: any[] = [];
-            const push = (r: any, cardId: string, status: string, eligible: boolean, since: any) => {
-                const ppid = this.v3Ppid(r);
-                rows.push({
-                    ppid, profileid: r.profileid, productId: r?.productref?.id,
-                    name: this.mapMetaData?.[r.profileid]?.['name'] || r.profileid,
-                    product: this.getCardName(cardId), how: this.v3HowOf(r), eligible, status,
-                    specialist: status === 'Yet to start' || status === 'No status' || status === 'Not eligible' ? '' : this.v3SpecialistLabel(ppid),
-                    since: this.toDateOrNull(since),
-                    key: this.v3Key(r.profileid, r?.productref?.id),
-                    subEnd: this.v3SubEnd(r),
-                });
-            };
-            for (const id of this.v3PipelineCardIds) {
+            const push = (r: any, cardId: string, status: string, eligible: boolean, since: any) =>
+                rows.push(this.v3RowOf(r, cardId, status, eligible, since));
+            for (const id of this.v3AllCardIds) {
                 const f = this.getCardFunnel(id);
                 const awaiting = new Set(f.awaiting.map((r: any) => this.v3Ppid(r)));
                 const started = new Set(f.started.map((r: any) => this.v3Ppid(r)));
@@ -9389,45 +9435,87 @@ export class DeliveryDashboardClone2Component {
         });
     }
 
-    /** Membership sets for the cohort chips (matched on participant + product, as the cohorts are built). */
-    private get v3CohortKeys() {
-        return this.v3Memo('cohortKeys', this.v3Deps, () => {
-            const keys = (list: any[]) => new Set((list || []).map((p: any) => p.profileid + '|' + (p.product || '')));
-            const awaiting = this.originalData['awaitingInitiation'].data || [];
+    /**
+     * The rows behind each chip. Every chip is built from the SAME list as the number that opens it,
+     * so the count on a funnel card / attention flag / bell item always equals the rows shown:
+     *  - status chips (No status, Completed, In delivery) filter the full row list (all products);
+     *  - cohort chips (Awaiting, Ready, Payment, Not consuming, Stuck, Not assigned) are the cohort lists;
+     *  - Care Queue chips are the Care Queue records.
+     */
+    v3ChipRows(chip: string): any[] {
+        return this.v3Memo('chipRows:' + chip, this.v3Deps, () => {
+            const rows = this.v3ParticipantRows;
+            switch (chip) {
+                case 'all': return rows;
+                case 'nostatus': return rows.filter(r => r.status === 'No status');
+                case 'completed': return rows.filter(r => r.status === 'Completed');
+                case 'indelivery': return rows.filter(r => r.status === 'Pre-process' || r.status === 'D&I');
+                case 'awaiting': return this.v3CohortRows(this.originalData['awaitingInitiation'].data, 'Yet to start', 'onboardedtime');
+                case 'ready': return this.v3CohortRows(this.originalData['readyForInitiation'].data, 'Yet to start', 'onboardedtime');
+                case 'payment': return this.v3CohortRows(this.v3PaymentFollowUp, 'Yet to start', 'onboardedtime');
+                case 'idle': return this.v3CohortRows(this.originalData['currentJourneyInitiated'].data, 'Initiated', 'initiatedtime');
+                case 'stuck': return this.v3CohortRows(this.originalData['stuckCases'].data, 'D&I', 'ongoingdate');
+                case 'notassigned': return this.v3CohortRows(this.v3StuckNotAssigned, 'D&I', 'ongoingdate');
+                case 'care': return this.v3CareRows(this.V3_CARE_DAYS);
+                case 'care30': return this.v3CareRows(30);
+                case 'needs': {
+                    const seen = new Set<string>();
+                    return ['ready', 'payment', 'idle', 'stuck'].flatMap(c => this.v3ChipRows(c)).filter(r => {
+                        const k = r.key + '|' + r.status;
+                        if (seen.has(k)) return false;
+                        seen.add(k);
+                        return true;
+                    });
+                }
+                default: return rows;
+            }
+        });
+    }
+    v3ChipCount(chip: string): number { return this.v3ChipRows(chip).length; }
+
+    /** Awaiting initiation whose payment is not cleared. */
+    get v3PaymentFollowUp(): any[] {
+        return (this.originalData['awaitingInitiation'].data || []).filter((p: any) => p.financialdata !== 'Cleared');
+    }
+
+    /**
+     * Turn cohort items (one per participant, carrying only profileid + short product name) into list rows:
+     * take the matching full row when there is one (same enrolment id, else same person + product),
+     * otherwise a minimal row, so the list never drops anyone the count included.
+     */
+    private v3CohortRows(items: any[], fallbackStatus: string, sinceField: string): any[] {
+        const byPpid = new Map<string, any>();
+        const byKey = new Map<string, any>();
+        for (const r of this.v3ParticipantRows) {
+            if (r.ppid && !byPpid.has(r.ppid)) byPpid.set(r.ppid, r);
+            if (!byKey.has(r.key)) byKey.set(r.key, r);
+        }
+        return (items || []).map((p: any) => {
+            const ppid = p.participantproductid || '';
+            const key = p.profileid + '|' + (p.product || '');
+            const match = (ppid && byPpid.get(ppid)) || byKey.get(key);
+            const since = this.toDateOrNull(p[sinceField]);
+            if (match) return { ...match, since: since || match.since };
             return {
-                ready: keys(this.originalData['readyForInitiation'].data),
-                payment: keys(awaiting.filter((p: any) => p.financialdata !== 'Cleared')),
-                awaiting: keys(awaiting),
-                idle: keys(this.originalData['currentJourneyInitiated'].data),
-                stuck: keys(this.originalData['stuckCases'].data),
-                notassigned: keys(this.v3StuckNotAssigned),
-                care: new Set(this.v3CareQueue.map(r => this.v3Ppid(r))),
-                care30: new Set(this.v3CareQueue.filter(r => this.v3EndsWithin(r, 30)).map(r => this.v3Ppid(r))),
+                ppid, profileid: p.profileid, productId: '', key,
+                name: this.mapMetaData?.[p.profileid]?.['name'] || p.profileid,
+                product: p.product || '—', how: '—', eligible: true, status: fallbackStatus,
+                specialist: ppid ? this.v3SpecialistLabel(ppid) : '',
+                since, subEnd: this.toDateOrNull(p.subscriptionend),
             };
         });
     }
 
-    private v3InChip(row: any, chip: string): boolean {
-        const k = this.v3CohortKeys;
-        switch (chip) {
-            case 'all': return true;
-            case 'nostatus': return row.status === 'No status';
-            case 'completed': return row.status === 'Completed';
-            case 'indelivery': return row.status === 'Pre-process' || row.status === 'D&I';
-            case 'ready': return k.ready.has(row.key) && row.status === 'Yet to start';
-            case 'payment': return k.payment.has(row.key) && row.status !== 'Completed';
-            case 'awaiting': return k.awaiting.has(row.key) && row.status !== 'Completed';
-            case 'idle': return k.idle.has(row.key) && row.status === 'Initiated';
-            case 'stuck': return k.stuck.has(row.key) && (row.status === 'Pre-process' || row.status === 'D&I');
-            case 'notassigned': return k.notassigned.has(row.key) && (row.status === 'Pre-process' || row.status === 'D&I');
-            case 'care': return k.care.has(row.ppid);
-            case 'care30': return k.care30.has(row.ppid);
-            case 'needs': return ['ready', 'payment', 'idle', 'stuck'].some(c => this.v3InChip(row, c));
-            default: return true;
-        }
-    }
-    v3ChipCount(chip: string): number {
-        return this.v3Memo('chip:' + chip, this.v3Deps, () => this.v3ParticipantRows.filter(r => this.v3InChip(r, chip)).length);
+    private v3CareRows(days: number): any[] {
+        const byPpid = new Map<string, any>();
+        for (const r of this.v3ParticipantRows) if (r.ppid && !byPpid.has(r.ppid)) byPpid.set(r.ppid, r);
+        return this.v3CareEntries.filter(e => this.v3EndsWithin(e.r, days)).map(e => {
+            const hit = byPpid.get(this.v3Ppid(e.r));
+            if (hit) return hit;
+            const st = (e.r?.status || '').toString().toLowerCase().trim();
+            const status = st === 'ongoing' ? 'D&I' : st === 'initiated' ? 'Initiated' : 'Yet to start';
+            return this.v3RowOf(e.r, e.cardId, status, true, e.r?.statusdate?.[st] || e.r?.subscriptionstart);
+        });
     }
 
     get v3Tiles(): { label: string; n: number; alert?: boolean }[] {
@@ -9448,9 +9536,8 @@ export class DeliveryDashboardClone2Component {
     get v3FilteredRows(): any[] {
         return this.v3Memo('pFiltered', [...this.v3Deps, this.v3Chip, this.v3PSearch, this.v3PProduct, this.v3PHow, this.v3PStatus, this.v3PSpecialist], () => {
             const q = this.v3PSearch.trim().toLowerCase();
-            return this.v3ParticipantRows.filter(r =>
-                this.v3InChip(r, this.v3Chip)
-                && (!q || (r.name || '').toLowerCase().includes(q))
+            return this.v3ChipRows(this.v3Chip).filter(r =>
+                (!q || (r.name || '').toLowerCase().includes(q))
                 && (!this.v3PProduct || r.product === this.v3PProduct)
                 && (!this.v3PHow || r.how === this.v3PHow)
                 && (!this.v3PStatus || r.status === this.v3PStatus)
@@ -9472,7 +9559,9 @@ export class DeliveryDashboardClone2Component {
     v3ResetPage() { this.v3PPage = 1; }
     v3OpenParticipants(chip: string) {
         this.v3SetChip(chip);
+        this.v3PSearch = ''; this.v3PProduct = ''; this.v3PHow = ''; this.v3PStatus = ''; this.v3PSpecialist = '';
         this.outerTabIndex = this.V3_TAB.participants;
+        this.v3ScrollToTabs();
     }
     v3StatusClass(status: string): string {
         switch (status) {

@@ -221,7 +221,7 @@
     </section>
 
     <!-- v3 TAB STRIP (drives outerTabIndex) ===================== -->
-    <div class="v3-tabs-row">
+    <div class="v3-tabs-row" id="v3-tabs">
       <div class="v3-tabs">
         <button data-testid="ddc-btn-015" type="button" class="v3-tab" [class.is-active]="outerTabIndex === V3_TAB.overview"
           (click)="outerTabIndex = V3_TAB.overview">Overview <span class="v3-tab__n">{{ visibleCardIds.length }}</span></button>
@@ -292,9 +292,9 @@
                     <td><button data-testid="ddc-div-023" type="button" class="v3-num" (click)="openCardModal(cardId, 'purchased')">{{ getCardGroupedPurchased(cardId).length | number }}</button></td>
                     <td><button data-testid="ddc-div-024" type="button" class="v3-num" (click)="openCardModal(cardId, 'bonus')">{{ getCardGroupedBonus(cardId).length | number }}</button></td>
                     <td class="v3-gend"><button data-testid="ddc-chip-addon" type="button" class="v3-num" (click)="openCardModal(cardId, 'addons')">{{ getCardGroupedAddons(cardId).length | number }}</button></td>
-                    <td><button data-testid="ddc-div-025" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'awaiting', $event)">{{ v3YetToStart(cardId) | number }}</button></td>
+                    <td><button data-testid="ddc-div-025" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'yettostart', $event)">{{ v3YetToStart(cardId) | number }}</button></td>
                     <td><button data-testid="ddc-div-027" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'started', $event)">{{ v3PreProcess(cardId) | number }}</button></td>
-                    <td><button data-testid="ddc-div-028" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'ongoing', $event)">{{ v3DnI(cardId) | number }}</button></td>
+                    <td><button data-testid="ddc-div-028" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'dni', $event)">{{ v3DnI(cardId) | number }}</button></td>
                     <td class="v3-na">—</td>
                     <td class="v3-gend"><button data-testid="ddc-div-029" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'completed', $event)">{{ v3Completed(cardId) | number }}</button></td>
                     <td class="v3-gend v3-fast">
@@ -311,7 +311,7 @@
                         <span class="v3-muted" *ngIf="!(getCardAvgStartToComplete(cardId) > 0)">No dates</span>
                       </div>
                     </td>
-                    <td><span class="v3-num v3-num--plain">{{ v3CardEnding90(cardId) | number }}</span></td>
+                    <td><button data-testid="ddc-v3-ending90" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'ending90', $event)">{{ v3CardEnding90(cardId) | number }}</button></td>
                     <td><button data-testid="ddc-btn-033" type="button" class="v3-num" (click)="openCardModal(cardId, 'nonactive')">{{ getCardGroupedNonActive(cardId).length | number }}</button></td>
                   </tr>
                   <tr *ngIf="v3PipelineCardIds.length === 0">
@@ -483,7 +483,7 @@
           <div data-testid="ddc-div-059" class="modal-overlay" *ngIf="funnelModalOpen" (click)="closeFunnelModal()">
             <div data-testid="ddc-div-060" class="modal-content" (click)="$event.stopPropagation()">
               <div class="modal-header">
-                <h3>{{ getCardName(funnelModalProductId!) }} — {{ funnelModalType | titlecase }}</h3>
+                <h3>{{ getCardName(funnelModalProductId!) }} — {{ v3ModalTitle || (funnelModalType | titlecase) }}</h3>
                 <span class="modal-count">{{ funnelProfileIds.length }} profiles</span>
                 <button data-testid="ddc-btn-061" class="modal-export-btn" (click)="exportFunnelModal()">Export</button>
                 <button data-testid="ddc-btn-062" class="modal-close" (click)="closeFunnelModal()">✕</button>
