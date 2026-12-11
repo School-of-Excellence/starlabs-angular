@@ -95,6 +95,22 @@ export interface AreaGeometry {
   ticks: Array<{ y: string; ty: string; label: string }>;
   labels: Array<{ x: string; text: string; key: string }>;
   peak: { x: string; y: string; tagX: string; tagY: string; text: string } | null;
+  /** One invisible hover strip per point (2026-12-09): from half-way to the previous point to half-way to the next. */
+  hits: Array<{ key: string; x: string; w: string; h: string }>;
+  /** What a hovered point shows: its dot, a guide down to the base line and a "Sun 6 · 2" tag above it. */
+  hovers: AreaHover[];
+}
+
+export interface AreaHover { key: string; x: string; y: string; bottom: string; tagX: string; tagY: string; tagW: string; tagL: string; label: string; value: string; }
+
+/** True when the hover tag would cover the peak's 44-wide tag (then the peak's tag steps aside while hovering). */
+export function tagsOverlap(h: AreaHover, peak: { tagX: string; tagY: string }): boolean {
+  return Math.abs(+h.tagX - +peak.tagX) < +h.tagW / 2 + 22 + 4 && Math.abs(+h.tagY - +peak.tagY) < 24;
+}
+
+/** The hover tag's width for `text` at 12px bold (about 7 units a character, plus the pill's padding). */
+export function tagWidth(text: string): number {
+  return Math.max(44, Math.round(text.length * 7 + 20));
 }
 
 /**
@@ -133,7 +149,26 @@ export function areaGeometry(series: Series, box: AreaBox = AREA_BOX): AreaGeome
     const x = xOf(series.peak), y = yOf(pts[series.peak].value);
     peak = { x: f1(x), y: f1(y), tagX: f1(Math.min(box.right - 22, Math.max(box.left + 22, x))), tagY: f1(Math.max(22, y - 16)), text: String(pts[series.peak].value) };
   }
-  return { line, area, dots, ticks, labels, peak };
+  const step = n > 1 ? (box.right - box.left) / (n - 1) : box.right - box.left;
+  const edge = Math.min(step / 2, 24);
+  const hits: AreaGeometry['hits'] = [];
+  const hovers: AreaHover[] = [];
+  pts.forEach((p, i) => {
+    const x = xOf(i), y = yOf(p.value);
+    const x0 = n <= 1 ? box.left - edge : i === 0 ? box.left - edge : (xOf(i - 1) + x) / 2;
+    const x1 = n <= 1 ? box.right + edge : i === n - 1 ? box.right + edge : (x + xOf(i + 1)) / 2;
+    const lo = Math.max(0, x0), hi = Math.min(box.w, x1);
+    hits.push({ key: p.key, x: f1(lo), w: f1(Math.max(1, hi - lo)), h: f1(box.h) });   // full height: the day labels too
+    const value = String(p.value);
+    const w = tagWidth(`${p.label} · ${value}`);
+    hovers.push({
+      key: p.key, x: f1(x), y: f1(y), bottom: f1(box.bottom),
+      // a point on the top gridline: the tag may rise into the svg's 10px top padding rather than cover the dot
+      tagX: f1(Math.min(box.w - w / 2 - 2, Math.max(w / 2 + 2, x))), tagY: f1(Math.max(12, y - 16)), tagW: f1(w), tagL: f1(-w / 2),
+      label: p.label, value,
+    });
+  });
+  return { line, area, dots, ticks, labels, peak, hits, hovers };
 }
 
 // ─────────────────────────── installs bars ───────────────────────────

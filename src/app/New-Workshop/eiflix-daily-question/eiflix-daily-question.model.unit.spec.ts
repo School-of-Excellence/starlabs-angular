@@ -3,7 +3,7 @@ import {
   SETTINGS_MERGE_FIELDS, SettingsForm, TEXT_DEFAULTS, TEXT_KEYS, TextKey, WIDGET_TEXT_DEFAULTS, addDays, addMonths,
   answerCountFrom, answersStateFrom, assertWritableId, buildCalendar, buildTexts, changedMergeFields, checkDraft,
   checkSettings, chipFor, classifyDay, cloneForm, dartInt, dayKey, deleteConfirmText, deleteDecision, draftFrom,
-  formatDayLong, formatDayShort, groupByDate, hasAnswers, isAnsweredState, isRealDay, lastEnabledDay, maxLengthValue,
+  formatDayLong, formatDayShort, groupByDate, hasAnswers, isAnsweredState, isDayClosed, isRealDay, lastEnabledDay, maxLengthValue,
   monthGrid, monthOf, monthRange, monthTitle, newDraft, nextFreeDay, offsetLabel, parseQuestion, parseQuestions,
   parseSettings, planQuestionSave, questionPayload, searchPeople, settingsFingerprint, settingsPayload,
   settingsSaveAllowed, settingsWrite, settingsWriteData, withType, zoneOptions,
@@ -342,27 +342,35 @@ describe('EiFlix daily question — the dialog rules (Save question)', () => {
     expect(checkDraft(draft({ date: today }), ctx()).canSave).toBeTrue();
   });
 
-  it('a past question keeps its wording editable, but can not be switched ON', () => {
+  it('a question whose day is over can not be saved at all (2026-12-10): no typo fix, no switch on or off, no move', () => {
     const pastOn = q('p1', '2026-12-05');
-    expect(checkDraft({ ...draftFrom(pastOn), question: 'Fixed typo' }, ctx({ original: pastOn, answered: true })).canSave).toBeTrue();
     const pastOff = q('p2', '2026-12-05', { enabled: false });
-    expect(checkDraft({ ...draftFrom(pastOff), question: 'Still off' }, ctx({ original: pastOff })).canSave).toBeTrue();
-    expect(checkDraft({ ...draftFrom(pastOff), enabled: true }, ctx({ original: pastOff })).pastBlocked).toBeTrue();
+    for (const [d, original] of [
+      [{ ...draftFrom(pastOn), question: 'Fixed typo' }, pastOn],
+      [{ ...draftFrom(pastOn), enabled: false }, pastOn],
+      [{ ...draftFrom(pastOff), enabled: true }, pastOff],
+      [{ ...draftFrom(pastOff), date: '2026-12-20' }, pastOff],
+      [draftFrom(pastOn), pastOn],
+    ] as Array<[QuestionDraft, DailyQuestion]>) {
+      const c = checkDraft(d, ctx({ original }));
+      expect(c.dayClosed).toBeTrue();
+      expect(c.canSave).toBeFalse();
+    }
   });
 
-  it('a past question that is on can be switched OFF, even answered', () => {
-    const p = q('p1', '2026-12-05');
-    const c = checkDraft({ ...draftFrom(p), enabled: false }, ctx({ original: p, answered: true }));
-    expect(c.pastBlocked).toBeFalse();
-    expect(c.canSave).toBeTrue();
+  it('today\'s question and later ones stay editable; a new question is never "closed"', () => {
+    const t = q('t', today);
+    expect(checkDraft({ ...draftFrom(t), question: 'Fixed typo' }, ctx({ original: t })).dayClosed).toBeFalse();
+    expect(checkDraft({ ...draftFrom(t), question: 'Fixed typo' }, ctx({ original: t })).canSave).toBeTrue();
+    expect(isDayClosed(q('f', '2026-12-20'), today)).toBeFalse();
+    expect(isDayClosed(null, today)).toBeFalse();
+    expect(isDayClosed(q('x', '2026-02-30'), today)).toBeFalse();
+    expect(isDayClosed(q('y', '2026-12-07'), today)).toBeTrue();
   });
 
-  it('moving a date into the past is blocked; out of the past (unanswered) is fine', () => {
+  it('moving a date into the past is blocked', () => {
     const future = q('f', '2026-12-20');
     expect(checkDraft({ ...draftFrom(future), date: '2026-12-01' }, ctx({ original: future })).pastBlocked).toBeTrue();
-    const past = q('p', '2026-12-01', { enabled: false });
-    expect(checkDraft({ ...draftFrom(past), date: '2026-12-20' }, ctx({ original: past })).canSave).toBeTrue();
-    expect(checkDraft({ ...draftFrom(past), date: '2026-12-02' }, ctx({ original: past })).pastBlocked).toBeTrue();
   });
 
   it('the past rule uses the settings-zone day: at 00:15 IST the 7th is already past although UTC still says the 7th', () => {
@@ -441,6 +449,9 @@ describe('EiFlix daily question — answers state and the save plan (fail closed
 
   it('the save re-judges the past against today at the write: a day that became past blocks', () => {
     expect(planQuestionSave(draft({ date: '2026-12-08' }), null, '2026-12-09', [], null)).toBe('blocked');
+    const open = q('o', '2026-12-08');
+    expect(planQuestionSave({ ...draftFrom(open), question: 'Edited' }, open, '2026-12-08', [open], null)).toBe('write');
+    expect(planQuestionSave({ ...draftFrom(open), question: 'Edited' }, open, '2026-12-09', [open], null)).toBe('blocked');
   });
 
   it('the header Save is never allowed after a failed (or unfinished) load', () => {

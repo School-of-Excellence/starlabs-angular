@@ -802,14 +802,14 @@
             <ng-container matColumnDef="currentChallenge">
               <th mat-header-cell *matHeaderCellDef>Current Challenge</th>
               <td mat-cell *matCellDef="let participant" class="wdx-c-cur">
-                <div class="wdx-cur">
-                  <ng-container *ngIf="workshopData?.challenges[participant.currentChallengeIndex]?.type === 'challenge'">
+                <div data-testid="wd-cur-cell" class="wdx-cur">
+                  <ng-container *ngIf="workshopData?.challenges?.[participant.currentChallengeIndex]?.type === 'challenge'">
                     <span class="wdx-cur-i">{{ participant.currentChallengeIndex + 1 }}.{{ participant.currentSubChallengeIndex + 1 }}</span>
-                    <span class="wdx-cur-n" *ngIf="workshopData?.challenges[participant.currentChallengeIndex]?.challenges?.[participant.currentSubChallengeIndex]">
+                    <span class="wdx-cur-n" *ngIf="workshopData?.challenges?.[participant.currentChallengeIndex]?.challenges?.[participant.currentSubChallengeIndex]">
                       {{ workshopData.challenges[participant.currentChallengeIndex].challenges[participant.currentSubChallengeIndex].name }}
                     </span>
                   </ng-container>
-                  <ng-container *ngIf="workshopData?.challenges[participant.currentChallengeIndex]?.type === 'zoomcall'">
+                  <ng-container *ngIf="workshopData?.challenges?.[participant.currentChallengeIndex]?.type === 'zoomcall'">
                     <span class="wdx-cur-i">{{ participant.currentChallengeIndex + 1 }}</span>
                     <span class="wdx-cur-n">
                       {{ workshopData.challenges[participant.currentChallengeIndex].heading }}: {{ workshopData.challenges[participant.currentChallengeIndex].subheading }}
@@ -910,22 +910,24 @@
               <td mat-cell *matCellDef="let participant" class="wdx-c-act">
                 <!-- The tooltip sits on a wrapper: a disabled button gets no pointer events, so its own tooltip
                      could never show the Completed / Zoom Call reasons. A disabled button lets the click fall
-                     through to the row (selects it), as the Material button did; an enabled one still bubbles. -->
-                <span class="wdx-act-tip" [matTooltip]="getButtonTooltip(participant)" matTooltipClass="wdx-tooltip">
+                     through to the row (selects it), as the Material button did. An enabled one stops its click
+                     at the button (operator 2026-12-09): Move next only moves; opening Participant Data and
+                     scrolling to it is the row's job. -->
+                <span data-testid="wd-move-next-wrap" class="wdx-act-tip" [matTooltip]="getButtonTooltip(participant)" matTooltipClass="wdx-tooltip">
                   <button data-testid="wd-move-participant-to-next-37" type="button" class="wdx-act"
                           [class.wdx-act--done]="participant.progressPercentage === 100"
-                          [class.wdx-act--zoom]="participant.progressPercentage !== 100 && workshopData?.challenges[participant.currentChallengeIndex]?.type === 'zoomcall'"
+                          [class.wdx-act--zoom]="participant.progressPercentage !== 100 && workshopData?.challenges?.[participant.currentChallengeIndex]?.type === 'zoomcall'"
                           [disabled]="participant.progressPercentage === 100 ||
                                     isMovingParticipant === participant.profileid ||
-                                    workshopData?.challenges[participant.currentChallengeIndex]?.type === 'zoomcall'"
-                          (click)="moveParticipantToNext(participant)"
+                                    workshopData?.challenges?.[participant.currentChallengeIndex]?.type === 'zoomcall'"
+                          (click)="$event.stopPropagation(); moveParticipantToNext(participant)"
                           [attr.aria-label]="isMovingParticipant === participant.profileid ? 'Moving participant' : null">
                     <span class="wdx-spin" *ngIf="isMovingParticipant === participant.profileid"></span>
                     <ng-container *ngIf="isMovingParticipant !== participant.profileid">
                       <ng-container *ngIf="participant.progressPercentage === 100"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></ng-container>
-                      <ng-container *ngIf="participant.progressPercentage !== 100 && workshopData?.challenges[participant.currentChallengeIndex]?.type === 'zoomcall'"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5l5.5-3v9l-5.5-3"/></svg></ng-container>
+                      <ng-container *ngIf="participant.progressPercentage !== 100 && workshopData?.challenges?.[participant.currentChallengeIndex]?.type === 'zoomcall'"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5l5.5-3v9l-5.5-3"/></svg></ng-container>
                       <span>{{ getButtonText(participant) }}</span>
-                      <ng-container *ngIf="participant.progressPercentage !== 100 && workshopData?.challenges[participant.currentChallengeIndex]?.type !== 'zoomcall'"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></svg></ng-container>
+                      <ng-container *ngIf="participant.progressPercentage !== 100 && workshopData?.challenges?.[participant.currentChallengeIndex]?.type !== 'zoomcall'"><svg class="wdx-ic wdx-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></svg></ng-container>
                     </ng-container>
                   </button>
                 </span>
