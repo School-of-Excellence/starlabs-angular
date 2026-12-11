@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, ViewChild, TemplateRef, OnInit, OnDestroy, runInInjectionContext, Injector, NgZone } from '@angular/core'; // getFireStore
+import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule, DatePipe } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -14,6 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { NgxMatSelectSearchModule } from 'ngx-mat-select-search';
 import { Router } from '@angular/router';
 import * as XLSX from 'xlsx';
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -21,6 +23,45 @@ import { MatNativeDateModule } from '@angular/material/core';
 import { MatInputModule } from '@angular/material/input';
 import { limit } from '@angular/fire/firestore';  // add 'limit' to the existing firestore import
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatTableModule } from '@angular/material/table';
+import { MatExpansionModule } from '@angular/material/expansion';
+// Pure business rules — thresholds, bands, date maths, funnel arithmetic and label rules — live in a
+// dependency-free sibling engine so they can be unit-tested without this component's Firestore stack.
+// Extracted 2026-09-10; see delivery-dashboard.engine.ts for what moved and why.
+import {
+    appointmentStatusClass,
+    averageDaysBetween,
+    avgTimePct,
+    classifyCohorts,
+    conversionRatePct,
+    dateFromField,
+    daysDifferenceLabel,
+    daysSince,
+    escalationLevel,
+    filterDisplayText,
+    financialLabel,
+    isDateInCurrentMonth,
+    isDateInNextMonth,
+    isDateInRange,
+    isPaymentEligible,
+    isSubscriptionEnded,
+    loadingProgressPct,
+    pageNumbers,
+    pctOfMax,
+    priorityLabel,
+    productDotClass,
+    productMonogram,
+    relativeUpdatedLabel,
+    sparkMax,
+    stageColorClass,
+    stuckIssueType,
+    toDateOrNull,
+    utilTone,
+    velocityWeekLabel,
+    waitingDaysSince,
+    waitingPeriodFor,
+    weekMondayIso,
+} from './delivery-dashboard.engine';
 import { FormOverlayViewComponent } from '../../Participants Profile Management/form-overlay-view/form-overlay-view.component';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
 import { SpecialistAppointmentSlotsComponent } from '../specialist-appointment-slot/specialist-appointment-slot.component';
@@ -140,6 +181,7 @@ interface UtilizationRow {
         MatDialogModule,
         MatIconModule,
         MatTooltipModule,
+        NgxMatSelectSearchModule,
         MatFormFieldModule,
         MatSelectModule,
         MatButtonModule,
@@ -149,7 +191,9 @@ interface UtilizationRow {
         MatSlideToggleModule,
         ProfilePictureComponent,
         FormOverlayViewComponent,
-        SpecialistAppointmentSlotsComponent   
+        SpecialistAppointmentSlotsComponent,
+        MatTableModule,
+        MatExpansionModule
     ],
     providers: [DatePipe],
     templateUrl: './delivery-dashboard-clone2.component.html',
@@ -166,6 +210,7 @@ export class DeliveryDashboardClone2Component {
 
     // Outer mat-tab-group selectedIndex (Overview=0, Analytics=1, Participants=2)
     outerTabIndex: number = 0;
+    private uniqueTicketId = 0;
 
     // Stages chip loading state (5-8s data fetch needs visible feedback)
     stagesLoading: boolean = false;
@@ -214,9 +259,11 @@ export class DeliveryDashboardClone2Component {
     selectedProductId: string | null = null;
     groupedAll: { [key: string]: any[] } = {};
     groupedFiltered: { [key: string]: any[] } = {};
+    /** Eligible + (no status OR initiated) — the Stages board's Total Eligible source. */
+    groupedStagePool: { [key: string]: any[] } = {};
     groupedThisMonth: { [key: string]: any[] } = {};
     groupedNextMonth: { [key: string]: any[] } = {};
-    modalType: 'all' | 'filtered' | 'thismonth' | 'nextmonth' | 'bonus' | 'purchased' | 'noteligible' | 'nonactive' = 'all';
+    modalType: 'all' | 'filtered' | 'thismonth' | 'nextmonth' | 'bonus' | 'addons' | 'purchased' | 'noteligible' | 'nonactive' = 'all';
     stageModalType: string = '';
     groupedScheduled: any = {};
     groupedAwaiting: { [key: string]: any[] } = {};
@@ -244,6 +291,36 @@ export class DeliveryDashboardClone2Component {
     funnelModalProfiles: { [profileId: string]: any[] } = {};
     notEligible: any = [];
     stageModalOpen = false;
+
+    // weekly report declarations
+    weeklyReportCardId = '';
+    weeklyReportRows: any[] = [];
+    weeklyReportLoading = false;
+
+    weeklyReportParticipants: any[] = [];
+    weeklyStatusFilter = 'all';
+    weeklyInitiatedRange = new FormGroup({
+        start: new FormControl<Date | null>(null),
+        end: new FormControl<Date | null>(null),
+    });
+    weeklyAppointmentRange = new FormGroup({
+        start: new FormControl<Date | null>(null),
+        end: new FormControl<Date | null>(null),
+    });
+    weeklyColumns = [
+        { key: 'sno', label: 'S.NO', perParticipant: true },
+        { key: 'name', label: 'PARTICIPANT NAME', perParticipant: true },
+        { key: 'diagnosticsSpecialist', label: 'DIAGNOSTICS SPECIALIST', perParticipant: true },
+        { key: 'implementationSpecialist', label: 'IMPLEMENTATION SPECIALIST', perParticipant: true },
+        { key: 'initiatedLabel', label: 'INITIATION DATE', perParticipant: true },
+        { key: 'appointmentDate', label: 'APPOINTMENT DATE & TIME', perParticipant: false },
+        { key: 'ongoingDays', label: 'ONGOING DAYS', perParticipant: false },
+        { key: 'stage', label: 'STAGE', perParticipant: false },
+        { key: 'status', label: 'STATUS', perParticipant: false },
+    ];
+    weeklyColumnKeys = this.weeklyColumns.map(col => col.key);
+    private readonly weeklyStatusLabels: { [key: string]: string } = { booked: 'Booked', completed: 'Completed', cancelled: 'Cancelled' };
+    private eisRoleTypeMap: { [roleId: string]: 'diagnostics' | 'implementation' } = {};
 
     // Hidden products (by name)
     hiddenProductNames: Set<string> = new Set([
@@ -322,6 +399,16 @@ export class DeliveryDashboardClone2Component {
 
     // Store unfiltered data for re-filtering
     allMatchedProductsRaw: any[] = [];
+    /** Every completed record (all cycles, any customer status incl. discontinued) — feeds Delivered only. */
+    completedRecordsRaw: any[] = [];
+    /** Every loaded record, unfiltered (cancelled / shifted / discontinued too) — read by "Why not here?" only. */
+    everyProductRecordRaw: any[] = [];
+    /** Latest record per participant+product, as used by the overview (set in applyDateFilter). */
+    private latestRecordKeys = new Set<string>();
+    /** Loaded records per participant (set in applyDateFilter) — read by ongoingParallelFor. */
+    private recordsByProfile = new Map<string, any[]>();
+    /** Stuck candidates' appointment facts (from getRecentAppointmentDetails), keyed by participantproductid. */
+    private stuckFacts = new Map<string, { days: number | null; hasFuture: boolean; basis: string; lastDate: Date | null }>();
 
     showHiddenCompletionProducts: boolean = false;
 
@@ -331,6 +418,7 @@ export class DeliveryDashboardClone2Component {
     journeyMonthPicker = new FormControl<Date>(new Date());
 
     originalData = {
+        allParticipants: { data: [], count: 0 },
         awaitingInitiation: { data: [], count: 0 },
         readyForInitiation: { data: [], count: 0 },
         paymentNotCleared: { data: [], count: 0 },
@@ -410,6 +498,21 @@ export class DeliveryDashboardClone2Component {
             "Celebration Call"
         ],
 
+        "ctdAppointment": [
+            "Total Eligible",
+            "Aspiration Form",
+            "ATC Understanding Validation",
+            "My Evolution Wishlist",
+            "Impact Valuation Activity",
+            "Pre Video Ask",
+            "Diagnostics",
+            "Implementation 1",
+            "Implementation 2",
+            "Review",
+            "Post Video Ask",
+            "Completion"
+        ],
+
         "criticalSupport": [
             "Total Eligible",
             "Request",
@@ -423,6 +526,8 @@ export class DeliveryDashboardClone2Component {
 
         "eiCustomSolutions": [
             "Total Eligible",
+            "This Month",
+            "Next Month",
             "Onboarding",
             "Diagnostics",
             "Implementation",
@@ -439,7 +544,9 @@ export class DeliveryDashboardClone2Component {
         {
             label: 'Critical Support',
             value: 'Critical Support Diagnostics and Implementation'
-        }
+        },
+        // Exact product (not the merged "CTD Diagnostics & Implementation" card) — operator 2026-11-18: appointment product only.
+        { label: 'CTD D&I (Appointment)', value: 'CTD Diagnostics & Implementation (Appointment)' }
     ];
 
     stagesConfig: any = {
@@ -456,6 +563,10 @@ export class DeliveryDashboardClone2Component {
             'Implementation',
             'Post Session Check-in',
             'Celebration Call'
+        ],
+        'CTD D&I (Appointment)': [
+            'Aspiration Form', 'ATC Understanding Validation', 'My Evolution Wishlist', 'Impact Valuation Activity',
+            'Diagnostics', 'Implementation 1', 'Implementation 2', 'Review'
         ]
     };
 
@@ -593,6 +704,10 @@ export class DeliveryDashboardClone2Component {
     selectedEvent: any = null;
     productTableFilterControl = new FormControl<string[]>([]); 
     stageAppointmentTypeMap: { [key: string]: string } = {};
+    customerStatusFilterControl = new FormControl<string[]>([]);
+    financialStatusFilterControl = new FormControl<string[]>([]);
+    parallelFilterControl = new FormControl<string>('all'); 
+    filtersApplied = false;
     
     private readonly stagePopulationSource: { [product: string]: { [stageKey: string]: string } } = {
         eiStarterPack: {
@@ -612,6 +727,14 @@ export class DeliveryDashboardClone2Component {
             diagnostics: 'preprocess',
             implementation: 'diagnostics',
             review: 'implementation'
+        },
+        ctdAppointment: {
+            // Impact Valuation OR Pre Video Ask: enrolments from before the VideoAsks were added (25 Nov) never
+            // reach Pre Video Ask, so Diagnostics' Waiting list keeps them too.
+            diagnostics: 'readyForDiagnostics',
+            'implementation 1': 'diagnostics',
+            'implementation 2': 'implementation1',
+            review: 'implementation2'
         }
     };
 
@@ -635,16 +758,19 @@ export class DeliveryDashboardClone2Component {
 
     productData: any = {
         eiStarterPack: {
-            totalEligible: [], onBoarding: [], preprocess: [], diagnostics: [],
+            totalEligible: [], pastMonth: [], thisMonth: [], nextMonth: [], onBoarding: [], preprocess: [], diagnostics: [],
             implementation: [], reports: [], celebrationCall: []
         },
         eiCustomSolutions: {
-            totalEligible: [], onBoarding: [], diagnostics: [], implementation: [],
+            totalEligible: [], thisMonth: [], nextMonth: [], onBoarding: [], diagnostics: [], implementation: [],
             review: [], celebrationCall: []
         },
         criticalSupport: {
             totalEligible: [], request: [], preprocess: [], diagnostics: [],
             implementation: [], review: [], postForm: [], completion: []
+        },
+        ctdAppointment: {
+            totalEligible: [], aspiration: [], atcValidation: [], thirdForm: [], impactValuation: [], preVideoAsk: [], readyForDiagnostics: [], diagnostics: [], implementation1: [], implementation2: [], review: [], postVideoAsk: [], completion: []
         }
     };
 
@@ -861,7 +987,7 @@ export class DeliveryDashboardClone2Component {
 
             const scheduledCards = stage.all || [];
             const completedCards = this.getStageCompletedCards(stageKey);
-            const waitingCards = this.getNotScheduledCards(stageKey);
+            const waitingCards = this.getNotScheduledCards(stageKey, false);
 
             for (const app of scheduledCards) {
                 const profileId = this.getStageModalProfileId(app);
@@ -912,7 +1038,7 @@ export class DeliveryDashboardClone2Component {
         if (!appointmentTypeName) return 'N/A';
 
         const match = this.allAppointments.find((app: any) =>
-            app.appointmentTypeName === appointmentTypeName &&
+            this.ctdStageType(app.appointmentTypeName) === appointmentTypeName &&
             this.getStageModalProfileId(app) === profileId
         );
         if (!match?.hosts?.length) return 'N/A';
@@ -1002,6 +1128,17 @@ export class DeliveryDashboardClone2Component {
         );
         if (found && this.mapProductGroupId?.[found.label]) return found.label;
         return null;
+    }
+
+    private getCardIdForProduct(product: string): string {
+        const matchedProduct = this.products.find(p => p.label === product);
+        const groupName = matchedProduct?.value;
+        const isMergedGroup = !!(groupName && this.mergedGroupIds[groupName]?.size);
+
+        if (isMergedGroup) {
+            return 'group:' + groupName;
+        }
+        return this.mapProductGroupId[product];
     }
 
     async onProductMultiFilterChange() {
@@ -1235,6 +1372,65 @@ export class DeliveryDashboardClone2Component {
         'integration mode',
     ]);
 
+    /**
+     * Ongoing parallel products (operator 2026-11-25) — blocks Eligible and Awaiting Initiation:
+     *  • any other product in the participant's metadata `activeproduct` (covers non-delivery products such as
+     *    Expanding Horizon Consultation), except Winning Heart / Winning Heart - Vantage Point;
+     *  • another cycle of the same product (same card) with status "ongoing".
+     * Returns the names joined, or '' when there is none. Ready to Start keeps its own getParallelProduct.
+     */
+    ongoingParallelFor(profileId: string, productId: string): string {
+        const meta = this.mapMetaData?.[profileId] || {};
+        const card = this.cardLabelForProductId(productId);
+        const names = new Set<string>();
+        for (const id of new Set<string>(meta['activeproduct'] || [])) {
+            if (!id || id === productId) continue;
+            const name = (this.mapProductName?.[id] || this.mapProduct?.[id] || '').toString().trim();
+            if (!name || /^winning heart/i.test(name)) continue;
+            if (this.cardLabelForProductId(id) === card) continue; // same card: judged by its records below
+            names.add(name);
+        }
+        const sameOngoing = (this.recordsByProfile.get(profileId) || []).some(r =>
+            (r?.status || '').toString().toLowerCase().trim() === 'ongoing'
+            && this.cardLabelForProductId(r?.productref?.id) === card);
+        if (sameOngoing) names.add(`${card} (another cycle ongoing)`);
+        return Array.from(names).join(', ');
+    }
+
+    /**
+     * Financial status Locked or Defaulted (any case) — such participants are Not Eligible in the Product Overview
+     * (operator 2026-12-03; they used to count as Eligible). Funnel steps and Stages are unchanged.
+     */
+    isFinanceLockedOrDefaulted(profileId: string): boolean {
+        const fin = (this.mapMetaData?.[profileId]?.['financialstatus'] || '').toString().toLowerCase().trim();
+        return fin === 'locked' || fin === 'defaulted';
+    }
+
+    /** Cycle number of each record (1 = first) within its participant+product, ordered by its earliest status date. */
+    private cycleOrdinalMap(records: any[]): Map<string, number> {
+        const byKey = new Map<string, Map<string, any>>();
+        for (const r of records) {
+            const pid = r?.productref?.id;
+            if (!pid || !r?.profileid) continue;
+            const key = `${r.profileid}__${pid}`;
+            if (!byKey.has(key)) byKey.set(key, new Map());
+            byKey.get(key)!.set(r.id || r.docid, r);
+        }
+        const firstDate = (r: any): number => {
+            const times = ['initiated', 'started', 'ongoing', 'completed']
+                .map(s => this.getDateFromFieldPublic(r?.statusdate?.[s])?.getTime())
+                .filter((t): t is number => !!t);
+            return times.length ? Math.min(...times) : Number.POSITIVE_INFINITY;
+        };
+        const out = new Map<string, number>();
+        for (const group of byKey.values()) {
+            Array.from(group.values())
+                .sort((a, b) => firstDate(a) - firstDate(b))
+                .forEach((r, i) => out.set(r.id || r.docid, i + 1));
+        }
+        return out;
+    }
+
     async applyDateFilter() {
         this.invalidateMemos();
         try {
@@ -1287,11 +1483,22 @@ export class DeliveryDashboardClone2Component {
                     return latest;
                 };
 
+                // An open cycle (no status / initiated / ongoing) beats a completed one (operator 2026-11-23).
+                // A new cycle that hasn't started has no initiated / ongoing / completed date, so on dates alone
+                // the old completed cycle always won and the participant never reached Ready to Start
+                // (WiSH: Praveena Dorathi, Sherry Sethi). Earlier completed cycles still count in Delivered.
+                const isOpen = (r: any) => (r?.status || '').toString().toLowerCase().trim() !== 'completed';
+                if (isOpen(item) !== isOpen(existing)) {
+                    if (isOpen(item)) latestItemMap.set(key, item);
+                    continue;
+                }
                 if (getLatestProduct(item?.statusdate) > getLatestProduct(existing?.statusdate)) {
                     latestItemMap.set(key, item);
                 }
             }
             const latestItems = Array.from(latestItemMap.values());
+            this.latestRecordKeys = new Set(latestItems.map((i: any) => i?.id || i?.docid));
+            const groupedStagePool = {};
 
             for (const item of latestItems) {
                 const productId = item?.productref?.id;
@@ -1312,38 +1519,9 @@ export class DeliveryDashboardClone2Component {
                 const tentativestart = item?.tentativestart || null;
                 const packageId = item?.packageref?.id;
 
-                if (!['completed', 'ongoing'].includes(status)) {
-                    (groupedAll[productId] ||= []).push(item);
-
-                    if (isEligible) {
-                        (groupedFiltered[productId] ||= []).push(item);
-
-                        const today = new Date();
-                        const endDate =
-                            item['subscriptionend']?.toDate?.() ||
-                            new Date(item['subscriptionend']);
-
-                        if (endDate < today) {
-                            (groupedNonActive[productId] ||= []).push(item);
-                        }
-
-                        if (tentativestart?.toDate) {
-                            const d = tentativestart.toDate();
-                            if (this.isDateInCurrentMonth(d)) {
-                                (groupedThisMonth[productId] ||= []).push(item);
-                            } else if (this.isDateInNextMonth(d)) {
-                                (groupedNextMonth[productId] ||= []).push(item);
-                            }
-                        }
-
-                        if (packageId && this.bonusPackageLookup[packageId]) {
-                            (groupedBonus[productId] ||= []).push(item);
-                        } else {
-                            (groupedPurchased[productId] ||= []).push(item);
-                        }
-                    } else {
-                        (groupedNotEligible[productId] ||= []).push(item);
-                    }
+                // Stages board pool: eligible, no status OR initiated (Onboarding's Waiting list needs initiated).
+                if (isEligible && (!status || status === 'initiated')) {
+                    (groupedStagePool[productId] ||= []).push(item);
                 }
 
                 if (!funnelData[productId]) {
@@ -1354,15 +1532,11 @@ export class DeliveryDashboardClone2Component {
                     funnelData[productId].ongoing.push({ ...item, cycle });
                 }
 
-                if (status === 'completed') {
-                    const completedDate = this.getDateFromFieldPublic(statusdate['completed']);
-                    if (this.isDateInRange(completedDate)) {
-                        funnelData[productId].completed.push({ ...item, cycle });
-                    }
-                }
+                // Delivered is built below from completedRecordsRaw (every cycle, discontinued included).
 
                 if (isEligible) {
-                    if (!status) {
+                    const isYetToStart = !status && this.isReadyToStart(item);
+                    if (isYetToStart) {
                         funnelData[productId].awaiting.push({ ...item, cycle });
                     } else if (status === 'initiated') {
                         const d = this.getDateFromFieldPublic(statusdate['initiated']);
@@ -1378,7 +1552,100 @@ export class DeliveryDashboardClone2Component {
                 }
             }
 
+            // Overview "not started" pool (Overall / Eligible / Not Eligible / Purchased / Bonus / Add-on / This & Next
+            // Month), operator 2026-11-25: one per participant per product when ANY cycle has no status — a new cycle
+            // counts even while another cycle of the same product is ongoing (WiSH: Karpagambigai, Sanjeev, Sriram…).
+            // Eligible also needs NO ongoing parallel product (another active product, or another cycle of the same
+            // product ongoing). Everything else in the pool is Not Eligible, so Overall = Eligible + Not Eligible.
+            this.recordsByProfile = new Map();
+            for (const r of this.allMatchedProductsRaw) {
+                if (!r?.profileid) continue;
+                if (!this.recordsByProfile.has(r.profileid)) this.recordsByProfile.set(r.profileid, []);
+                this.recordsByProfile.get(r.profileid)!.push(r);
+            }
+            const notStartedByKey = new Map<string, any>();
+            for (const r of this.allMatchedProductsRaw) {
+                const pid = r?.productref?.id;
+                if (!pid || !r?.profileid) continue;
+                if ((r?.status || '').toString().trim()) continue;
+                const key = `${r.profileid}__${pid}`;
+                // Prefer the record the dashboard already treats as current, else the first no-status one.
+                if (!notStartedByKey.has(key) || this.latestRecordKeys.has(r.id || r.docid)) notStartedByKey.set(key, r);
+            }
+            for (const item of notStartedByKey.values()) {
+                const productId = item.productref.id;
+                if (!this.itemPassesProductFilter(item)) continue;
+                const profileId = item.profileid;
+                const meta = this.mapMetaData?.[profileId] || {};
+                const mode = (meta['participantmode'] || '').toString().toLowerCase().trim();
+                const totalPaid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
+                const totalBalance = (parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0) - totalPaid;
+                const minPayment = parseInt(item?.['minimumpayment']) || 0;
+                const isEligible = !this.excludedModes.has(mode) && (totalBalance <= 0 || totalPaid >= minPayment)
+                    && !this.ongoingParallelFor(profileId, productId)
+                    && !this.isFinanceLockedOrDefaulted(profileId);
+                const tentativestart = item?.tentativestart || null;
+                const packageId = item?.packageref?.id;
+
+                (groupedAll[productId] ||= []).push(item);
+
+                if (isEligible) {
+                    (groupedFiltered[productId] ||= []).push(item);
+
+                    const today = new Date();
+                    const endDate =
+                        item['subscriptionend']?.toDate?.() ||
+                        new Date(item['subscriptionend']);
+
+                    if (endDate < today) {
+                        (groupedNonActive[productId] ||= []).push(item);
+                    }
+
+                    if (tentativestart?.toDate) {
+                        const d = tentativestart.toDate();
+                        if (this.isDateInCurrentMonth(d)) {
+                            (groupedThisMonth[productId] ||= []).push(item);
+                        } else if (this.isDateInNextMonth(d)) {
+                            (groupedNextMonth[productId] ||= []).push(item);
+                        }
+                    }
+
+                    // Eligible = Purchased + Bonus + Add-on (disjoint, by package).
+                    if (packageId && this.bonusPackageLookup[packageId]) {
+                        (groupedBonus[productId] ||= []).push(item);
+                    } else if (packageId && this.addonsPackageLookup[packageId]) {
+                        (groupedAddons[productId] ||= []).push(item);
+                    } else {
+                        (groupedPurchased[productId] ||= []).push(item);
+                    }
+                } else {
+                    (groupedNotEligible[productId] ||= []).push(item);
+                }
+            }
+
+            // Delivered (operator 2026-11-19): EVERY completed record completed inside the period — earlier
+            // cycles of a participant who has since started a new one, and discontinued customers, both count.
+            // Cancelled / shifted records never reach completedRecordsRaw (status must be "completed").
+            const cycleOrdinal = this.cycleOrdinalMap(this.completedRecordsRaw.concat(this.allMatchedProductsRaw));
+            for (const item of this.completedRecordsRaw) {
+                const productId = item?.productref?.id;
+                if (!productId || !item?.profileid) continue;
+                if (!this.itemPassesProductFilter(item)) continue;
+                const completedDate = this.getDateFromFieldPublic(item?.statusdate?.['completed']);
+                // An undated completion can't be placed in a period. The latest cycle of a loaded customer keeps
+                // the old "always counted" rule; the records this change adds (earlier cycles, discontinued
+                // customers) count undated only under All time — otherwise they'd swell every period.
+                const isExtra = !this.latestRecordKeys.has(item.id || item.docid);
+                if (!completedDate && isExtra && this.dateRangeStart) continue;
+                if (!this.isDateInRange(completedDate)) continue;
+                if (!funnelData[productId]) {
+                    funnelData[productId] = { awaiting: [], initiated: [], started: [], ongoing: [], completed: [] };
+                }
+                funnelData[productId].completed.push({ ...item, cycle: cycleOrdinal.get(item.id || item.docid) || 1 });
+            }
+
             // assign
+            this.groupedStagePool = groupedStagePool;
             this.groupedAll = groupedAll;
             this.groupedFiltered = groupedFiltered;
             this.groupedThisMonth = groupedThisMonth;
@@ -1396,38 +1663,92 @@ export class DeliveryDashboardClone2Component {
             console.log("error apply date filter", err);
         }
 
-        if (this.selectedProductLabel) {
-            await this.selectProduct(this.selectedProductLabel);
-        }
+        this.refreshSelectedProduct();
 
         this.populateActionableCohorts(this.productFilterControl.value as string[]);
     }
 
     getConversionRate(cardId: string): number {
         const funnel = this.getCardFunnel(cardId);
-        const total = this.getCardGroupedFiltered(cardId).length;
-        if (total === 0) return 0;
-        return Math.round((funnel.completed.length / total) * 100);
+        return conversionRatePct(funnel.completed.length, this.getCardGroupedFiltered(cardId).length);
     }
 
-    async selectProduct(product: string) {
+    // ===== Stages loading (operator 2026-12-01: "click a product → stuck, then it loads again by itself") =====
+    // The first pick started the appointments + forms feeds without waiting, built an empty-ish board, then every
+    // feed emission re-ran selectProduct, which CLEARED the board before rebuilding it. Now: the first pick shows the
+    // skeleton until both feeds have answered (max 20 s) and builds once; feed updates go through
+    // refreshSelectedProduct(), which coalesces bursts and rebuilds in place without blanking the cards.
+    private stageFeedsStarted = false;
+    private formsFeedLoaded = false;
+    private stageInitialLoad = false;
+    private ticketFeedStarted = false;
+    private selectRunId = 0;
+    private stageRefreshTimer: any = null;
+
+    /** Feed / filter updates call this instead of selectProduct: debounced, keeps the current cards on screen. */
+    refreshSelectedProduct(): void {
+        if (!this.selectedProductLabel || this.stageInitialLoad) return;
+        clearTimeout(this.stageRefreshTimer);
+        this.stageRefreshTimer = setTimeout(() => {
+            if (this.selectedProductLabel) this.selectProduct(this.selectedProductLabel, true);
+        }, 300);
+    }
+
+    private waitUntil(cond: () => boolean, maxMs: number): Promise<void> {
+        return new Promise(resolve => {
+            const t0 = Date.now();
+            const tick = () => (cond() || Date.now() - t0 > maxMs) ? resolve() : setTimeout(tick, 150);
+            tick();
+        });
+    }
+
+    async selectProduct(product: string, refresh = false) {
+        const runId = ++this.selectRunId;
+        const switching = product !== this.selectedProductLabel;
+        // A background refresh of the same product keeps the current cards until the rebuilt ones are ready.
+        if (refresh && !switching) {
+            return this.buildSelectedProduct(product, runId);
+        }
         this.participantLoading = true;
         // Clear previous product's data immediately so stale cards don't show while loading
         this.productData = {
-            eiStarterPack: { totalEligible: [], onBoarding: [], preprocess: [], diagnostics: [], implementation: [], reports: [], celebrationCall: [] },
-            eiCustomSolutions: { totalEligible: [], onBoarding: [], diagnostics: [], implementation: [], review: [], celebrationCall: [] },
-            criticalSupport: { totalEligible: [], request: [], preprocess: [], diagnostics: [], implementation: [], review: [], postForm: [], completion: [] }
+            eiStarterPack: { totalEligible: [], pastMonth: [], thisMonth: [], nextMonth: [], onBoarding: [], preprocess: [], diagnostics: [], implementation: [], reports: [], celebrationCall: [] },
+            eiCustomSolutions: { totalEligible: [], thisMonth: [], nextMonth: [], onBoarding: [], diagnostics: [], implementation: [], review: [], celebrationCall: [] },
+            criticalSupport: { totalEligible: [], request: [], preprocess: [], diagnostics: [], implementation: [], review: [], postForm: [], completion: [] },
+            ctdAppointment: { totalEligible: [], aspiration: [], atcValidation: [], thirdForm: [], impactValuation: [], preVideoAsk: [], readyForDiagnostics: [], diagnostics: [], implementation1: [], implementation2: [], review: [], postVideoAsk: [], completion: [] }
         };
-        const productId = this.mapProductGroupId[product];
+        const productId = this.getCardIdForProduct(product);
         this.selectedProductLabel = product;
         this.stages = this.stagesConfig[product] || [];
 
-        if (this.allAppointments?.length === 0) {
+        const feedsReady = () => !!this.loadingStates.appointments && this.formsFeedLoaded;
+        if (!this.stageFeedsStarted) {
+            this.stageFeedsStarted = true;
+            this.stageInitialLoad = true;
             await this.filterAppointmentsByType('all', null);
             await this.FilterReportData(productId);
-            if (product === 'Critical Support') await this.fetchTicketRiseParticipants();
         }
+        // Every pick (also a second click while the first still waits) holds the skeleton until both feeds answered.
+        if (!feedsReady()) {
+            this.stagesLoading = true;
+            this.cdr.detectChanges();
+            await this.waitUntil(feedsReady, 20000);
+        }
+        this.stageInitialLoad = false;
+        // Show the skeleton, not an empty board, while this product's board is built (CTD also reads VideoAsk data).
+        this.stagesLoading = true;
+        this.cdr.detectChanges();
+        if (product === 'Critical Support' && !this.ticketFeedStarted) {
+            this.ticketFeedStarted = true;
+            await this.fetchTicketRiseParticipants();
+        }
+        if (runId !== this.selectRunId) return; // a newer pick took over while we waited
+        await this.buildSelectedProduct(product, runId);
+    }
 
+    /** Builds the Stages board for the selected product from the data already loaded. */
+    private async buildSelectedProduct(product: string, runId: number): Promise<void> {
+        const productId = this.getCardIdForProduct(product);
         if (product === 'EI Starter Pack') {
             this.selectedColumns = this.columns.eiStarterPack;
             await this.filterProductData('eiStarterPack', product, productId);
@@ -1440,9 +1761,18 @@ export class DeliveryDashboardClone2Component {
             this.selectedColumns = this.columns.criticalSupport;
             await this.filterProductData('criticalSupport', product, productId);
             await this.filterStageData('criticalSupport');
+        } else if (product === 'CTD D&I (Appointment)') {
+            this.selectedColumns = this.ctdColumns();
+            await this.loadCtdVideoAsk(productId);
+            await this.loadCtdVideoAskStatus(productId);   // before the build: placement reads the delivery sequence
+            await this.filterProductData('ctdAppointment', product, productId);
+            this.computeCtdReadyForDiagnostics();
+            await this.filterStageData('ctdAppointment');
         }
+        if (runId !== this.selectRunId) return;
         this.participantLoading = false;
         this.stagesLoading = false;
+        this.cdr.detectChanges();
     }
 
     async filterAppointmentsByType(mode: string, appointmentTypeId: string): Promise<void> {
@@ -1516,11 +1846,12 @@ export class DeliveryDashboardClone2Component {
 
                             const hasChanges = this.allAppointments !== updatedAppointments;
                             if (hasChanges) {
-                                this.allAppointments = updatedAppointments;
+                                // Keep the submitted forms (formsByClient) alongside: replacing the list with
+                                // appointments only dropped every form stage until the forms feed fired again.
+                                this.loadedAppointments = updatedAppointments;
+                                this.allAppointments = [...updatedAppointments, ...this.loadedForms];
 
-                                if (this.selectedProductLabel) {
-                                    await this.selectProduct(this.selectedProductLabel);
-                                }
+                                this.refreshSelectedProduct();
                                 this.cdr.detectChanges();
                             }
                             this.loadingStates.appointments = true;
@@ -1533,7 +1864,8 @@ export class DeliveryDashboardClone2Component {
                             if (denied) {
                                 console.warn("Appointments not accessible for this role; degrading gracefully.", err);
                                 this.appointmentsAccessible = false;
-                                this.allAppointments = [];
+                                this.loadedAppointments = [];
+                                this.allAppointments = [...this.loadedForms];
                             } else {
                                 console.error("Error loading appointments:", err);
                             }
@@ -1557,23 +1889,27 @@ export class DeliveryDashboardClone2Component {
     async filterProductData(productType: string, product: string, productId: string) {
         let productData: any = {
             eiStarterPack: {
-                totalEligible: [], onBoarding: [], preprocess: [], diagnostics: [],
+                totalEligible: [], pastMonth: [], thisMonth: [], nextMonth: [], onBoarding: [], preprocess: [], diagnostics: [],
                 implementation: [], reports: [], celebrationCall: []
             },
             eiCustomSolutions: {
-                totalEligible: [], onBoarding: [], diagnostics: [], implementation: [],
+                totalEligible: [], thisMonth: [], nextMonth: [], onBoarding: [], diagnostics: [], implementation: [],
                 review: [], celebrationCall: []
             },
             criticalSupport: {
                 totalEligible: [], request: this.ticketRequest.length ? this.ticketRequest : [],
                 preprocess: [], diagnostics: [], implementation: [], review: [], postForm: [], completion: []
+            },
+            ctdAppointment: {
+                totalEligible: [], aspiration: [], atcValidation: [], thirdForm: [], impactValuation: [], preVideoAsk: [], readyForDiagnostics: [], diagnostics: [], implementation1: [], implementation2: [], review: [], postVideoAsk: [], completion: []
             }
         };
 
         this.selectedProductType = productType;
         const allAppointments = this.allAppointments;
         try {
-            const productItemsAll = this.getCardGroupedFiltered(productId);
+            // Stage pool, not the overview's Eligible: it still holds initiated products.
+            const productItemsAll = this.getCardProductIds(productId).flatMap((pid) => this.groupedStagePool[pid] || []);
 
             const totalEligible = productItemsAll.filter(data => {
                 const status = (data?.status || '').toString().toLowerCase().trim();
@@ -1590,24 +1926,28 @@ export class DeliveryDashboardClone2Component {
                 productData.eiStarterPack.totalEligible.push(...totalEligible);
             }
             else if (this.selectedProductType === 'eiCustomSolutions') {
-                for (let data of totalEligible) {
-                    const { tentativestart } = data;
+                productData.eiCustomSolutions.totalEligible.push(...totalEligible);
+            }
+            else if (this.selectedProductType === 'ctdAppointment') {
+                productData.ctdAppointment.totalEligible.push(...totalEligible.filter(i => this.inCtdCycle(i)));
+            }
 
-                    if (!tentativestart) {
-                        productData.eiCustomSolutions.totalEligible.push(data);
-                    } else {
-                        const date = tentativestart.toDate();
-                        const itemMonth = date.getMonth();
-                        const itemYear = date.getFullYear();
-                        this.handleMonthCategory(itemMonth, itemYear, data, null, productData, 'eiCustomSolutions');
-                    }
+            // Past / This / Next Month columns: not-started products by the tentative start set in journey
+            // planning (participantsproduct.tentativestart), by calendar month from today. A view of Total Eligible,
+            // not a move out of it — they stay there too, so Onboarding's Waiting pool is unchanged.
+            const monthBuckets = productData[this.selectedProductType];
+            if (this.selectedProductType === 'eiStarterPack' || this.selectedProductType === 'eiCustomSolutions') {
+                for (const item of totalEligible) {
+                    const bucket = this.tentativeStartMonthBucket(item?.tentativestart);
+                    if (bucket && monthBuckets[bucket]) monthBuckets[bucket].push(item);
                 }
             }
 
             // Total Eligible
-            const ongoingData = this.funnelData[productId]?.ongoing || [];
+            const ongoingData = this.getCardFunnel(productId)?.ongoing || [];
 
             for (let data of ongoingData) {
+                if (productType === 'ctdAppointment' && !this.inCtdCycle(data)) continue;
                 let appointments = Array.from(allAppointments.values() || [])
                     .filter((app: any) => app.participantproductid === data.docid);
                 await Promise.all(
@@ -1631,14 +1971,11 @@ export class DeliveryDashboardClone2Component {
                     } else if (this.selectedProductType === 'eiStarterPack') {
                         productData.eiStarterPack.totalEligible.push(mergedData);
                     } else if (this.selectedProductType === 'eiCustomSolutions') {
-                        if (!data.tentativestart) {
-                            productData.eiCustomSolutions.totalEligible.push(mergedData);
-                        } else {
-                            const date = data.tentativestart.toDate();
-                            const itemMonth = date.getMonth();
-                            const itemYear = date.getFullYear();
-                            this.handleMonthCategory(itemMonth, itemYear, data, appointments, productData, 'eiCustomSolutions');
-                        }
+                        productData.eiCustomSolutions.totalEligible.push(mergedData);
+                    } else if (this.selectedProductType === 'ctdAppointment') {
+                        // No form / appointment yet, but a VideoAsk may already be answered.
+                        const step = this.ctdFurthestStep([], this.ctdVaProgress(data));
+                        (step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible).push({ ...mergedData, enrolmentid: data.docid });
                     }
                 }
                 else if (attendedAppointments.length > 0) {
@@ -1673,7 +2010,7 @@ export class DeliveryDashboardClone2Component {
                                 ...diagnosticsAppointment
                             });
                         } else if (onboardedAppointment) {
-                            productData.eiCustomSolutions.onBoarded.push({
+                            productData.eiCustomSolutions.onBoarding.push({
                                 ...mergedData,
                                 ...onboardedAppointment
                             });
@@ -1762,11 +2099,21 @@ export class DeliveryDashboardClone2Component {
                             });
                         }
                     }
+                    // ========================= CTD D&I (APPOINTMENT) =========================
+                    // Furthest done step wins, in the cycle's delivery order: 4 forms (submitted), then
+                    // Diagnostics, Implementation ×2, Review (attended). Alias types fold in via ctdStageType.
+                    else if (this.selectedProductType === 'ctdAppointment') {
+                        const step = this.ctdFurthestStep(attendedAppointments, this.ctdVaProgress(data));
+                        const target = step ? productData.ctdAppointment[step.key] : productData.ctdAppointment.totalEligible;
+                        // The form / appointment spread overwrites docid with ITS id — keep the enrolment's (enrolmentid),
+                        // which the VideoAsk status and Diagnostics Waiting look up (operator 2026-12-01, Nitish Nischal).
+                        target.push(step?.app ? { ...mergedData, ...step.app, enrolmentid: data.docid } : { ...mergedData, enrolmentid: data.docid });
+                    }
                 }
             }
 
             // ========================= COMPLETED DATA =========================
-            const completedData = this.funnelData[productId]?.completed || [];
+            const completedData = this.getCardFunnel(productId)?.completed || [];
 
             for (let data of completedData) {
                 let appointments = Array.from(allAppointments.values() || [])
@@ -1782,7 +2129,13 @@ export class DeliveryDashboardClone2Component {
                     productData.criticalSupport.completion.push(data);
                 } else if (productType === 'eiCustomSolutions') {
                     productData.eiCustomSolutions.celebrationCall.push(data);
+                } else if (productType === 'ctdAppointment') {
+                    if (this.inCtdCycle(data)) productData.ctdAppointment.completion.push(data);
                 }
+            }
+            if (productType === 'ctdAppointment') {
+                productData.ctdAppointment.readyForDiagnostics = [
+                    ...productData.ctdAppointment.impactValuation, ...productData.ctdAppointment.preVideoAsk];
             }
             Object.assign(this.productData, productData);
             this.updateFilteredCards();
@@ -1829,13 +2182,14 @@ export class DeliveryDashboardClone2Component {
         }).subscribe(async (participantTickets: any) => {
 
             this.ticketRequest = participantTickets;
-
-            if (this.selectedProductLabel) {
-                await this.selectProduct(this.selectedProductLabel);
-            }
+            this.refreshSelectedProduct();
         });
         this.ticketRequestSubscription.add(sub);
     }
+
+    /** The two halves of allAppointments, kept apart so either live feed can refresh without losing the other. */
+    private loadedAppointments: any[] = [];
+    private loadedForms: any[] = [];
 
     async FilterReportData(productId: string) {
         if (this.formsSubscription) {
@@ -1858,6 +2212,9 @@ export class DeliveryDashboardClone2Component {
             );
             observables.push(obs$);
         }
+
+        // No enrolments loaded yet → combineLatest([]) never emits; don't hold the Stages skeleton on it.
+        if (!observables.length) { this.formsFeedLoaded = true; return; }
 
         const sub = combineLatest(observables).subscribe(async (snapshots) => {
             const updatedForms: any[] = [];
@@ -1891,11 +2248,14 @@ export class DeliveryDashboardClone2Component {
                 );
                 updatedForms.push(...formResults);
             }
-            this.allAppointments = [
-                ...Array.from(this.allAppointments.values()),
-                ...updatedForms
-            ];
-            if (this.selectedProductLabel) await this.selectProduct(this.selectedProductLabel);
+            // Replace, don't append: appending re-added every form on each forms refresh (duplicates).
+            this.loadedForms = updatedForms;
+            this.allAppointments = [...this.loadedAppointments, ...updatedForms];
+            this.formsFeedLoaded = true;
+            this.refreshSelectedProduct();
+        }, (err: any) => {
+            console.error('Forms feed (formsByClient) failed:', err);
+            this.formsFeedLoaded = true; // let the Stages board render without forms instead of waiting
         });
         this.formsSubscription.add(sub);
     };
@@ -1940,11 +2300,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getStyleStatusClass(app: any): string {
-        if (app?.cancelled) return 'status-cancelled';
-        else if (app?.attended) return 'status-completed';
-        else if (app?.starttime) return 'status-scheduled';
-        else if (app?.date) return 'status-submitted';
-        else return 'status-notscheduled';
+        return appointmentStatusClass(app);
     }
 
     getFullStageName(c: any, stage: string) {
@@ -1991,6 +2347,9 @@ export class DeliveryDashboardClone2Component {
                 { key: 'review', appointmentType: 'EI Review' },
                 { key: 'celebration call', appointmentType: 'EI Celebration Call' }
             ];
+        } else if (product === 'ctdAppointment') {
+            this.buildCtdStageData();
+            return;
         }
 
         stageConfig.forEach(stage => {
@@ -1999,7 +2358,24 @@ export class DeliveryDashboardClone2Component {
         });
     }
 
-    getNotScheduledCards(stageKey: string): any[] {
+    /** Stages search box: does this participant's name contain the typed text? Empty box matches everyone. */
+    private matchesStageSearch(profileId: string): boolean {
+        const q = (this.searchText || '').toLowerCase().trim();
+        if (!q) return true;
+        return (this.mapMetaData?.[profileId]?.name || '').toLowerCase().includes(q);
+    }
+
+    /** Scheduled appointments of a stage column, narrowed by the Stages search box. */
+    getStageScheduledCards(stageKey: string): any[] {
+        return (this.stageData?.[stageKey]?.all || []).filter((app: any) => this.matchesStageSearch(this.getStageModalProfileId(app)));
+    }
+
+    getNotScheduledCards(stageKey: string, applySearch = true): any[] {
+        const cards = this.getNotScheduledCardsAll(stageKey);
+        return applySearch ? cards.filter((c: any) => this.matchesStageSearch(c?.profileid || c?.clientid)) : cards;
+    }
+
+    private getNotScheduledCardsAll(stageKey: string): any[] {
         const productType = this.selectedProductType;
         const populationSourceKey = this.stagePopulationSource[productType]?.[stageKey];
         const appointmentTypeName = this.stageAppointmentTypeMap[stageKey];
@@ -2017,7 +2393,11 @@ export class DeliveryDashboardClone2Component {
             });
         }
 
-        const bookedProfileIds = this.getBookedProfileIdsForAppointmentType(appointmentTypeName);
+        // CTD: booked = a scheduled (not attended, not cancelled) appointment in this very column. The generic
+        // "any appointment of the type" test would hide everyone waiting for their 2nd Implementation.
+        const bookedProfileIds = productType === 'ctdAppointment'
+            ? new Set<string>((this.stageData?.[stageKey]?.all || []).map((a: any) => this.getStageModalProfileId(a)).filter(Boolean))
+            : this.getBookedProfileIdsForAppointmentType(appointmentTypeName);
         return populationPool.filter((card: any) => {
             const profileId = card?.profileid || card?.clientid;
             const alreadyHasAppointment = profileId ? bookedProfileIds.has(profileId) : false;
@@ -2033,6 +2413,7 @@ export class DeliveryDashboardClone2Component {
         const populationPool = this.productData?.[productType]?.[populationSourceKey] || [];
         return populationPool
             .filter((card: any) => !!card?.productonboarding || !!card?.productonboardingscheduled)
+            .filter((card: any) => this.matchesStageSearch(card?.profileid || card?.clientid))
             .map((card: any) => {
                 const hostRef = card?.productonboardedby?.[0];
                 const hostId = (hostRef?.id || hostRef?.path?.split('/')?.pop()) ?? null;
@@ -2081,12 +2462,375 @@ export class DeliveryDashboardClone2Component {
     private getBookedProfileIdsForAppointmentType(appointmentTypeName: string): Set<string> {
         const bookedProfileIds = new Set<string>();
         for (const appointment of this.allAppointments) {
-            const isMatchingType = appointment.appointmentTypeName === appointmentTypeName;
+            const isMatchingType = this.ctdStageType(appointment.appointmentTypeName) === appointmentTypeName;
             if (!isMatchingType) continue;
             const profileId = appointment.profileid || appointment.clientid || appointment.bookedby?.id;
             if (profileId) bookedProfileIds.add(profileId);
         }
         return bookedProfileIds;
+    }
+
+    /**
+     * CTD has two extra appointment types that belong to an existing stage. Fold them in so
+     * "CTD Implementation Appointment" counts as Implementation and "CTD Review/Validation" as Review.
+     * Every other type name passes through unchanged, so other products are not affected.
+     */
+    private static readonly CTD_STAGE_ALIASES: Record<string, string> = {
+        'CTD Implementation Appointment': 'CTD Implementation',
+        'CTD Review/Validation': 'CTD Review',
+    };
+    ctdStageType(appointmentTypeName: string): string {
+        return DeliveryDashboardClone2Component.CTD_STAGE_ALIASES[appointmentTypeName] ?? appointmentTypeName;
+    }
+
+    // ===== CTD D&I (Appointment): two delivery versions (operator 2026-11-19) =====
+    // 1st Cycle:  CTD Aspiration Form → ATC Understanding Validation → My Evolution Wishlist → CTD – Impact Valuation
+    //             Activity (forms) → CTD Diagnostics → CTD Implementation → CTD Implementation → CTD Review (appointments)
+    // Next Cycle: same, with My Pocket ATC as the third form.
+    // The version comes from the enrolment's participantsproduct.deliverytype ("1st Cycle"; empty counts as 1st Cycle).
+    ctdCycle: 'first' | 'next' = 'first';
+
+    setCtdCycle(cycle: 'first' | 'next'): void {
+        if (this.ctdCycle === cycle) return;
+        this.ctdCycle = cycle;
+        this.stageTabFilter = {};
+        if (this.selectedProductLabel === 'CTD D&I (Appointment)') this.selectProduct(this.selectedProductLabel);
+    }
+
+    /** Is this enrolment on the CTD version the toggle shows? */
+    inCtdCycle(item: any): boolean {
+        const t = (item?.deliverytype || '').toString().toLowerCase().trim();
+        const isFirst = !t || t.includes('1st') || t.includes('first');
+        return this.ctdCycle === 'first' ? isFirst : !isFirst;
+    }
+
+    private ctdThirdFormName(): string {
+        return this.ctdCycle === 'first' ? 'My Evolution Wishlist' : 'My Pocket ATC';
+    }
+
+    ctdColumns(): string[] {
+        return ['Total Eligible', 'Aspiration Form', 'ATC Understanding Validation', this.ctdThirdFormName(),
+            'Impact Valuation Activity', 'Pre Video Ask', 'Diagnostics', 'Implementation 1', 'Implementation 2', 'Review',
+            'Post Video Ask', 'Completion'];
+    }
+
+    /** Form names compared without case, spacing or dash style ("CTD – Impact…" = "CTD - Impact…"). */
+    private normFormName(name: any): string {
+        return (name || '').toString().toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+    }
+
+    private ctdFormSteps(): { key: string; form: string }[] {
+        return [
+            { key: 'aspiration', form: 'CTD Aspiration Form' },
+            { key: 'atcValidation', form: 'ATC Understanding Validation' },
+            { key: 'thirdForm', form: this.ctdThirdFormName() },
+            { key: 'impactValuation', form: 'CTD – Impact Valuation Activity' },
+        ];
+    }
+
+    // ===== CTD VideoAsk steps (operator 2026-11-27) =====
+    // The CTD D&I (Appointment) delivery sequence (productToDeliverySequence) gained arenavideoask steps on 25 Nov:
+    // 3 before the first appointment ("CTD Pre video ask 01–03") and 4 after the last ("CTD Post video ask 01–04").
+    // Which VideoAsk is Pre / Post is read from the sequence, so swapping a VideoAsk needs no code change.
+    // Answers live in participantvideoask (videoaskid + participantproductid; older answers only carry profileid).
+    private ctdVideoAskIds: { pre: Set<string>; post: Set<string> } | null = null;
+    /** Pre / Post VideoAsks in delivery-sequence order, with their arenavideoask titles — drawn on the cards. */
+    ctdVideoAskMeta: { pre: { id: string; title: string }[]; post: { id: string; title: string }[] } = { pre: [], post: [] };
+    /** participantproductid → videoaskId → delivery status of that step (participantdeliverysequence). */
+    private ctdVideoAskStatus = new Map<string, Map<string, string>>();
+    /** participantproductid → videoaskIds recorded in the app but never uploaded (placeholder answer, no videoaskid). */
+    private ctdVideoAskPending = new Map<string, Set<string>>();
+    private ctdVaRowsCache = new Map<string, { title: string; done: boolean; pending: boolean; status: string }[]>();
+    private ctdVideoAnswers = new Map<string, { pre: Set<string>; post: Set<string> }>();
+
+    private async loadCtdVideoAsk(productId: string): Promise<void> {
+        // No CTD product card (or a merged 'group:' id) → no single products doc to read the sequence from.
+        if (!productId || productId.startsWith('group:')) return;
+        try {
+            if (!this.ctdVideoAskIds) {
+                const pre = new Set<string>();
+                const post = new Set<string>();
+                const preOrder: string[] = [];
+                const postOrder: string[] = [];
+                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'productToDeliverySequence'),
+                    where('product', '==', doc(this.firestore, 'products', productId)))));
+                for (const d of snap.docs) {
+                    for (const opt of (d.data()['deliveryoptions'] || [])) {
+                        const paths: string[] = (opt?.deliverysequence || []).map((x: any) => (x?.activity?.path || '').toString());
+                        const isAppt = (p: string) => p.startsWith('appointmenttype/');
+                        const first = paths.findIndex(isAppt);
+                        if (first < 0) continue; // e.g. the "Test" option — no appointments, no Pre / Post split
+                        let last = first;
+                        paths.forEach((p, i) => { if (isAppt(p)) last = i; });
+                        paths.forEach((p, i) => {
+                            if (!p.startsWith('arenavideoask/')) return;
+                            const id = p.split('/')[1];
+                            if (i < first) { if (!pre.has(id)) preOrder.push(id); pre.add(id); }
+                            else if (i > last) { if (!post.has(id)) postOrder.push(id); post.add(id); }
+                        });
+                    }
+                }
+                // Cache only a real result, so a failed or empty read is retried next time.
+                if (pre.size || post.size) this.ctdVideoAskIds = { pre, post };
+                else return;
+                const titleOf = async (id: string) => {
+                    const v = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'arenavideoask', id)));
+                    return ((v.data() as any)?.['title'] || '').toString().trim();
+                };
+                const withTitles = (ids: string[]) => Promise.all(ids.map(async id => ({ id, title: await titleOf(id).catch(() => '') })));
+                this.ctdVideoAskMeta = { pre: await withTitles(preOrder), post: await withTitles(postOrder) };
+            }
+            if (!this.ctdVideoAskIds) return;
+            const { pre, post } = this.ctdVideoAskIds;
+            const ids = [...pre, ...post];
+            const answers = new Map<string, { pre: Set<string>; post: Set<string> }>();
+            for (let i = 0; i < ids.length; i += 30) {
+                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'participantvideoask'),
+                    where('videoaskid', 'in', ids.slice(i, i + 30)))));
+                for (const d of snap.docs) {
+                    const a: any = d.data();
+                    // By enrolment; an answer without participantproductid falls back to the participant.
+                    const key = a['participantproductid'] || (a['profileid'] ? 'p:' + a['profileid'] : '');
+                    if (!key) continue;
+                    if (!answers.has(key)) answers.set(key, { pre: new Set(), post: new Set() });
+                    answers.get(key)![pre.has(a['videoaskid']) ? 'pre' : 'post'].add(a['videoaskid']);
+                }
+            }
+            this.ctdVideoAnswers = answers;
+        } catch (err) {
+            console.error('CTD VideoAsk load failed:', err);
+        }
+    }
+
+    /**
+     * Delivery status of each VideoAsk step for the cards in the Pre / Post Video Ask columns (operator 2026-12-01).
+     * participantdeliverysequence/<profile>.products[participantproductid].delivery[] holds {sequenceref, status};
+     * sequenceref → deliverables/<id>, whose deliveryref is the arenavideoask step. Read only for those cards.
+     */
+    private async loadCtdVideoAskStatus(productId: string): Promise<void> {
+        // Every ongoing CTD enrolment (both cycles): where a card sits now depends on its delivery sequence
+        // (operator 2026-12-05, Prakash Reddy: Post VideoAsk "ready" but shown nowhere).
+        const cards = (this.allMatchedProductsRaw || []).filter((r: any) =>
+            r?.productref?.id === productId && (r?.status || '').toString().toLowerCase().trim() === 'ongoing');
+        const docids = Array.from(new Set(cards.map((c: any) => c?.docid).filter(Boolean))) as string[];
+        this.ctdVaRowsCache.clear();
+        if (!docids.length) { this.ctdVideoAskStatus = new Map(); return; }
+        try {
+            const vaOfDeliverable = new Map<string, string>();
+            const pending = new Map<string, Set<string>>();
+            for (let i = 0; i < docids.length; i += 30) {
+                const chunk = docids.slice(i, i + 30);
+                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'deliverables'),
+                    where('participantproductid', 'in', chunk))));
+                for (const d of snap.docs) {
+                    const path = ((d.data() as any)?.['deliveryref']?.path || '').toString();
+                    if (path.startsWith('arenavideoask/')) vaOfDeliverable.set(d.id, path.split('/')[1]);
+                }
+                // The app (breakthroughs-flutter arenaVideoAsk.dart) marks the step completed and writes a placeholder
+                // participantvideoask {participantproductid, deliverableid, productref} BEFORE the background upload
+                // fills in videoaskid / file. A placeholder with no videoaskid = recorded on the phone, never uploaded.
+                const answers = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'participantvideoask'),
+                    where('participantproductid', 'in', chunk))));
+                for (const d of answers.docs) {
+                    const a: any = d.data();
+                    if (a['videoaskid']) continue;
+                    const va = vaOfDeliverable.get(a['deliverableid']);
+                    if (!va || !a['participantproductid']) continue;
+                    if (!pending.has(a['participantproductid'])) pending.set(a['participantproductid'], new Set());
+                    pending.get(a['participantproductid'])!.add(va);
+                }
+            }
+            this.ctdVideoAskPending = pending;
+            const out = new Map<string, Map<string, string>>();
+            const profiles = Array.from(new Set(cards.map((c: any) => c?.profileid).filter(Boolean))) as string[];
+            await Promise.all(profiles.map(async pid => {
+                const seq = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'participantdeliverysequence', pid)));
+                for (const prod of ((seq.data() as any)?.['products'] || [])) {
+                    if (!docids.includes(prod?.participantproductid)) continue;
+                    const steps = new Map<string, string>();
+                    for (const step of (prod?.delivery || [])) {
+                        const va = vaOfDeliverable.get(step?.sequenceref?.id);
+                        if (va) steps.set(va, (step?.status || '').toString().trim() || 'not started');
+                    }
+                    out.set(prod.participantproductid, steps);
+                }
+            }));
+            this.ctdVideoAskStatus = out;
+            this.ctdVaRowsCache.clear();
+        } catch (err) {
+            console.error('CTD VideoAsk delivery status load failed:', err);
+        }
+    }
+
+    /**
+     * Diagnostics' Waiting list, from each enrolment's own delivery sequence (operator 2026-12-01, Nitish Nischal):
+     *  • Impact Valuation card → only if its sequence has NO Pre VideoAsk step (enrolled before 25 Nov);
+     *  • Pre Video Ask card → only once EVERY Pre VideoAsk step in its sequence is "completed".
+     */
+    private computeCtdReadyForDiagnostics(): void {
+        const ctd = this.productData?.ctdAppointment;
+        if (!ctd) return;
+        const out = this.ctdVideoAskStatus;
+        const preIds = Array.from(this.ctdVideoAskIds?.pre || []);
+        const preSteps = (c: any) => preIds.filter(id => out.get(this.ctdEnrolmentId(c))?.has(id));
+        ctd.readyForDiagnostics = [
+            ...(ctd.impactValuation || []).filter((c: any) => preSteps(c).length === 0),
+            ...(ctd.preVideoAsk || []).filter((c: any) => {
+                const ids = preSteps(c);
+                return ids.length > 0 && ids.every(id => out.get(this.ctdEnrolmentId(c))!.get(id) === 'completed');
+            }),
+        ];
+        this.cdr.detectChanges();
+    }
+
+    /**
+     * VideoAsks this enrolment has REACHED: answered, or its delivery-sequence step is ready / ongoing / completed.
+     * Drives which column a CTD card sits in (the card's ticks still show answers only). Operator 2026-12-05: the
+     * sequence turns Post VideoAsk 01 "ready" once Review is done — that participant belongs in Post Video Ask.
+     */
+    private ctdVaProgress(item: any): { pre: Set<string>; post: Set<string> } {
+        const answered = this.ctdVideoAnswersFor(item);
+        const steps = this.ctdVideoAskStatus.get(this.ctdEnrolmentId(item));
+        const reached = (id: string) => ['ready', 'ongoing', 'completed'].includes((steps?.get(id) || '').toLowerCase());
+        return {
+            pre: new Set([...answered.pre, ...Array.from(this.ctdVideoAskIds?.pre || []).filter(reached)]),
+            post: new Set([...answered.post, ...Array.from(this.ctdVideoAskIds?.post || []).filter(reached)]),
+        };
+    }
+
+    /**
+     * Mouse wheel over the Stages board outside a card list (column headers, gaps) scrolls the board sideways, so a
+     * plain mouse can move across the 12 columns. Inside a card list the wheel keeps scrolling that list.
+     */
+    onBoardWheel(event: WheelEvent): void {
+        const board = event.currentTarget as HTMLElement | null;
+        if (!board || (event.target as HTMLElement)?.closest?.('.col-body')) return;
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return; // trackpad sideways swipe: browser handles it
+        if (board.scrollWidth <= board.clientWidth) return;
+        board.scrollLeft += event.deltaY;
+        event.preventDefault();
+    }
+
+    /** Two-letter initials for the Stages card avatar (no profile_data read per card). */
+    stageInitials(name: any): string {
+        const parts = (name || '').toString().replace(/\(.*?\)/g, ' ').trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) return '?';
+        return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0][1] || ''))).toUpperCase();
+    }
+
+    /** The CTD enrolment (participantsproduct docid) behind a card — docid may be a merged form's / appointment's id. */
+    private ctdEnrolmentId(card: any): string {
+        return card?.enrolmentid || card?.docid;
+    }
+
+    /** 'pre' / 'post' for the CTD VideoAsk columns, else null. */
+    ctdVideoAskKind(col: string): 'pre' | 'post' | null {
+        if (this.selectedProductType !== 'ctdAppointment') return null;
+        const k = (col || '').toLowerCase().trim();
+        return k === 'pre video ask' ? 'pre' : k === 'post video ask' ? 'post' : null;
+    }
+
+    /** One row per VideoAsk of the column, in sequence order: answered (tick) + its delivery status. Cached per card. */
+    ctdVideoAskRows(card: any, kind: 'pre' | 'post'): { title: string; done: boolean; pending: boolean; status: string }[] {
+        const enrolment = this.ctdEnrolmentId(card);
+        const key = `${enrolment}|${kind}`;
+        const hit = this.ctdVaRowsCache.get(key);
+        if (hit) return hit;
+        const answered = this.ctdVideoAnswersFor(card)[kind];
+        const status = this.ctdVideoAskStatus.get(enrolment);
+        const notUploaded = this.ctdVideoAskPending.get(enrolment);
+        const rows = this.ctdVideoAskMeta[kind].map((v, i) => ({
+            title: v.title || `CTD ${kind === 'pre' ? 'Pre' : 'Post'} video ask - ${String(i + 1).padStart(2, '0')}`,
+            done: answered.has(v.id),
+            pending: !answered.has(v.id) && !!notUploaded?.has(v.id),
+            status: status?.get(v.id) || 'not in sequence',
+        }));
+        this.ctdVaRowsCache.set(key, rows);
+        return rows;
+    }
+
+    ctdVideoAskDoneCount(card: any, kind: 'pre' | 'post'): number {
+        return this.ctdVideoAskRows(card, kind).filter(r => r.done).length;
+    }
+
+    ctdVideoAskPendingCount(card: any, kind: 'pre' | 'post'): number {
+        return this.ctdVideoAskRows(card, kind).filter(r => r.pending).length;
+    }
+
+    /** VideoAsks this enrolment has answered (its own, plus the participant's answers that carry no enrolment). */
+    private ctdVideoAnswersFor(item: any): { pre: Set<string>; post: Set<string> } {
+        const own = this.ctdVideoAnswers.get(item?.enrolmentid || item?.docid);
+        const loose = this.ctdVideoAnswers.get('p:' + item?.profileid);
+        return {
+            pre: new Set([...(own?.pre || []), ...(loose?.pre || [])]),
+            post: new Set([...(own?.post || []), ...(loose?.post || [])]),
+        };
+    }
+
+    /**
+     * Furthest step an enrolment has done (submitted form / attended appointment / answered VideoAsk), or null.
+     * Order (operator 2026-11-27): forms → Pre Video Ask → Diagnostics → Implementation ×2 → Review → Post Video Ask.
+     * A VideoAsk step counts as reached once ANY of its VideoAsks is answered.
+     */
+    private ctdFurthestStep(done: any[], va?: { pre: Set<string>; post: Set<string> }): { key: string; app: any } | null {
+        if (va?.post.size) return { key: 'postVideoAsk', app: null };
+        const ofType = (type: string) => done.filter(a => this.ctdStageType(a?.appointmentTypeName) === type);
+        const review = ofType('CTD Review');
+        if (review.length) return { key: 'review', app: review[0] };
+        const impl = ofType('CTD Implementation');
+        if (impl.length >= 2) return { key: 'implementation2', app: impl[1] };
+        if (impl.length === 1) return { key: 'implementation1', app: impl[0] };
+        const diag = ofType('CTD Diagnostics');
+        if (diag.length) return { key: 'diagnostics', app: diag[0] };
+        if (va?.pre.size) return { key: 'preVideoAsk', app: null };
+        const steps = this.ctdFormSteps();
+        for (let i = steps.length - 1; i >= 0; i--) {
+            const want = this.normFormName(steps[i].form);
+            const form = done.find(a => a?.formname && this.normFormName(a.formname) === want);
+            if (form) return { key: steps[i].key, app: form };
+        }
+        return null;
+    }
+
+    /**
+     * Stage columns for CTD: only this product's enrolments on the selected cycle (CTD appointment types are shared
+     * with the CTD queue, Platinum and Diagnostics (Appointment) products). Implementation is split per enrolment by
+     * start time: the 1st CTD Implementation loaded this month → Implementation 1, later ones → Implementation 2.
+     */
+    private buildCtdStageData(): void {
+        const productId = this.getCardIdForProduct('CTD D&I (Appointment)');
+        const ids = new Set((this.allMatchedProductsRaw || [])
+            .filter((i: any) => i?.productref?.id === productId && this.inCtdCycle(i))
+            .map((i: any) => i.docid));
+        const apps = (this.allAppointments || []).filter((a: any) =>
+            ids.has(a?.participantproductid) && !a?.formname && /^CTD /.test(this.ctdStageType(a?.appointmentTypeName) || ''));
+        const ofType = (type: string) => apps.filter((a: any) => this.ctdStageType(a.appointmentTypeName) === type);
+
+        const impl1: any[] = [];
+        const impl2: any[] = [];
+        const byEnrolment = new Map<string, any[]>();
+        for (const a of ofType('CTD Implementation')) {
+            const list = byEnrolment.get(a.participantproductid) || [];
+            list.push(a);
+            byEnrolment.set(a.participantproductid, list);
+        }
+        const ms = (a: any) => this.toDateOrNull(a?.starttime)?.getTime() ?? 0;
+        for (const list of byEnrolment.values()) {
+            list.sort((x, y) => ms(x) - ms(y)).forEach((a, i) => (i === 0 ? impl1 : impl2).push(a));
+        }
+
+        this.stageData['diagnostics'] = this.bucketStageAppointments(ofType('CTD Diagnostics'));
+        this.stageData['implementation 1'] = this.bucketStageAppointments(impl1);
+        this.stageData['implementation 2'] = this.bucketStageAppointments(impl2);
+        this.stageData['review'] = this.bucketStageAppointments(ofType('CTD Review'));
+        this.stageAppointmentTypeMap['diagnostics'] = 'CTD Diagnostics';
+        this.stageAppointmentTypeMap['implementation 1'] = 'CTD Implementation';
+        this.stageAppointmentTypeMap['implementation 2'] = 'CTD Implementation';
+        this.stageAppointmentTypeMap['review'] = 'CTD Review';
     }
 
     getStageModalProfileId(app: any): string {
@@ -2122,7 +2866,17 @@ export class DeliveryDashboardClone2Component {
         } = this.getTodayAndTomorrowRange();
 
         const appointmentsForType = this.allAppointments
-            .filter(app => app.appointmentTypeName === appointmentTypeName);
+            .filter(app => this.ctdStageType(app.appointmentTypeName) === appointmentTypeName);
+        return this.bucketStageAppointments(appointmentsForType);
+    }
+
+    /** Split one stage's appointments into scheduled (with today / tomorrow / overdue), completed and cancelled. */
+    private bucketStageAppointments(appointmentsForType: any[]) {
+        const {
+            startOfToday,
+            startOfTomorrow,
+            endOfTomorrow
+        } = this.getTodayAndTomorrowRange();
 
         const scheduledAppointments = appointmentsForType
             .filter(app => app.attended === false && !app.cancelled);
@@ -2167,25 +2921,35 @@ export class DeliveryDashboardClone2Component {
     updateFilteredCards() {
         const search = this.searchText?.toLowerCase().trim() || '';
         let sources: any = {};
+        // Drop indexes left over from a product with more columns (filteredCardsMap is reused across products).
+        Object.keys(this.filteredCardsMap).forEach(k => delete this.filteredCardsMap[k as any]);
         if (this.selectedProductType === 'eiStarterPack') {
             sources = {
+                // Index = position in columns.eiStarterPack. The three month columns used to be skipped,
+                // shifting every later column by three (Next Month showed Diagnostics, etc.).
                 0: this.productData.eiStarterPack.totalEligible || [],
-                1: this.productData.eiStarterPack.onBoarding || [],
-                2: this.productData.eiStarterPack.preprocess || [],
-                3: this.productData.eiStarterPack.diagnostics || [],
-                4: this.productData.eiStarterPack.implementation || [],
-                5: this.productData.eiStarterPack.reports || [],
-                6: this.productData.eiStarterPack.celebrationCall || []
+                1: this.productData.eiStarterPack.pastMonth || [],
+                2: this.productData.eiStarterPack.thisMonth || [],
+                3: this.productData.eiStarterPack.nextMonth || [],
+                4: this.productData.eiStarterPack.onBoarding || [],
+                5: this.productData.eiStarterPack.preprocess || [],
+                6: this.productData.eiStarterPack.diagnostics || [],
+                7: this.productData.eiStarterPack.implementation || [],
+                8: this.productData.eiStarterPack.reports || [],
+                9: this.productData.eiStarterPack.celebrationCall || []
             };
         }
         else if (this.selectedProductType === 'eiCustomSolutions') {
             sources = {
+                // Index = position in columns.eiCustomSolutions.
                 0: this.productData.eiCustomSolutions.totalEligible || [],
-                1: this.productData.eiCustomSolutions.onBoarding || [],
-                2: this.productData.eiCustomSolutions.diagnostics || [],
-                3: this.productData.eiCustomSolutions.implementation || [],
-                4: this.productData.eiCustomSolutions.review || [],
-                5: this.productData.eiCustomSolutions.celebrationCall || []
+                1: this.productData.eiCustomSolutions.thisMonth || [],
+                2: this.productData.eiCustomSolutions.nextMonth || [],
+                3: this.productData.eiCustomSolutions.onBoarding || [],
+                4: this.productData.eiCustomSolutions.diagnostics || [],
+                5: this.productData.eiCustomSolutions.implementation || [],
+                6: this.productData.eiCustomSolutions.review || [],
+                7: this.productData.eiCustomSolutions.celebrationCall || []
             };
         }
         else if (this.selectedProductType === 'criticalSupport') {
@@ -2198,6 +2962,23 @@ export class DeliveryDashboardClone2Component {
                 5: this.productData.criticalSupport.review || [],
                 6: this.productData.criticalSupport.postForm || [],
                 7: this.productData.criticalSupport.completion || []
+            };
+        }
+        else if (this.selectedProductType === 'ctdAppointment') {
+            sources = {
+                // Index = position in ctdColumns().
+                0: this.productData.ctdAppointment.totalEligible || [],
+                1: this.productData.ctdAppointment.aspiration || [],
+                2: this.productData.ctdAppointment.atcValidation || [],
+                3: this.productData.ctdAppointment.thirdForm || [],
+                4: this.productData.ctdAppointment.impactValuation || [],
+                5: this.productData.ctdAppointment.preVideoAsk || [],
+                6: this.productData.ctdAppointment.diagnostics || [],
+                7: this.productData.ctdAppointment.implementation1 || [],
+                8: this.productData.ctdAppointment.implementation2 || [],
+                9: this.productData.ctdAppointment.review || [],
+                10: this.productData.ctdAppointment.postVideoAsk || [],
+                11: this.productData.ctdAppointment.completion || []
             };
         }
 
@@ -2386,22 +3167,39 @@ export class DeliveryDashboardClone2Component {
                 .subscribe(async (snapshot: any[]) => {
                     snapshots[index] = snapshot;
                     const productMap = new Map<string, any>();
+                    const completedMap = new Map<string, any>();
+                    const everyRecord: any[] = [];
                     for (const snap of snapshots) {
                         if (!snap) continue;
                         for (const data of snap) {
+                            everyRecord.push(data);
                             if (
                                 activeProfileIds.has(data['profileid']) &&
                                 !rejectedStatuses.has(data['status']?.toLowerCase())
                             ) {
                                 productMap.set(data.id, data);
                             }
+                            // Delivered (operator 2026-11-19): every completed cycle counts, including
+                            // discontinued customers. Kept apart so it feeds Delivered only.
+                            if (
+                                this.mapMetaData[data['profileid']] &&
+                                (data['status'] || '').toString().toLowerCase().trim() === 'completed'
+                            ) {
+                                completedMap.set(data.id, data);
+                            }
                         }
                     }
                     this.allMatchedProductsRaw = Array.from(productMap.values());
-                    await this.applyDateFilter();
-                    if (this.selectedProductLabel) {
-                        this.selectProduct(this.selectedProductLabel);
-                    }
+                    this.completedRecordsRaw = Array.from(completedMap.values());
+                    this.everyProductRecordRaw = everyRecord;
+                    // Journey onboarding date is only a FALLBACK for DAYS WAITING: needed just for
+                    // not-yet-initiated products that have no product onboarding call booked.
+                    await this.loadJourneyProductMapFor(
+                        this.allMatchedProductsRaw
+                            .filter((i: any) => !(i?.['status'] || '').toString().trim() && !i?.['productonboardingscheduled'])
+                            .map((i: any) => i?.['profileid'])
+                    );
+                    await this.applyDateFilter(); // ends with refreshSelectedProduct()
                 });
             this.participantsProductDataSubscription.add(sub);
         });
@@ -3241,9 +4039,22 @@ export class DeliveryDashboardClone2Component {
             )
         );
     }
+    /**
+     * In-delivery headcount.
+     *
+     * Spans visible AND hidden products. Hiding a product is a Products-table display
+     * preference, not a filter on people: populateActionableCohorts (Awaiting / Ready /
+     * Stuck / Not-consuming) never consults hiddenProductIds, and getCompletionSummary
+     * already sums both lists. Iterating visibleCardIds alone made this the one funnel
+     * number computed over a smaller population than the ones beside it, so a participant
+     * in a hidden product could be counted as Stuck but not as In delivery.
+     *
+     * Product-filter scoping is unaffected: both visibleCardIds and hiddenCardIds are
+     * built from allProductIdsFromRaw, which applies itemPassesProductFilter.
+     */
     get kpiOngoingTotal(): number {
         return this.memoGet('kpiOG', () =>
-            this.visibleCardIds.reduce(
+            [...this.visibleCardIds, ...this.hiddenCardIds].reduce(
                 (sum, id) => sum + (this.getCardFunnel(id)?.ongoing?.length || 0), 0
             )
         );
@@ -3269,6 +4080,17 @@ export class DeliveryDashboardClone2Component {
     get kpiAvgComplete(): number {
         return this.getCompletionSummary().avgStartToDone;
     }
+
+    /**
+     * Is there actually an average to show?
+     *
+     * avgStartToDone falls back to 0 when nothing completed (see getCompletionSummary), and "0d"
+     * reads as "completes same-day" rather than "no completions to measure". Same fake-zero the
+     * DAYS WAITING fix removed; the tile says "Not recorded" instead.
+     */
+    get hasAvgCompleteData(): boolean {
+        return this.getCompletionSummary().totalCompleted > 0;
+    }
     // get hasSpecialistData(): boolean {
     //     return (this.slotOverview?.totalSlots || 0) > 0;
     // }
@@ -3282,31 +4104,15 @@ export class DeliveryDashboardClone2Component {
         return Math.max(1, ...this.visibleCardIds.map(id => this.getCardOngoing(id)));
     }
     ongoingPctOfMax(cardId: string): number {
-        const v = this.getCardOngoing(cardId);
-        return Math.max(4, Math.round((v / this.ongoingMaxAcrossProducts) * 100));
+        return pctOfMax(this.getCardOngoing(cardId), this.ongoingMaxAcrossProducts);
     }
-    // Stage column → color modifier class (Stages kanban)
+    // Stage column → color modifier class (Stages kanban) — rule in delivery-dashboard.engine.ts
     stageColorClass(stage: string): string {
-        if (!stage) return 'col--eligible';
-        const s = stage.toLowerCase().trim();
-        if (s.includes('eligible')) return 'col--eligible';
-        if (s.includes('request')) return 'col--request';
-        if (s.includes('pre-process')
-            || s.includes('preprocess')
-            || s.includes('welcome')) return 'col--preprocess';
-        if (s.includes('diagnostic')) return 'col--diagnostic';
-        if (s.includes('implement')) return 'col--implement';
-        if (s.includes('review')) return 'col--review';
-        if (s.includes('complet')
-            || s.includes('post-process')
-            || s.includes('celebration')
-            || s.includes('check-in')) return 'col--completion';
-        return 'col--eligible';
+        return stageColorClass(stage);
     }
     // Dot color class for product rows (cycles through 5-color set by index)
     productDotClass(idx: number): string {
-        const palette = ['dot-indigo', 'dot-teal', 'dot-emerald', 'dot-amber', 'dot-violet'];
-        return palette[idx % palette.length];
+        return productDotClass(idx);
     }
     // Participants tab count (sum across the 3 sub-cohorts)
     get participantsTotalCount(): number {
@@ -3322,27 +4128,26 @@ export class DeliveryDashboardClone2Component {
     navToAttention(target: 'stuck' | 'awaiting' | 'ready' | 'idle') {
         this.outerTabIndex = 2;
         switch (target) {
-            case 'stuck':
-                this.currentTabIndex = 2;
-                this.activeFilter = 'none';
+            case 'stuck':    
+                this.currentTabIndex = 3; 
+                this.activeFilter = 'none'; 
                 break;
             case 'awaiting':
-                this.currentTabIndex = 0;
-                this.activeFilter = 'none';
+                this.currentTabIndex = 1; 
+                this.activeFilter = 'none'; 
                 break;
-            case 'ready':
-                this.currentTabIndex = 0;
-                this.activeFilter = 'readyForInitiation';
+            case 'ready':    
+                this.currentTabIndex = 1; 
+                this.activeFilter = 'readyForInitiation'; 
                 break;
-            case 'idle':
-                this.currentTabIndex = 1;
-                this.activeFilter = 'none';
+            case 'idle':     
+                this.currentTabIndex = 2; 
+                this.activeFilter = 'none'; 
                 break;
         }
         if (this.tabGroup) this.tabGroup.selectedIndex = this.currentTabIndex;
         this.populateActionableCohorts(this.currentSelectedLabels);
-        // Re-trigger paginated data for the newly active sub-tab
-        try { this.filterTableData?.(); } catch { /* ignore if not ready */ }
+        try { this.filterTableData?.(); } catch { }
     }
 
     // Human-readable active sub-tab name for the Export button label
@@ -3356,38 +4161,54 @@ export class DeliveryDashboardClone2Component {
     }
 
     // Bulk Initiate Ready — confirmation gate (Batch B)
-    bulkInitiateReady() {
-        const readyCount = this.kpiReadyToInitiate;
-        if (readyCount === 0) {
-            alert('No participants are currently in the Ready state to initiate.');
-            return;
-        }
-        const ok = confirm(
-            `Bulk-initiate ${readyCount} participant${readyCount === 1 ? '' : 's'}?\n\n` +
-            `This will trigger the initiation flow for everyone currently in the Ready state. ` +
-            `This action cannot be undone in one click.`
-        );
-        if (!ok) return;
-        // Surface intent — actual bulk logic is not yet implemented in the backend.
-        alert(`Bulk-initiate triggered for ${readyCount} participant${readyCount === 1 ? '' : 's'}. ` +
-            `Backend wiring is pending — this is a UX-confirmed stub.`);
-    }
+    // bulkInitiateReady() {
+    //     const readyCount = this.kpiReadyToInitiate;
+    //     if (readyCount === 0) {
+    //         alert('No participants are currently in the Ready state to initiate.');
+    //         return;
+    //     }
+    //     const ok = confirm(
+    //         `Bulk-initiate ${readyCount} participant${readyCount === 1 ? '' : 's'}?\n\n` +
+    //         `This will trigger the initiation flow for everyone currently in the Ready state. ` +
+    //         `This action cannot be undone in one click.`
+    //     );
+    //     if (!ok) return;
+    //     // Surface intent — actual bulk logic is not yet implemented in the backend.
+    //     alert(`Bulk-initiate triggered for ${readyCount} participant${readyCount === 1 ? '' : 's'}. ` +
+    //         `Backend wiring is pending — this is a UX-confirmed stub.`);
+    // }
 
     // First-letter monogram for a product (replaces emoji icons in Completion History).
     // 1 word → first 2 letters; 2 words → 2 initials; 3+ words → 3 initials.
     // Avoids collisions when several products share a common prefix
     // (e.g., "EI Solution" vs "EI Starter Pack" both starting with "EI").
     productMonogram(name: string): string {
-        if (!name) return '?';
-        const cleaned = name.trim().replace(/^[^a-zA-Z0-9]+/, '');
-        const parts = cleaned.split(/\s+/).filter(Boolean);
-        if (parts.length === 0) return '?';
-        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-        if (parts.length === 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-        return (parts[0][0] + parts[1][0] + parts[2][0]).toUpperCase();
+        return productMonogram(name);
     }
 
-    // Per-product pipeline total for the Action Center mini-funnel rows
+    /**
+     * Spoken form of a product's stage mix, for the bar's title and aria-label.
+     *
+     * The bar carries no text of its own, so without this the split is only available
+     * to someone who can see and hover five coloured segments. Order matches the legend
+     * and the segment order, which came across from the deleted
+     * "Delivery Pipeline by Product" panel.
+     */
+    stageMixLabel(cardId: string): string {
+        const f = this.getCardFunnel(cardId);
+        const parts: Array<[string, number]> = [
+            ['Yet to Start', f?.awaiting?.length || 0],
+            ['Init', f?.initiated?.length || 0],
+            ['Started', f?.started?.length || 0],
+            ['Ongoing', f?.ongoing?.length || 0],
+            ['Done', f?.completed?.length || 0],
+        ];
+        const total = parts.reduce((sum, [, n]) => sum + n, 0);
+        if (total === 0) return 'No participants in the pipeline yet';
+        return parts.map(([k, n]) => k + ' ' + n).join(', ') + ' (total ' + total + ')';
+    }
+
+    // Per-product pipeline total, also the stage-mix bar's "is there anything here" test
     getCardPipelineTotal(cardId: string): number {
         const f = this.getCardFunnel(cardId);
         return (f?.initiated?.length || 0)
@@ -3397,45 +4218,82 @@ export class DeliveryDashboardClone2Component {
             + (f?.completed?.length || 0);
     }
 
-    // Sparkline data: per-product counts for each KPI (cached per filter/visible set)
-    private _sparkCacheKey = '';
-    private _sparkCache: { ready: number[]; stuck: number[]; completed: number[] } = { ready: [], stuck: [], completed: [] };
-    private buildSparkData() {
-        const ids = this.visibleCardIds;
-        const key = ids.join('|') + ':' + this.selectedTimeFilter;
-        if (this._sparkCacheKey === key) return this._sparkCache;
-        const ready: number[] = [];
-        const stuck: number[] = [];
-        const completed: number[] = [];
-        const stuckByProfile = new Set((this.originalData?.['stuckCases']?.data || []).map((d: any) => d?.profileid));
-        const readyByProfile = new Set((this.originalData?.['readyForInitiation']?.data || []).map((d: any) => d?.profileid));
-        for (const id of ids) {
-            const pids = this.getCardProductIds(id);
-            const items = pids.flatMap(p => this.groupedFiltered?.[p] || []);
-            const profileSet = new Set(items.map((i: any) => i?.profileid));
-            let r = 0, s = 0;
-            profileSet.forEach((pid) => {
-                if (readyByProfile.has(pid)) r++;
-                if (stuckByProfile.has(pid)) s++;
-            });
-            ready.push(r);
-            stuck.push(s);
-            completed.push(this.getCardFunnel(id)?.completed?.length || 0);
-        }
-        this._sparkCache = { ready, stuck, completed };
-        this._sparkCacheKey = key;
-        return this._sparkCache;
-    }
-    get sparkReady(): number[] { return this.buildSparkData().ready; }
-    get sparkStuck(): number[] { return this.buildSparkData().stuck; }
-    get sparkCompleted(): number[] { return this.buildSparkData().completed; }
-    sparkMax(arr: number[]): number { return Math.max(1, ...arr); }
 
     // Avg-time gauge benchmark
     avgTimeTarget = 30;
     get avgTimePct(): number {
+        return avgTimePct(this.kpiAvgComplete || 0, this.avgTimeTarget);
+    }
+
+    // ===== v4 layout: product strip, funnel caption, delivery-speed gauge ==========
+    //
+    // The strip is a one-click VIEW of productFilterControl, not a second filter.
+    // Multi-select stays in the Products dropdown; both render from the same control,
+    // so they cannot disagree. Scoping itself still rides on itemPassesProductFilter
+    // (via allProductIdsFromRaw) and populateActionableCohorts' label check - no third
+    // mechanism is introduced here.
+
+    /**
+     * The multi-select label for a card id.
+     *
+     * Mirrors cardLabelForProductId, which is what availableCardLabels is built from and
+     * what populateActionableCohorts matches on, so a chip click resolves a product the
+     * same way every other part of the board does.
+     */
+    private cardFilterLabel(cardId: string): string {
+        if (cardId.startsWith('group:')) return cardId.slice('group:'.length);
+        return this.cardLabelForProductId(cardId);
+    }
+
+    /** True when the filter is narrowed to exactly this one product. */
+    isStripSelected(cardId: string): boolean {
+        if (!this.productFilterActive) return false;
+        const sel = (this.productFilterControl?.value as string[]) || [];
+        return sel.length === 1 && sel[0] === this.cardFilterLabel(cardId);
+    }
+
+    /** True when nothing is narrowed - the "All products" chip is the active one. */
+    get isStripAllSelected(): boolean {
+        return !this.productFilterActive;
+    }
+
+    /** Strip click -> write the product filter, then run the normal change path. */
+    async selectProductFromStrip(cardId: string | null): Promise<void> {
+        const next = cardId === null
+            ? [...this.availableCardLabels]
+            : [this.cardFilterLabel(cardId)].filter(Boolean);
+        this.productFilterControl?.setValue(next);
+        await this.onProductMultiFilterChange();
+    }
+
+    /**
+     * Delivery-speed gauge: a 0-90 day scale with the target marked inside it, rather
+     * than a bar where 100% IS the target. A 45-day average against a 30-day target reads
+     * as "past the mark, with road left", not as an uninterpretable 150%.
+     */
+    readonly avgGaugeMaxDays = 90;
+    get avgGaugePct(): number {
         const v = this.kpiAvgComplete || 0;
-        return Math.min(150, Math.round((v / this.avgTimeTarget) * 100));
+        return Math.max(0, Math.min(100, Math.round((v / this.avgGaugeMaxDays) * 100)));
+    }
+    get avgTargetMarkPct(): number {
+        return Math.round((this.avgTimeTarget / this.avgGaugeMaxDays) * 100);
+    }
+
+    /** Scope captions - say out loud what the numbers below are counting. */
+    get speedScopeLabel(): string {
+        if (!this.productFilterActive) return 'Across all products';
+        const sel = (this.productFilterControl?.value as string[]) || [];
+        return sel.length === 1 ? 'Scoped to ' + sel[0] : 'Scoped to ' + sel.length + ' products';
+    }
+    get funnelScopeCaption(): string {
+        if (this.productFilterActive) {
+            const sel = (this.productFilterControl?.value as string[]) || [];
+            const who = sel.length === 1 ? sel[0] + ' participants' : 'these participants';
+            return 'Where ' + who + ' currently sit, from payment through to delivered.';
+        }
+        return 'Where everyone currently sits, from payment through to delivered - across '
+            + this.visibleCardIds.length + ' active products.';
     }
 
     // Live "last updated" stamp — stored string so Angular's double-check pass sees the same value.
@@ -3445,11 +4303,7 @@ export class DeliveryDashboardClone2Component {
     private _lastUpdatedTimer: ReturnType<typeof setInterval> | null = null;
 
     private computeLastUpdatedRelative(): string {
-        const diff = Math.floor((Date.now() - this.lastUpdated.getTime()) / 1000);
-        if (diff < 5) return 'just now';
-        if (diff < 60) return diff + 's ago';
-        if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
-        return Math.floor(diff / 3600) + 'h ago';
+        return relativeUpdatedLabel(Math.floor((Date.now() - this.lastUpdated.getTime()) / 1000));
     }
 
     private startLastUpdatedTimer() {
@@ -3550,36 +4404,25 @@ export class DeliveryDashboardClone2Component {
         };
     }
 
+    /** Gather the two status timestamps off each row; the mean itself is engine arithmetic. */
+    private statusSpans(items: any[], fromKey: string, toKey: string) {
+        return (items || []).map((item: any) => {
+            const sd = item['statusdate'];
+            return {
+                from: sd ? this.getDateFromFieldPublic(sd[fromKey]) : null,
+                to: sd ? this.getDateFromFieldPublic(sd[toKey]) : null,
+            };
+        });
+    }
+
     getCardAvgInitToStart(cardId: string): number {
         const funnel = this.getCardFunnel(cardId);
-        let total = 0, count = 0;
-        for (const item of funnel.started) {
-            const sd = item['statusdate'];
-            if (!sd) continue;
-            const init = this.getDateFromFieldPublic(sd['initiated']);
-            const ongoing = this.getDateFromFieldPublic(sd['ongoing']);
-            if (init && ongoing) {
-                total += Math.abs(ongoing.getTime() - init.getTime()) / (1000 * 60 * 60 * 24);
-                count++;
-            }
-        }
-        return count > 0 ? Math.round(total / count) : 0;
+        return averageDaysBetween(this.statusSpans(funnel.started, 'initiated', 'ongoing'));
     }
 
     getCardAvgStartToComplete(cardId: string): number {
         const funnel = this.getCardFunnel(cardId);
-        let total = 0, count = 0;
-        for (const item of funnel.completed) {
-            const sd = item['statusdate'];
-            if (!sd) continue;
-            const ongoing = this.getDateFromFieldPublic(sd['ongoing']);
-            const completed = this.getDateFromFieldPublic(sd['completed']);
-            if (ongoing && completed) {
-                total += Math.abs(completed.getTime() - ongoing.getTime()) / (1000 * 60 * 60 * 24);
-                count++;
-            }
-        }
-        return count > 0 ? Math.round(total / count) : 0;
+        return averageDaysBetween(this.statusSpans(funnel.completed, 'ongoing', 'completed'));
     }
 
     getCardActiveSub(cardId: string): number {
@@ -3590,7 +4433,7 @@ export class DeliveryDashboardClone2Component {
         return this.getCardProductIds(cardId).reduce((sum, pid) => sum + this.getNonActiveSub(pid), 0);
     }
 
-    openCardModal(cardId: string, type: 'all' | 'filtered' | 'thismonth' | 'nextmonth' | 'bonus' | 'purchased' | 'noteligible' | 'nonactive') {
+    openCardModal(cardId: string, type: 'all' | 'filtered' | 'thismonth' | 'nextmonth' | 'bonus' | 'addons' | 'purchased' | 'noteligible' | 'nonactive') {
         this.selectedProductId = cardId;
         this.modalType = type;
         this.selectedStatus = 'all';
@@ -3602,6 +4445,7 @@ export class DeliveryDashboardClone2Component {
             case 'thismonth': source = this.getCardGroupedThisMonth(cardId); break;
             case 'nextmonth': source = this.getCardGroupedNextMonth(cardId); break;
             case 'bonus': source = this.getCardGroupedBonus(cardId); break;
+            case 'addons': source = this.getCardGroupedAddons(cardId); break;
             case 'purchased': source = this.getCardGroupedPurchased(cardId); break;
             case 'noteligible': source = this.getCardGroupedNotEligible(cardId); break;
             case 'nonactive': source = this.getCardGroupedNonActive(cardId); break;
@@ -3730,24 +4574,28 @@ export class DeliveryDashboardClone2Component {
     }
 
     getDateFromFieldPublic(field: any): Date | null {
-        if (!field) return null;
-        return field?.toDate?.() || new Date(field);
+        return dateFromField(field);
     }
 
     isDateInCurrentMonth(date: Date): boolean {
-        const now = new Date();
-        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+        return isDateInCurrentMonth(date);
     }
 
     isDateInNextMonth(date: Date): boolean {
+        return isDateInNextMonth(date);
+    }
+
+    /** Which month column a tentative start lands in, by calendar month from today; null when outside all three. */
+    private tentativeStartMonthBucket(ts: any): 'pastMonth' | 'thisMonth' | 'nextMonth' | null {
+        const d = this.toDateOrNull(ts);
+        if (!d) return null;
         const now = new Date();
-        const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-        return date.getMonth() === nextMonth.getMonth() && date.getFullYear() === nextMonth.getFullYear();
+        const diff = (d.getFullYear() - now.getFullYear()) * 12 + (d.getMonth() - now.getMonth());
+        return diff === -1 ? 'pastMonth' : diff === 0 ? 'thisMonth' : diff === 1 ? 'nextMonth' : null;
     }
 
     isDateInRange(date: Date | null): boolean {
-        if (!this.dateRangeStart || !this.dateRangeEnd || !date) return true;
-        return date >= this.dateRangeStart && date <= this.dateRangeEnd;
+        return isDateInRange(date, this.dateRangeStart, this.dateRangeEnd);
     }
 
     openFunnelModal(productId: string, type: string, event: Event) {
@@ -4076,9 +4924,13 @@ export class DeliveryDashboardClone2Component {
                     minimumpayment: this.minimumPayment,
                     tentativestart: this.tentativeStartDate,
                     deliverytype: this.selectedDeliveryType,
-                    statusdate: {
-                        initiated: serverTimestamp()
-                    }
+                    // Dot path, NOT `statusdate: { initiated: ... }`. updateDoc REPLACES a map
+                    // value, so the object form silently destroyed statusdate.started / .ongoing /
+                    // .completed — the very fields this dashboard reads to compute lastActivity.
+                    // Re-initiating a mid-flow participant wiped their history and dropped them out
+                    // of Stuck Cases. Matches queue-planning-review.component.ts:5606 and
+                    // product-funnel.component.ts:1031, which both already use this form.
+                    'statusdate.initiated': serverTimestamp()
                 })
             );
             await Promise.all(updatePromises);
@@ -4236,16 +5088,33 @@ export class DeliveryDashboardClone2Component {
     }
 
     tabTableConfigs: { [key: string]: TabTableConfig } = {
+        allParticipants: {
+            headers: [
+                { key: 'priority', label: 'PRIORITY', width: '5%' },
+                { key: 'profileid', label: 'NAME', width: '12%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'name' },
+                { key: 'profileid', label: 'MOBILE', width: '8%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'phonenumber' },
+                { key: 'status', label: 'STATUS', width: '14%', type: 'text' },
+                { key: 'journey', label: 'JOURNEY', width: '10%', type: 'text' },
+                { key: 'product', label: 'PRODUCT', width: '12%', type: 'text' },
+                { key: 'parallelproduct', label: 'PARALLEL PRODUCT', width: '12%', type: 'text' },
+                { key: 'subscriptionstart', label: 'SUBSCRIPTION START', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionend', label: 'SUBSCRIPTION END', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+            ],
+            dataKey: 'allParticipants'
+        },
         awaitingInitiation: {
             headers: [
                 { key: 'priority', label: 'PRIORITY', width: '5%' },
                 { key: 'profileid', label: 'NAME', width: '10%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'name' },
                 { key: 'profileid', label: 'MOBILE', width: '5%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'phonenumber' },
                 { key: 'journey', label: 'JOURNEY', width: '10%', type: 'text' },
+                { key: 'parallelproduct', label: 'PARALLEL PRODUCT', width: '10%', type: 'text' },
                 { key: 'onboardedtime', label: 'ONBOARDED', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'waitingperiod', label: 'DAYS WAITING', width: '10%', type: 'number' },
                 { key: 'financialdata', label: 'PAYMENT STATUS', width: '10%' },
                 { key: 'lastpaymentdate', label: 'LASTPAYMENT', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionstart', label: 'SUBSCRIPTION START', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionend', label: 'SUBSCRIPTION END', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'bottleneck', label: 'BOTTLENECK', width: '10%' },
             ],
             dataKey: 'awaitingInitiation'
@@ -4255,10 +5124,13 @@ export class DeliveryDashboardClone2Component {
                 { key: 'priority', label: 'STATUS', width: '15%' },
                 { key: 'profileid', label: 'NAME', width: '15%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'name' },
                 { key: 'journey', label: 'JOURNEY', width: '12%', type: 'text' },
+                { key: 'parallelproduct', label: 'PARALLEL PRODUCT', width: '10%', type: 'text' },
                 { key: 'product', label: 'PRODUCT', width: '12%', type: 'text' },
                 { key: 'profileid', label: 'MOBILE', width: '15%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'phonenumber' },
                 { key: 'initiatedtime', label: 'INITIATED DATE', width: '15%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'waitingperiod', label: 'DAYS WAITING', width: '10%', type: 'number' },
+                { key: 'subscriptionstart', label: 'SUBSCRIPTION START', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionend', label: 'SUBSCRIPTION END', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'generalnotes', label: 'NOTES', width: '10%' },
                 { key: 'addnotes', label: '+', width: '5%', substringStart: 0, substringEnd: 50 }
             ],
@@ -4269,12 +5141,15 @@ export class DeliveryDashboardClone2Component {
                 { key: 'escalationlevel', label: 'ESCALATION LEVEL', width: '10%', type: 'text' },
                 { key: 'profileid', label: 'NAME', width: '10%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'name' },
                 { key: 'activejourney', label: 'JOURNEY', width: '12%', type: 'text' },
+                { key: 'parallelproduct', label: 'PARALLEL PRODUCT', width: '10%', type: 'text' },
                 { key: 'product', label: 'PRODUCT', width: '12%', type: 'text' },
                 { key: 'appointment', label: 'APPOINTMENT', width: '12%', type: 'text' },
                 { key: 'appointmentstatus', label: 'APPOINTMENT STATUS', type: 'text', width: '130px' },
                 { key: 'issuetype', label: 'ISSUE TYPE', width: '10%', type: 'text' },
-                { key: 'date', label: 'APPOINTMENT DATE', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
-                { key: 'waitingperiod', label: 'DAYS STUCK', width: '10%', type: 'number' },
+                { key: 'date', label: 'LAST BOOKED APPT', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'stuckdays', label: 'DAYS STUCK', width: '10%', type: 'number' },
+                { key: 'subscriptionstart', label: 'SUBSCRIPTION START', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionend', label: 'SUBSCRIPTION END', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'lastaction', label: 'LAST ACTION', width: '10%', type: 'text' },
                 { key: 'assignedto', label: 'ASSIGNED TO', width: '13%', type: 'text' },
                 { key: 'generalnotes', label: 'RESOLUTION', width: '10%' },
@@ -4288,10 +5163,13 @@ export class DeliveryDashboardClone2Component {
                 { key: 'profileid', label: 'NAME', width: '10%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'name' },
                 { key: 'profileid', label: 'MOBILE', width: '5%', type: 'mapped', mapData: this.mapMetaData, mapValue: 'phonenumber' },
                 { key: 'journey', label: 'JOURNEY', width: '10%', type: 'text' },
+                { key: 'parallelproduct', label: 'PARALLEL PRODUCT', width: '10%', type: 'text' },
                 { key: 'onboardedtime', label: 'ONBOARDED', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'waitingperiod', label: 'DAYS WAITING', width: '10%', type: 'number' },
                 { key: 'financialdata', label: 'PAYMENT STATUS', width: '10%' },
                 { key: 'lastpaymentdate', label: 'LASTPAYMENT', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionstart', label: 'SUBSCRIPTION START', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
+                { key: 'subscriptionend', label: 'SUBSCRIPTION END', width: '10%', type: 'date', format: 'MMM dd, yyyy' },
                 { key: 'bottleneck', label: 'BOTTLENECK', width: '10%' },
                 { key: 'action', label: 'ACTION REQUIRED', width: '20%' }
             ],
@@ -4537,15 +5415,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getDaysDifference(targetDate: any): string {
-        const date = targetDate?.toDate
-            ? targetDate.toDate()
-            : new Date(targetDate);
-
-        const today = new Date();
-        const diffTime = today.getTime() - date.getTime();
-        const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-        return `${diffDays} day${diffDays !== 1 ? 's' : ''}`;
+        return daysDifferenceLabel(targetDate);
     }
 
     showDelayDate(c: any): string {
@@ -4965,7 +5835,7 @@ export class DeliveryDashboardClone2Component {
     getLoadingProgress(): number {
         const loaded = Object.values(this.loadingStates).filter(state => state === true).length;
         const total = Object.keys(this.loadingStates).length;
-        return (loaded / total) * 100;
+        return loadingProgressPct(loaded, total);
     }
 
     getLoadedCount(): number {
@@ -4973,21 +5843,20 @@ export class DeliveryDashboardClone2Component {
     }
 
     calculateWaitingPeriod(onboardedtime: Date): number {
-        if (!onboardedtime) return 0;
-        let comparisonDate = new Date();
-        const timeDifference = comparisonDate.getTime() - onboardedtime.getTime();
-        const daysDifference = Math.floor(timeDifference / (1000 * 3600 * 24));
-        return daysDifference;
+        return waitingDaysSince(onboardedtime);
+    }
+
+    // A wait of null/undefined means "we have no onboarding date", which is NOT
+    // the same as "waited zero days". The table shows an em dash for the former.
+    isKnownWait(value: any): boolean {
+        return value !== null && value !== undefined && !isNaN(Number(value));
     }
 
     getWaitingPeriod(participant: any): number {
-        if (participant.waitingperiod !== undefined) {
-            return participant.waitingperiod;
-        }
-        if (participant.initiatedtime) {
-            return this.calculateWaitingPeriod(participant.initiatedtime?.toDate());
-        }
-        return 0;
+        return waitingPeriodFor({
+            waitingperiod: participant.waitingperiod,
+            initiatedtime: participant.initiatedtime?.toDate?.() ?? null,
+        });
     }
 
     checkAllDataLoaded() {
@@ -4995,10 +5864,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getPriorityLabel(waitingPeriod: number): string {
-        if (waitingPeriod >= 14) return 'URGENT';
-        if (waitingPeriod >= 10) return 'HIGH';
-        if (waitingPeriod >= 5) return 'MEDIUM';
-        return 'LOW';
+        return priorityLabel(waitingPeriod);
     }
 
     setCurrentMonth() {
@@ -5021,13 +5887,13 @@ export class DeliveryDashboardClone2Component {
         if (this.activeFilter === 'thisMonthActivity') {
             return this.tabTableConfigs['thisMonthActivityHeaders']?.headers || [];
         }
-        const tabKeys = ['awaitingInitiation', 'initiatedPending', 'stuckCases'];
+        const tabKeys = ['allParticipants','awaitingInitiation', 'initiatedPending', 'stuckCases'];
         const currentTabKey = tabKeys[this.currentTabIndex || 0];
         return this.tabTableConfigs[currentTabKey]?.headers || [];
     }
 
     getCurrentTabData(): any[] {
-        const tabKeys = ['awaitingInitiation', 'initiatedPending', 'stuckCases'];
+        const tabKeys = ['allParticipants','awaitingInitiation', 'initiatedPending', 'stuckCases'];
         const currentTabKey = tabKeys[this.currentTabIndex || 0];
         const dataKey = this.tabTableConfigs[currentTabKey]?.dataKey;
 
@@ -5083,8 +5949,8 @@ export class DeliveryDashboardClone2Component {
     }
 
     updatePaginatedData(): void {
-        if (this.filterForm.value.search || this.filterForm.value.journey?.length > 0 || this.productTableFilterControl.value?.length > 0) {
-        this.updatePaginatedDataWithSearch();
+        if (this.filtersApplied) { 
+            this.updatePaginatedDataWithSearch(); 
         } else {
             const allData = this.getCurrentTabData();
             this.totalPages = Math.ceil(allData.length / this.itemsPerPage);
@@ -5101,36 +5967,43 @@ export class DeliveryDashboardClone2Component {
 
     filterTableData(): void {
         const allData = this.getCurrentTabDataBeforeFilter();
-        const formValue = this.filterForm.value;
-        const searchTerm = formValue.search?.toLowerCase().trim() || '';
-        const selectedJourneys = formValue.journey || [];
+        const searchTerm = this.filterForm.value.search?.toLowerCase().trim() || '';
+        const selectedJourneys = this.filterForm.value.journey || [];
         const selectedProducts = this.productTableFilterControl.value || [];
+        const selectedCustomerStatus = this.customerStatusFilterControl.value || [];
+        const selectedFinancial = this.financialStatusFilterControl.value || [];
+        const parallelMode = this.parallelFilterControl.value;
 
-        if (!searchTerm && selectedJourneys.length === 0 && selectedProducts.length === 0) {
+        this.filtersApplied = !!searchTerm || selectedJourneys.length > 0 || selectedProducts.length > 0 || selectedCustomerStatus.length > 0 || selectedFinancial.length > 0 || parallelMode !== 'all';
+
+        if (!this.filtersApplied) {
             this.filteredData = allData;
         } else {
             this.filteredData = allData.filter(participant => {
-                let matchesSearch = true;
-                let matchesJourney = true;
-                let matchesProduct = true;
+                const meta = this.mapMetaData[participant['profileid']] || {};
 
-                if (searchTerm) {
-                    const name = this.mapMetaData[participant['profileid']]?.['name'] || '';
-                    matchesSearch = name.toLowerCase().includes(searchTerm);
-                }
+                if (searchTerm && !(meta['name'] || '').toLowerCase().includes(searchTerm)) return false;
 
                 if (selectedJourneys.length > 0) {
-                    const journeyId = this.mapMetaData[participant['profileid']]?.['activejourney'];
-                    const journeyname = this.mapjourneyname[journeyId] || participant['journey'] || participant['activejourney'] || '';
-                    matchesJourney = selectedJourneys.includes(journeyname);
+                    const journeyname = this.mapjourneyname[meta['activejourney']] || participant['journey'] || participant['activejourney'] || '';
+                    if (!selectedJourneys.includes(journeyname)) return false;
                 }
 
                 if (selectedProducts.length > 0) {
                     const productName = participant['product'] || '';
-                    matchesProduct = selectedProducts.some(prod => productName.includes(prod));
+                    if (!selectedProducts.some(prod => productName.includes(prod))) return false;
                 }
 
-                return matchesSearch && matchesJourney && matchesProduct;
+                if (selectedCustomerStatus.length > 0 && !selectedCustomerStatus.includes((meta['customerstatus'] || '').toString().toLowerCase().trim())) 
+                    return false;
+
+                if (selectedFinancial.length > 0 && !selectedFinancial.includes((meta['financialstatus'] || '').toString().toLowerCase().trim())) 
+                    return false;
+
+                if (parallelMode === 'has' && !participant['parallelproduct']) return false;
+                if (parallelMode === 'none' && participant['parallelproduct']) return false;
+
+                return true;
             });
         }
 
@@ -5140,7 +6013,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getCurrentTabDataBeforeFilter(): any[] {
-        const tabKeys = ['awaitingInitiation', 'initiatedPending', 'stuckCases'];
+        const tabKeys = ['allParticipants', 'awaitingInitiation', 'initiatedPending', 'stuckCases'];
         const currentTabKey = tabKeys[this.currentTabIndex || 0];
         const dataKey = this.tabTableConfigs[currentTabKey]?.dataKey;
 
@@ -5193,6 +6066,11 @@ export class DeliveryDashboardClone2Component {
         this.filteredData = [];
         this.currentPage = 1;
         this.productTableFilterControl.setValue([]); 
+        // reset all filters
+        this.customerStatusFilterControl.setValue([]);
+        this.financialStatusFilterControl.setValue([]);
+        this.parallelFilterControl.setValue('all');
+        this.filtersApplied = false;
 
         // restore product selection
         this.currentSelectedLabels = savedProductLabels;
@@ -5200,7 +6078,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     updatePaginatedDataWithSearch(): void {
-        const dataToDisplay = (this.filterForm.value.search || this.filterForm.value.journey?.length > 0 || this.productTableFilterControl.value?.length > 0) ? this.filteredData : this.getCurrentTabData();
+        const dataToDisplay = this.filtersApplied ? this.filteredData : this.getCurrentTabData();
         this.totalPages = Math.ceil(dataToDisplay.length / this.itemsPerPage);
 
         const startIndex = (this.currentPage - 1) * this.itemsPerPage;
@@ -5304,13 +6182,57 @@ export class DeliveryDashboardClone2Component {
             panelClass: 'custom-dialog-container'
         });
 
-        dialogRef.afterClosed().toPromise().then(generalnotes => {
-            if (![null, undefined, ''].includes(generalnotes)) {
-                element['generalnotes'] = element['generalnotes'] || []
-                element['generalnotes'].push(generalnotes)
-                this.guard.openSnackBar("Note Added Temporarily", "OK");
-            }
+        dialogRef.afterClosed().toPromise().then(async generalnotes => {
+            if ([null, undefined, ''].includes(generalnotes)) return;
+            await this.saveParticipantNote(element, generalnotes);
         })
+    }
+
+    // ===== Participant notes (operator 2026-12-03: Stuck notes vanished on reopen) =====
+    // The dialog result used to be pushed onto the in-memory row only ("Note Added Temporarily") and every rebuild
+    // started rows with generalnotes: [], so notes never survived. They now live where the team's other dashboards
+    // already keep them — participant metadata.generalnotes (append-only, arrayUnion; cloud functions only merge into
+    // this doc) — and every Participants-tab row reads them back from there.
+
+    /** The participant's saved notes (participant metadata.generalnotes), oldest first. */
+    private participantNotes(profileId: string): any[] {
+        const notes = this.mapMetaData?.[profileId]?.['generalnotes'];
+        return Array.isArray(notes) ? [...notes] : [];
+    }
+
+    private async saveParticipantNote(element: any, note: any): Promise<void> {
+        const profileId = element?.profileid || element?.clientid;
+        if (!profileId) {
+            this.guard.openSnackBar("Couldn't save the note: participant not found", 'OK');
+            return;
+        }
+        const entry = {
+            ...note,
+            source: 'Delivery Dashboard',
+            // Tab-specific rows carry no status (only the All tab adds one) — derive it from the row's own fields.
+            section: element?.status || element?.bottleneck
+                || (element?.issuetype ? 'Stuck' : element?.initiatedtime ? 'Initiated – Not Consuming' : ''),
+            product: element?.product || '',
+        };
+        try {
+            await runInInjectionContext(this.injector, () => updateDoc(
+                doc(this.firestore, 'participant metadata', profileId),
+                { generalnotes: arrayUnion(entry) }));
+            const meta = this.mapMetaData[profileId] || (this.mapMetaData[profileId] = {});
+            meta['generalnotes'] = [...(Array.isArray(meta['generalnotes']) ? meta['generalnotes'] : []), entry];
+            // Every row of this participant (any tab) shows it straight away.
+            for (const key of Object.keys(this.originalData || {})) {
+                for (const row of (this.originalData[key]?.data || [])) {
+                    if (row?.profileid === profileId) row['generalnotes'] = [...meta['generalnotes']];
+                }
+            }
+            element['generalnotes'] = [...meta['generalnotes']];
+            this.guard.openSnackBar('Note saved', 'OK');
+            this.cdr.detectChanges();
+        } catch (err) {
+            console.error('Saving participant note failed:', err);
+            this.guard.openSnackBar("Couldn't save the note — please try again", 'OK');
+        }
     }
 
     hidePopupWithDelay() {
@@ -5365,7 +6287,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     exportTableData() {
-        const tabKeys = ['awaitingInitiation', 'initiatedPending', 'stuckCases'];
+        const tabKeys = ['allParticipants', 'awaitingInitiation', 'initiatedPending', 'stuckCases'];
         const currentTabKey = tabKeys[this.currentTabIndex || 0];
         const currentConfig = this.tabTableConfigs[currentTabKey];
 
@@ -5373,7 +6295,7 @@ export class DeliveryDashboardClone2Component {
             console.error('No configuration found for current tab');
             return;
         }
-        const dataToExport = this.getCurrentTabData();
+        const dataToExport = this.filtersApplied ? this.filteredData : this.getCurrentTabData();
         const columns = currentConfig.headers;
         const exportColumns = columns.filter(col =>
             col.key !== 'checkbox' &&
@@ -5417,7 +6339,7 @@ export class DeliveryDashboardClone2Component {
             };
         }
 
-        const tabNames = ['Awaiting_Initiation', 'Initiated_Pending', 'Stuck_Cases'];
+        const tabNames = ['All_Participants', 'Awaiting_Initiation', 'Initiated_Pending', 'Stuck_Cases'];
         const sheetName = tabNames[this.currentTabIndex || 0];
         XLSX.utils.book_append_sheet(wb, ws, sheetName);
 
@@ -5425,6 +6347,26 @@ export class DeliveryDashboardClone2Component {
         const fileName = `${sheetName}${filterSuffix}_${new Date().toISOString().split('T')[0]}.xlsx`;
 
         XLSX.writeFile(wb, fileName);
+    }
+
+    // Get the names of other active products for a participant, excluding the current product
+    private getParallelProduct(profileId: string, productId: string): string {
+        const meta = this.mapMetaData[profileId] || {};
+        return Array.from(new Set<string>(meta['activeproduct'] || []))
+            .filter(id => id !== productId)
+            .map(id => this.mapProductName[id])
+            .filter(Boolean)
+            .join(', ');
+    }
+
+    // Check if the participant is ready to start based on their status,other ongoing products and financial eligibility
+    private isReadyToStart(item: any): boolean {
+        const meta = this.mapMetaData[item.profileid] || {};
+        const isActive = (meta['customerstatus'] || '').toString().toLowerCase().trim() === 'active';
+        const financialStatus = (meta['financialstatus'] || '').toString().toLowerCase().trim();
+        const isFinanceEligible = ['regular', 'fully paid'].includes(financialStatus);
+        const hasParallelProduct = this.getParallelProduct(item.profileid, item.productref?.id);
+        return isActive && isFinanceEligible && !hasParallelProduct;
     }
 
     private formatCellValueForExport(participant: any, header: TableHeader): any {
@@ -5445,6 +6387,10 @@ export class DeliveryDashboardClone2Component {
         }
 
         if (header.key === 'waitingperiod') {
+            return (value === null || value === undefined) ? '\u2014' : `${value} DAYS`;
+        }
+
+        if (header.key === 'actualstuckdays') {
             return `${value || 0} DAYS`;
         }
 
@@ -5471,8 +6417,8 @@ export class DeliveryDashboardClone2Component {
     }
 
     getCurrentTabDataLength(): number {
-        if (this.filterForm.value.search || this.filterForm.value.journey?.length > 0 || this.productTableFilterControl.value?.length > 0) {
-            return this.filteredData.length;
+        if (this.filtersApplied) { 
+            return this.filteredData.length; 
         }
         return this.getCurrentTabData().length;
     }
@@ -5514,26 +6460,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getPageNumbers(): number[] {
-        const pages: number[] = [];
-        const maxPagesToShow = 5;
-        if (this.totalPages <= maxPagesToShow) {
-            for (let i = 1; i <= this.totalPages; i++) {
-                pages.push(i);
-            }
-        } else {
-            const halfRange = Math.floor(maxPagesToShow / 2);
-            let start = Math.max(1, this.currentPage - halfRange);
-            let end = Math.min(this.totalPages, start + maxPagesToShow - 1);
-
-            if (end === this.totalPages) {
-                start = Math.max(1, end - maxPagesToShow + 1);
-            }
-
-            for (let i = start; i <= end; i++) {
-                pages.push(i);
-            }
-        }
-        return pages;
+        return pageNumbers(this.currentPage, this.totalPages, 5);
     }
 
     onItemsPerPageChange() {
@@ -5547,48 +6474,20 @@ export class DeliveryDashboardClone2Component {
         this.currentTabIndex = event.index;
         this.currentPage = 1;
         this.itemsPerPage = 10;
-        this.productTableFilterControl.setValue([]);
-
-        // save product selection before reset
         const savedProductLabels = this.productFilterControl.value as string[] || [];
 
-        // reset only search and journey, NOT product
-        this.filterForm.patchValue({
-            search: '',
-            journey: [],
-        });
+        this.filterForm.patchValue({ search: '', journey: [] });
+        this.productTableFilterControl.setValue([]);
+        this.customerStatusFilterControl.setValue([]);
+        this.financialStatusFilterControl.setValue([]);
+        this.parallelFilterControl.setValue('all');
+        this.filtersApplied = false;
         this.searchText = '';
         this.filteredData = [];
 
-        if (!this.isFilterButtonClick) {
-            this.activeFilter = 'none';
-        } else {
-            if (this.activeFilter === 'todayActivity') {
-                this.activeFilter = 'none';
-            }
-            if (this.currentTabIndex === 0 && this.activeFilter === 'initiatedToday') {
-                this.activeFilter = 'none';
-            }
-            if (this.currentTabIndex === 1 && ['readyForInitiation', 'clearedMoreThan7Days', 'clearedMoreThan30Days'].includes(this.activeFilter)) {
-                this.activeFilter = 'none';
-            }
-            if (this.currentTabIndex === 2) {
-                const appointmentFilters = ['welcomeCall', 'clarityCall', 'diagnostics', 'implementation', 'midReviewDiagnostics', 'finalReview', 'implementationPhase2', 'completed'];
-                if (!appointmentFilters.includes(this.activeFilter)) {
-                    this.activeFilter = 'none';
-                }
-            }
-            if (this.currentTabIndex !== 2) {
-                const appointmentFilters = ['welcomeCall', 'clarityCall', 'diagnostics', 'implementation', 'midReviewDiagnostics', 'finalReview', 'implementationPhase2', 'completed'];
-                if (appointmentFilters.includes(this.activeFilter)) {
-                    this.activeFilter = 'none';
-                }
-            }
-        }
-
+        if (!this.isFilterButtonClick) this.activeFilter = 'none';
         this.isFilterButtonClick = false;
 
-        // use saved labels to ensure product filter is preserved
         this.currentSelectedLabels = savedProductLabels;
         this.populateActionableCohorts(this.currentSelectedLabels);
     }
@@ -5685,42 +6584,7 @@ export class DeliveryDashboardClone2Component {
     }
 
     getFilterDisplayText(): string {
-        switch (this.activeFilter) {
-            case 'readyForInitiation':
-                return 'Showing only participants with cleared payment';
-            case 'clearedMoreThan7Days':
-                return 'Showing only participants waiting 7+ days with cleared payment';
-            case 'clearedMoreThan30Days':
-                return 'Showing only participants waiting 30+ days with cleared payment';
-            case 'initiatedToday':
-                return 'Showing only participants initiated today';
-            case 'todayActivity':
-                return 'Showing today\'s activity (initiated and appointments)';
-            case 'last7DaysActivity':
-                return 'Showing last 7 days activity';
-            case 'last30DaysActivity':
-                return 'Showing last 30 days activity';
-            case 'thisMonthActivity':
-                return 'Showing this month\'s activity';
-            case 'welcomeCall':
-                return 'Showing participants in Welcome Call stage';
-            case 'clarityCall':
-                return 'Showing participants in Clarity Call stage';
-            case 'diagnostics':
-                return 'Showing participants in Diagnostics stage';
-            case 'implementation':
-                return 'Showing participants in Implementation stage';
-            case 'midReviewDiagnostics':
-                return 'Showing participants in Mid Review - Diagnostics stage';
-            case 'implementationPhase2':
-                return 'Showing participants in Implementation Phase 2 stage';
-            case 'finalReview':
-                return 'Showing participants in Final Review stage';
-            case 'completed':
-                return 'Showing completed participants';
-            default:
-                return '';
-        }
+        return filterDisplayText(this.activeFilter);
     }
 
     getActiveFilterCount(): number {
@@ -5922,27 +6786,17 @@ export class DeliveryDashboardClone2Component {
     }
 
     isParticipantEligible(pid, item) {
-        const totalPaid = parseInt(this.mapMetaData?.[pid]?.['pp_totalpaid'] ?? '0') || 0;
-        const totalPurchaseValue = parseInt(this.mapMetaData?.[pid]?.['pp_totalpurchasevalue'] ?? '0') || 0;
-
-        const totalBalance = totalPurchaseValue - totalPaid;
-        const minPayment = parseInt(item?.['minimumpayment']) || 0;
-
         const mode = (this.mapMetaData[pid]?.['participantmode'] || '').trim().toLowerCase();
-
-        return !this.excludedModes.has(mode?.toLowerCase().trim()) && (totalBalance <= 0 || totalPaid >= minPayment);
+        return isPaymentEligible({
+            totalPaid: this.mapMetaData?.[pid]?.['pp_totalpaid'],
+            totalPurchaseValue: this.mapMetaData?.[pid]?.['pp_totalpurchasevalue'],
+            minimumPayment: item?.['minimumpayment'],
+            participantMode: mode,
+        }, this.excludedModes);
     }
 
     isSubscriptionEnded(item: any): boolean {
-        if (!item?.['subscriptionend']) {
-            return false;
-        }
-
-        const endDate =
-            item['subscriptionend']?.toDate?.() ||
-            new Date(item['subscriptionend']);
-
-        return endDate < new Date();
+        return isSubscriptionEnded(item?.['subscriptionend']);
     }
 
     exportProfileModal(): void {
@@ -6808,38 +7662,24 @@ export class DeliveryDashboardClone2Component {
     }
 
     velocityWeekLabel(week: string): string {
-        // Compact label: "May 18" or just "18" depending on chart density
-        if (!week) return '';
-        const d = new Date(week);
-        const m = d.toLocaleString('en-US', { month: 'short' });
-        return `${m} ${d.getDate()}`;
+        // Compact label: "May 18" — rule in delivery-dashboard.engine.ts
+        return velocityWeekLabel(week);
     }
 
     utilTone(util: number): string {
-        if (util >= 0.85) return 'high';
-        if (util >= 0.6) return 'med';
-        if (util >= 0.3) return 'low';
-        return 'min';
+        return utilTone(util);
     }
 
     // ===== Analytics — real Firestore data =================================
 
     /** Convert any Firestore Timestamp / Date / epoch to a JS Date, or null. */
     private tsToDate(ts: any): Date | null {
-        if (!ts) return null;
-        if (ts?.toDate) return ts.toDate() as Date;
-        if (ts instanceof Date) return ts;
-        if (typeof ts === 'number') return new Date(ts);
-        return null;
+        return toDateOrNull(ts);
     }
 
     /** Return the ISO date string (YYYY-MM-DD) for the Monday of the given date's week. */
     private weekMonday(d: Date): string {
-        const day = new Date(d);
-        const dow = (day.getDay() + 6) % 7; // 0 = Mon … 6 = Sun
-        day.setDate(day.getDate() - dow);
-        day.setHours(0, 0, 0, 0);
-        return day.toISOString().slice(0, 10);
+        return weekMondayIso(d);
     }
 
     /**
@@ -7040,23 +7880,226 @@ export class DeliveryDashboardClone2Component {
     // categorizes every actionable participant into one of three buckets, mapped to
     // the PM table's column shape.
 
-    private readonly IDLE_DAYS = 7;
-    private readonly STUCK_DAYS = 15;
+    /**
+     * Hover text explaining the rule behind each count (operator 2026-11-18). One source for the funnel,
+     * the Needs-attention flags, the Participants tabs and the Products Overview stages, so they never
+     * disagree. Keep in step with populateActionableCohorts / the card funnel / getRecentAppointmentDetails.
+     */
+    readonly logicTip = {
+        awaiting: "Awaiting Initiation — products not initiated yet (a cycle with no status).\n• Participant mode is not Installation Event / Event / Integration.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• One row per participant. Days waiting count from the product onboarding call, else the onboarding of their ongoing journey.",
+        ready: 'Ready to Start — products not initiated yet where the participant is Active, finance is Regular or Fully paid, has no parallel product, and has paid at least the product minimum (or owes nothing). One row per participant.',
+        inDelivery: 'In delivery — every product with status "ongoing" (delivery has started), across all products including hidden ones. Not limited by the date filter.',
+        delivered: "Delivered — every product cycle completed in the selected period, across all products.\n• Any record with status \"completed\" whose completion date falls in the period — earlier cycles count too, even if the participant has since started a new cycle.\n• Discontinued customers' completed products are included.\n• Cancelled or shifted records are never counted.\n• Date filter: USED. No completion date: the latest cycle is always counted; earlier cycles and discontinued customers only under \"All time\".\n• One per cycle — a participant who completed two cycles in the period counts twice.",
+        needsAttention: "Needs attention — Stuck (ongoing, more than 7 days since the last booked appointment, nothing booked ahead) and Not consuming (initiated 7+ days, not ongoing). Separate lists, not a slice of In delivery.",
+        stuck: "Stuck — in delivery but nothing is happening.\n• Status \"ongoing\" and product mode Priority Mode.\n• More than 7 days since the last BOOKED appointment, attended or not (cancelled ones ignored). No booked appointment yet: since delivery went ongoing.\n• No appointment booked ahead.\n• Date filter: NOT used — counted from today. Longest stuck first.",
+        idle: 'Initiated – Not Consuming — status "initiated" for 7 days or more without moving to ongoing.',
+        yetToStart: "Yet to Start — ready to be initiated now.\n• Latest record has no status yet.\n• Participant eligible: mode is not Installation Event / Event / Integration, and the minimum is paid (or nothing is owed).\n• Also: customer status Active, finance Regular or Fully paid, and no other active product.\n• Date filter: NOT used — always today's state.\n• Same people as Ready to Start, counted per product.\n• \"Latest record\" = the participant's current cycle of that product: an open cycle (no status, initiated or ongoing) wins over a completed one; otherwise the most recent by initiated / ongoing / completed date.",
+        init: "Init — initiated but delivery not started.\n• Latest record status is \"initiated\".\n• Participant eligible (mode allowed, minimum paid).\n• Date filter: USED — the initiated date must fall in the selected period. \"All time\" counts every initiated product.\n• A record with no initiated date is always counted, whatever the period.",
+        started: "Started — delivery began in the selected period.\n• Latest record status is \"ongoing\".\n• Participant eligible (mode allowed, minimum paid).\n• Date filter: USED — the date it went ongoing must fall in the selected period.\n• A record with no ongoing date is always counted, whatever the period.\n• A part of Ongoing.",
+        ongoing: "Ongoing — everything currently in delivery.\n• Latest record status is \"ongoing\", eligible or not.\n• Date filter: NOT used — counted whenever delivery started.",
+        done: "Done — product cycles completed in the selected period.\n• Any record with status \"completed\" — earlier cycles count too, even if a newer cycle is open.\n• Discontinued customers included; eligible or not.\n• Date filter: USED — the completion date must fall in the selected period.\n• No completion date: the latest cycle is always counted; earlier cycles and discontinued customers only under \"All time\".\n• One per cycle.",
+        bonus: "Bonus — Eligible products (no status yet) given on a package named \"Bonus\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
+        addons: "Add-on — Eligible products (no status yet) taken on a package named \"Addons\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
+        purchased: "Purchased — Eligible products (no status yet) bought on a regular package (not \"Bonus\" and not \"Addons\").\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
+        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• financial status is Locked or Defaulted, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
+        total: "Overall — every product with a cycle not initiated yet, eligible or not.\n• Counted when ANY cycle of the product has no status — a new cycle counts even while another cycle of the same product is ongoing.\n• One per participant per product.\n• Overall = Eligible + Not Eligible.\n• Never loaded: cancelled or shifted records, and customers who are not Active / Non active (e.g. discontinued).\n• Date filter: NOT used.",
+        eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• Financial status is not Locked or Defaulted.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
+    };
 
-    private daysSinceTs(ts: any): number {
-        if (!ts) return 0;
-        const d = ts?.toDate ? ts.toDate() : (ts instanceof Date ? ts : new Date(ts));
-        if (!d || isNaN(d.getTime())) return 0;
+    /**
+     * Hover text for the Stages board (operator 2026-11-19), written like logicTip: who is counted, by which
+     * status / field, over which window, one row per what. Appointments on this board are only those starting
+     * in the current calendar month (filterAppointmentsByType('all') on selectedMonth — no month picker here).
+     * Keep in step with filterProductData / filterStageData / filterAppointmentsForStage / getNotScheduledCards.
+     */
+    private readonly stageColTips: Record<string, Record<string, string>> = {
+        eiStarterPack: {
+            'past month': 'Past Month — EI Starter Pack products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in last calendar month. They stay in Total Eligible too. One per product.',
+            'this month': 'This Month — EI Starter Pack products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in this calendar month. They stay in Total Eligible too. One per product.',
+            'next month': 'Next Month — EI Starter Pack products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in next calendar month. They stay in Total Eligible too. One per product.',
+        },
+        eiCustomSolutions: {
+            'this month': 'This Month — EI Solution products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in this calendar month. They stay in Total Eligible too. One per product.',
+            'next month': 'Next Month — EI Solution products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in next calendar month. They stay in Total Eligible too. One per product.',
+        },
+        ctdAppointment: {
+            "total eligible": "Total Eligible — CTD D&I (Appointment) products on the selected cycle with no status or status \"initiated\" (participant mode not installation event / event / integration; minimum paid or nothing owed), plus \"ongoing\" products with no submitted CTD form, no answered CTD VideoAsk and no attended CTD appointment this calendar month. One per product.",
+            "aspiration form": "Aspiration Form — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD Aspiration Form. One per product.",
+            "atc understanding validation": "ATC Understanding Validation — \"ongoing\" products on the selected cycle whose furthest step is a submitted ATC Understanding Validation form. One per product.",
+            "my evolution wishlist": "My Evolution Wishlist (1st Cycle) — \"ongoing\" 1st Cycle products whose furthest step is a submitted My Evolution Wishlist form. One per product.",
+            "my pocket atc": "My Pocket ATC (Next Cycle) — \"ongoing\" Next Cycle products whose furthest step is a submitted My Pocket ATC form. One per product.",
+            "impact valuation activity": "Impact Valuation Activity — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD – Impact Valuation Activity form. One per product.",
+            "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Pre VideoAsks (the VideoAsks before CTD Diagnostics) and attended no CTD appointment yet. Reached = a Pre VideoAsk step is ready / ongoing / completed in the participant's delivery sequence, or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
+            "diagnostics": "Diagnostics — \"ongoing\" products on the selected cycle whose furthest step is an attended CTD Diagnostics appointment this calendar month. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "implementation 1": "Implementation 1 — \"ongoing\" products on the selected cycle with one attended CTD Implementation (or CTD Implementation Appointment) this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "implementation 2": "Implementation 2 — \"ongoing\" products on the selected cycle with two or more attended CTD Implementation appointments this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "review": "Review — \"ongoing\" products on the selected cycle with an attended CTD Review (or CTD Review/Validation) appointment this calendar month and no CTD Post VideoAsk answered yet. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Post VideoAsks (the VideoAsks after CTD Review): a Post VideoAsk step is ready / ongoing / completed in the participant's delivery sequence (it turns ready once Review is done), or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
+            "completion": "Completion — CTD D&I (Appointment) products on the selected cycle with status \"completed\", completed within the selected period. One per product.",
+        },
+    };
+
+    /** Who sits in the column a stage's Waiting list is drawn from (CTD only; other products show the column name). */
+    private readonly stagePoolRule: Record<string, Record<string, string>> = {
+        ctdAppointment: {
+            impactValuation: 'Impact Valuation Activity (furthest step: CTD – Impact Valuation Activity form submitted)',
+            readyForDiagnostics: 'Impact Valuation Activity with no Pre VideoAsk in its delivery sequence (enrolled before the VideoAsks), or Pre Video Ask with every Pre VideoAsk step completed',
+            diagnostics: 'Diagnostics (furthest step: CTD Diagnostics attended)',
+            implementation1: 'Implementation 1 (one CTD Implementation attended)',
+            implementation2: 'Implementation 2 (two CTD Implementations attended)',
+        },
+    };
+
+    private readonly stagePoolLabel: Record<string, string> = {
+        totalEligible: 'Total Eligible', onBoarding: 'Onboarding', preprocess: 'Pre-Process',
+        diagnostics: 'Diagnostics', implementation: 'Implementation', review: 'Review',
+    };
+
+    stageColTip(col: string): string {
+        return this.stageColTips[this.selectedProductType]?.[col.toLowerCase().trim()] || '';
+    }
+
+    stageStatTip(col: string, kind: 'completed' | 'cancelled' | 'all' | 'scheduled' | 'waiting'): string {
+        const key = col.toLowerCase().trim();
+        const product = this.selectedProductType;
+        const type = this.stageAppointmentTypeMap[key] || col;
+        const isOnboarding = key === 'onboarding';
+        const isCtd = product === 'ctdAppointment';
+        const typeText = isCtd && key.startsWith('implementation') ? 'CTD Implementation / CTD Implementation Appointment'
+            : isCtd && key === 'review' ? 'CTD Review / CTD Review/Validation' : type;
+        switch (kind) {
+            case 'completed':
+                return `Completed — ${typeText} appointments starting this calendar month marked attended (or form submitted). One per appointment.`
+                    + (this.terminalStageKey[product] === key ? ' On this last stage, products with status "completed" are added too, once per participant.' : '');
+            case 'cancelled':
+                return `Cancelled — ${typeText} appointments starting this calendar month marked cancelled. This board loads only non-cancelled appointments, so it stays 0.`;
+            case 'all':
+                return isOnboarding
+                    ? 'All — Scheduled + Waiting: every not-started product, onboarding call booked or not.'
+                    : `All — Scheduled + Waiting: everyone due for ${typeText} this calendar month, booked or not.`;
+            case 'scheduled':
+                return isOnboarding
+                    ? 'Scheduled — products with no status yet whose product onboarding call is booked or done. One per product.'
+                    : `Scheduled — ${typeText} appointments starting this calendar month, not attended and not cancelled; past-due ones stay here until marked attended. One per appointment.`;
+            case 'waiting': {
+                if (isOnboarding) return 'Waiting — products with no status yet and no product onboarding call booked. One per product.';
+                const pool = this.stagePopulationSource[product]?.[key];
+                const from = (pool && this.stagePoolRule[product]?.[pool]) || (pool ? (this.stagePoolLabel[pool] || pool) : 'the previous column');
+                return `Waiting — products in ${from} with no ${typeText} appointment booked this calendar month. One per product.`;
+            }
+        }
+    }
+
+    // ===== Search inside every mat-select (ngx-mat-select-search, operator 2026-11-18) =====
+    /** Text typed into each select's search box, keyed by select. */
+    optSearch: Record<string, string> = {};
+    /** Options whose visible label contains the typed text (case-insensitive); all of them when the box is empty. */
+    filterOpts<T>(list: T[] | null | undefined, key: string, label: (x: T) => string = (x: any) => String(x ?? '')): T[] {
+        const q = (this.optSearch[key] || '').trim().toLowerCase();
+        const arr = list || [];
+        return q ? arr.filter(x => (label(x) || '').toLowerCase().includes(q)) : arr;
+    }
+    /** Same test for a fixed (non-ngFor) option. */
+    optMatch(key: string, label: string): boolean {
+        const q = (this.optSearch[key] || '').trim().toLowerCase();
+        return !q || label.toLowerCase().includes(q);
+    }
+    readonly eventOptLabel = (e: any): string => e?.name ?? '';
+    readonly cardOptLabel = (cardId: string): string => this.getCardName(cardId);
+
+    private readonly IDLE_DAYS = 7;
+    private readonly STUCK_DAYS = 7;   // operator 2026-11-19: was 15
+    private stuckCasesCache: any[] = [];
+    private stuckKey = '';
+
+    // Returns null (not 0) when there is no usable timestamp, so the table can show
+    // "-" instead of a fake "0 DAYS" that reads as "onboarded today".
+    private daysSinceTs(ts: any): number | null {
+        const d = this.toDateOrNull(ts);
+        if (!d) return null;
         return Math.max(0, Math.floor((Date.now() - d.getTime()) / (24 * 60 * 60 * 1000)));
+    }
+
+    private toDateOrNull(ts: any): Date | null {
+        if (!ts) return null;
+        const d = ts?.toDate ? ts.toDate() : (ts instanceof Date ? ts : new Date(ts));
+        return d && !isNaN(d.getTime()) ? d : null;
+    }
+
+    private tsMillis(ts: any): number {
+        const d = this.toDateOrNull(ts);
+        return d ? d.getTime() : Number.POSITIVE_INFINITY;
+    }
+
+    // DAYS WAITING (Awaiting / Ready) counts from the PRODUCT onboarding call
+    // (participantsproduct.productonboardingscheduled). Only when no product call is booked does it
+    // fall back to the JOURNEY onboarding call (participantjourneyproduct.onboardedtime) — and then only
+    // the participant's ONGOING journey (journeystatus == 'ongoing'), matched to the row's journey.
+    // Fetched for those fallback profiles only, chunks of 30, cached per profile for the session.
+    // journeyProductMap: { [profileid]: ongoing participantjourneyproduct docs[] }
+    private journeyProductFetched = new Set<string>();
+
+    private async loadJourneyProductMapFor(profileIds: string[]): Promise<void> {
+        const missing = Array.from(new Set(profileIds))
+            .filter((pid) => !!pid && !this.journeyProductFetched.has(pid));
+        if (missing.length === 0) return;
+
+        const chunks: string[][] = [];
+        for (let i = 0; i < missing.length; i += 30) chunks.push(missing.slice(i, i + 30));
+
+        const snaps = await Promise.all(
+            chunks.map((chunk) =>
+                runInInjectionContext(this.injector, () =>
+                    getDocs(query(
+                        collection(this.firestore, 'participantjourneyproduct'),
+                        where('profileid', 'in', chunk),
+                        where('journeystatus', '==', 'ongoing')
+                    ))
+                )
+            )
+        );
+
+        for (const snap of snaps) {
+            for (const d of snap.docs) {
+                const data: any = d.data();
+                const pid = data?.['profileid'];
+                if (!pid) continue;
+                (this.journeyProductMap[pid] ??= []).push(data);
+            }
+        }
+        for (const pid of missing) this.journeyProductFetched.add(pid);
+    }
+
+    /** Journey onboarding time of the participant's ONGOING journey that matches `journeyId`.
+     *  Without a journey id on the row, use the ongoing journey only when there is exactly one. */
+    private journeyOnboardedTime(profileId: string, journeyId: string | null | undefined): any {
+        const docs: any[] = this.journeyProductMap?.[profileId] || [];
+        const match = journeyId
+            ? docs.find((d) => d?.['journeyref']?.id === journeyId)
+            : (docs.length === 1 ? docs[0] : null);
+        return match?.['onboardedtime'] || null;
+    }
+
+    // Awaiting / Ready rows are participant-level decisions (the row carries no product
+    // column and the bulk actions act on a person), so one profile must yield one row.
+    // Keep the earliest-onboarded row: the longest wait is the one worth surfacing.
+    private dedupeByParticipant(rows: any[]): any[] {
+        const byProfile = new Map<string, any>();
+        for (const row of rows) {
+            const pid = row?.profileid;
+            if (!pid) continue;
+            const kept = byProfile.get(pid);
+            if (!kept || this.tsMillis(row['onboardedtime']) < this.tsMillis(kept['onboardedtime'])) {
+                byProfile.set(pid, row);
+            }
+        }
+        return Array.from(byProfile.values());
     }
 
     populateActionableCohorts(selectedLabels: string[] = []): void {
         const awaiting: any[] = [];
         const idle: any[] = [];
         const stuck: any[] = [];
-        const clearedPayment: any[] = [];
-
-        const rejected = new Set(['rejected', 'cancelled', 'inactive']);
 
         for (const item of this.allMatchedProductsRaw || []) {
 
@@ -7071,8 +8114,8 @@ export class DeliveryDashboardClone2Component {
             const profileId = item?.profileid;
             if (!profileId) continue;
             const meta = this.mapMetaData?.[profileId] || {};
+            const parallelProduct = this.getParallelProduct(item.profileid, item.productref?.id);
             const status = (item?.status || '').toString().toLowerCase().trim();
-            if (status === 'completed' || rejected.has(status)) continue;
 
             const mode = (meta['participantmode'] || '').toString().toLowerCase().trim();
             const totalPaid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
@@ -7089,7 +8132,10 @@ export class DeliveryDashboardClone2Component {
             const journeyName = this.mapjourneyname?.[journeyId] || 'N/A';
 
             const sd = item?.statusdate || {};
-            const onboarded = meta['onboardedtime'] || sd['initiated'] || null;
+            // product onboarding call first, then the ongoing journey's onboarding call (row's journey)
+            const onboarded = item?.productonboardingscheduled
+                || this.journeyOnboardedTime(profileId, item?.journeyref?.id || meta['activejourney'])
+                || sd['initiated'] || null;
             const initiated = sd['initiated'] || null;
             const lastActivity = sd['ongoing'] || sd['started'] || sd['initiated'] || onboarded;
             const lastPayment = meta['lastpaymentdate'] || meta['lastpayment'] || null;
@@ -7098,30 +8144,22 @@ export class DeliveryDashboardClone2Component {
             const daysSinceInitiated = this.daysSinceTs(initiated);
             const daysSinceActivity = this.daysSinceTs(lastActivity);
 
-            // payment confirmed — not yet initiated
-            if (!status && isClearedPayment) {
-                clearedPayment.push({
-                    profileid: profileId,
-                    journey: journeyName,
-                    onboardedtime: onboarded,
-                    waitingperiod: daysSinceOnboarded,
-                    financialdata,
-                    lastpaymentdate: lastPayment,
-                    bottleneck: 'Ready for Initiation',
-                });
-                continue;
-            }
-
-            // payment not confirmed — not yet initiated
-            if (!status && isEligible) {
+            // payment not confirmed — not yet initiated. Operator 2026-11-25: not while another product is ongoing
+            // (incl. another cycle of the same product) — see ongoingParallelFor.
+            if (!status && isEligible && !this.ongoingParallelFor(profileId, productId)) {
                 awaiting.push({
                     profileid: profileId,
                     journey: journeyName,
+                    parallelproduct: parallelProduct, 
+                    product: productName || 'N/A', 
                     onboardedtime: onboarded,
                     waitingperiod: daysSinceOnboarded,
                     financialdata,
                     lastpaymentdate: lastPayment,
                     bottleneck: 'Awaiting for Initiation',
+                    generalnotes: this.participantNotes(profileId),
+                    subscriptionstart: item?.subscriptionstart || null,   
+                    subscriptionend: item?.subscriptionend || null,  
                 });
                 continue;
             }
@@ -7130,48 +8168,518 @@ export class DeliveryDashboardClone2Component {
                 idle.push({
                     profileid: profileId,
                     journey: journeyName,
+                    parallelproduct: parallelProduct, 
                     product: productName || 'N/A',
                     initiatedtime: initiated,
                     waitingperiod: daysSinceInitiated,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
+                    subscriptionstart: item?.subscriptionstart || null,   
+                    subscriptionend: item?.subscriptionend || null,  
                 });
             }
 
-            if ((status === 'initiated' || status === 'ongoing') && daysSinceActivity >= this.STUCK_DAYS) {
+            // Development's cohort split (readyForInitiation vs awaiting) supersedes the engine's
+            // classifyCohorts, so the stuck predicate is inlined here to match. escalationLevel() and
+            // stuckIssueType() below still delegate — those two rules are unchanged on both sides.
+            // Stuck rule from mahalakshmi-development delivery-dashboard-new (operator, 2026-11-12):
+            // candidates are IN DELIVERY = status 'ongoing' AND product mode 'priority mode'. Membership is
+            // decided in getRecentAppointmentDetails (last attended appointment, no future booking).
+            const productMode = (item?.mode || '').toString().toLowerCase().trim();
+            if (status === 'ongoing' && productMode === 'priority mode') {
                 const days = daysSinceActivity;
-                const escalation = days > 30 ? 'HIGH' : days > 21 ? 'MEDIUM' : 'LOW';
+                const escalation = escalationLevel(days);
                 stuck.push({
                     profileid: profileId,
                     activejourney: journeyName,
+                    parallelproduct: parallelProduct, 
                     product: productName || 'N/A',
-                    appointment: 'N/A',
-                    appointmentstatus: 'N/A',
+                    // The three appointment columns below were hardcoded 'N/A' / a status date.
+                    // getRecentAppointmentDetails() overwrites them from the participant's most
+                    // recent ATTENDED appointment; these are the values shown when there is none.
+                    appointment: 'No booked appointment',
+                    appointmentstatus: '—',
                     issuetype: status === 'ongoing' ? 'Stuck mid-flow' : 'Initiated · stalled',
-                    date: lastActivity,
-                    waitingperiod: days,
-                    lastaction: status,
+                    date: null,
                     assignedto: 'Unassigned',
+                    // waitingperiod stays the status-derived figure, unchanged, and is the
+                    // fallback basis for DAYS STUCK when no attendance is on record.
+                    waitingperiod: days,
+                    stuckdays: days,
+                    stuckdaysbasis: 'status',
+                    lastaction: status,
                     escalationlevel: escalation,
-                    generalnotes: [],
+                    generalnotes: this.participantNotes(profileId),
+                    participantproductid: item?.docid || null,
+                    recentappointmentdate: null,
+                    actualstuckdays: null,
+                    ongoingdate: sd['ongoing'] || null,
+                    hasfutureappointment: false,
+                    subscriptionstart: item?.subscriptionstart || null,
+                    subscriptionend: item?.subscriptionend || null, 
                 });
             }
         }
 
-        this.originalData['awaitingInitiation'].data = awaiting;
-        this.originalData['awaitingInitiation'].count = awaiting.length;
-        this.originalData['readyForInitiation'].data = clearedPayment;
-        this.originalData['readyForInitiation'].count = clearedPayment.length;
+        const yetToStart: any[] = [];
+        for (const cardId of this.visibleCardIds) {
+            yetToStart.push(...this.getCardFunnel(cardId).awaiting);
+        }
+
+        const readyToStart = yetToStart.map(item => {
+        const meta = this.mapMetaData[item.profileid] || {};
+        // product onboarding call first, then the ongoing journey's onboarding call (row's journey)
+        const onboarded = item.productonboardingscheduled
+            || this.journeyOnboardedTime(item.profileid, item.journeyref?.id || meta['activejourney'])
+            || null;
+        return {
+            profileid: item.profileid,
+            journey: this.mapjourneyname[item.journeyref?.id || meta['activejourney']] || 'N/A',
+            product: this.shortenProductName(this.mapProductName[item.productref?.id] || '') || 'N/A',
+            parallelproduct: '',
+            onboardedtime: onboarded,
+            waitingperiod: this.daysSinceTs(onboarded),
+            financialdata: 'Cleared',
+            lastpaymentdate: meta['lastpaymentdate'] || null,
+            bottleneck: 'Ready for Initiation',
+            generalnotes: this.participantNotes(item.profileid),
+            participantproductid: item.docid || null,
+            subscriptionstart: item?.subscriptionstart || null,
+            subscriptionend: item?.subscriptionend || null,
+        };
+    });
+
+        // One row per participant on the person-level tabs (Joshua 00b0fce8): a participant
+        // holding N products used to produce N identical rows.
+        const awaitingUnique = this.dedupeByParticipant(awaiting);
+        const readyUnique = this.dedupeByParticipant(readyToStart);
+
+        this.originalData['awaitingInitiation'].data = awaitingUnique;
+        this.originalData['awaitingInitiation'].count = awaitingUnique.length;
+        this.originalData['readyForInitiation'].data = readyUnique;
+        this.originalData['readyForInitiation'].count = readyUnique.length;
         this.originalData['currentJourneyInitiated'].data = idle;
         this.originalData['currentJourneyInitiated'].count = idle.length;
-        this.originalData['stuckCases'].data = stuck;
-        this.originalData['stuckCases'].count = stuck.length;
+        const participantChangeKey = stuck.map(item => item.participantproductid).sort().join(',');
+        const stuckUnchanged = participantChangeKey === this.stuckKey;
 
+        if (stuckUnchanged) {
+            this.originalData['stuckCases'].data = this.stuckCasesCache;
+            this.originalData['stuckCases'].count = this.stuckCasesCache.length;
+        } else {
+            this.stuckKey = participantChangeKey;
+            this.getRecentAppointmentDetails(stuck);
+        }
+
+        const awaitingRows = this.originalData['awaitingInitiation'].data.map(p => ({ ...p, status: 'Awaiting Initiation' }));
+        const idleRows = this.originalData['currentJourneyInitiated'].data.map(p => ({ ...p, status: 'Initiated – Not Consuming' }));
+        const stuckRows = this.originalData['stuckCases'].data.map(p => ({ ...p, journey: p.activejourney, status: 'Stuck' }));
+        const allRows = [...awaitingRows, ...idleRows, ...stuckRows];
+
+        this.originalData['allParticipants'].data = allRows;
+        this.originalData['allParticipants'].count = allRows.length;
         this.currentPage = 1;
         this.calculatePagination();
     }
 
+    /**
+     * Stuck Cases: who is stuck, and the appointment columns.
+     *
+     * WHO (rule from mahalakshmi-development delivery-dashboard-new, operator 2026-11-12): candidates are
+     * IN DELIVERY (status 'ongoing' + product mode 'priority mode', chosen in populateActionableCohorts);
+     * stuck = more than STUCK_DAYS (7) since the last BOOKED appointment, attended or not (none → since statusdate.ongoing)
+     * AND no future appointment booked. Longest stuck first.
+     *
+     * COLUMNS (joshua-development 0bb85765, operator 2026-11-18): APPOINTMENT / APPOINTMENT STATUS /
+     * APPOINTMENT DATE / ASSIGNED TO come from that most recent attended appointment instead of 'N/A' and a
+     * status date; DAYS STUCK says which basis it used (data-basis + '*' when it fell back to the ongoing date).
+     * A failed lookup is shown as a banner, not disguised as "no appointment".
+     */
+    stuckAppointmentsError: string | null = null;
+
+    private async getRecentAppointmentDetails(stuckItems: any[]): Promise<void> {
+        const requestId = ++this.uniqueTicketId;
+        this.stuckAppointmentsError = null;
+
+        const participantProductIds = Array.from(new Set(stuckItems.map(item => item.participantproductid).filter(Boolean)));
+        if (participantProductIds.length === 0) {
+            this.stuckCasesCache = [];
+            this.originalData['stuckCases'].data = [];
+            this.originalData['stuckCases'].count = 0;
+            this.populateActionableCohorts(this.currentSelectedLabels);
+            return;
+        }
+
+        // Read ALL appointments of the candidate products:
+        //   cancelled → ignored · start <= now → keep the latest BOOKED one (attended or not; operator
+        //   2026-11-19, was latest attended) · start > now → future booking
+        const lastAttendedMap = new Map<string, { end: Date; appt: any }>();
+        const hasFutureMap = new Map<string, boolean>();
+        const now = Date.now();
+        const chunkSize = 30;
+
+        for (let i = 0; i < participantProductIds.length; i += chunkSize) {
+            const chunk = participantProductIds.slice(i, i + chunkSize);
+            try {
+                const snap = await runInInjectionContext(this.injector, () =>
+                    getDocs(query(
+                        collection(this.firestore, 'appointments'),
+                        where('participantproductid', 'in', chunk)
+                    ))
+                );
+
+                for (const appointmentDoc of snap.docs) {
+                    const a = appointmentDoc.data();
+                    const ppId = a['participantproductid'];
+                    if (a['cancelled'] === true) continue;
+                    const start = this.toDateOrNull(a['starttime']) || this.toDateOrNull(a['appointmentstart']);
+                    if (!start) continue;
+                    if (start.getTime() > now) {
+                        hasFutureMap.set(ppId, true);
+                    } else {
+                        const kept = lastAttendedMap.get(ppId);
+                        if (!kept || start.getTime() > kept.end.getTime()) lastAttendedMap.set(ppId, { end: start, appt: a });
+                    }
+                }
+            } catch (err) {
+                console.error('Stuck cases: appointment lookup failed', err);
+                this.stuckAppointmentsError = 'Last appointment data is unavailable right now.';
+            }
+        }
+
+        // A newer refresh started while we were awaiting — its results win.
+        const isStaleRequest = requestId !== this.uniqueTicketId;
+        if (isStaleRequest) return;
+
+        for (const item of stuckItems) {
+            const last = lastAttendedMap.get(item.participantproductid) || null;
+            // No booked appointment yet → count from when delivery went ongoing.
+            const lastActivity = last?.end || this.toDateOrNull(item.ongoingdate);
+            item.recentappointmentdate = last?.end || null;
+            item.actualstuckdays = lastActivity ? this.daysSinceTs(lastActivity) : null;
+            item.stuckdays = item.actualstuckdays;
+            item.stuckdaysbasis = last ? 'appointment' : 'status';
+            item.hasfutureappointment = hasFutureMap.get(item.participantproductid) === true;
+            this.stuckFacts.set(item.participantproductid, {
+                days: item.actualstuckdays, hasFuture: item.hasfutureappointment,
+                basis: item.stuckdaysbasis, lastDate: last?.end || null,
+            });
+            if (last) {
+                const appt = last.appt;
+                item.date = appt['starttime'] ?? last.end;
+                item.appointment = this.resolveAppointmentType(appt) || 'Appointment';
+                item.appointmentstatus = appt['attended'] === true ? 'Attended' : 'Not attended';
+                // Wired but usually inert: the coach is most likely in the appointment's `hosts`
+                // array rather than a flat `assignedto` field (Joshua's note, 0bb85765).
+                item.assignedto = appt['assignedto'] || item.assignedto || 'Unassigned';
+            }
+        }
+
+        // Stuck = more than STUCK_DAYS (7) since the last booked appointment AND nothing booked ahead; longest first.
+        this.stuckCasesCache = stuckItems
+            .filter(item => item.actualstuckdays !== null && item.actualstuckdays > this.STUCK_DAYS && !item.hasfutureappointment)
+            .sort((x, y) => (y.actualstuckdays ?? 0) - (x.actualstuckdays ?? 0));
+        this.originalData['stuckCases'].data = this.stuckCasesCache;
+        this.originalData['stuckCases'].count = this.stuckCasesCache.length;
+
+        this.populateActionableCohorts(this.currentSelectedLabels);
+        this.cdr.detectChanges();
+    }
+
+    private async loadEisRoles(): Promise<void> {
+        const alreadyLoaded = Object.keys(this.eisRoleTypeMap).length > 0;
+        if (alreadyLoaded) return;
+
+        const snap = await runInInjectionContext(this.injector, () =>
+            getDocs(collection(this.firestore, 'eisroles'))
+        );
+        for (const roleDoc of snap.docs) {
+            const roleName = (roleDoc.data()['role'] || '').toLowerCase();
+            if (roleName.includes('implementation')) this.eisRoleTypeMap[roleDoc.id] = 'implementation';
+            else if (roleName.includes('diagnostics')) this.eisRoleTypeMap[roleDoc.id] = 'diagnostics';
+        }
+    }
+
+    async loadWeeklyReport() {
+        if (!this.weeklyReportCardId) return;
+        this.weeklyReportLoading = true;
+        try {
+            await this.loadEisRoles();
+
+            const productIds = new Set(this.getCardProductIds(this.weeklyReportCardId));
+            const participantProducts = this.allMatchedProductsRaw.filter(item =>
+                productIds.has(item?.productref?.id) && item?.statusdate?.initiated
+            );
+            const docIds = participantProducts.map(item => item.docid);
+            const appointmentsByProduct = await this.fetchAppointments(docIds);
+
+            this.weeklyReportParticipants = participantProducts.map(item => this.weeklyParticipants(item, appointmentsByProduct));
+            this.applyWeeklyFilters();
+        } finally {
+            this.weeklyReportLoading = false;
+        }
+    }
+
+    private async fetchAppointments(docIds: string[]): Promise<Map<string, any[]>> {
+        const requests = [];
+        for (let i = 0; i < docIds.length; i += 30) {
+            const chunk = docIds.slice(i, i + 30);
+            requests.push(runInInjectionContext(this.injector, () =>
+                getDocs(query(
+                    collection(this.firestore, 'appointments'),
+                    // Cancelled appointments included (operator 2026-11-19) — shown with status Cancelled.
+                    where('participantproductid', 'in', chunk)
+                ))
+            ));
+        }
+        const snaps = await Promise.all(requests);
+        const appointments = snaps.flatMap(snap => snap.docs.map(d => d.data()));
+
+        const appointmentsByProduct = new Map<string, any[]>();
+        for (const appointment of appointments) {
+            const productDocId = appointment['participantproductid'];
+            if (!appointmentsByProduct.has(productDocId)) appointmentsByProduct.set(productDocId, []);
+            appointmentsByProduct.get(productDocId).push(appointment);
+        }
+        return appointmentsByProduct;
+    }
+
+    private weeklyParticipants(item: any, appointmentsByProduct: Map<string, any[]>) {
+        const appointments = (appointmentsByProduct.get(item.docid) || [])
+            .filter(a => a['starttime']?.toMillis)
+            .sort((a, b) => a['starttime'].toMillis() - b['starttime'].toMillis());
+
+        return {
+            name: this.mapMetaData[item.profileid]?.['name'] || item.profileid,
+            // Specialists from kept (non-cancelled) appointments only.
+            diagnosticsSpecialist: this.getSpecialistNames(appointments.filter(a => a['cancelled'] !== true), 'diagnostics'),
+            implementationSpecialist: this.getSpecialistNames(appointments.filter(a => a['cancelled'] !== true), 'implementation'),
+            initiatedDate: this.getDateFromFieldPublic(item.statusdate.initiated),
+            initiatedLabel: this.formatDate(item.statusdate.initiated),
+            appointments: appointments.map(a => this.buildWeeklyAppointment(a, this.getDateFromFieldPublic(item.statusdate.initiated))),
+        };
+    }
+
+    private buildWeeklyAppointment(appointment: any, initiated: Date | null) {
+        let statusKey = 'booked';
+        if (appointment['cancelled'] === true) statusKey = 'cancelled';
+        else if (appointment['attended']) statusKey = 'completed';
+
+        // Ongoing Days (operator 2026-11-23): calendar days from the Initiation Date to the appointment date.
+        const start: Date = appointment['starttime'].toDate();
+        const dayOnly = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const ongoingDays = initiated ? Math.round((dayOnly(start) - dayOnly(initiated)) / 86400000) : '-';
+
+        return {
+            start,
+            appointmentDate: this.formatDateTime(appointment['starttime']),
+            ongoingDays,
+            stage: this.resolveAppointmentType(appointment) || '-',
+            statusKey,
+            status: this.weeklyStatusLabels[statusKey],
+        };
+    }
+
+    applyWeeklyFilters() {
+        const appointmentFiltersOn = this.isRangeSet(this.weeklyAppointmentRange) || this.weeklyStatusFilter !== 'all';
+        const rows: any[] = [];
+        let sno = 0;
+
+        for (const participant of this.weeklyReportParticipants) {
+            const initiatedMatches = this.isWithinRange(participant.initiatedDate, this.weeklyInitiatedRange);
+            if (!initiatedMatches) continue;
+
+            const appointments = participant.appointments.filter((a: any) => {
+                const inRange = this.isWithinRange(a.start, this.weeklyAppointmentRange);
+                const statusMatches = this.weeklyStatusFilter === 'all' || this.weeklyStatusFilter === a.statusKey;
+                return inRange && statusMatches;
+            });
+            const noMatchingAppointments = appointmentFiltersOn && appointments.length === 0;
+            if (noMatchingAppointments) continue;
+
+            sno++;
+            rows.push(...this.toTableRows(participant, appointments, sno));
+        }
+        this.weeklyReportRows = rows;
+    }
+
+    clearWeeklyFilters() {
+        this.weeklyInitiatedRange.reset();
+        this.weeklyAppointmentRange.reset();
+        this.weeklyStatusFilter = 'all';
+        this.applyWeeklyFilters();
+    }
+
+    exportWeeklyReport() {
+        const rows = this.weeklyReportRows.map(row => ({
+            'S.No': row.sno,
+            'Participant Name': row.name,
+            'Diagnostics Specialist': row.diagnosticsSpecialist,
+            'Implementation Specialist': row.implementationSpecialist,
+            'Initiation Date': row.initiatedLabel,
+            'Appointment Date & Time': row.appointmentDate,
+            'Ongoing Days': row.ongoingDays,
+            'Stage': row.stage,
+            'Status': row.status,
+        }));
+        this.downloadExcel(rows, `${this.getCardName(this.weeklyReportCardId)}_Weekly_Report`);
+    }
+
+    // helper functions
+    private toTableRows(participant: any, appointments: any[], sno: number): any[] {
+        if (appointments.length === 0) {
+            return [{ ...participant, sno, isFirst: true, appointmentDate: '-', ongoingDays: '-', stage: '-', status: '-' }];
+        }
+        return appointments.map((appointment, index) => ({
+            ...participant, ...appointment, sno, isFirst: index === 0
+        }));
+    }
+
+    private isRangeSet(range: FormGroup): boolean {
+        const { start, end } = range.value;
+        return !!start && !!end;
+    }
+
+    private isWithinRange(date: Date | null, range: FormGroup): boolean {
+        if (!this.isRangeSet(range)) return true;
+        if (!date) return false;
+
+        const { start, end } = range.value;
+        const endOfDay = new Date(end);
+        endOfDay.setHours(23, 59, 59, 999);
+        return date >= start && date <= endOfDay;
+    }
+
+    private getSpecialistNames(appointments: any[], type: 'diagnostics' | 'implementation'): string {
+        const names = new Set<string>();
+
+        for (const appointment of appointments) {
+            const roles = Object.entries<any[]>(appointment['hostRole'] || {});
+            const hostIdsOf = (roleType: string) => roles
+                .filter(([rolePath]) => this.eisRoleTypeMap[rolePath.split('/').pop()] === roleType)
+                .flatMap(([, hosts]) => hosts.map(host => host.id));
+
+            const implementationIds = hostIdsOf('implementation');
+            const hostIds = type === 'implementation' ? implementationIds : hostIdsOf('diagnostics').filter(id => !implementationIds.includes(id));
+
+            hostIds.forEach(id => names.add(this.mapprofile[id] || id));
+        }
+
+        return Array.from(names).join(', ') || '-';
+    }
+
     openParticipant(profileId: string) {
         this.router.navigate(['/profilesummary', profileId]);
+    }
+
+    // ===== Participant submissions (operator 2026-12-03): click a Stages card → that enrolment's forms + VideoAsks =====
+    submissionsOpen = false;
+    submissionsLoading = false;
+    submissions: {
+        name: string; product: string; status: string; enrolment: string;
+        forms: any[];
+        videos: { title: string; when: Date | null; url: string | null; notUploaded: boolean; processing: boolean;
+            questionType: string; questionUrl: string | null; videoaskId: string }[];
+    } | null = null;
+    /** arenavideoask template per id (title, questiontype, questionurl) — cached for the session. */
+    private vaTemplateCache = new Map<string, any>();
+    /** The VideoAsk open in the viewer (question next to the recorded answer). */
+    videoAskView: any = null;
+
+    async openSubmissions(card: any): Promise<void> {
+        // Cards in form / appointment columns carry the merged item's docid; the enrolment is kept separately.
+        const enrolment: string = card?.enrolmentid || card?.participantproductid || card?.docid;
+        if (!enrolment) return;
+        const rec = (this.allMatchedProductsRaw || []).find((r: any) => r?.docid === enrolment)
+            || (this.everyProductRecordRaw || []).find((r: any) => r?.docid === enrolment);
+        const profileId = card?.profileid || card?.clientid || rec?.profileid || this.getStageModalProfileId(card);
+        const productId = rec?.productref?.id;
+        const ms = (v: any) => this.toDateOrNull(v)?.getTime() ?? 0;
+        const forms = (this.loadedForms || [])
+            .filter((f: any) => f?.participantproductid === enrolment)
+            .map((f: any) => ({ ...f, profileid: f?.profileid || profileId }))
+            .sort((a: any, b: any) => ms(a?.date) - ms(b?.date));
+        this.submissions = {
+            name: this.mapMetaData?.[profileId]?.['name'] || profileId || 'Participant',
+            product: (productId && (this.mapProductName?.[productId] || this.mapProduct?.[productId])) || this.selectedProductLabel,
+            status: (rec?.status || 'no status').toString(),
+            enrolment,
+            forms,
+            videos: [],
+        };
+        this.submissionsOpen = true;
+        this.submissionsLoading = true;
+        this.cdr.detectChanges();
+        try {
+            const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                collection(this.firestore, 'participantvideoask'),
+                where('participantproductid', '==', enrolment))));
+            const rows: any[] = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+            // Title per VideoAsk: known CTD titles first, else the arenavideoask doc. A placeholder (recorded in the
+            // app, never uploaded) has no videoaskid — find its VideoAsk through the deliverable it points at.
+            const templateOf = async (id: string) => {
+                if (!this.vaTemplateCache.has(id)) {
+                    const v = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'arenavideoask', id)));
+                    this.vaTemplateCache.set(id, (v.data() as any) || {});
+                }
+                return this.vaTemplateCache.get(id);
+            };
+            const videos = await Promise.all(rows.map(async r => {
+                let vaId: string = r['videoaskid'] || '';
+                if (!vaId && r['deliverableid']) {
+                    const dl = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'deliverables', r['deliverableid'])));
+                    const path = ((dl.data() as any)?.['deliveryref']?.path || '').toString();
+                    if (path.startsWith('arenavideoask/')) vaId = path.split('/')[1];
+                }
+                const url = r['videoaskid'] ? videoAskHlsUrl(r) : null;
+                const tpl = vaId ? await templateOf(vaId).catch(() => ({})) : {};
+                return {
+                    title: (tpl?.['title'] || 'VideoAsk').toString(),
+                    questionType: (tpl?.['questiontype'] || '').toString(),
+                    questionUrl: tpl?.['questionurl'] || null,
+                    videoaskId: vaId,
+                    when: this.toDateOrNull(r['uploaded']) || this.toDateOrNull(r['created']),
+                    url,
+                    notUploaded: !r['videoaskid'],
+                    processing: !!r['videoaskid'] && !url,
+                };
+            }));
+            if (this.submissions?.enrolment === enrolment) {
+                this.submissions.videos = videos.sort((a, b) => a.title.localeCompare(b.title));
+            }
+        } catch (err) {
+            console.error('Participant VideoAsks load failed:', err);
+        }
+        this.submissionsLoading = false;
+        this.cdr.detectChanges();
+    }
+
+    /** Opens a submitted form in the shared form viewer, which looks the name up in mapProfile (empty here). */
+    viewSubmissionForm(form: any): void {
+        this.formOverlay.mapProfile = { ...(this.mapProfile || {}), ...(this.mapprofile || {}) };
+        this.formOverlay.mapProfileNew = this.mapProfileNew;
+        this.formOverlay.mapQueue = this.mapQueue;
+        this.formOverlay.mapWorkshop = this.mapWorkshop;
+        this.formOverlay.mapWorkshopNew = this.mapWorkshopNew;
+        this.formOverlay.viewFormOverlay(form);
+    }
+
+    /** Same format as formatDateTime (used for the forms), for a plain Date. */
+    formatWhen(d: Date): string {
+        return this.formatDateTime({ toDate: () => d });
+    }
+
+    closeSubmissions(): void {
+        this.submissionsOpen = false;
+        this.submissions = null;
+        this.videoAskView = null;
+    }
+
+    openVideoAskView(v: any): void {
+        this.videoAskView = { ...v, participant: this.submissions?.name || '' };
+    }
+
+    closeVideoAskView(): void {
+        this.videoAskView = null;
     }
 
     openFormOverlay(row: any) {
@@ -7181,5 +8689,310 @@ export class DeliveryDashboardClone2Component {
         this.formOverlay.mapWorkshop = this.mapWorkshop;
         this.formOverlay.mapWorkshopNew = this.mapWorkshopNew;
         this.formOverlay.viewFormOverlay(row);
+    }
+
+    // ─────────────────────────── "Why not here?" (operator 2026-11-19) ───────────────────────────
+    // Membership (✓ / ✗) is read from the SAME lists the dashboard counts (grouped*, funnelData, the
+    // Needs-attention cohorts), so the dialog cannot disagree with the screen. The reason text re-checks the
+    // rule each list applies — keep it in step with applyDateFilter, populateActionableCohorts,
+    // getRecentAppointmentDetails and isReadyToStart.
+    whyOpen = false;
+    whyQuery = '';
+    // Multi-select filters (operator 2026-11-19): an empty selection means "all".
+    whySection: string[] = [];   // section keys
+    whyProduct: string[] = [];   // product ids
+    whyStatus: string[] = [];    // product statuses (e.g. "ongoing", "no status")
+    whyProfileId: string | null = null;
+    whyMatchList: { id: string; name: string; status: string }[] = [];
+    whyResults: { pid: string; product: string; card: string; status: string; summary: string; inNow: string[];
+        rows: { key: string; label: string; isIn: boolean; reason: string }[] }[] = [];
+    readonly whySections = [
+        { key: 'overall', label: 'Product Overview · Overall (Total)' },
+        { key: 'eligible', label: 'Product Overview · Eligible' },
+        { key: 'notEligible', label: 'Product Overview · Not Eligible' },
+        { key: 'purchased', label: 'Product Overview · Purchased' },
+        { key: 'bonus', label: 'Product Overview · Bonus' },
+        { key: 'addons', label: 'Product Overview · Add-on' },
+        { key: 'yetToStart', label: 'Funnel · Yet to Start' },
+        { key: 'init', label: 'Funnel · Init' },
+        { key: 'started', label: 'Funnel · Started' },
+        { key: 'ongoing', label: 'Funnel · Ongoing' },
+        { key: 'delivered', label: 'Delivered / Done' },
+        { key: 'awaiting', label: 'Awaiting Initiation' },
+        { key: 'ready', label: 'Ready to Start' },
+        { key: 'stuck', label: 'Needs attention · Stuck' },
+        { key: 'idle', label: 'Needs attention · Not consuming' },
+    ];
+
+    openWhyDialog() {
+        this.whyOpen = true;
+        this.whyQuery = '';
+        this.whyProfileId = null;
+        this.whyMatchList = [];
+        this.whyResults = [];
+    }
+
+    closeWhyDialog() {
+        this.whyOpen = false;
+    }
+
+    onWhyQuery() {
+        this.whyProfileId = null;
+        this.whyResults = [];
+        // Names are stored with stray double spaces ("Karan  Sawhney") — collapse them on both sides.
+        const squash = (v: string) => v.toLowerCase().replace(/\s+/g, ' ').trim();
+        const q = squash(this.whyQuery);
+        const out: { id: string; name: string; status: string }[] = [];
+        if (q.length >= 2) {
+            for (const [id, meta] of Object.entries<any>(this.mapMetaData)) {
+                const name = (meta?.['name'] || '').toString();
+                if (!squash(name).includes(q)) continue;
+                out.push({ id, name, status: (meta?.['customerstatus'] || 'no status').toString() });
+                if (out.length >= 10) break;
+            }
+        }
+        this.whyMatchList = out;
+    }
+
+    pickWhy(match: { id: string; name: string }) {
+        this.whyProfileId = match.id;
+        this.whyQuery = match.name;
+        this.whyMatchList = [];
+        this.whyProduct = [];
+        this.whyStatus = [];
+        this.runWhy();
+    }
+
+    get whyFilteredResults() {
+        return this.whyResults.filter(r =>
+            (!this.whyProduct.length || this.whyProduct.includes(r.pid)) &&
+            (!this.whyStatus.length || this.whyStatus.includes(r.status)));
+    }
+
+    /** Status filter options: the statuses this participant's products actually have. */
+    get whyStatusOptions(): string[] {
+        return Array.from(new Set(this.whyResults.map(r => r.status)));
+    }
+
+    /** Panel header badge: one section chosen → ✓ In / ✗ Not in; several → "In k of n selected"; none → all sections. */
+    whyHeaderBadge(result: { rows: any[]; inNow: string[] }): { text: string; isIn: boolean } {
+        const rows = this.whyRowsFor(result);
+        const inCount = rows.filter(r => r.isIn).length;
+        if (this.whySection.length === 1) {
+            return { text: inCount ? '✓ In' : '✗ Not in', isIn: inCount > 0 };
+        }
+        const of = this.whySection.length ? `${rows.length} selected` : `${rows.length} sections`;
+        return { text: `In ${inCount} of ${of}`, isIn: inCount > 0 };
+    }
+
+    /** Short trigger text for a multi-select: "All", the single label, or "<first> +N". */
+    whyTriggerText(selected: string[], labelOf: (v: string) => string, all: string): string {
+        if (!selected.length) return all;
+        const first = labelOf(selected[0]);
+        return selected.length === 1 ? first : `${first} +${selected.length - 1}`;
+    }
+
+    whySectionLabel = (key: string) => this.whySections.find(x => x.key === key)?.label || key;
+    whyProductLabel = (pid: string) => this.whyResults.find(r => r.pid === pid)?.product || pid;
+    whyStatusLabel = (st: string) => st.replace(/\b\w/g, c => c.toUpperCase());
+
+    runWhy() {
+        const id = this.whyProfileId;
+        if (!id) { this.whyResults = []; return; }
+        const meta = this.mapMetaData[id] || {};
+        const productIds = Array.from(new Set(
+            this.everyProductRecordRaw
+                .filter(r => r?.profileid === id)
+                .map(r => r?.productref?.id)
+                .filter((pid: string) => !!pid && !!this.cardLabelForProductId(pid))
+        )) as string[];
+        this.whyResults = productIds.map(pid => this.explainWhy(id, pid, meta));
+    }
+
+    whyRowsFor(result: { rows: any[] }) {
+        return !this.whySection.length ? result.rows : result.rows.filter(r => this.whySection.includes(r.key));
+    }
+
+    private whyPeriodLabel(): string {
+        if (!this.dateRangeStart) return 'All time';
+        const f = (d: Date | null) => d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '…';
+        return `the selected period (${f(this.dateRangeStart)} – ${f(this.dateRangeEnd)})`;
+    }
+
+    private explainWhy(id: string, pid: string, meta: any) {
+        const product = this.mapProductName?.[pid] || this.mapProduct?.[pid] || pid;
+        const card = this.cardLabelForProductId(pid) || '';
+        const st = (r: any) => (r?.status || '').toString().toLowerCase().trim();
+        const mine = (r: any) => r?.profileid === id && r?.productref?.id === pid;
+        const has = (list: any[] | undefined) => (list || []).some(mine);
+        const fmt = (ts: any) => {
+            const d = this.toDateOrNull(ts);
+            return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date';
+        };
+
+        const every = this.everyProductRecordRaw.filter(mine);
+        const loaded = this.allMatchedProductsRaw.filter(mine);
+        const latest = loaded.find(r => this.latestRecordKeys.has(r?.id || r?.docid)) || null;
+        const s = st(latest);
+        const sd = latest?.statusdate || {};
+        const cust = (meta['customerstatus'] || '').toString().toLowerCase().trim();
+        const mode = (meta['participantmode'] || '').toString().toLowerCase().trim();
+        const paid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
+        const value = parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0;
+        const balance = value - paid;
+        const minPay = parseInt(latest?.['minimumpayment']) || 0;
+        const modeOk = !this.excludedModes.has(mode);
+        const payOk = balance <= 0 || paid >= minPay;
+        const eligible = modeOk && payOk;
+        const period = this.whyPeriodLabel();
+        const filterHidden = !this.itemPassesProductFilter({ productref: { id: pid } });
+        const statusTxt = s ? `"${s}"` : 'no status';
+        const statuses = Array.from(new Set(every.map(r => st(r) || 'no status'))).map(x => `"${x}"`).join(', ');
+
+        // Why nothing of this product is loaded at all (applies to every section except Delivered).
+        let gate = '';
+        if (filterHidden) {
+            gate = `The Products filter at the top hides ${card}.`;
+        } else if (!loaded.length) {
+            gate = !['active', 'non active'].includes(cust)
+                ? `Customer status is "${meta['customerstatus'] || 'not set'}" — only Active / Non active customers are loaded here.`
+                : `Every record of this product is ${statuses} — cancelled and shifted records are never loaded.`;
+        }
+        const latestNote = loaded.length > 1 ? ` (latest of ${loaded.length} cycles — older cycles don't count here)` : '';
+        const modeTxt = `Participant mode is "${meta['participantmode']}" — Installation Event / Event / Integration are excluded.`;
+        const payTxt = `Paid ₹${paid.toLocaleString('en-IN')} against a ₹${minPay.toLocaleString('en-IN')} minimum while ₹${balance.toLocaleString('en-IN')} is still owed.`;
+        // The rule passes but the list hasn't got them: the dashboard is still loading (or just refreshed).
+        const PASS = 'The rule passes, but the list doesn\'t have them yet — the dashboard may still be loading. Reopen in a moment.';
+        const notStarted = () => gate || (s ? `Latest record is ${statusTxt}${latestNote} — only products with no status are counted here.` : PASS);
+        const eligibility = () => !modeOk ? modeTxt : !payOk ? payTxt : PASS;
+
+        // Overview pool (Overall / Eligible / Not Eligible / Purchased / Bonus / Add-on), operator 2026-11-25: any
+        // cycle with no status counts, even while another cycle is ongoing; Eligible also needs no ongoing parallel.
+        const ns = loaded.find(r => !st(r) && this.latestRecordKeys.has(r?.id || r?.docid)) || loaded.find(r => !st(r)) || null;
+        const parallel = this.ongoingParallelFor(id, pid);
+        const parallelTxt = `Ongoing parallel product: ${parallel} — excluded from Eligible and Awaiting Initiation.`;
+        const ovMinPay = parseInt(ns?.['minimumpayment']) || 0;
+        const ovPayOk = balance <= 0 || paid >= ovMinPay;
+        const finBlocked = this.isFinanceLockedOrDefaulted(id);
+        const finTxt = `Financial status is "${meta['financialstatus']}" — Locked / Defaulted participants are Not Eligible.`;
+        const ovEligible = modeOk && ovPayOk && !parallel && !finBlocked;
+        const ovPayTxt = `Paid ₹${paid.toLocaleString('en-IN')} against a ₹${ovMinPay.toLocaleString('en-IN')} minimum while ₹${balance.toLocaleString('en-IN')} is still owed.`;
+        const ovNotStarted = () => gate || (ns ? PASS : `No cycle of this product is still to start (records: ${statuses}) — only products with a cycle that has no status are counted here.`);
+        const ovEligibility = () => !modeOk ? modeTxt : !ovPayOk ? ovPayTxt : finBlocked ? finTxt : parallel ? parallelTxt : PASS;
+
+        const readiness = () => {
+            if (gate || s) return notStarted();
+            if (!eligible) return eligibility();
+            const fails: string[] = [];
+            if (cust !== 'active') fails.push(`customer status is "${meta['customerstatus'] || 'not set'}" (needs Active)`);
+            const fin = (meta['financialstatus'] || '').toString().toLowerCase().trim();
+            if (!['regular', 'fully paid'].includes(fin)) fails.push(`finance status is "${meta['financialstatus'] || 'not set'}" (needs Regular or Fully paid)`);
+            const parallel = this.getParallelProduct(id, pid);
+            if (parallel) fails.push(`has another active product: ${parallel}`);
+            return fails.length ? `Not ready — ${fails.join('; ')}.` : PASS;
+        };
+
+        const pkg = ns?.packageref?.id;
+        const pkgKind = pkg && this.bonusPackageLookup[pkg] ? 'Bonus' : pkg && this.addonsPackageLookup[pkg] ? 'Add-on' : 'Purchased';
+        const pkgReason = (want: string) => (gate || !ns) ? ovNotStarted() : !ovEligible ? ovEligibility()
+            : pkgKind === want ? PASS
+            : `Package is ${pkgKind === 'Purchased' ? 'a regular one' : `"${pkgKind}"`} — counted in ${pkgKind}, not ${want}.`;
+
+        const funnel: any = this.funnelData?.[pid] || {};
+        const statusStep = (want: string, dateKey: string) => {
+            if (gate) return gate;
+            if (s !== want) return `Latest record is ${statusTxt}${latestNote} — this step needs "${want}".`;
+            if (!eligible) return eligibility();
+            const d = this.getDateFromFieldPublic(sd[dateKey]);
+            if (this.isDateInRange(d)) return PASS;
+            return `${want === 'initiated' ? 'Initiated' : 'Went ongoing'} on ${fmt(sd[dateKey])} — outside ${period}.`;
+        };
+
+        const deliveredReason = () => {
+            if (filterHidden) return gate;
+            const done = this.completedRecordsRaw.filter(mine);
+            if (!done.length) return `No completed cycle of this product — its records are ${statuses || 'none'}.`;
+            const inPeriod = done.some(r => {
+                const d = this.getDateFromFieldPublic(r?.statusdate?.['completed']);
+                return d ? this.isDateInRange(d) : (this.latestRecordKeys.has(r?.id || r?.docid) || !this.dateRangeStart);
+            });
+            if (inPeriod) return PASS;
+            return `Completed on ${done.map(r => fmt(r?.statusdate?.['completed'])).join(', ')} — outside ${period}.`;
+        };
+
+        const noStatusLoaded = loaded.filter(r => !st(r));
+        const awaitingIn = (this.originalData?.['awaitingInitiation']?.data || []).some((r: any) => r?.profileid === id)
+            && noStatusLoaded.length > 0 && modeOk && !parallel && !filterHidden;
+        const awaitingReason = () => gate
+            || (!noStatusLoaded.length ? `No record of this product is without a status (records: ${statuses}).` : !modeOk ? modeTxt : parallel ? parallelTxt : PASS);
+
+        const ongoingLoaded = loaded.filter(r => st(r) === 'ongoing');
+        const stuckIn = !filterHidden && this.stuckCasesCache.some((r: any) => ongoingLoaded.some(o => o?.docid === r?.participantproductid));
+        const stuckReason = () => {
+            if (gate) return gate;
+            if (!ongoingLoaded.length) return `No "ongoing" record (latest is ${statusTxt}) — Stuck only checks products in delivery.`;
+            const priority = ongoingLoaded.filter(r => (r?.mode || '').toString().toLowerCase().trim() === 'priority mode');
+            if (!priority.length) return `Product mode is "${ongoingLoaded[0]?.mode || 'not set'}" — Stuck only checks Priority Mode.`;
+            const f = this.stuckFacts.get(priority[0]?.docid);
+            if (!f) return 'Appointment check has not finished yet — reopen in a moment.';
+            if (f.hasFuture) return 'Has an appointment booked ahead.';
+            if ((f.days ?? 0) > this.STUCK_DAYS) return PASS;
+            const since = f.lastDate ? `the last booked appointment (${fmt(f.lastDate)})` : 'delivery went ongoing (no booked appointment yet)';
+            return `Only ${f.days ?? 0} day${f.days === 1 ? '' : 's'} since ${since} — Stuck needs more than ${this.STUCK_DAYS}.`;
+        };
+
+        const initiatedLoaded = loaded.filter(r => st(r) === 'initiated');
+        const idleIn = !filterHidden
+            && (this.originalData?.['currentJourneyInitiated']?.data || []).some((r: any) => r?.profileid === id)
+            && initiatedLoaded.some(r => (this.daysSinceTs(r?.statusdate?.['initiated']) ?? -1) >= this.IDLE_DAYS);
+        const idleReason = () => {
+            if (gate) return gate;
+            if (!initiatedLoaded.length) return `No "initiated" record (latest is ${statusTxt}).`;
+            const d = this.daysSinceTs(initiatedLoaded[0]?.statusdate?.['initiated']);
+            if (d !== null && d >= this.IDLE_DAYS) return PASS;
+            return d === null ? 'Initiated with no initiated date recorded.' : `Initiated ${d} day${d === 1 ? '' : 's'} ago — needs ${this.IDLE_DAYS} or more.`;
+        };
+
+        const readyIn = has(funnel.awaiting)
+            && (this.originalData?.['readyForInitiation']?.data || []).some((r: any) => r?.profileid === id);
+
+        const rows = ([
+            ['overall', has(this.groupedAll[pid]), ovNotStarted],
+            ['eligible', has(this.groupedFiltered[pid]), () => (gate || !ns) ? ovNotStarted() : ovEligibility()],
+            ['notEligible', has(this.groupedNotEligible[pid]), () => (gate || !ns) ? ovNotStarted() : ovEligible ? 'Participant is eligible — counted in Eligible.' : PASS],
+            ['purchased', has(this.groupedPurchased[pid]), () => pkgReason('Purchased')],
+            ['bonus', has(this.groupedBonus[pid]), () => pkgReason('Bonus')],
+            ['addons', has(this.groupedAddons[pid]), () => pkgReason('Add-on')],
+            ['yetToStart', has(funnel.awaiting), readiness],
+            ['init', has(funnel.initiated), () => statusStep('initiated', 'initiated')],
+            ['started', has(funnel.started), () => statusStep('ongoing', 'ongoing')],
+            ['ongoing', has(funnel.ongoing), () => gate || (s === 'ongoing' ? PASS : `Latest record is ${statusTxt}${latestNote} — Ongoing needs "ongoing".`)],
+            ['delivered', has(funnel.completed), deliveredReason],
+            ['awaiting', awaitingIn, awaitingReason],
+            ['ready', readyIn, readiness],
+            ['stuck', stuckIn, stuckReason],
+            ['idle', idleIn, idleReason],
+        ] as [string, boolean, () => string][]).map(([key, isIn, why]) => ({
+            key,
+            label: this.whySections.find(x => x.key === key)?.label || key,
+            isIn,
+            reason: isIn ? 'In this section.' : why(),
+        }));
+
+        // Product status shown on the panel: the latest record the dashboard uses; when nothing of this product
+        // is loaded (cancelled / shifted / discontinued), the most recent record of any status.
+        const recency = (r: any) => Math.max(0, ...['initiated', 'started', 'ongoing', 'completed']
+            .map(k => this.getDateFromFieldPublic(r?.statusdate?.[k])?.getTime() || 0));
+        const shown = latest || [...every].sort((a, b) => recency(b) - recency(a))[0];
+        const status = st(shown) || 'no status';
+
+        const summary = [
+            `Customer: ${meta['customerstatus'] || 'not set'}`,
+            `Mode: ${meta['participantmode'] || 'not set'}`,
+            `Latest record: ${loaded.length ? statusTxt : 'not loaded'}`,
+            `${every.length} record${every.length === 1 ? '' : 's'} (${statuses || 'none'})`,
+        ].join(' · ');
+
+        return { pid, product, card, status, summary, inNow: rows.filter(r => r.isIn).map(r => r.label), rows };
     }
 }
