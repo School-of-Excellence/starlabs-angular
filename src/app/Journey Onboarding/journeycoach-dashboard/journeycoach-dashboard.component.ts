@@ -1336,7 +1336,8 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       { key: 'name', header: 'Name', width: '15%', type: 'text' },
       { key: 'phonenumber', header: 'Mobile', width: '14%', type: 'number' },
       { key: 'email', header: 'Email', width: '15%', type: 'text' },
-      { key: 'activejourney', header: 'Journey', width: '14%', type: 'mapped', mapData: this.mapjourneyname },
+      // Not activejourney alone: an ended subscription has no active journey, so it showed '-'.
+      { key: 'subscriptionjourney', header: 'Journey', width: '14%', type: 'mapped', mapData: this.mapjourneyname },
       { key: 'financialstatus', header: 'Finance', width: '14%', type: 'number' },
       { key: 'purchasedate', header: 'Purchase Date', width: '12%', type: 'date', format: 'dd-MMM-yyyy' },
       { key: 'subscriptionstart', header: 'Start Date', width: '12%', type: 'date', format: 'dd-MMM-yyyy' },
@@ -3598,6 +3599,18 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     return this.toJsDate(![null, undefined, ''].includes(row?.['subscriptionend']) ? row['subscriptionend'] : row?.['lastsubscriptionend']);
   }
 
+  /** Journey that goes with the subscription dates shown: a current subscription → activejourney;
+   *  an ended one (dates from last*) → lastcompletedjourney, else lastsubscribedjourney. */
+  subJourneyIdOf(row: any): string | null {
+    const empty = (v: any) => [null, undefined, ''].includes(v);
+    const current = !empty(row?.['subscriptionend']);
+    const order = current
+      ? ['activejourney', 'lastcompletedjourney', 'lastsubscribedjourney']
+      : ['lastcompletedjourney', 'lastsubscribedjourney', 'activejourney'];
+    for (const k of order) if (!empty(row?.[k])) return row[k];
+    return null;
+  }
+
   private toJsDate(v: any): Date | null {
     if ([null, undefined, ''].includes(v)) return null;
     const d = typeof v?.toDate === 'function' ? v.toDate() : v instanceof Date ? v : new Date(v);
@@ -4110,6 +4123,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     let value = row[column.key];
     if (column.key === 'subscriptionstart' && [null, undefined, ''].includes(value)) value = row['lastsubscriptionstart'];
     if (column.key === 'subscriptionend' && [null, undefined, ''].includes(value)) value = row['lastsubscriptionend'];
+    if (column.key === 'subscriptionjourney') value = this.subJourneyIdOf(row);
 
     if (['journeyref', 'journey'].includes(column.key) && [null, undefined, ''].includes(value)) {
       return this.getProductName(row);
