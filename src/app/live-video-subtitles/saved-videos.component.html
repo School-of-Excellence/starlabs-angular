@@ -1,0 +1,267 @@
+<div class="lvs" data-testid="lvl-page">
+  <header class="lvs-head">
+    <div class="lvs-title">
+      <h1>Saved videos</h1>
+      <p class="lvs-sub">Videos saved with their subtitles and speakers. Open one to correct speakers and mark segments.</p>
+    </div>
+    <div class="lvs-head-actions">
+      <a class="lvs-btn lvs-btn-ghost" routerLink="/livevideosubtitles" data-testid="lvl-upload">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16" /></svg>
+        Upload a video
+      </a>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="lvs-error" data-testid="lvl-error">
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="lvs-card lvl-empty" data-testid="lvl-loading">
+      <span class="lvs-spinner lvs-spinner-dark"></span>
+      Loading…
+    </div>
+  } @else {
+    @if (videos().length) {
+      <div class="lvl-tabs" role="tablist">
+        <button type="button" role="tab" class="lve-tab" [class.lvs-on]="view() === 'videos'" (click)="setView('videos')" data-testid="lvl-tab-videos">
+          Videos <small>{{ shown().length }}</small>
+        </button>
+        <button type="button" role="tab" class="lve-tab" [class.lvs-on]="view() === 'categories'" (click)="setView('categories')" data-testid="lvl-tab-categories">
+          Categories by participant
+        </button>
+      </div>
+      <section class="lvs-card lvl-filters" data-testid="lvl-filters">
+        <div class="lvl-filter-row">
+          <span class="lvl-filter-label">Category</span>
+          <div class="lvl-chips">
+            @for (c of categories; track c.id) {
+              <button
+                type="button"
+                class="lvl-chip"
+                [attr.data-category]="c.id"
+                [class.lvl-chip-on]="catFilter().has(c.id)"
+                [attr.aria-pressed]="catFilter().has(c.id)"
+                (click)="toggleCategory(c.id)"
+                data-testid="lvl-filter-category"
+              >
+                {{ c.label }} <small>{{ catCounts().get(c.id) ?? 0 }}</small>
+              </button>
+            }
+          </div>
+        </div>
+        <div class="lvl-filter-row">
+          <label class="lvl-filter-label" for="lvl-event">Event</label>
+          <select id="lvl-event" class="lvl-select" [value]="eventFilter()" (change)="setEvent($any($event.target).value)" data-testid="lvl-filter-event">
+            <option value="">All events ({{ videos().length }})</option>
+            @for (e of events(); track e.id) {
+              <option [value]="e.id" [selected]="eventFilter() === e.id">{{ e.name }} ({{ e.count }})</option>
+            }
+            <option [value]="NO_EVENT" [selected]="eventFilter() === NO_EVENT">No event ({{ noEventCount() }})</option>
+          </select>
+          @for (k of peopleKinds; track k.key) {
+          <span class="lvl-filter-label lvl-filter-label-inline">{{ k.label }}</span>
+          <div class="lvl-chips lvl-speaker-chips">
+            @for (p of chosen(k.key); track p.id) {
+              <span class="lvl-person" [attr.data-testid]="'lvl-' + k.key + '-chosen'">
+                <span class="lvs-avatar lvs-known">{{ initials(p.name) }}</span>
+                {{ p.name }}
+                <button type="button" class="lvs-x" (click)="togglePerson(k.key, p.id)" [attr.aria-label]="'Remove ' + p.name" [attr.data-testid]="'lvl-' + k.key + '-remove'">×</button>
+              </span>
+            }
+            <div class="lve-menu-wrap">
+              <button
+                type="button"
+                class="lvl-add"
+                [class.lvs-on]="peopleMenu() === k.key"
+                (click)="openPeople(k.key)"
+                [disabled]="!options(k.key).length"
+                [title]="options(k.key).length ? k.note : 'Nobody to choose yet'"
+                [attr.data-testid]="'lvl-filter-' + k.key"
+              >
+                + {{ chosen(k.key).length ? 'Add' : k.any }}
+              </button>
+              @if (peopleMenu() === k.key) {
+                <div class="lve-menu-back" (click)="peopleMenu.set(null)"></div>
+                <div class="lve-menu lvl-speaker-menu" data-testid="lvl-people-menu">
+                  <input
+                    class="lve-name-input"
+                    type="search"
+                    placeholder="Search people"
+                    [value]="peopleQuery()"
+                    (input)="peopleQuery.set($any($event.target).value)"
+                    data-testid="lvl-people-search"
+                  />
+                  <div class="lvl-speaker-list">
+                    @for (p of menuOptions(k.key); track p.id) {
+                      <label class="lvl-speaker-opt" data-testid="lvl-people-option">
+                        <input type="checkbox" [checked]="isChosen(k.key, p.id)" (change)="togglePerson(k.key, p.id)" />
+                        <span class="lvs-avatar lvs-known">{{ initials(p.name) }}</span>
+                        <span class="lvl-speaker-name">{{ p.name }}</span>
+                        <small>{{ p.count }} {{ p.count === 1 ? 'video' : 'videos' }}</small>
+                      </label>
+                    } @empty {
+                      <p class="lve-menu-note">Nobody by that name.</p>
+                    }
+                  </div>
+                  <p class="lve-menu-note">{{ k.note }} Only people matched to a profile are listed.</p>
+                </div>
+              }
+            </div>
+          </div>
+          }
+          <span class="lvs-spacer"></span>
+          <span class="lvl-count" data-testid="lvl-count">
+            {{ shown().length }} of {{ videos().length }} {{ videos().length === 1 ? 'video' : 'videos' }}@if (matches().size) { · {{ matchTotal() }} {{ matchTotal() === 1 ? 'subtitle' : 'subtitles' }} }
+          </span>
+          @if (filtering()) {
+            <button type="button" class="lvs-btn lvs-btn-text" (click)="clearFilters()" data-testid="lvl-clear-filters">Clear filters</button>
+          }
+        </div>
+      </section>
+    }
+    @if (view() === 'categories') {
+      <div class="lvl-groups" data-testid="lvl-groups">
+        <p class="lvl-group-sum">
+          @if (catsLoading()) { <span class="lvs-spinner lvs-spinner-dark"></span> Loading the categories… }
+          {{ groupedCount() }} {{ groupedCount() === 1 ? 'category' : 'categories' }} · {{ groups().length }} {{ groups().length === 1 ? 'group' : 'groups' }}
+        </p>
+        @for (g of groups(); track g.id ?? '') {
+          <section class="lvs-card lvl-group" data-testid="lvl-group">
+            <header class="lvl-group-head">
+              <span class="lvs-avatar" [class.lvs-known]="g.id !== null">{{ g.id !== null ? initials(g.name) : '–' }}</span>
+              <span class="lvl-group-title">
+                <b data-testid="lvl-group-name">{{ g.name }}</b>
+                <small>{{ g.entries.length }} {{ g.entries.length === 1 ? 'category' : 'categories' }} in {{ g.videoCount }} {{ g.videoCount === 1 ? 'video' : 'videos' }}</small>
+              </span>
+              <span class="lvl-group-cats">
+                @for (c of g.byCategory; track c.id) {
+                  <span class="lvv-cat lvv-cat-small" [attr.data-category]="c.id">{{ label(c.id) }} {{ c.count }}</span>
+                }
+              </span>
+            </header>
+            @for (e of g.entries; track catKey(e)) {
+              <div class="lvl-entry" data-testid="lvl-entry">
+                <div class="lvl-entry-row">
+                  <span class="lvv-cat lvv-cat-small" [attr.data-category]="e.segment.category">{{ label(e.segment.category) }}</span>
+                  <a class="lvl-entry-video" [routerLink]="['/livevideosubtitles/videos', e.video.id]" [queryParams]="{ line: e.segment.lineIds[0] }" data-testid="lvl-entry-open">
+                    {{ e.video.title }}
+                  </a>
+                  <span class="lvl-entry-time">{{ fmt(e.segment.startMs) }}–{{ fmt(e.segment.endMs) }}</span>
+                  @if (e.video.eventName) { <span class="lvv-event">{{ e.video.eventName }}</span> }
+                  <span class="lvs-spacer"></span>
+                  <button type="button" class="lvs-btn lvs-btn-text" (click)="toggleCat(e)" data-testid="lvl-entry-lines">
+                    {{ openCats().has(catKey(e)) ? 'Hide' : 'Show' }} subtitles ({{ e.segment.lineIds.length }})
+                  </button>
+                </div>
+                <div class="lvl-entry-people">
+                  <span><i>Main</i> {{ names(e.segment.mainSpeakers) }}</span>
+                  <span><i>Participants</i> {{ names(e.segment.participants) }}</span>
+                </div>
+                @if (openCats().has(catKey(e))) {
+                  <div class="lvl-entry-lines">
+                    @for (l of segmentLines(e); track l.id) {
+                      <a class="lvl-match" [routerLink]="['/livevideosubtitles/videos', e.video.id]" [queryParams]="{ line: l.id }" data-testid="lvl-entry-line">
+                        <span class="lvl-match-time">{{ fmt(l.startMs) }}</span>
+                        <span class="lvs-avatar" [class.lvs-known]="!!l.speaker?.profileId">{{ initials(l.speaker?.name || '?') }}</span>
+                        <span class="lvl-match-body">
+                          <b>{{ l.speaker?.name || 'No speaker' }}</b>
+                          <span class="lvl-match-text">{{ l.text }}</span>
+                        </span>
+                      </a>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </section>
+        } @empty {
+          @if (!catsLoading()) {
+            <div class="lvs-card lvl-empty" data-testid="lvl-groups-empty">No marked categories match these filters.</div>
+          }
+        }
+      </div>
+    } @else {
+    <div class="lvl-list" data-testid="lvl-list">
+      @for (v of shown(); track v.id) {
+        <div class="lvs-card lvl-card" data-testid="lvl-card">
+        <a class="lvl-item" [routerLink]="['/livevideosubtitles/videos', v.id]" data-testid="lvl-item">
+          <span class="lvl-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l5-3v10l-5-3M4 6h11v12H4z" /></svg>
+          </span>
+          <span class="lvl-body">
+            <b class="lvl-title" data-testid="lvl-item-title">{{ v.title }}</b>
+            <span class="lvl-meta">
+              {{ fmt(v.durationMs) }} · {{ v.lineCount }} lines · {{ v.fileName }} · {{ date(v.createdAtMs) }}
+              @if (v.createdBy) { · {{ v.createdBy.name }} }
+              @if (v.updatedAtMs > v.createdAtMs + 1000) { · updated {{ date(v.updatedAtMs) }}@if (v.updatedBy) { by {{ v.updatedBy.name }} } }
+            </span>
+            @if (v.eventName || v.categories?.length || v.speakers?.length || v.participants?.length || v.mainSpeakers?.length) {
+              <span class="lvl-meta lvl-tags">
+                @if (v.eventName) {
+                  <span class="lvv-event" data-testid="lvl-item-event">Event: {{ v.eventName }}</span>
+                }
+                @for (c of v.categories ?? []; track c) {
+                  <span class="lvv-cat lvv-cat-small" [attr.data-category]="c" data-testid="lvl-item-category">{{ label(c) }}</span>
+                }
+                @if (v.speakers?.length || v.mainSpeakers?.length) {
+                  <span class="lvl-speakers" [title]="'Main speakers: ' + speakerLine(v)" data-testid="lvl-item-main">🎤 {{ speakerLine(v) }}</span>
+                }
+                @if (v.participants?.length) {
+                  <span class="lvl-speakers" [title]="'Participants: ' + speakerLine(v, v.participants!)" data-testid="lvl-item-participants">👥 {{ speakerLine(v, v.participants!) }}</span>
+                }
+              </span>
+            }
+          </span>
+        </a>
+        @if (matches().get(v.id); as m) {
+          <div class="lvl-matches" data-testid="lvl-matches">
+            @if (m === 'loading') {
+              <span class="lvl-match-note"><span class="lvs-spinner lvs-spinner-dark"></span> Finding the subtitles…</span>
+            } @else if (m === 'error') {
+              <span class="lvl-match-note">Couldn't load this video's subtitles.</span>
+            } @else if (!m.length) {
+              <span class="lvl-match-note" data-testid="lvl-match-none">No subtitles match here — the filter matches the video as a whole.</span>
+            } @else {
+              <span class="lvl-match-head">{{ m.length }} matching {{ m.length === 1 ? 'subtitle' : 'subtitles' }}</span>
+              @for (x of expanded().has(v.id) ? m : m.slice(0, FIRST); track x.line.id) {
+                <a class="lvl-match" [routerLink]="['/livevideosubtitles/videos', v.id]" [queryParams]="{ line: x.line.id }" data-testid="lvl-match">
+                  <span class="lvl-match-time">{{ fmt(x.line.startMs) }}</span>
+                  <span class="lvs-avatar" [class.lvs-known]="!!x.line.speaker?.profileId">{{ initials(x.line.speaker?.name || '?') }}</span>
+                  <span class="lvl-match-body">
+                    <b>{{ x.line.speaker?.name || 'No speaker' }}</b>
+                    @if (x.category) {
+                      <span class="lvv-cat lvv-cat-small" [attr.data-category]="x.category">{{ label(x.category) }}</span>
+                    }
+                    <span class="lvl-match-text">{{ x.line.text }}</span>
+                  </span>
+                </a>
+              }
+              @if (m.length > FIRST) {
+                <button type="button" class="lvs-btn lvs-btn-text lvl-more" (click)="toggleExpanded(v.id)" data-testid="lvl-match-more">
+                  {{ expanded().has(v.id) ? 'Show fewer' : 'Show all ' + m.length }}
+                </button>
+              }
+            }
+          </div>
+        }
+        </div>
+      } @empty {
+        @if (videos().length) {
+          <div class="lvs-card lvl-empty" data-testid="lvl-no-match">
+            No saved videos match these filters.
+            <button type="button" class="lvs-btn lvs-btn-text" (click)="clearFilters()">Clear filters</button>
+          </div>
+        } @else {
+        <div class="lvs-card lvl-empty" data-testid="lvl-empty">
+          No saved videos yet. Upload a video, play it to the end so the subtitles are complete, then press
+          “Save to library”.
+        </div>
+        }
+      }
+    </div>
+    }
+  }
+</div>

@@ -1,0 +1,67 @@
+<div class="lvs-modal-back" (click)="!busy && cancelled.emit()" data-testid="lcd-dialog">
+  <div class="lvs-modal lvs-modal-wide" role="dialog" aria-modal="true" aria-labelledby="lcd-title" (click)="$event.stopPropagation()">
+    <h2 id="lcd-title">{{ initial ? 'Edit segment' : 'Mark category' }}</h2>
+    <p class="lvs-modal-sub">
+      {{ count(lineCount, 'line') }}
+      @if (span) {
+        · {{ fmt(span.startMs) }}–{{ fmt(span.endMs) }}
+      }
+    </p>
+    <h3 class="lvv-h3">Category</h3>
+    <div class="lvv-cats">
+      @for (c of categories; track c.id) {
+        <button
+          type="button"
+          class="lvv-cat-pick"
+          [attr.data-category]="c.id"
+          [class.lvv-cat-on]="category() === c.id"
+          (click)="setCategory(c.id)"
+          data-testid="lcd-category"
+        >
+          {{ c.label }}
+        </button>
+      }
+    </div>
+    @if (category()) {
+      <div class="lvv-roles">
+        <div>
+          <h3 class="lvv-h3">Main speaker</h3>
+          @for (p of people; track p.speaker.key) {
+            <label class="lvv-role" data-testid="lcd-main-option">
+              <input type="checkbox" [checked]="main().has(p.speaker.key)" (change)="toggleMain(p.speaker.key)" />
+              <span class="lvs-avatar" [class.lvs-known]="!!p.speaker.profileId">{{ initials(p.speaker.name) }}</span>
+              <span>{{ p.speaker.name }}</span>
+              <small>{{ count(p.lines, 'line') }}</small>
+            </label>
+          } @empty {
+            <p class="lvv-hint">No speakers in these lines yet.</p>
+          }
+        </div>
+        <div>
+          <h3 class="lvv-h3">Participants</h3>
+          @for (p of people; track p.speaker.key) {
+            <label class="lvv-role" data-testid="lcd-participant-option">
+              <input type="checkbox" [checked]="participants().has(p.speaker.key)" (change)="toggleParticipant(p.speaker.key)" />
+              <span class="lvs-avatar" [class.lvs-known]="!!p.speaker.profileId">{{ initials(p.speaker.name) }}</span>
+              <span>{{ p.speaker.name }}</span>
+              <small>{{ count(p.lines, 'line') }}</small>
+            </label>
+          }
+        </div>
+      </div>
+    }
+    @if (problem() || error) {
+      <p class="lvs-modal-error" data-testid="lcd-error">{{ problem() || error }}</p>
+    }
+    <div class="lvs-modal-actions">
+      @if (initial) {
+        <button type="button" class="lvs-btn lvs-btn-text lvv-danger" [disabled]="busy" (click)="removed.emit()" data-testid="lcd-remove">Remove mark</button>
+      }
+      <span class="lvs-spacer"></span>
+      <button type="button" class="lvs-btn lvs-btn-ghost" [disabled]="busy" (click)="cancelled.emit()" data-testid="lcd-cancel">Cancel</button>
+      <button type="button" class="lvs-btn lvs-btn-small" [disabled]="busy" (click)="save()" data-testid="lcd-save">
+        {{ busy ? 'Saving…' : 'Save' }}
+      </button>
+    </div>
+  </div>
+</div>

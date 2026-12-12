@@ -1,0 +1,63 @@
+<div class="lvs-modal-back" (click)="!busy && cancelled.emit()" data-testid="lsp-dialog">
+  <div class="lvs-modal" role="dialog" aria-modal="true" aria-labelledby="lsp-title" (click)="$event.stopPropagation()">
+    <h2 id="lsp-title">Who said this?</h2>
+    <p class="lvs-modal-sub">“{{ text }}” — {{ fmt(startMs) }}</p>
+    @if (current && sameCount > 1) {
+      <label class="lvv-all">
+        <input type="checkbox" [(ngModel)]="all" data-testid="lsp-all" />
+        Change all {{ sameCount }} lines said by {{ current.name }}{{ allNote }}
+      </label>
+    }
+    <h3 class="lvv-h3">In this video</h3>
+    <div class="lvv-people">
+      @for (p of people; track p.speaker.key) {
+        <button
+          type="button"
+          class="lvv-person"
+          [class.lvv-person-on]="current?.key === p.speaker.key"
+          [disabled]="busy"
+          (click)="pick(p.speaker)"
+          data-testid="lsp-person"
+        >
+          <span class="lvs-avatar" [class.lvs-known]="!!p.speaker.profileId">{{ initials(p.speaker.name) }}</span>
+          <span>{{ p.speaker.name }}</span>
+          <small>{{ p.lines }}</small>
+        </button>
+      } @empty {
+        <p class="lvv-hint">Nobody named yet.</p>
+      }
+    </div>
+    <h3 class="lvv-h3">Someone else</h3>
+    <input
+      type="search"
+      class="lvv-search"
+      placeholder="Search profiles by name"
+      [(ngModel)]="query"
+      (ngModelChange)="onSearch($event)"
+      data-testid="lsp-search"
+    />
+    @if (loading()) {
+      <p class="lvv-hint"><span class="lvs-spinner lvs-spinner-dark"></span> Loading profiles… {{ loaded() }}</p>
+    }
+    @if (failed()) {
+      <p class="lvs-modal-error">{{ failed() }}</p>
+    }
+    <div class="lvv-people lvv-results">
+      @for (p of results(); track p.id) {
+        <button type="button" class="lvv-person" [disabled]="busy" (click)="pickProfile(p)" data-testid="lsp-result">
+          <span class="lvs-avatar lvs-known">{{ initials(p.name) }}</span>
+          <span>{{ p.name }}</span>
+        </button>
+      } @empty {
+        @if (profiles() && search().trim().length >= 2) {
+          <p class="lvv-hint">No profile named “{{ search() }}”.</p>
+        }
+      }
+    </div>
+    <div class="lvs-modal-actions">
+      <button type="button" class="lvs-btn lvs-btn-text" [disabled]="busy" (click)="pick(null)" data-testid="lsp-none">No speaker</button>
+      <span class="lvs-spacer"></span>
+      <button type="button" class="lvs-btn lvs-btn-ghost" [disabled]="busy" (click)="cancelled.emit()" data-testid="lsp-cancel">Cancel</button>
+    </div>
+  </div>
+</div>

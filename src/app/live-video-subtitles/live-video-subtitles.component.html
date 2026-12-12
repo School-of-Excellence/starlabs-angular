@@ -1,31 +1,16 @@
-<div class="lvs" data-testid="lvs-page">
-  <header class="lvs-head">
-    <div class="lvs-title">
-      <h1>Live video subtitles</h1>
-      <p class="lvs-sub">Subtitles and speakers worked out in your browser — from a video or live from your camera. Nothing is uploaded or saved.</p>
-    </div>
-    <div class="lvs-head-actions">
-      @if (mode() === 'upload' && videoUrl()) {
-        <label class="lvs-btn lvs-btn-ghost" data-testid="lvs-upload">
-          <input type="file" accept="video/*" (change)="onFile($event)" data-testid="lvs-file-input" />
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16" /></svg>
-          Choose another video
-        </label>
-      }
-      <div class="lvs-modes" role="tablist" aria-label="Source">
-        <button type="button" role="tab" class="lvs-mode" [class.lvs-on]="mode() === 'upload'" [attr.aria-selected]="mode() === 'upload'" (click)="setMode('upload')" data-testid="lvs-mode-upload">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16" /></svg>
-          Upload video
+<div class="lvs" [class.lvs-app]="mode() === 'upload' && !!videoUrl()" data-testid="lvs-page">
+  @if (mode() === 'camera') {
+    <!-- ── Live camera ── -->
+    <header class="lvs-head">
+      <div class="lvs-title">
+        <button type="button" class="lve-back" (click)="setMode('upload')" data-testid="lvs-mode-upload">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+          Projects
         </button>
-        <button type="button" role="tab" class="lvs-mode" [class.lvs-on]="mode() === 'camera'" [attr.aria-selected]="mode() === 'camera'" (click)="setMode('camera')" data-testid="lvs-mode-camera">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l5-3v10l-5-3M4 6h11v12H4z" /></svg>
-          Live camera
-        </button>
+        <h1>Live camera</h1>
       </div>
-    </div>
-  </header>
-
-  <section class="lvs-toolbar" data-testid="lvs-settings">
+    </header>
+    <section class="lvs-toolbar" data-testid="lvs-settings">
     <label class="lvs-field">
       <span>Language</span>
       <select [(ngModel)]="language" (ngModelChange)="onLanguageChange()" data-testid="lvs-language">
@@ -79,7 +64,6 @@
     </div>
   }
 
-  @if (mode() === 'camera') {
     <app-live-camera
       [language]="language"
       [highAccuracy]="liveHighAccuracy"
@@ -88,10 +72,185 @@
       (replay)="onReplay($event)"
     />
   } @else if (videoUrl()) {
-    <div class="lvs-grid" #stage [class.lvs-full]="fullscreen()">
-      <!-- Left: the video -->
-      <div class="lvs-main">
-        <div class="lvs-player" #player data-testid="lvs-player">
+    <!-- ── Editor ── -->
+    <header class="lve-bar" data-testid="lve-toolbar">
+      <button type="button" class="lve-back" (click)="closeProject()" title="Back to all projects" data-testid="lvs-projects">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+        Projects
+      </button>
+      <span class="lve-sep"></span>
+      <div class="lve-title">
+        <b data-testid="lvs-project-name">{{ project()?.name || fileName() }}</b>
+        <span class="lve-sub">
+          @if (project()?.folder; as f) {
+            <span data-testid="lvs-project-folder">📁 {{ f.name }}</span> ·
+          }
+          <span data-testid="lvs-file-name">{{ fileName() }}</span>
+        </span>
+      </div>
+      @if (project()) {
+        <span class="lve-state" [attr.data-state]="saveState()" data-testid="lvs-autosave">
+          @switch (saveState()) {
+            @case ('saving') { <span class="lvs-spinner lvs-spinner-dark"></span> Saving… }
+            @case ('error') { ⚠ Not saved to the folder }
+            @default { ✓ All changes saved }
+          }
+        </span>
+      }
+      <span class="lvs-spacer"></span>
+      @if (status()) {
+        <span class="lvs-chip" data-testid="lvs-status">{{ status() }}</span>
+      }
+      <div class="lve-menu-wrap">
+        <button type="button" class="lve-icon-btn" [class.lvs-on]="settingsOpen()" (click)="settingsOpen.set(!settingsOpen())" title="Settings" data-testid="lve-settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>
+          Settings
+        </button>
+        @if (settingsOpen()) {
+          <div class="lve-menu-back" (click)="settingsOpen.set(false)"></div>
+          <div class="lve-menu" data-testid="lve-settings-menu">
+            <label class="lvs-field lvs-field-block">
+              <span>Language</span>
+              <select [(ngModel)]="language" (ngModelChange)="onLanguageChange()" data-testid="lvs-language">
+                @for (l of languages; track l.label) {
+                  <option [ngValue]="l.code">{{ l.label }}</option>
+                }
+              </select>
+            </label>
+            <label class="lvs-switch" title="Whisper large-v3-turbo (best words). Off: Whisper small (lighter, less accurate).">
+              <input type="checkbox" [(ngModel)]="highAccuracy" (ngModelChange)="onAccuracyChange()" data-testid="lvs-high-accuracy" />
+              <span class="lvs-track"></span>
+              High accuracy
+            </label>
+            <label class="lvs-switch" title="Who is speaking: faces, lip movement and profile matching">
+              <input type="checkbox" [ngModel]="namesOn()" (ngModelChange)="onNamesChange($event)" data-testid="lvs-names" />
+              <span class="lvs-track"></span>
+              Show names
+            </label>
+            <label class="lvs-switch" title="What you hear only — subtitles are always made from the original sound">
+              <input type="checkbox" [ngModel]="removeNoise()" (ngModelChange)="onNoiseChange($event)" data-testid="lvs-remove-noise" />
+              <span class="lvs-track"></span>
+              Remove background noise
+            </label>
+            <p class="lve-menu-note">Changing the language or accuracy transcribes the video again.</p>
+            <button type="button" class="lvs-btn lvs-btn-text" (click)="showDiagnostics.set(!showDiagnostics())" data-testid="lvs-diagnostics-toggle">
+              {{ showDiagnostics() ? 'Hide' : 'Show' }} diagnostics
+            </button>
+          </div>
+        }
+      </div>
+      @if (durationMs() > 0 && (missing().length || faceMissing().length || filling())) {
+        <div class="lve-menu-wrap">
+          <button
+            type="button"
+            class="lve-missing-btn"
+            [class.lvs-on]="missingOpen()"
+            (click)="missingOpen.set(!missingOpen())"
+            title="What is still missing — saving needs it all"
+            data-testid="lvs-missing"
+          >
+            @if (filling()) {
+              <span class="lvs-spinner lvs-spinner-dark"></span> Filling · subtitles {{ coveragePct().toFixed(0) }}%
+              @if (namesOn()) { · faces {{ faceCoveragePct().toFixed(0) }}% }
+            } @else {
+              ⚠ Missing ·
+              @if (missing().length) { subtitles {{ missing().length }} {{ missing().length === 1 ? 'part' : 'parts' }} }
+              @if (missing().length && faceMissing().length) { · }
+              @if (faceMissing().length) { faces {{ faceMissing().length }} {{ faceMissing().length === 1 ? 'part' : 'parts' }} }
+            }
+          </button>
+          @if (missingOpen()) {
+            <div class="lve-menu-back" (click)="missingOpen.set(false)"></div>
+            <div class="lve-menu lve-missing-menu" data-testid="lvs-missing-menu">
+              <b>Not ready to save yet</b>
+              <p class="lve-menu-note">
+                Save to library turns on when the whole video has subtitles@if (namesOn()) { and has been checked for faces }.
+                Click a part to jump there and play it, or fill them all.
+              </p>
+              @if (missing().length) {
+                <span class="lve-gap-head">Subtitles missing <small>{{ fmt(missingMs()) }}</small></span>
+                <div class="lve-gaps">
+                  @for (g of missing(); track g[0]) {
+                    <button type="button" class="lve-gap" (click)="goToMissing(g[0])" data-testid="lvs-missing-part">
+                      <span>{{ fmt(g[0]) }} – {{ fmt(g[1]) }}</span>
+                      <small>{{ fmt(g[1] - g[0]) }}</small>
+                    </button>
+                  }
+                </div>
+              }
+              @if (faceMissing().length) {
+                <span class="lve-gap-head">Faces not checked <small>{{ fmt(faceMissingMs()) }}</small></span>
+                <div class="lve-gaps">
+                  @for (g of faceMissing(); track g[0]) {
+                    <button type="button" class="lve-gap" (click)="goToMissing(g[0])" data-testid="lvs-missing-face-part">
+                      <span>{{ fmt(g[0]) }} – {{ fmt(g[1]) }}</span>
+                      <small>{{ fmt(g[1] - g[0]) }}</small>
+                    </button>
+                  }
+                </div>
+              }
+              @if (filling()) {
+                <div class="lvs-progress-row">
+                  <span>Subtitles</span>
+                  <div class="lvs-bar"><div class="lvs-bar-fill" [style.width.%]="coveragePct()"></div></div>
+                  <span class="lvs-pct">{{ coveragePct().toFixed(0) }}%</span>
+                </div>
+                @if (namesOn()) {
+                  <div class="lvs-progress-row">
+                    <span>Faces</span>
+                    <div class="lvs-bar"><div class="lvs-bar-fill lvs-bar-faces" [style.width.%]="faceCoveragePct()"></div></div>
+                    <span class="lvs-pct">{{ faceCoveragePct().toFixed(0) }}%</span>
+                  </div>
+                }
+                <button type="button" class="lvs-btn lvs-btn-ghost" (click)="stopFilling()" data-testid="lvs-fill-stop">Stop filling</button>
+              } @else {
+                <button type="button" class="lvs-btn lvs-btn-primary" (click)="fillMissing()" data-testid="lvs-fill-missing">
+                  Fill all missing parts
+                </button>
+              }
+              <p class="lve-menu-note">
+                Filling works through the parts in the background without playing — the video can stay paused.
+                Keep this tab open until it finishes.
+              </p>
+            </div>
+          }
+        </div>
+      }
+      @if (project()?.saved; as sv) {
+        <a class="lvs-btn lvs-btn-ghost" [routerLink]="['/livevideosubtitles/videos', sv.videoId]" target="_blank" rel="noopener" title="Open the saved copy in a new tab" data-testid="lvs-saved-link">
+          {{ savedNotice() ? savedNotice() + ' ✓' : 'View saved' }}
+        </a>
+      }
+      <button
+        type="button"
+        class="lvs-btn lvs-btn-primary"
+        [disabled]="!canSave() || videoMissing()"
+        [title]="canSave() ? 'Upload the .srt and categories to Saved videos (the video stays on your computer)' : 'Turns on when nothing is missing — see “Missing” next to this button'"
+        (click)="openSave()"
+        data-testid="lvs-save"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16" /></svg>
+        {{ project()?.saved ? 'Update' : 'Save to library' }}
+      </button>
+    </header>
+  @if (error()) {
+    <div class="lvs-error" data-testid="lvs-error">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+      <span>{{ error() }}</span>
+      <button type="button" class="lvs-x" (click)="error.set('')" aria-label="Dismiss">×</button>
+    </div>
+  }
+
+    @if (videoMissing()) {
+      <div class="lvs-missing" data-testid="lvs-video-missing">
+        <b>Video missing.</b> {{ fileName() }} can't be read — it was moved, renamed or deleted. Your work on it is kept.
+        <button type="button" class="lvs-btn lvs-btn-small" (click)="locateProject(project()!.id)" data-testid="lvs-locate-open">Locate video</button>
+      </div>
+    }
+
+    <div class="lvs-grid lve-grid" #stage [class.lvs-full]="fullscreen()">
+      <div class="lvs-main lve-main">
+        <div class="lvs-player" #player (click)="onPlayerClick($event)" data-testid="lvs-player">
           <video
             #video
             [src]="videoUrl()"
@@ -103,6 +262,8 @@
             (play)="onUserPlay()"
             (pause)="onUserPause()"
             (seeked)="onSeeked()"
+            (loadedmetadata)="onVideoMeta()"
+            (error)="onVideoError()"
             data-testid="lvs-video"
           ></video>
 
@@ -151,8 +312,11 @@
                 Reading the soundtrack…
               } @else if (loadPct() !== null) {
                 Loading the speech model… {{ loadPct() }}%
-              } @else if (!buffering() && facesStatus()) {
-                {{ facesStatus() }}
+              } @else if (facesLoading()) {
+                <span data-testid="lvs-faces-wait">
+                  {{ facesStatus() }}
+                  <small class="lvs-overlay-note">{{ playWanted() ? 'Plays as soon as the face models are ready.' : 'The video can play once the face models are ready.' }}</small>
+                </span>
               } @else {
                 Analysing ahead…
               }
@@ -160,30 +324,58 @@
           }
         </div>
 
-        <div class="lvs-card lvs-info">
-          <div class="lvs-file">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l5-3v10l-5-3M4 6h11v12H4z" /></svg>
-            <span class="lvs-file-name" data-testid="lvs-file-name">{{ fileName() }}</span>
-            @if (status()) {
-              <span class="lvs-chip" data-testid="lvs-status">{{ status() }}</span>
-            }
-          </div>
-          <div class="lvs-progress">
-            <div class="lvs-progress-row" title="Transcribed so far">
-              <span>Subtitles</span>
-              <div class="lvs-bar"><div class="lvs-bar-fill" [style.width.%]="coveragePct()"></div></div>
-              <span class="lvs-pct">{{ coveragePct().toFixed(0) }}%</span>
-            </div>
-            @if (namesOn()) {
-              <div class="lvs-progress-row" title="Frames analysed for faces">
-                <span>Faces</span>
-                <div class="lvs-bar"><div class="lvs-bar-fill lvs-bar-faces" [style.width.%]="faceCoveragePct()"></div></div>
-                <span class="lvs-pct">{{ faceCoveragePct().toFixed(0) }}%</span>
-              </div>
-            }
-          </div>
-        </div>
 
+        <!-- Timeline -->
+        @if (timeline(); as tl) {
+          <div class="lvt" data-testid="lvs-timeline">
+            <div
+              class="lvt-area"
+              (pointerdown)="onTimelineDown($event)"
+              (pointermove)="onTimelineMove($event)"
+              (pointerup)="onTimelineUp()"
+              (pointercancel)="onTimelineUp()"
+            >
+              <div class="lvt-ruler">
+                @for (t of tl.ticks; track t.left) {
+                  <span class="lvt-tick" [style.left.%]="t.left">{{ t.label }}</span>
+                }
+              </div>
+              <div class="lvt-row lvt-row-cats" title="Categories">
+                @for (b of tl.bands; track b.m.id) {
+                  <span class="lvt-band" [attr.data-category]="b.m.choice.category" [style.left.%]="b.left" [style.width.%]="b.width" [title]="markLabel(b.m)">{{ markLabel(b.m) }}</span>
+                }
+              </div>
+              <div class="lvt-row lvt-row-lines" title="Subtitles, coloured by speaker">
+                @for (d of tl.done; track d.left) {
+                  <span class="lvt-done" [style.left.%]="d.left" [style.width.%]="d.width"></span>
+                }
+                @for (g of tl.gaps; track g.left) {
+                  <span class="lvt-gap" [style.left.%]="g.left" [style.width.%]="g.width" title="No subtitles here yet"></span>
+                }
+                @for (b of tl.blocks; track b.c.startMs) {
+                  <span class="lvt-block" [style.left.%]="b.left" [style.width.%]="b.width" [style.background]="b.colour" [title]="b.title"></span>
+                }
+              </div>
+              @if (namesOn()) {
+                <div class="lvt-row lvt-row-faces" title="Faces analysed">
+                  @for (g of tl.faceGaps; track g.left) {
+                    <span class="lvt-gap" [style.left.%]="g.left" [style.width.%]="g.width" title="Faces not checked here yet"></span>
+                  }
+                  @for (d of tl.faces; track d.left) {
+                    <span class="lvt-face" [style.left.%]="d.left" [style.width.%]="d.width"></span>
+                  }
+                </div>
+              }
+              <div class="lvt-playhead" [style.left.%]="playheadPct()"></div>
+            </div>
+            <div class="lvt-legend">
+              <span><i class="lvt-key lvt-key-cat"></i> Categories</span>
+              <span><i class="lvt-key lvt-key-line"></i> Subtitles (colour = speaker)</span>
+              @if (tl.gaps.length || tl.faceGaps.length) { <span><i class="lvt-key lvt-key-gap"></i> Missing</span> }
+              @if (namesOn()) { <span><i class="lvt-key lvt-key-face"></i> Faces analysed</span> }
+            </div>
+          </div>
+        }
         @if (showDiagnostics()) {
           <dl class="lvs-card lvs-diag" data-testid="lvs-diagnostics">
             <dt>Model</dt>
@@ -220,69 +412,455 @@
         }
       </div>
 
-      <!-- Right: the transcript -->
-      <aside class="lvs-card lvs-transcript" [style.height.px]="transcriptHeight()" data-testid="lvs-transcript">
-        <div class="lvs-transcript-head">
-          <h2>Transcript</h2>
-          <span class="lvs-count">{{ captions().length }} lines</span>
-          <span class="lvs-spacer"></span>
-          @if (!follow()) {
-            <button type="button" class="lvs-btn lvs-btn-small" (click)="followNow()" data-testid="lvs-follow">
-              Jump to now
-            </button>
-          }
+      <!-- Side panel -->
+      <aside class="lvs-card lvs-transcript lve-panel" data-testid="lvs-transcript">
+        <div class="lve-tabs" role="tablist">
+          <button type="button" role="tab" class="lve-tab" [class.lvs-on]="panelTab() === 'transcript'" (click)="panelTab.set('transcript')" data-testid="lve-tab-transcript">
+            Transcript <small>{{ captions().length }}</small>
+          </button>
+          <button type="button" role="tab" class="lve-tab" [class.lvs-on]="panelTab() === 'categories'" (click)="panelTab.set('categories')" data-testid="lve-tab-categories">
+            Categories <small>{{ marks().length }}</small>
+          </button>
         </div>
-        <div class="lvs-lines" #lines (wheel)="pauseFollow()" (touchmove)="pauseFollow()">
-          @for (c of captions(); track c.startMs) {
-            <button
-              type="button"
-              class="lvs-line"
-              [class.lvs-line-now]="isCurrent(c)"
-              [class.lvs-line-ahead]="c.startMs > positionMs()"
-              (click)="seekTo(c)"
-              data-testid="lvs-transcript-line"
-            >
-              @if (transcriptName(c); as n) {
-                <span class="lvs-avatar" [class.lvs-known]="n.recognised" [class.lvs-pending]="n.name === '…'">{{ initials(n.name) }}</span>
+        @if (panelTab() === 'transcript') {
+          <div class="lvs-transcript-head">
+            @if (selectedKeys().size) {
+              <b class="lvv-selcount" data-testid="lvs-selected-count">{{ selectedKeys().size }} selected</b>
+              <span class="lvs-spacer"></span>
+              <button type="button" class="lvs-btn lvs-btn-text" (click)="clearLineSelection()" data-testid="lvs-clear-selection">Clear</button>
+              <button type="button" class="lvs-btn lvs-btn-small" (click)="openMark()" data-testid="lvs-mark-category">Mark category</button>
+            } @else {
+              <span class="lve-hint">Tick lines to mark a category · click a name to change the speaker</span>
+              <span class="lvs-spacer"></span>
+              @if (!follow()) {
+                <button type="button" class="lvs-btn lvs-btn-small" (click)="followNow()" data-testid="lvs-follow">Jump to now</button>
               }
-              <span class="lvs-line-body">
-                <span class="lvs-line-meta">
-                  @if (transcriptName(c); as n) {
-                    <b class="lvs-line-name" [class.lvs-known]="n.recognised" data-testid="lvs-transcript-name">{{ n.name }}</b>
-                  }
-                  <span class="lvs-time">{{ fmt(c.startMs) }}</span>
+            }
+          </div>
+        <div class="lvs-lines" #lines (wheel)="pauseFollow()" (touchmove)="pauseFollow()">
+            @for (c of captions(); track c.startMs) {
+              <div class="lvs-row">
+              @if (markOf().get(c); as mk) {
+                <span class="lvv-check lvv-check-locked" [attr.data-category]="mk.choice.category" [title]="markLabel(mk)">✓</span>
+              } @else {
+                <input
+                  type="checkbox"
+                  class="lvv-check"
+                  [checked]="selectedKeys().has(lineKey(c))"
+                  (click)="toggleLine(c, $event)"
+                  aria-label="Select line"
+                  data-testid="lvs-line-check"
+                />
+              }
+              <button
+                type="button"
+                class="lvs-line"
+                [class.lvs-line-now]="isCurrent(c)"
+                [class.lvs-line-ahead]="c.startMs > positionMs()"
+                (click)="seekTo(c)"
+                data-testid="lvs-transcript-line"
+              >
+                @if (transcriptName(c); as n) {
+                  <span class="lvs-avatar" [class.lvs-known]="n.recognised" [class.lvs-pending]="n.name === '…'">{{ initials(n.name) }}</span>
+                }
+                <span class="lvs-line-body">
+                  <span class="lvs-line-meta">
+                    @if (transcriptName(c); as n) {
+                      <b
+                        class="lvs-line-name lvs-line-name-edit"
+                        [class.lvs-known]="n.recognised"
+                        role="button"
+                        tabindex="0"
+                        title="Change the speaker"
+                        (click)="openLivePicker(c, $event)"
+                        (keydown.enter)="openLivePicker(c, $event)"
+                        data-testid="lvs-transcript-name"
+                      >{{ n.name }} ▾</b>
+                    }
+                    <span class="lvs-time">{{ fmt(c.startMs) }}</span>
+                    @if (markOf().get(c); as mk) {
+                      <span class="lvv-cat lvv-cat-small" [attr.data-category]="mk.choice.category">{{ markLabel(mk) }}</span>
+                    }
+                  </span>
+                  <span class="lvs-line-text">{{ c.text }}</span>
                 </span>
-                <span class="lvs-line-text">{{ c.text }}</span>
-              </span>
-            </button>
-          } @empty {
-            <div class="lvs-lines-empty">
-              <span class="lvs-spinner lvs-spinner-dark"></span>
-              Lines appear here as they're transcribed.
-            </div>
-          }
-        </div>
+              </button>
+              </div>
+            } @empty {
+              <div class="lvs-lines-empty">
+                <span class="lvs-spinner lvs-spinner-dark"></span>
+                Lines appear here as they're transcribed.
+              </div>
+            }
+          </div>
+        } @else {
+          <div class="lve-cats" data-testid="lvs-marks">
+            @for (m of marks(); track m.id) {
+              <div class="lvv-seg" data-testid="lvs-mark">
+                <span class="lvv-cat" [attr.data-category]="m.choice.category">{{ markLabel(m) }}</span>
+                <span class="lvv-seg-time">{{ fmt(m.lines[0].startMs) }}–{{ fmt(m.lines[m.lines.length - 1].endMs) }} · {{ m.lines.length }} {{ m.lines.length === 1 ? 'line' : 'lines' }}</span>
+                <span class="lvv-seg-people">
+                  <span><i>Main</i> {{ markNames(m.choice.mainSpeakers) }}</span>
+                  <span><i>Participants</i> {{ markNames(m.choice.participants) }}</span>
+                </span>
+                <button type="button" class="lvs-btn lvs-btn-text" (click)="editMark(m)" data-testid="lvs-mark-edit">Edit</button>
+              </div>
+            }
+            @if (!marks().length) {
+              <p class="lve-empty">No categories yet. In the Transcript, tick the lines that belong together and press “Mark category”.</p>
+            }
+          </div>
+        }
       </aside>
     </div>
+
+    <footer class="lve-status" data-testid="lve-status">
+      <span class="lve-stat" title="Transcribed so far">
+        Subtitles
+        <span class="lve-mini"><span [style.width.%]="coveragePct()"></span></span>
+        <b class="lvs-pct">{{ coveragePct().toFixed(0) }}%</b>
+      </span>
+      @if (namesOn()) {
+        <span class="lve-stat" title="Frames analysed for faces">
+          Faces
+          <span class="lve-mini lve-mini-faces"><span [style.width.%]="faceCoveragePct()"></span></span>
+          <b>{{ faceCoveragePct().toFixed(0) }}%</b>
+        </span>
+      }
+      <span class="lve-stat">{{ captions().length }} lines</span>
+      @if (namesOn()) { <span class="lve-stat">{{ speakerCount() }} speakers</span> }
+      <span class="lve-stat">{{ marks().length }} {{ marks().length === 1 ? 'category' : 'categories' }}</span>
+      <span class="lvs-spacer"></span>
+      @if (modelLabel()) { <span class="lve-stat lve-dim">{{ modelLabel() }} · {{ device() }}</span> }
+      <span class="lve-stat lve-time">{{ fmt(positionMs()) }} / {{ fmt(durationMs()) }}</span>
+    </footer>
   } @else {
-    <label
-      class="lvs-drop"
+    <!-- ── Start screen ── -->
+    <div
+      class="lvh"
       [class.lvs-drop-over]="dragOver()"
       (dragover)="$event.preventDefault(); dragOver.set(true)"
       (dragleave)="dragOver.set(false)"
       (drop)="onDrop($event)"
       data-testid="lvs-empty"
     >
-      <input type="file" accept="video/*" (change)="onFile($event)" data-testid="lvs-file-input" />
-      <span class="lvs-drop-icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16" /></svg>
-      </span>
-      <span class="lvs-drop-title">Drop a video here, or <u>browse</u></span>
-      <span class="lvs-drop-hint">MP4 or WebM from your computer</span>
-      <span class="lvs-drop-note">
-        Works best in Chrome or Edge on a computer with a graphics card (WebGPU). The speech model downloads once
-        (about 560 MB for high accuracy) and is then cached.
-      </span>
-    </label>
+      <header class="lvh-head">
+        <div>
+          <h1>Video subtitles</h1>
+          <p class="lvs-sub">Subtitles, speakers and categories for your videos. Each video is a project in a folder on your computer.</p>
+        </div>
+        <span class="lvs-spacer"></span>
+        <a class="lvs-btn lvs-btn-ghost" routerLink="/livevideosubtitles/videos" target="_blank" rel="noopener" title="Opens in a new tab" data-testid="lvs-saved-videos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+          Saved videos
+        </a>
+        <!-- Live camera: hidden for now.
+        <button type="button" class="lvs-btn lvs-btn-ghost" (click)="setMode('camera')" data-testid="lvs-mode-camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l5-3v10l-5-3M4 6h11v12H4z" /></svg>
+          Live camera
+        </button>
+        -->
+      </header>
+  @if (error()) {
+      <div class="lvs-error" data-testid="lvs-error">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg>
+        <span>{{ error() }}</span>
+        <button type="button" class="lvs-x" (click)="error.set('')" aria-label="Dismiss">×</button>
+      </div>
+    }
+
+      @if (!canUseFolders) {
+        <div class="lvs-missing" data-testid="lvh-unsupported">
+          Projects are kept in a folder on your computer, which needs Chrome or Edge on a computer.
+        </div>
+      }
+      <div class="lvh-actions">
+        <button type="button" class="lvh-tile lvh-tile-primary" [disabled]="!canUseFolders" (click)="startNewProject()" data-testid="lvp-new">
+          <span class="lvh-tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span>
+          <span><b>New project</b><small>Choose a video and the folder to keep its project in</small></span>
+        </button>
+        <button type="button" class="lvh-tile" [disabled]="!canUseFolders" (click)="openFolder()" data-testid="lvp-open-folder">
+          <span class="lvh-tile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" /></svg></span>
+          <span><b>Open project folder</b><small>From this computer, a hard disk or Google Drive</small></span>
+        </button>
+      </div>
+      <p class="lvh-drop-hint">{{ dragOver() ? 'Drop to start a new project' : 'Or drop a video anywhere here' }}</p>
+
+      <section class="lvh-recent" data-testid="lvp-list">
+        <h2>Recent projects</h2>
+        @if (projects().length) {
+          <div class="lvh-table">
+            <div class="lvh-tr lvh-th">
+              <span>Name</span><span>Folder</span><span>Progress</span><span>Status</span><span>Last edited</span><span></span>
+            </div>
+            @for (p of projects(); track p.id) {
+              <div class="lvh-tr" [attr.data-state]="projectState()[p.id] || 'ok'" (dblclick)="openProject(p.id)" data-testid="lvp-item">
+                <span class="lvh-name">
+                  <b data-testid="lvp-name">{{ p.name }}</b>
+                  <small>{{ p.file.name }} · {{ fmt(p.durationMs) }}</small>
+                </span>
+                <span class="lvh-where">
+                  @if (p.folder) {
+                    <span data-testid="lvp-folder">📁 {{ p.folder.name }}</span>
+                  } @else {
+                    <span data-testid="lvp-browser-only">—</span>
+                  }
+                </span>
+                <span class="lvh-progress">
+                  <span class="lve-mini"><span [style.width.%]="projectPct(p)"></span></span>
+                  <small>{{ projectPct(p) }}% · {{ p.lineCount }} lines @if (p.markCount) { · {{ p.markCount }} {{ p.markCount === 1 ? 'category' : 'categories' }} }</small>
+                </span>
+                <span>
+                  @if (projectStatus(p); as st) {
+                    <span class="lvh-chip" [attr.data-tone]="st.tone" data-testid="lvp-status">{{ st.label }}</span>
+                  }
+                  @if (p.saved) {
+                    <small class="lvh-saved" data-testid="lvp-saved">“{{ p.saved.title }}”@if (p.saved.event) { · {{ p.saved.event.name }} }</small>
+                  }
+                </span>
+                <span class="lvh-when">{{ when(p.updatedAtMs) }}</span>
+                <span class="lvh-act">
+                  @switch (projectState()[p.id]) {
+                    @case ('missing') {
+                      <button type="button" class="lvs-btn lvs-btn-small" (click)="locateProject(p.id)" data-testid="lvp-locate">Locate video</button>
+                    }
+                    @case ('folder-missing') {
+                      <button type="button" class="lvs-btn lvs-btn-small" (click)="findFolder(p.id)" data-testid="lvp-find-folder">Find folder</button>
+                    }
+                    @case ('no-handle') {
+                      <button type="button" class="lvs-btn lvs-btn-small" (click)="moveToFolder(p.id)" data-testid="lvp-move-to-folder">Keep in a folder</button>
+                    }
+                    @default {
+                      @if (!p.folder) {
+                        <button type="button" class="lvs-btn lvs-btn-small" [disabled]="!canUseFolders" (click)="moveToFolder(p.id)" data-testid="lvp-move-to-folder">Keep in a folder</button>
+                      } @else {
+                        <button type="button" class="lvs-btn lvs-btn-small" [disabled]="projectState()[p.id] === 'opening'" (click)="openProject(p.id)" data-testid="lvp-open">Open</button>
+                      }
+                    }
+                  }
+                  <button type="button" class="lve-icon-btn lve-icon-only" (click)="deleteProject(p)" [title]="p.folder ? 'Remove from this list (the folder is kept)' : 'Delete'" data-testid="lvp-delete">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
+                  </button>
+                </span>
+                @if (projectState()[p.id] === 'missing') {
+                  <span class="lvh-warn" data-testid="lvp-missing">{{ p.file.name }} isn't in the folder “{{ p.folder?.name }}” any more — moved, renamed or deleted.</span>
+                } @else if (projectState()[p.id] === 'folder-missing') {
+                  <span class="lvh-warn" data-testid="lvp-folder-missing">The folder “{{ p.folder?.name }}” was moved, renamed or deleted.</span>
+                } @else if (projectState()[p.id] === 'needs-permission') {
+                  <span class="lvh-warn" data-testid="lvp-permission">Allow access to the folder to open it.</span>
+                }
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="lve-empty" data-testid="lvp-none">No projects yet. Start one with “New project”, or open a project folder.</p>
+        }
+      </section>
+    </div>
+  }
+
+  <!-- New project -->
+  @if (newDlg(); as nd) {
+    <div class="lvs-modal-back" data-testid="lvp-folder-dialog">
+      <div class="lvs-modal lve-dialog" role="dialog" aria-modal="true" aria-labelledby="lvp-new-title" (click)="$event.stopPropagation()">
+        <h2 id="lvp-new-title">{{ nd.forId ? 'Keep this project in a folder' : 'New project' }}</h2>
+        <div class="lve-steps">
+          <div class="lve-step">
+            <span class="lve-step-no">1</span>
+            <label class="lve-step-body">
+              <b>Project name</b>
+              <input
+                class="lve-name-input"
+                type="text"
+                maxlength="120"
+                placeholder="e.g. Bangalore Retreat – Day 1"
+                [ngModel]="nd.name"
+                (ngModelChange)="setDlgName($event)"
+                [disabled]="folderBusy()"
+                data-testid="lvp-dlg-name"
+              />
+            </label>
+          </div>
+          <div class="lve-step">
+            <span class="lve-step-no">2</span>
+            <div class="lve-step-body">
+              <b>Video</b>
+              @if (nd.file) {
+                <span class="lve-picked" data-testid="lvp-dlg-video">{{ nd.file.name }} <small>{{ (nd.file.size / 1048576).toFixed(0) }} MB</small></span>
+              } @else {
+                <span class="lve-dim">No video chosen</span>
+              }
+            </div>
+            @if (!nd.forId) {
+              <button type="button" class="lvs-btn lvs-btn-ghost" [disabled]="folderBusy()" (click)="pickDlgVideo()" data-testid="lvp-dlg-pick-video">{{ nd.file ? 'Change…' : 'Choose video…' }}</button>
+            }
+          </div>
+          <div class="lve-step">
+            <span class="lve-step-no">3</span>
+            <div class="lve-step-body">
+              <b>Location</b>
+              @if (nd.dir) {
+                <span class="lve-picked" data-testid="lvp-dlg-folder">📁 {{ nd.dir.name }} / <b>{{ dlgFolderName() || '…' }}</b></span>
+                <span class="lve-dim">A folder “{{ dlgFolderName() || 'project name' }}” is made here and the video is copied into it.</span>
+              } @else {
+                <span class="lve-dim">Your main projects folder — each project gets its own folder inside it.</span>
+              }
+            </div>
+            <button type="button" class="lvs-btn lvs-btn-ghost" [disabled]="folderBusy() || !nd.file" (click)="pickDlgFolder()" data-testid="lvp-dlg-pick-folder">{{ nd.dir ? 'Change…' : 'Choose location…' }}</button>
+          </div>
+          @if (!nd.forId) {
+            <div class="lve-step">
+              <span class="lve-step-no">4</span>
+              <div class="lve-step-body lve-step-settings">
+                <b>Settings</b>
+                <label class="lvs-field">
+                  <span>Language</span>
+                  <select [(ngModel)]="language" (ngModelChange)="onLanguageChange()" data-testid="lvs-language">
+                    @for (l of languages; track l.label) {
+                      <option [ngValue]="l.code">{{ l.label }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="lvs-switch" title="Whisper large-v3-turbo (best words). Off: Whisper small (lighter, less accurate).">
+                  <input type="checkbox" [(ngModel)]="highAccuracy" (ngModelChange)="onAccuracyChange()" data-testid="lvs-high-accuracy" />
+                  <span class="lvs-track"></span>
+                  High accuracy
+                </label>
+                <label class="lvs-switch" title="Who is speaking: faces, lip movement and profile matching">
+                  <input type="checkbox" [ngModel]="namesOn()" (ngModelChange)="onNamesChange($event)" data-testid="lvs-names" />
+                  <span class="lvs-track"></span>
+                  Show names
+                </label>
+              </div>
+            </div>
+          }
+        </div>
+        <p class="lvs-modal-sub">
+          The project is saved in its folder next to the video, with an up-to-date .srt, as you work. Move the folder,
+          copy it to a hard disk or keep it on Google Drive, and open it on any computer with “Open project folder”.
+        </p>
+        @if (copyPct() !== null) {
+          <div class="lvs-progress-row" data-testid="lvp-copy-progress">
+            <span>Copying the video</span>
+            <div class="lvs-bar"><div class="lvs-bar-fill" [style.width.%]="copyPct()"></div></div>
+            <span class="lvs-pct">{{ copyPct() }}%</span>
+          </div>
+        }
+        @if (folderError()) {
+          <p class="lvs-modal-error" data-testid="lvp-folder-error">{{ folderError() }}</p>
+        }
+        <div class="lvs-modal-actions">
+          <button type="button" class="lvs-btn lvs-btn-ghost" [disabled]="folderBusy()" (click)="cancelNewDlg()" data-testid="lvp-folder-cancel">Cancel</button>
+          <span class="lvs-spacer"></span>
+          <button type="button" class="lvs-btn lvs-btn-primary" [disabled]="folderBusy() || !nd.file || !nd.dir || !dlgFolderName()" (click)="createFromDialog()" data-testid="lvp-choose-folder">
+            {{ folderBusy() ? 'Setting up…' : nd.forId ? 'Move into folder' : 'Create project' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+  @if (pickLine(); as pc) {
+    @if (pickInfo(pc); as pi) {
+      <app-speaker-picker
+        [text]="pc.text"
+        [startMs]="pc.startMs"
+        [current]="pi.current"
+        [people]="pickPeople()"
+        [sameCount]="pi.same"
+        allNote=" (and their later lines)"
+        (chosen)="onLivePicked(pc, $event)"
+        (cancelled)="pickLine.set(null)"
+      />
+    }
+  }
+  @if (markOpen()) {
+    <app-category-dialog
+      [people]="markPeople()"
+      [lineCount]="markLines().length"
+      [span]="markSpan()"
+      [initial]="markEditing()?.choice ?? null"
+      (saved)="onMarkSaved($event)"
+      (cancelled)="markOpen.set(false)"
+      (removed)="removeMark(markEditing()!)"
+    />
+  }
+  @if (saveOpen()) {
+    <div class="lvs-modal-back" (click)="closeSave()" data-testid="lvs-save-dialog">
+      <div class="lvs-modal" role="dialog" aria-modal="true" aria-labelledby="lvs-save-title" (click)="$event.stopPropagation()">
+        <h2 id="lvs-save-title">{{ project()?.saved ? 'Update the saved video' : 'Save to Saved videos' }}</h2>
+        <p class="lvs-modal-sub">
+          @if (project()?.saved) {
+            Replaces the saved subtitles, .srt and categories with this project's {{ captions().length }} lines
+            @if (marks().length) { and {{ marks().length }} {{ marks().length === 1 ? 'category' : 'categories' }} }.
+            Changes made on the saved video's own page since the last update are replaced.
+          } @else {
+            Saves the {{ captions().length }} subtitle lines with the speaker of each line, and the .srt
+            @if (marks().length) { and {{ marks().length }} {{ marks().length === 1 ? 'category' : 'categories' }} }.
+          }
+          The video itself is not uploaded. Your name and the time are recorded with it.
+        </p>
+        @if (!namesOn()) {
+          <p class="lvs-modal-warn" data-testid="lvs-save-no-names">"Show names" is off, so lines are saved without speakers.</p>
+        } @else if (faceCoveragePct() < 99 && frozen().size < captions().length) {
+          <p class="lvs-modal-warn" data-testid="lvs-save-faces-partial">
+            Faces were analysed for {{ faceCoveragePct().toFixed(0) }}% of the video — lines past that may have no speaker.
+          </p>
+        }
+        <label class="lvs-field lvs-field-block">
+          <span>Video name</span>
+          <input type="text" [(ngModel)]="saveTitle" [disabled]="saving()" required data-testid="lvs-save-title" />
+        </label>
+        <div class="lvs-field lvs-field-block" data-testid="lvs-save-event">
+          <span>Event <small>(optional)</small></span>
+          @if (saveEvent(); as ev) {
+            <div class="lvs-event-chosen">
+              <b data-testid="lvs-event-chosen">{{ ev.name }}</b>
+              <small>{{ eventDate(ev) }}</small>
+              <button type="button" class="lvs-btn lvs-btn-text" [disabled]="saving()" (click)="saveEvent.set(null)" data-testid="lvs-event-clear">Remove</button>
+            </div>
+          } @else {
+            <input
+              type="search"
+              placeholder="Search events by name"
+              [ngModel]="eventQuery()"
+              (ngModelChange)="eventQuery.set($event)"
+              [disabled]="saving()"
+              data-testid="lvs-event-search"
+            />
+            @if (eventsError()) {
+              <p class="lvs-modal-error">{{ eventsError() }}</p>
+            } @else if (!events()) {
+              <p class="lvv-hint"><span class="lvs-spinner lvs-spinner-dark"></span> Loading events…</p>
+            } @else {
+              <div class="lvs-event-list">
+                @for (ev of eventResults(); track ev.id) {
+                  <button type="button" class="lvs-event-opt" (click)="saveEvent.set(ev)" data-testid="lvs-event-option">
+                    <span>{{ ev.name }}</span><small>{{ eventDate(ev) }}</small>
+                  </button>
+                } @empty {
+                  <p class="lvv-hint">No event matches “{{ eventQuery() }}”.</p>
+                }
+              </div>
+            }
+          }
+        </div>
+        @if (saving()) {
+          <div class="lvs-progress-row" data-testid="lvs-save-progress">
+            <span>{{ saveStage() || 'Starting' }}</span>
+            <div class="lvs-bar"><div class="lvs-bar-fill" [style.width.%]="savePct()"></div></div>
+            <span class="lvs-pct">{{ savePct() }}%</span>
+          </div>
+        }
+        @if (saveError()) {
+          <p class="lvs-modal-error" data-testid="lvs-save-error">{{ saveError() }}</p>
+        }
+        <div class="lvs-modal-actions">
+          <button type="button" class="lvs-btn lvs-btn-ghost" (click)="closeSave()" [disabled]="saving()" data-testid="lvs-save-cancel">Cancel</button>
+          <button type="button" class="lvs-btn lvs-btn-small" (click)="save()" [disabled]="saving() || !saveTitle.trim()" data-testid="lvs-save-confirm">
+            {{ saving() ? 'Saving…' : project()?.saved ? 'Update' : 'Save' }}
+          </button>
+        </div>
+      </div>
+    </div>
   }
 </div>

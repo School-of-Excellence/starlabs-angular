@@ -1,0 +1,212 @@
+<div class="lvs" data-testid="lvv-page">
+  <header class="lvs-head">
+    <div class="lvs-title">
+      <a class="lvv-back" routerLink="/livevideosubtitles/videos" data-testid="lvv-back">← Saved videos</a>
+      <h1 data-testid="lvv-title">{{ video()?.title || 'Saved video' }}</h1>
+      @if (video(); as v) {
+        <p class="lvs-sub">
+          {{ fmt(v.durationMs) }} · {{ count(lines().length, 'line') }} · {{ count(people().length, 'speaker') }} · {{ count(segments().length, 'segment') }} marked
+        </p>
+        <p class="lvs-sub lvv-who" data-testid="lvv-who">
+          @if (v.eventName) {
+            <span class="lvv-event" data-testid="lvv-event">Event: {{ v.eventName }}</span> ·
+          }
+          Saved by {{ v.createdBy?.name || 'unknown' }} on {{ when(v.createdAtMs) }}
+          @if (v.updatedAtMs > v.createdAtMs + 1000) {
+            · last updated by {{ v.updatedBy?.name || 'unknown' }} on {{ when(v.updatedAtMs) }}
+          }
+        </p>
+      }
+    </div>
+    @if (video()) {
+      <div class="lvs-head-actions">
+        @if (localFile()) {
+          <label class="lvs-btn lvs-btn-ghost" data-testid="lvv-change-video">
+            <input type="file" accept="video/*" (change)="onVideoFile($event)" />
+            Open another file
+          </label>
+        }
+        <button type="button" class="lvs-btn lvs-btn-ghost" (click)="downloadSrt()" data-testid="lvv-download-srt">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M4 20h16" /></svg>
+          Download .srt
+        </button>
+      </div>
+    }
+  </header>
+
+  @if (error()) {
+    <div class="lvs-error" data-testid="lvv-error"><span>{{ error() }}</span></div>
+  }
+  @if (notice()) {
+    <div class="lvv-notice" data-testid="lvv-notice">
+      <span>{{ notice() }}</span>
+      <button type="button" class="lvs-x" (click)="notice.set('')" aria-label="Dismiss">×</button>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="lvs-card lvl-empty" data-testid="lvv-loading">
+      <span class="lvs-spinner lvs-spinner-dark"></span>
+      Loading…
+    </div>
+  } @else if (video()) {
+    <div class="lvs-grid lvv-grid">
+      <!-- Left: video + segments -->
+      <div class="lvs-main">
+        <div class="lvs-player" (click)="onPlayerClick($event)" data-testid="lvv-player">
+          @if (videoSrc()) {
+            <video
+              #video
+              [src]="videoSrc()"
+              controls
+              playsinline
+              (timeupdate)="onTime(video)"
+              (seeked)="onTime(video)"
+              (loadedmetadata)="onMeta(video)"
+              data-testid="lvv-video"
+            ></video>
+          } @else {
+            <label
+              class="lvs-drop lvv-open"
+              [class.lvs-drop-over]="dragOver()"
+              (dragover)="$event.preventDefault(); dragOver.set(true)"
+              (dragleave)="dragOver.set(false)"
+              (drop)="onDrop($event)"
+              data-testid="lvv-open-video"
+            >
+              <input type="file" accept="video/*" (change)="onVideoFile($event)" data-testid="lvv-video-input" />
+              <span class="lvs-drop-title">Open <b>{{ video()!.fileName }}</b> to watch it</span>
+              <span class="lvs-drop-hint">Only the subtitles are saved — drop the video here or <u>browse</u> your computer</span>
+            </label>
+          }
+          @if (current(); as c) {
+            <div class="lvs-caption" data-testid="lvv-caption">
+              @if (c.speaker) {
+                <b class="lvs-cap-name" [class.lvs-known]="!!c.speaker.profileId">{{ c.speaker.name }}:</b>
+              }
+              {{ c.text }}
+            </div>
+          }
+        </div>
+
+        <section class="lvs-card lvv-segments" data-testid="lvv-segments">
+          <div class="lvs-transcript-head">
+            <h2>Segments</h2>
+            <span class="lvs-count">{{ segments().length }}</span>
+          </div>
+          @for (s of segments(); track s.id) {
+            <div class="lvv-seg" [attr.data-category]="s.category" data-testid="lvv-segment">
+              <span class="lvv-cat" [attr.data-category]="s.category">{{ label(s.category) }}</span>
+              <button type="button" class="lvv-seg-time" (click)="seek(s.startMs)" title="Play from here" data-testid="lvv-segment-play">
+                {{ fmt(s.startMs) }}–{{ fmt(s.endMs) }} · {{ count(s.lineIds.length, 'line') }}
+              </button>
+              <span class="lvv-seg-people">
+                <span><i>Main</i> {{ names(s.mainSpeakers) }}</span>
+                <span><i>Participants</i> {{ names(s.participants) }}</span>
+              </span>
+              <button type="button" class="lvs-btn lvs-btn-text" (click)="editSegment(s)" data-testid="lvv-segment-edit">Edit</button>
+            </div>
+          } @empty {
+            <p class="lvv-hint" data-testid="lvv-segments-empty">
+              Tick lines in the transcript (Shift-click ticks a range), then press “Mark category”.
+            </p>
+          }
+        </section>
+      </div>
+
+      <!-- Right: transcript -->
+      <aside class="lvs-card lvs-transcript lvv-transcript" data-testid="lvv-transcript">
+        <div class="lvs-transcript-head">
+          @if (selected().size) {
+            <b class="lvv-selcount" data-testid="lvv-selected-count">{{ selected().size }} selected</b>
+            <span class="lvs-spacer"></span>
+            <button type="button" class="lvs-btn lvs-btn-text" (click)="clearSelection()" data-testid="lvv-clear-selection">Clear</button>
+            <button type="button" class="lvs-btn lvs-btn-small" (click)="openCategory()" data-testid="lvv-mark-category">Mark category</button>
+          } @else {
+            <h2>Transcript</h2>
+            <span class="lvs-count">{{ count(lines().length, 'line') }}</span>
+          }
+        </div>
+        <div class="lvs-lines">
+          @for (l of lines(); track l.id) {
+            <div
+              class="lvs-line lvv-line"
+              [class.lvs-line-now]="isCurrent(l)"
+              [class.lvv-line-sel]="selected().has(l.id)"
+              (click)="seek(l.startMs)"
+              data-testid="lvv-line"
+            >
+              @if (segByLine().get(l.id); as seg) {
+                <span class="lvv-check lvv-check-locked" [attr.data-category]="seg.category" [title]="label(seg.category) + ' — edit it from Segments'">✓</span>
+              } @else {
+                <input
+                  type="checkbox"
+                  class="lvv-check"
+                  [checked]="selected().has(l.id)"
+                  (click)="toggle(l, $event)"
+                  aria-label="Select line"
+                  data-testid="lvv-line-check"
+                />
+              }
+              <span class="lvs-avatar" [class.lvs-known]="!!l.speaker?.profileId">{{ initials(l.speaker?.name || '?') }}</span>
+              <span class="lvs-line-body">
+                <span class="lvs-line-meta">
+                  <button
+                    type="button"
+                    class="lvv-speaker"
+                    [class.lvs-known]="!!l.speaker?.profileId"
+                    (click)="openPicker(l, $event)"
+                    title="Change the speaker"
+                    data-testid="lvv-line-speaker"
+                  >
+                    {{ l.speaker?.name || 'No speaker' }}
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
+                  </button>
+                  @if (l.edited) {
+                    <span class="lvv-edited" title="Changed by hand">edited</span>
+                  }
+                  <span class="lvs-time">{{ fmt(l.startMs) }}</span>
+                  @if (segByLine().get(l.id); as seg) {
+                    <span class="lvv-cat lvv-cat-small" [attr.data-category]="seg.category">{{ label(seg.category) }}</span>
+                  }
+                </span>
+                <span class="lvs-line-text">{{ l.text }}</span>
+              </span>
+            </div>
+          } @empty {
+            <div class="lvs-lines-empty">This video has no subtitle lines.</div>
+          }
+        </div>
+      </aside>
+    </div>
+  }
+
+  <!-- Speaker picker -->
+  @if (pickerLine(); as pl) {
+    <app-speaker-picker
+      [text]="pl.text"
+      [startMs]="pl.startMs"
+      [current]="pl.speaker"
+      [people]="people()"
+      [sameCount]="sameSpeakerCount(pl)"
+      [busy]="busy()"
+      (chosen)="choose($event)"
+      (cancelled)="closePicker()"
+    />
+  }
+
+  <!-- Category dialog -->
+  @if (catOpen()) {
+    <app-category-dialog
+      [people]="catPeople()"
+      [lineCount]="catLineIds().length"
+      [span]="catSpan()"
+      [initial]="catEditing()"
+      [busy]="busy()"
+      [error]="catError()"
+      (saved)="saveCategory($event)"
+      (cancelled)="closeCategory()"
+      (removed)="deleteSegment(catEditing()!)"
+    />
+  }
+</div>

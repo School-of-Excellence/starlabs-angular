@@ -7,11 +7,14 @@ import {
   PLATFORM_ID,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
 import { Firestore } from '@angular/fire/firestore';
 
 import {
@@ -40,6 +43,74 @@ import type { FaceAnalyser } from './face-analyser';
 import { loadProfilesCached } from './profiles';
 import { PlaybackDenoise } from './playback-denoise';
 import { LiveCameraComponent } from './live-camera.component';
+import { VideoLibraryStore } from './video-library-store';
+import {
+  DraftSegment,
+  EventOption,
+  LineDraft,
+  PersonCount,
+  SpeakerRef,
+  categoryLabel,
+  filterEvents,
+  profileSpeaker,
+  resolveDraftSpeakers,
+  renameAll,
+  savedSrt,
+  toSavedLines,
+  resolveLiveKey,
+  onPicture,
+  toggleSelection,
+  unknownSpeaker,
+  missingRanges,
+} from './video-library';
+import { CategoryChoice, CategoryDialogComponent } from './category-dialog.component';
+import { SpeakerChoice, SpeakerPickerComponent } from './speaker-picker.component';
+import {
+  ProjectRecord,
+  ProjectSpeaker,
+  ProjectStore,
+  ProjectSummary,
+  projectFileName,
+  safeFolderName,
+  sameFile,
+  srtFileName,
+  toProjectFile,
+} from './project-store';
+
+type ProjectState = 'opening' | 'missing' | 'needs-permission' | 'no-handle' | 'folder-missing';
+
+/** A line given "no speaker" by hand. */
+const NO_SPEAKER = 'none';
+
+interface PlanLine {
+  /** Live key of the speaker after corrections (null = none). */
+  key: string | null;
+  /** What face matching said. */
+  autoKey: string | null;
+  edited: boolean;
+}
+
+/** A line whose speaker was decided before (restored project / names turned off). */
+interface FrozenLine {
+  /** Live key (`prof:` / `ref:`), null = no speaker. */
+  key: string | null;
+  /** What face matching said. */
+  auto: SpeakerRef | null;
+  edited: boolean;
+}
+
+interface SpeakerPlan {
+  lines: PlanLine[];
+  byKey: Map<string, SpeakerRef>;
+  autoRefs: Map<string, SpeakerRef>;
+}
+
+/** Lines marked with a category before the video is saved. */
+interface LineMark {
+  id: number;
+  lines: SpeechSegment[];
+  choice: CategoryChoice;
+}
 
 /** Whisper always encodes 30 s, so 30 s chunks are the cheapest. */
 const CHUNK_MS = 30000;
@@ -120,15 +191,17 @@ interface SpeakerBox {
 @Component({
   selector: 'app-live-video-subtitles',
   standalone: true,
-  imports: [FormsModule, LiveCameraComponent],
+  imports: [FormsModule, LiveCameraComponent, RouterLink, CategoryDialogComponent, SpeakerPickerComponent],
   templateUrl: './live-video-subtitles.component.html',
-  styleUrl: './live-video-subtitles.component.css',
+  styleUrls: ['./live-video-subtitles.component.css', './video-library.css'],
 })
 export class LiveVideoSubtitlesComponent implements OnDestroy {
   private readonly zone = inject(NgZone);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly firestore = inject(Firestore);
   private readonly injector = inject(EnvironmentInjector);
+  private readonly library = inject(VideoLibraryStore);
+  private readonly router = inject(Router);
 
   @ViewChild('video') private videoRef?: ElementRef<HTMLVideoElement>;
   /** A new <video> element (new file) is re-routed through noise removal. */
@@ -203,6 +276,68 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   readonly faceTimingText = signal('');
   /** Bumped when face results change, so transcript names refresh. */
   readonly faceVersion = signal(0);
+  // Saving to the video library.
+  private file: File | null = null;
+  readonly saveOpen = signal(false);
+  readonly saving = signal(false);
+  readonly savePct = signal(0);
+  readonly saveStage = signal('');
+  readonly saveError = signal('');
+  saveTitle = '';
+  // Categories marked while processing (saved with the video).
+  readonly marks = signal<LineMark[]>([]);
+  readonly selectedKeys = signal<ReadonlySet<string>>(new Set());
+  private selAnchor: string | null = null;
+  private markSeq = 0;
+  readonly markOpen = signal(false);
+  readonly markEditing = signal<LineMark | null>(null);
+  readonly markLines = signal<SpeechSegment[]>([]);
+  readonly markPeople = signal<PersonCount[]>([]);
+  // Speaker corrections while processing (saved with the video).
+  /** Line → live key it was given, or NO_SPEAKER. */
+  readonly lineFix = signal<ReadonlyMap<SpeechSegment, string>>(new Map());
+  /** Live key → live key they really are (a tracker person covers their later lines too). */
+  readonly renames = signal<ReadonlyMap<string, string>>(new Map());
+  /** Lines decided before (restored, or names turned off and on). */
+  readonly frozen = signal<ReadonlyMap<SpeechSegment, FrozenLine>>(new Map());
+  /** Speakers that aren't tracker people: `prof:<id>` (picked / restored), `ref:<key>` (restored). */
+  private readonly knownRefs = new Map<string, SpeakerRef>();
+  /** New "Unknown n" numbers start after the restored ones. */
+  private unknownBase = 0;
+
+  // Project (kept in this browser; see project-store.ts).
+  readonly project = signal<ProjectRecord | null>(null);
+  readonly projects = signal<ProjectSummary[]>([]);
+  /** Why a listed project couldn't open. */
+  readonly projectState = signal<Record<string, ProjectState>>({});
+  readonly videoMissing = signal(false);
+  readonly canRemember = ProjectStore.canRemember();
+  readonly canUseFolders = ProjectStore.canUseFolders();
+  /** New project dialog (also used to move an old browser-only project into a folder: `forId`). */
+  readonly newDlg = signal<{ name: string; file: File | null; handle: any | null; dir: any | null; forId?: string } | null>(null);
+  // Editor chrome.
+  readonly settingsOpen = signal(false);
+  readonly panelTab = signal<'transcript' | 'categories'>('transcript');
+  /** Autosave state shown in the toolbar. */
+  readonly saveState = signal<'saved' | 'saving' | 'error'>('saved');
+  readonly folderBusy = signal(false);
+  readonly copyPct = signal<number | null>(null);
+  readonly folderError = signal('');
+  /** Folder writes run one after another. */
+  private folderWrites: Promise<unknown> = Promise.resolve();
+  private pendingSeekMs: number | null = null;
+  private saveTimer?: ReturnType<typeof setTimeout>;
+  private readonly posBucket = computed(() => Math.floor(this.positionMs() / 5000));
+  // Update dialog: optional event.
+  readonly events = signal<EventOption[] | null>(null);
+  readonly eventsError = signal('');
+  readonly eventQuery = signal('');
+  readonly saveEvent = signal<EventOption | null>(null);
+  readonly eventResults = computed(() => filterEvents(this.events() ?? [], this.eventQuery()));
+  readonly savedNotice = signal('');
+  private lastLanguage: string | null = null;
+  private lastHighAccuracy = true;
+  readonly pickLine = signal<SpeechSegment | null>(null);
 
   language: string | null = 'en';
   highAccuracy = true;
@@ -221,6 +356,25 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     const d = this.durationMs();
     return d ? Math.min(100, (this.faceDoneMs() / d) * 100) : 0;
   });
+  /** Subtitles reach the end of the video, so it can be saved. */
+  /** Parts of the video with no subtitles yet (skipped or not reached). */
+  readonly missing = computed(() => {
+    this.doneMs();
+    const total = this.durationMs();
+    return total ? missingRanges(this.done, total) : [];
+  });
+  /** Parts not analysed for faces yet (names on only). */
+  readonly faceMissing = computed(() => {
+    this.faceDoneMs();
+    const total = this.durationMs();
+    return total && this.namesOn() ? missingRanges(this.faceDone, total) : [];
+  });
+  readonly canSave = computed(
+    () => this.durationMs() > 0 && this.missing().length === 0 && this.faceMissing().length === 0,
+  );
+  /** "Fill missing parts": transcribe every gap in the background, without playing. */
+  readonly filling = signal(false);
+  readonly missingOpen = signal(false);
 
   // ── Speech state ──────────────────────────────────────────────────────
   private worker?: Worker;
@@ -232,6 +386,10 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   private nextId = 1;
   private pending = new Map<number, { gen: number; startMs: number; endMs: number }>();
   private autoPaused = false;
+  /** Play was pressed while the face models were loading: start when they're ready. */
+  readonly playWanted = signal(false);
+  /** Names are on and the face models aren't ready yet: no playing until they are. */
+  readonly facesLoading = computed(() => this.namesOn() && this.facesStatus() !== '');
   private tick?: ReturnType<typeof setInterval>;
   private audioMsDone = 0;
   private workMsDone = 0;
@@ -265,6 +423,20 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     this.liveHighAccuracy = this.pref(PREF_LIVE_ACCURACY, '0') === '1';
     this.namesOn.set(this.pref(PREF_NAMES, '0') === '1');
     this.removeNoise.set(this.pref(PREF_DENOISE, '0') === '1');
+    this.lastLanguage = this.language;
+    this.lastHighAccuracy = this.highAccuracy;
+    // Autosave the open project (at most every 2 s; position every 5 s).
+    effect(() => {
+      if (!this.project()) return;
+      this.captions();
+      this.plan();
+      this.marks();
+      this.doneMs();
+      this.posBucket();
+      untracked(() => this.scheduleSave());
+    });
+    window.addEventListener('pagehide', this.onPageHide);
+    this.loadProjects();
   }
 
   // ── Mode ──────────────────────────────────────────────────────────────
@@ -278,7 +450,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   /** A camera recording to watch with subtitles: open it like an upload. */
   onReplay(file: File): void {
     this.mode.set('upload');
-    setTimeout(() => this.loadFile(file));
+    setTimeout(() => this.newProject(file, null));
   }
 
   /**
@@ -286,6 +458,8 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
    * (the camera loads its own; two copies would sit in GPU memory).
    */
   private leaveUpload(): void {
+    this.saveNow();
+    this.project.set(null);
     this.reset();
     if (this.tick) clearInterval(this.tick);
     this.tick = undefined;
@@ -302,20 +476,681 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (file) this.loadFile(file);
+    if (file) this.newProject(file, null);
+  }
+
+  /** Browse: the system picker (remembers where the file is) where available. */
+  async browse(ev: Event): Promise<void> {
+    if (!this.canRemember) return; // the <input type=file> inside opens instead
+    ev.preventDefault();
+    try {
+      const picked = await ProjectStore.pick();
+      if (picked) await this.newProject(picked.file, picked.handle);
+    } catch (e: any) {
+      this.error.set(`Couldn't open that file (${e?.message ?? e}).`);
+    }
   }
 
   onDrop(ev: DragEvent): void {
     ev.preventDefault();
     this.dragOver.set(false);
     const file = ev.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith('video/')) this.loadFile(file);
+    // Ask for the handle now: the drop's items are gone after this event.
+    const handle = ProjectStore.fromDrop(ev.dataTransfer?.items?.[0]);
+    if (file && file.type.startsWith('video/')) handle.then((h) => this.newProject(file, h));
     else if (file) this.error.set('That file is not a video. Try an MP4 or WebM.');
   }
 
-  private async loadFile(file: File): Promise<void> {
+  // ── Projects ──────────────────────────────────────────────────────────
+
+  async loadProjects(): Promise<void> {
+    if (!this.isBrowser) return;
+    try {
+      const list = await ProjectStore.list();
+      this.projects.set(list);
+      // Already allowed (this visit, or "allow on every visit"): check things are still there.
+      for (const p of list) {
+        if (p.folder) {
+          const acc = await ProjectStore.folderAccess(p.folder, false);
+          if (acc === 'missing') this.setProjectState(p.id, 'folder-missing');
+          else if (acc === 'ok' && !(await ProjectStore.videoIn(p.folder, p.file.name))) this.setProjectState(p.id, 'missing');
+        } else if (p.handle) {
+          const r = await ProjectStore.open(p.handle, false);
+          if (r.state === 'missing') this.setProjectState(p.id, 'missing');
+        }
+      }
+    } catch (e: any) {
+      this.error.set(`Couldn't read your projects (${e?.message ?? e}).`);
+    }
+  }
+
+  private setProjectState(id: string, st: ProjectState | null): void {
+    const next = { ...this.projectState() };
+    if (st) next[id] = st;
+    else delete next[id];
+    this.projectState.set(next);
+  }
+
+  /** "New project" (empty dialog). */
+  startNewProject(): void {
+    this.folderError.set('');
+    this.copyPct.set(null);
+    this.newDlg.set({ name: '', file: null, handle: null, dir: null });
+  }
+
+  /** A video dropped / handed over: the New project dialog with it filled in. */
+  private async newProject(file: File, handle: any | null): Promise<void> {
+    this.saveNow();
+    this.folderError.set('');
+    this.copyPct.set(null);
+    this.newDlg.set({ name: baseName(file.name), file, handle, dir: null });
+  }
+
+  async pickDlgVideo(): Promise<void> {
+    const d = this.newDlg();
+    if (!d || this.folderBusy()) return;
+    try {
+      const picked = await ProjectStore.pick();
+      if (picked) {
+        // Name follows the video until the user types their own.
+        const name = !d.name.trim() || (d.file && d.name === baseName(d.file.name)) ? baseName(picked.file.name) : d.name;
+        this.newDlg.set({ ...d, name, file: picked.file, handle: picked.handle });
+      }
+    } catch (e: any) {
+      this.folderError.set(`Couldn't open that file (${e?.message ?? e}).`);
+    }
+  }
+
+  async pickDlgFolder(): Promise<void> {
+    const d = this.newDlg();
+    if (!d || this.folderBusy()) return;
+    try {
+      const dir = await ProjectStore.pickFolder(d.handle);
+      if (dir) this.newDlg.set({ ...d, dir });
+    } catch (e: any) {
+      this.folderError.set(`Couldn't open that folder (${e?.message ?? e}).`);
+    }
+  }
+
+  setDlgName(name: string): void {
+    const d = this.newDlg();
+    if (d) this.newDlg.set({ ...d, name });
+  }
+
+  /** The folder the project will get, inside the chosen location. */
+  dlgFolderName(): string {
+    return safeFolderName(this.newDlg()?.name ?? '');
+  }
+
+  cancelNewDlg(): void {
+    if (!this.folderBusy()) this.newDlg.set(null);
+  }
+
+  /** New project dialog → create (the video is copied into the folder if it isn't there). */
+  async createFromDialog(): Promise<void> {
+    const ask = this.newDlg();
+    if (!ask || !ask.file || !ask.dir || this.folderBusy()) return;
+    this.folderError.set('');
+    const sub = safeFolderName(ask.name);
+    if (!sub) return void this.folderError.set('Give the project a name.');
+    this.folderBusy.set(true);
+    try {
+      // The project gets its own folder, named after it, inside the chosen location.
+      let dir: any = null;
+      try {
+        dir = await ask.dir.getDirectoryHandle(sub);
+      } catch {
+        dir = null;
+      }
+      if (dir) {
+        const there = await ProjectStore.readProject(dir, projectFileName(ask.file.name));
+        if (!there) {
+          return void this.folderError.set(`“${ask.dir.name}” already has a folder named “${sub}”. Choose another project name.`);
+        }
+      } else {
+        dir = await ask.dir.getDirectoryHandle(sub, { create: true });
+      }
+      const video = await this.videoIntoFolder(dir, ask.file, ask.handle);
+      if (!video) return;
+      if (ask.forId) {
+        // A browser-only project moving into a folder.
+        const rec = await ProjectStore.get(ask.forId);
+        if (!rec) return;
+        const moved: ProjectRecord = { ...rec, name: ask.name.trim(), handle: null, folder: dir, projectFile: projectFileName(video.name) };
+        await ProjectStore.writeText(dir, moved.projectFile!, toProjectFile(moved));
+        await ProjectStore.put(moved);
+        this.newDlg.set(null);
+        this.setProjectState(rec.id, null);
+        return void this.loadProjects();
+      }
+      const existing = await ProjectStore.readProject(dir, projectFileName(video.name));
+      this.newDlg.set(null);
+      if (existing) {
+        // This folder already has this video's project: carry on with it.
+        await ProjectStore.put({ ...((await ProjectStore.get(existing.id)) ?? {}), ...existing, handle: null, folder: dir, projectFile: projectFileName(video.name) });
+        return void this.openProject(existing.id);
+      }
+      await this.createProject(video, null, dir, ask.name.trim());
+    } catch (e: any) {
+      this.folderError.set(`Couldn't set up the project folder (${e?.message ?? e}).`);
+    } finally {
+      this.folderBusy.set(false);
+      this.copyPct.set(null);
+    }
+  }
+
+  /**
+   * The video inside `dir`: already there (same file), or copied in. Null if
+   * the viewer didn't want a different file of the same name replaced.
+   */
+  private async videoIntoFolder(dir: any, file: File, handle: any | null): Promise<File | null> {
+    if (await ProjectStore.contains(dir, handle)) return file;
+    const there = await ProjectStore.videoIn(dir, file.name);
+    if (there && there.size === file.size) return there;
+    if (there && !confirm(`The folder already has a different "${file.name}". Replace it with the one you chose?`)) return null;
+    this.copyPct.set(0);
+    await ProjectStore.copyInto(dir, file, (pct) => this.zone.run(() => this.copyPct.set(pct)));
+    return ProjectStore.videoIn(dir, file.name);
+  }
+
+  private async createProject(file: File, handle: any | null, dir: any | null, name?: string): Promise<void> {
+    const now = Date.now();
+    const rec: ProjectRecord = {
+      id: crypto.randomUUID(),
+      name: name || baseName(file.name),
+      createdAtMs: now,
+      updatedAtMs: now,
+      file: { name: file.name, size: file.size, lastModified: file.lastModified, type: file.type },
+      handle: dir ? null : handle,
+      folder: dir,
+      projectFile: dir ? projectFileName(file.name) : null,
+      settings: { language: this.language, highAccuracy: this.highAccuracy, namesOn: this.namesOn() },
+      durationMs: 0,
+      positionMs: 0,
+      captions: [],
+      done: [],
+      speakers: [],
+      marks: [],
+      saved: null,
+    };
+    try {
+      if (dir) await ProjectStore.writeText(dir, rec.projectFile!, toProjectFile(rec));
+      await ProjectStore.put(rec);
+    } catch (e: any) {
+      this.error.set(`Couldn't save the project (${e?.message ?? e}) — your work may not be kept.`);
+    }
+    await this.loadFile(file, rec, false);
+  }
+
+  /** "Open project folder": a folder copied from elsewhere, or one this browser forgot. */
+  async openFolder(): Promise<void> {
+    let dir: any;
+    try {
+      dir = await ProjectStore.pickFolder();
+    } catch (e: any) {
+      return void this.error.set(`Couldn't open that folder (${e?.message ?? e}).`);
+    }
+    if (!dir) return;
+    try {
+      const found = await ProjectStore.projectsIn(dir);
+      if (!found.length) {
+        return void this.error.set(
+          `There's no project in "${dir.name}". A project folder holds the video and its ".lvs.json" project file.`,
+        );
+      }
+      for (const f of found) {
+        const known = await ProjectStore.get(f.project.id);
+        const newest = known && known.updatedAtMs > f.project.updatedAtMs ? known : { ...known, ...f.project };
+        await ProjectStore.put({ ...(newest as ProjectRecord), handle: null, folder: dir, projectFile: f.name });
+        this.setProjectState(f.project.id, null);
+      }
+      if (found.length === 1) return void this.openProject(found[0].project.id);
+      this.loadProjects();
+    } catch (e: any) {
+      this.error.set(`Couldn't read that folder (${e?.message ?? e}).`);
+    }
+  }
+
+  /** Open a listed project (asks to allow access to its folder / video when needed). */
+  async openProject(id: string): Promise<void> {
+    const rec = await ProjectStore.get(id);
+    if (!rec) return void this.loadProjects();
+    this.setProjectState(id, 'opening');
+    try {
+      if (rec.folder) {
+        const acc = await ProjectStore.folderAccess(rec.folder, true);
+        if (acc !== 'ok') return this.setProjectState(id, acc === 'missing' ? 'folder-missing' : 'needs-permission');
+        const inFolder = await ProjectStore.readProject(rec.folder, rec.projectFile!);
+        if (!inFolder) return this.setProjectState(id, 'folder-missing');
+        // The folder is the project; this browser's copy only wins if it's newer (a save that didn't reach the folder).
+        const latest: ProjectRecord = inFolder.updatedAtMs >= rec.updatedAtMs ? { ...rec, ...inFolder } : rec;
+        const video = await ProjectStore.videoIn(rec.folder, latest.file.name);
+        if (!video) return this.setProjectState(id, 'missing');
+        this.setProjectState(id, null);
+        return void (await this.startFromRecord(latest, video));
+      }
+      const r = await ProjectStore.open(rec.handle, true);
+      if (r.state !== 'ok') return this.setProjectState(id, r.state);
+      this.setProjectState(id, null);
+      await this.startFromRecord(rec, r.file);
+    } catch (e: any) {
+      this.setProjectState(id, null);
+      this.error.set(`Couldn't open the project (${e?.message ?? e}).`);
+    }
+  }
+
+  /** The project's folder was moved / renamed: find it again. */
+  async findFolder(id: string): Promise<void> {
+    const rec = await ProjectStore.get(id);
+    if (!rec) return;
+    let dir: any;
+    try {
+      dir = await ProjectStore.pickFolder();
+    } catch (e: any) {
+      return void this.error.set(`Couldn't open that folder (${e?.message ?? e}).`);
+    }
+    if (!dir) return;
+    const match = (await ProjectStore.projectsIn(dir)).find((f) => f.project.id === id);
+    if (!match) {
+      return void this.error.set(`"${dir.name}" doesn't hold this project (looking for "${rec.projectFile ?? projectFileName(rec.file.name)}").`);
+    }
+    await ProjectStore.put({ ...rec, folder: dir, projectFile: match.name });
+    this.setProjectState(id, null);
+    await this.openProject(id);
+  }
+
+  /** The project's video was moved / renamed: point it at the file again. */
+  async locateProject(id: string): Promise<void> {
+    this.saveNow();
+    await this.folderWrites;
+    const rec = await ProjectStore.get(id);
+    if (!rec) return;
+    let picked: { file: File; handle: any | null } | null;
+    try {
+      picked = this.canRemember ? await ProjectStore.pick() : await pickWithInput();
+    } catch (e: any) {
+      return void this.error.set(`Couldn't open that file (${e?.message ?? e}).`);
+    }
+    if (!picked) return;
+    const match = sameFile(rec.file, picked.file);
+    if (
+      match !== 'same' &&
+      !confirm(
+        match === 'other'
+          ? `This project's video was "${rec.file.name}", but you picked "${picked.file.name}". Use it anyway? The subtitles only fit the same video.`
+          : `"${picked.file.name}" has changed since this project was made (different size). Use it anyway?`,
+      )
+    ) {
+      return;
+    }
+    let file = picked.file;
+    if (rec.folder) {
+      // Folder projects keep the video in the folder: copy it in if it isn't.
+      this.setProjectState(id, 'opening');
+      try {
+        if ((await ProjectStore.folderAccess(rec.folder, true)) !== 'ok') return this.setProjectState(id, 'folder-missing');
+        const inFolder = await this.videoIntoFolder(rec.folder, picked.file, picked.handle);
+        if (!inFolder) return this.setProjectState(id, 'missing');
+        file = inFolder;
+        const newName = projectFileName(file.name);
+        if (rec.projectFile && rec.projectFile !== newName) await ProjectStore.removeFile(rec.folder, rec.projectFile);
+        rec.projectFile = newName;
+      } catch (e: any) {
+        this.setProjectState(id, 'missing');
+        return void this.error.set(`Couldn't put the video in the project folder (${e?.message ?? e}).`);
+      } finally {
+        this.copyPct.set(null);
+      }
+    } else {
+      rec.handle = picked.handle;
+    }
+    rec.file = { name: file.name, size: file.size, lastModified: file.lastModified, type: file.type };
+    if (rec.folder) await ProjectStore.writeText(rec.folder, rec.projectFile!, toProjectFile(rec));
+    await ProjectStore.put(rec);
+    this.setProjectState(id, null);
+    await this.startFromRecord(rec, file);
+  }
+
+  /** A browser-only project → a project folder. */
+  async moveToFolder(id: string): Promise<void> {
+    const rec = await ProjectStore.get(id);
+    if (!rec) return;
+    let got: { file: File; handle: any | null } | null = null;
+    const r = await ProjectStore.open(rec.handle, true);
+    if (r.state === 'ok') got = { file: r.file, handle: rec.handle };
+    else got = this.canRemember ? await ProjectStore.pick().catch(() => null) : await pickWithInput();
+    if (!got) return;
+    this.folderError.set('');
+    this.newDlg.set({ ...got, name: rec.name, dir: null, forId: id });
+  }
+
+  async deleteProject(p: ProjectSummary): Promise<void> {
+    if (p.folder) {
+      if (!confirm(`Remove "${p.name}" from this list? Its folder "${p.folder.name}" and the files in it stay where they are — use "Open project folder" to bring it back.`)) return;
+    } else {
+      const saved = p.saved ? ` The saved copy "${p.saved.title}" stays in Saved videos.` : ' It was never saved to Saved videos.';
+      if (!confirm(`Delete the project "${p.name}" from this browser? The work done on it here is lost.${saved} The video file isn't touched.`)) return;
+    }
+    await ProjectStore.delete(p.id);
+    this.setProjectState(p.id, null);
+    this.loadProjects();
+  }
+
+  /** Back to the list of projects (the work is kept). */
+  closeProject(): void {
+    this.saveNow();
+    this.project.set(null);
+    this.reset();
+    this.file = null;
+    this.fileName.set('');
+    this.savedNotice.set('');
+    this.loadProjects();
+  }
+
+  private async startFromRecord(rec: ProjectRecord, file: File): Promise<void> {
+    this.saveNow();
+    this.project.set(null);
+    const st = rec.settings;
+    if (st.language !== this.language || st.highAccuracy !== this.highAccuracy) {
+      this.language = st.language;
+      this.highAccuracy = st.highAccuracy;
+      this.lastLanguage = st.language;
+      this.lastHighAccuracy = st.highAccuracy;
+      if (this.worker) {
+        this.modelReady.set(false);
+        this.loadModel();
+      }
+    }
+    this.namesOn.set(st.namesOn);
+    await this.loadFile(file, rec, true);
+  }
+
+  /** Put a saved project's work back (just after reset, before transcribing). */
+  private applyRestore(rec: ProjectRecord): void {
+    const caps: SpeechSegment[] = rec.captions.map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.text }));
+    this.captions.set(caps);
+    this.done = rec.done.map(([a, b]) => [a, b] as [number, number]);
+    this.doneMs.set(this.done.reduce((a, [x, y]) => a + (y - x), 0));
+    // Faces already analysed count as done where the lines are already decided
+    // (transcribed); anywhere else they are analysed again for the new lines.
+    if (rec.settings.namesOn) {
+      this.faceDone = overlapOf(rec.facesDone ?? [], this.done);
+      this.faceDoneMs.set(this.faceDone.reduce((a, [x, y]) => a + (y - x), 0));
+    }
+    const frozen = new Map<SpeechSegment, FrozenLine>();
+    rec.speakers.forEach((sp, i) => {
+      if (!sp || !caps[i]) return;
+      frozen.set(caps[i], { key: sp.speaker ? this.liveKeyFor(sp.speaker) : null, auto: sp.auto, edited: sp.edited });
+      if (sp.auto) this.noteUnknown(sp.auto);
+    });
+    this.frozen.set(frozen);
+    this.marks.set(
+      rec.marks
+        .map((m) => ({
+          id: ++this.markSeq,
+          lines: m.lineIndexes.map((i) => caps[i]).filter((c): c is SpeechSegment => !!c),
+          choice: {
+            category: m.category,
+            mainSpeakers: m.mainSpeakers.map((r) => ({ ...r, key: this.liveKeyFor(r) })),
+            participants: m.participants.map((r) => ({ ...r, key: this.liveKeyFor(r) })),
+          },
+        }))
+        .filter((m) => m.lines.length),
+    );
+    this.pendingSeekMs = rec.positionMs;
+  }
+
+  /** The live key for a saved speaker (registered so it names itself). */
+  private liveKeyFor(r: SpeakerRef): string {
+    const k = r.profileId ? `prof:${r.profileId}` : `ref:${r.key}`;
+    if (!this.knownRefs.has(k)) this.knownRefs.set(k, { key: r.key, profileId: r.profileId, name: r.name, imageUrl: r.imageUrl });
+    this.noteUnknown(r);
+    return k;
+  }
+
+  private noteUnknown(r: SpeakerRef): void {
+    const m = /^person:(\d+)$/.exec(r.key);
+    if (m) this.unknownBase = Math.max(this.unknownBase, Number(m[1]));
+  }
+
+  /** Each line's speaker as it stands (null = not decided yet). */
+  private currentSpeakers(): (ProjectSpeaker | null)[] {
+    const { lines, byKey, autoRefs } = this.plan();
+    const frozen = this.frozen();
+    const fix = this.lineFix();
+    return this.captions().map((c, i) => {
+      const fr = frozen.get(c);
+      const l = lines[i];
+      if (!l || !(fr || fix.has(c) || this.speakerCache.has(c))) return null;
+      const sp = l.key ? (byKey.get(l.key) ?? null) : null;
+      const auto = fr ? fr.auto : l.autoKey ? (autoRefs.get(l.autoKey) ?? null) : null;
+      return { speaker: sp ? plainRef(sp) : null, auto: auto ? plainRef(auto) : null, edited: l.edited };
+    });
+  }
+
+  /**
+   * Keep every decided speaker without the face tracker (before names go
+   * off): corrections and categories then survive turning names back on.
+   */
+  private freezeDecisions(): void {
+    const speakers = this.currentSpeakers();
+    const caps = this.captions();
+    const frozen = new Map<SpeechSegment, FrozenLine>();
+    speakers.forEach((sp, i) => {
+      if (sp) frozen.set(caps[i], { key: sp.speaker ? this.liveKeyFor(sp.speaker) : null, auto: sp.auto, edited: sp.edited });
+    });
+    const { byKey } = this.plan();
+    const relink = (list: SpeakerRef[]) =>
+      resolveDraftSpeakers(list, byKey).map((r) => ({ ...r, key: this.liveKeyFor(r) }));
+    this.marks.set(
+      this.marks().map((m) => ({
+        ...m,
+        choice: { ...m.choice, mainSpeakers: relink(m.choice.mainSpeakers), participants: relink(m.choice.participants) },
+      })),
+    );
+    this.frozen.set(frozen);
+    this.lineFix.set(new Map());
+    this.renames.set(new Map());
+  }
+
+  private snapshot(meta: ProjectRecord): ProjectRecord {
+    return {
+      ...meta,
+      updatedAtMs: Date.now(),
+      settings: { language: this.language, highAccuracy: this.highAccuracy, namesOn: this.namesOn() },
+      durationMs: this.durationMs() || meta.durationMs,
+      positionMs: this.positionMs(),
+      captions: this.captions().map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.text })),
+      done: this.done.map(([a, b]) => [a, b] as [number, number]),
+      facesDone: this.namesOn() ? this.faceDone.map(([a, b]) => [a, b] as [number, number]) : [],
+      speakers: this.currentSpeakers(),
+      marks: this.draftSegments().map((d) => ({
+        lineIndexes: d.lineIndexes,
+        category: d.category,
+        mainSpeakers: d.mainSpeakers.map(plainRef),
+        participants: d.participants.map(plainRef),
+      })),
+    };
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      this.saveNow();
+    }, 2000);
+  }
+
+  /** Write the open project now. */
+  private saveNow(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    const p = this.project();
+    if (!p || !this.isBrowser) return;
+    const rec = this.snapshot(p);
+    this.saveState.set('saving');
+    ProjectStore.put(rec).catch((e) =>
+      this.zone.run(() => this.error.set(`Couldn't save the project in this browser (${e?.message ?? e}).`)),
+    );
+    const dir = rec.folder;
+    if (!dir || !rec.projectFile) {
+      this.saveState.set('saved');
+      return;
+    }
+    const json = toProjectFile(rec);
+    const srt = rec.captions.length ? savedSrt(toSavedLines(this.savedLineDrafts())) : null;
+    this.folderWrites = this.folderWrites
+      .then(async () => {
+        await ProjectStore.writeText(dir, rec.projectFile!, json);
+        if (srt) await ProjectStore.writeText(dir, srtFileName(rec.file.name), srt);
+        this.zone.run(() => this.saveState.set('saved'));
+      })
+      .catch((e) =>
+        this.zone.run(() => {
+          this.saveState.set('error');
+          this.error.set(`Couldn't save to the project folder "${dir.name}" (${e?.message ?? e}) — it's still kept in this browser.`);
+        }),
+      );
+  }
+
+  private readonly onPageHide = () => this.saveNow();
+
+  onVideoMeta(): void {
+    const v = this.videoRef?.nativeElement;
+    if (!v || this.pendingSeekMs === null) return;
+    v.currentTime = this.pendingSeekMs / 1000;
+    this.positionMs.set(this.pendingSeekMs);
+    this.pendingSeekMs = null;
+  }
+
+  /** The browser can't read the video any more (moved / deleted while open). */
+  onVideoError(): void {
+    if (this.project()) this.videoMissing.set(true);
+  }
+
+  /** The status chip of a recent project. */
+  projectStatus(p: ProjectSummary): { label: string; tone: 'ok' | 'warn' | 'busy' | 'done' } {
+    switch (this.projectState()[p.id]) {
+      case 'missing':
+        return { label: 'Video missing', tone: 'warn' };
+      case 'folder-missing':
+        return { label: 'Folder missing', tone: 'warn' };
+      case 'needs-permission':
+        return { label: 'Allow access', tone: 'warn' };
+      case 'no-handle':
+        return { label: 'Choose the video', tone: 'warn' };
+      case 'opening':
+        return { label: 'Opening…', tone: 'busy' };
+    }
+    if (!p.folder) return { label: 'Not in a folder', tone: 'warn' };
+    if (p.saved) return { label: 'Saved to library', tone: 'done' };
+    const pct = this.projectPct(p);
+    return pct >= 100 ? { label: 'Ready to save', tone: 'ok' } : { label: `Processing · ${pct}%`, tone: 'busy' };
+  }
+
+  // ── Timeline (under the video) ────────────────────────────────────────
+
+  /** Speaker colours on the timeline, by saved key. */
+  private static readonly PALETTE = ['#6b8cff', '#3ad68a', '#f2a93b', '#e06bd8', '#4cc9f0', '#ff7a7a', '#b8e05a', '#c39bff'];
+
+  readonly timeline = computed(() => {
+    const total = this.durationMs();
+    if (!total) return null;
+    this.doneMs();
+    this.faceDoneMs();
+    const { lines, byKey } = this.plan();
+    const names = this.namesOn();
+    const colourOf = new Map<string, string>();
+    const pct = (ms: number) => Math.max(0, Math.min(100, (ms / total) * 100));
+    const blocks = this.captions().map((c, i) => {
+      const key = names ? lines[i]?.key : null;
+      const ref = key ? byKey.get(key) : null;
+      let colour = '#5d6576';
+      if (ref) {
+        if (!colourOf.has(ref.key)) colourOf.set(ref.key, LiveVideoSubtitlesComponent.PALETTE[colourOf.size % 8]);
+        colour = colourOf.get(ref.key)!;
+      }
+      return {
+        c,
+        left: pct(c.startMs),
+        width: Math.max(0.25, pct(c.endMs) - pct(c.startMs)),
+        colour,
+        title: `${fmtTime(c.startMs)} ${ref ? ref.name + ': ' : ''}${c.text}`,
+      };
+    });
+    const ranges = (list: [number, number][]) => list.map(([a, b]) => ({ left: pct(a), width: pct(b) - pct(a) }));
+    const step = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find((s) => total / 1000 / s <= 10) ?? 7200;
+    const ticks: { left: number; label: string }[] = [];
+    for (let t = 0; t <= total; t += step * 1000) ticks.push({ left: pct(t), label: fmtTime(t) });
+    const bands = this.marks().map((m) => ({
+      m,
+      left: pct(m.lines[0].startMs),
+      width: Math.max(0.5, pct(m.lines[m.lines.length - 1].endMs) - pct(m.lines[0].startMs)),
+    }));
+    return {
+      blocks,
+      done: ranges(this.done),
+      gaps: ranges(this.missing()),
+      faces: names ? ranges(this.faceDone) : [],
+      faceGaps: ranges(this.faceMissing()),
+      ticks,
+      bands,
+    };
+  });
+
+  readonly playheadPct = computed(() => {
+    const total = this.durationMs();
+    return total ? Math.min(100, (this.positionMs() / total) * 100) : 0;
+  });
+
+  private scrubbing = false;
+
+  onTimelineDown(ev: PointerEvent): void {
+    this.scrubbing = true;
+    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    this.scrubTo(ev);
+  }
+
+  onTimelineMove(ev: PointerEvent): void {
+    if (this.scrubbing) this.scrubTo(ev);
+  }
+
+  onTimelineUp(): void {
+    this.scrubbing = false;
+  }
+
+  private scrubTo(ev: PointerEvent): void {
+    const el = ev.currentTarget as HTMLElement;
+    const v = this.videoRef?.nativeElement;
+    const total = this.durationMs();
+    if (!v || !total) return;
+    const r = el.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+    v.currentTime = (f * total) / 1000;
+    this.positionMs.set(Math.round(f * total));
+  }
+
+  /** Number of different speakers named so far. */
+  readonly speakerCount = computed(() => (this.namesOn() ? this.livePeople().length : 0));
+
+  /** Progress of a project: subtitles, and faces when names are on (the lower). */
+  projectPct(p: ProjectSummary): number {
+    if (!p.durationMs) return 0;
+    const done = p.settings.namesOn ? Math.min(p.doneMs, p.facesDoneMs ?? 0) : p.doneMs;
+    return Math.min(100, Math.round((done / p.durationMs) * 100));
+  }
+
+  when(ms: number): string {
+    return new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  }
+
+  private async loadFile(file: File, project: ProjectRecord | null = null, restore = false): Promise<void> {
     if (!this.isBrowser) return;
     this.reset();
+    if (project && restore) this.applyRestore(project);
+    this.project.set(project);
+    this.savedNotice.set('');
+    this.file = file;
     this.fileName.set(file.name);
     const url = URL.createObjectURL(file);
     this.videoUrl.set(url);
@@ -362,7 +1197,21 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
 
   // ── Settings ──────────────────────────────────────────────────────────
 
+  /** Settings that transcribe again lose the work: ask first. */
+  private okToRestart(): boolean {
+    if (!this.captions().length) return true;
+    return confirm(
+      'Changing this transcribes the video again from the start: the subtitles, speaker changes and categories so far are cleared. Continue?',
+    );
+  }
+
   onLanguageChange(): void {
+    if (!this.okToRestart()) {
+      const back = this.lastLanguage;
+      setTimeout(() => (this.language = back));
+      return;
+    }
+    this.lastLanguage = this.language;
     this.savePref(PREF_LANGUAGE, this.language ?? '');
     // Standard accuracy uses an English-only model for English: switching
     // to/from English swaps the model.
@@ -380,6 +1229,12 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   }
 
   onAccuracyChange(): void {
+    if (!this.okToRestart()) {
+      const back = this.lastHighAccuracy;
+      setTimeout(() => (this.highAccuracy = back));
+      return;
+    }
+    this.lastHighAccuracy = this.highAccuracy;
     this.savePref(PREF_ACCURACY, this.highAccuracy ? '1' : '0');
     this.modelReady.set(false);
     this.restartSpeech();
@@ -404,6 +1259,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   }
 
   onNamesChange(on: boolean): void {
+    if (!on && this.namesOn()) this.freezeDecisions();
     this.namesOn.set(on);
     this.savePref(PREF_NAMES, on ? '1' : '0');
     if (on) {
@@ -420,13 +1276,63 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     this.busy = false;
     this.done = [];
     this.captions.set([]);
+    // Marks point at the old lines: they go with them.
+    this.marks.set([]);
+    this.clearLineSelection();
+    this.markOpen.set(false);
+    this.lineFix.set(new Map());
+    this.renames.set(new Map());
+    this.frozen.set(new Map());
+    this.knownRefs.clear();
+    this.unknownBase = 0;
+    this.pickLine.set(null);
     this.speakerCache.clear();
     this.shownUnknown.clear();
     this.doneMs.set(0);
     this.audioMsDone = 0;
     this.workMsDone = 0;
     this.speed.set(null);
+    this.filling.set(false);
     this.pump();
+  }
+
+  /** Transcribe (and analyse faces for) all the missing parts without playing. */
+  fillMissing(): void {
+    this.filling.set(true);
+    this.pump();
+  }
+
+  /** Filling ends once nothing is missing. */
+  private checkFillDone(): void {
+    if (!this.filling()) return;
+    const total = this.durationMs();
+    if (missingRanges(this.done, total).length) return;
+    if (this.namesOn() && missingRanges(this.faceDone, total).length) return;
+    this.filling.set(false);
+    this.notice('Subtitles and faces are done — you can save now.');
+  }
+
+  /** Total length of the parts missing faces. */
+  faceMissingMs(): number {
+    return this.faceMissing().reduce((a, [s, e]) => a + (e - s), 0);
+  }
+
+  stopFilling(): void {
+    this.filling.set(false);
+  }
+
+  /** Jump to a missing part (playing from there fills it too). */
+  goToMissing(startMs: number): void {
+    const v = this.videoRef?.nativeElement;
+    if (v) v.currentTime = startMs / 1000;
+    this.positionMs.set(startMs);
+    this.missingOpen.set(false);
+    this.pump();
+  }
+
+  /** Total length of the missing parts. */
+  missingMs(): number {
+    return this.missing().reduce((a, [s, e]) => a + (e - s), 0);
   }
 
   // ── Speech worker ─────────────────────────────────────────────────────
@@ -498,10 +1404,17 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   private pump(): void {
     if (this.busy || !this.pcm || !this.modelReady() || !this.worker) return;
     const total = this.durationMs();
-    const start = nextUndone(this.done, this.positionMs());
-    if (start >= total || start > this.positionMs() + SPEECH_LEAD_MS) {
-      this.status.set('');
-      return;
+    const pos = this.positionMs();
+    let start = nextUndone(this.done, pos);
+    if (start >= total || start > pos + SPEECH_LEAD_MS) {
+      // Nothing to do near the playhead. Filling: take the next gap anywhere.
+      const gaps = this.filling() ? missingRanges(this.done, total) : [];
+      if (!gaps.length) {
+        this.status.set('');
+        this.checkFillDone();
+        return;
+      }
+      start = (gaps.find(([s]) => s >= pos) ?? gaps[0])[0];
     }
     const end = this.chunkEnd(start, total);
     const audio = this.pcm.slice(Math.floor(start * 16), Math.floor(end * 16));
@@ -631,6 +1544,9 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   }
 
   private stopFaces(): void {
+    // Corrections that name tracker people go with the tracker (see freezeDecisions).
+    this.renames?.set(new Map());
+    this.lineFix?.set(new Map());
     this.faceGen++;
     this.analyser?.dispose();
     this.analyser = null;
@@ -658,11 +1574,17 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     while (gen === this.faceGen && this.analyser && this.tracker) {
       const total = this.durationMs();
       const pos = this.positionMs();
-      const next = nextUndone(this.faceDone, pos);
+      let next = nextUndone(this.faceDone, pos);
       const speechReach = nextUndone(this.done, pos);
       if (next >= total || next > pos + FACE_LEAD_MS || next > speechReach + FACE_OVER_SPEECH_MS) {
-        await sleep(200);
-        continue;
+        // Nothing to do near the playhead. Filling: take the next gap anywhere.
+        const gaps = this.filling() ? missingRanges(this.faceDone, total) : [];
+        if (!gaps.length) {
+          if (this.filling()) this.zone.run(() => this.checkFillDone());
+          await sleep(200);
+          continue;
+        }
+        next = (gaps.find(([s]) => s >= pos) ?? gaps[0])[0];
       }
       let burstEnd = Math.min(next + FACE_BURST_MS, total);
       for (const [s] of this.faceDone) if (s > next && s < burstEnd) burstEnd = s;
@@ -687,6 +1609,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
       this.zone.run(() => {
         this.faceDoneMs.set(this.faceDone.reduce((a, [s, e]) => a + (e - s), 0));
         this.faceVersion.update((v) => v + 1);
+        this.checkFillDone();
         if (tm && tm.frames) {
           const per = (x: number) => Math.round(x / tm.frames);
           this.faceTimingText.set(
@@ -822,12 +1745,16 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   /** Name shown in the transcript for line `c` ('' when names are off). */
   transcriptName(c: SpeechSegment): { name: string; recognised: boolean } | null {
     this.faceVersion(); // re-read when faces change
-    if (!this.namesOn() || !this.tracker) return null;
+    if (!this.namesOn()) return null;
+    const fixed = this.fixedSpeaker(c);
+    if (fixed !== undefined) return { name: fixed?.name ?? 'No speaker', recognised: !!fixed?.profileId };
+    if (!this.tracker) return { name: '…', recognised: false };
     if (!this.speakerCache.has(c) && !this.facesCover(c.startMs - 500, c.endMs + 500)) {
       return { name: '…', recognised: false };
     }
-    const p = this.person(this.speakerOf(c).personId);
-    return { name: p?.name ?? 'Unknown', recognised: p?.profileId != null };
+    const l = this.planLine(c);
+    const r = l?.key ? this.plan().byKey.get(l.key) : null;
+    return { name: r?.name ?? 'Unknown', recognised: !!r?.profileId };
   }
 
   // ── Playback ──────────────────────────────────────────────────────────
@@ -847,6 +1774,16 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   private onTick(): void {
     const v = this.videoRef?.nativeElement;
     if (!v) return;
+    // Hold playback until the face models are ready (names would be wrong / missing).
+    if (this.facesLoading()) {
+      if (!v.paused) {
+        this.playWanted.set(true);
+        v.pause();
+      }
+    } else if (this.playWanted()) {
+      this.playWanted.set(false);
+      v.play().catch(() => undefined);
+    }
     const pos = Math.round(v.currentTime * 1000);
     this.positionMs.set(pos);
     this.updateCaption(v);
@@ -886,12 +1823,20 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     this.captionBasis.set(BASIS_LABEL[pick.basis]);
     // Speech always gets a caption; while the name is being worked out
     // (first ~1.5 s), just the words.
-    const name =
+    let name =
       pick.basis === 'pending' ? null : p && pick.basis === 'mostVisible' ? `${p.name}?` : (p?.name ?? 'Unknown');
-    this.caption.set({ text: line.text, name, recognised: p?.profileId != null });
-    // Only the speaker gets a box.
-    const face = p ? this.speakerFace(p) : undefined;
-    this.speakerBox.set(face && name ? this.toScreen(v, face.box, name, p!.profileId != null) : null);
+    let recognised = p?.profileId != null;
+    // The viewer's correction wins.
+    const fixed = this.fixedSpeaker(line);
+    const lineFixed = this.lineFix().has(line) || this.frozen().has(line);
+    if (fixed !== undefined) {
+      name = fixed?.name ?? null;
+      recognised = !!fixed?.profileId;
+    }
+    this.caption.set({ text: line.text, name, recognised });
+    // Only the speaker gets a box (not when this line was given to someone else by hand).
+    const face = p && !lineFixed ? this.speakerFace(p) : undefined;
+    this.speakerBox.set(face && name ? this.toScreen(v, face.box, name, recognised) : null);
   }
 
   /** The speaker's face now: in a split screen, their largest of the cameras. */
@@ -915,9 +1860,33 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   }
 
   onUserPlay(): void {
+    const v = this.videoRef?.nativeElement;
+    if (v && this.facesLoading()) {
+      this.playWanted.set(true);
+      v.pause();
+      return;
+    }
     if (this.removeNoise()) this.denoise.resume();
     // A play the viewer asked for while we were waiting keeps waiting.
     this.onTick();
+  }
+
+  /**
+   * A click anywhere on the picture plays / pauses (not on the control bar or
+   * the buttons over the video). A pause while waiting (for faces or for the
+   * subtitles to get ahead) cancels the wait.
+   */
+  onPlayerClick(ev: MouseEvent): void {
+    const v = this.videoRef?.nativeElement;
+    if (!v || !onPicture(ev, v)) return;
+    if (this.playWanted() || this.autoPaused) {
+      this.playWanted.set(false);
+      this.autoPaused = false;
+      this.buffering.set(false);
+      return;
+    }
+    if (v.paused) v.play().catch(() => undefined);
+    else v.pause();
   }
 
   onUserPause(): void {
@@ -1046,13 +2015,347 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     }
   }
 
+  // ── Save to the video library ─────────────────────────────────────────
+
+  openSave(): void {
+    if (!this.canSave() || !this.file) return;
+    const saved = this.project()?.saved;
+    this.saveTitle = saved?.title ?? this.project()?.name ?? this.file.name.replace(/\.[^.]+$/, '');
+    this.saveEvent.set(saved?.event ?? null);
+    this.eventQuery.set('');
+    if (!this.events()) this.loadEvents();
+    this.saveError.set('');
+    this.savePct.set(0);
+    this.saveStage.set('');
+    this.saveOpen.set(true);
+  }
+
+  closeSave(): void {
+    if (!this.saving()) this.saveOpen.set(false);
+  }
+
+  // ── Speakers as they will be saved (with corrections) ─────────────────
+
+  /**
+   * Every line's speaker after the viewer's corrections, recomputed when faces,
+   * lines or corrections change. While processing a speaker is a live key
+   * (`pid:<tracker id>`, `prof:<profileId>`, `ref:<saved key>`, see
+   * {@link resolveLiveKey}); `byKey` turns any live key into the ref the saved
+   * lines will use: a profile, or "Unknown n" (numbered by first appearance,
+   * after any restored ones). Lines decided before (`frozen`) keep that.
+   */
+  readonly plan = computed<SpeakerPlan>(() => {
+    this.faceVersion();
+    const list = this.captions();
+    const lineFix = this.lineFix();
+    const renames = this.renames();
+    const frozen = this.frozen();
+    const on = this.namesOn();
+    return untracked(() => {
+      const tracker = on ? this.tracker : null;
+      const unknownNo = new Map<number, number>();
+      const base = this.unknownBase;
+      const pidRef = (id: number): SpeakerRef | null => {
+        const p = this.person(id);
+        if (!p) return null;
+        if (p.profileId) return profileSpeaker(p.profileId, p.name, p.imageUrl);
+        if (!unknownNo.has(id)) unknownNo.set(id, base + unknownNo.size + 1);
+        return unknownSpeaker(unknownNo.get(id)!);
+      };
+      const refOf = (key: string): SpeakerRef | null =>
+        key.startsWith('pid:') ? pidRef(Number(key.slice(4))) : (this.knownRefs.get(key) ?? null);
+      const lines: PlanLine[] = list.map((c) => {
+        const fr = frozen.get(c);
+        let start: string | null;
+        let autoKey: string | null = null;
+        if (fr) start = fr.key;
+        else {
+          const autoId = tracker ? this.speakerOf(c).personId : null;
+          autoKey = autoId === null ? null : `pid:${autoId}`;
+          start = autoKey;
+        }
+        const fix = lineFix.get(c);
+        const raw = fix === undefined ? start : fix;
+        const resolved = raw === null ? null : resolveLiveKey(raw, renames);
+        const key = resolved === NO_SPEAKER ? null : resolved;
+        return { key, autoKey, edited: fix !== undefined || !!fr?.edited || key !== start };
+      });
+      // Number unknowns by first appearance as the face matcher saw them.
+      for (const l of lines) if (l.autoKey) refOf(l.autoKey);
+      const byKey = new Map<string, SpeakerRef>();
+      const add = (k: string | null) => {
+        if (!k || byKey.has(k)) return;
+        const r = refOf(resolveLiveKey(k, renames));
+        if (r) byKey.set(k, r);
+      };
+      for (const l of lines) {
+        add(l.key);
+        add(l.autoKey);
+      }
+      for (const k of renames.keys()) add(k);
+      for (const k of this.knownRefs.keys()) add(k);
+      const autoRefs = new Map<string, SpeakerRef>();
+      for (const l of lines) if (l.autoKey && !autoRefs.has(l.autoKey)) autoRefs.set(l.autoKey, refOf(l.autoKey)!);
+      return { lines, byKey, autoRefs };
+    });
+  });
+
+  private readonly lineIndex = computed(() => new Map(this.captions().map((c, i) => [c, i] as const)));
+
+  private planLine(c: SpeechSegment): PlanLine | null {
+    const i = this.lineIndex().get(c);
+    return i === undefined ? null : (this.plan().lines[i] ?? null);
+  }
+
+  /**
+   * The speaker of `c` when it isn't the face tracker's live pick — corrected
+   * by the viewer or decided before (restored) — else undefined.
+   */
+  private fixedSpeaker(c: SpeechSegment): SpeakerRef | null | undefined {
+    const l = this.planLine(c);
+    if (!l || (!l.edited && !this.frozen().has(c))) return undefined;
+    return l.key ? (this.plan().byKey.get(l.key) ?? null) : null;
+  }
+
+  savedLineDrafts(): LineDraft[] {
+    const { lines, byKey, autoRefs } = this.plan();
+    const frozen = this.frozen();
+    const names = this.namesOn();
+    return this.captions().map((c, i) => {
+      const l = lines[i];
+      const speaker = names && l?.key ? (byKey.get(l.key) ?? null) : null;
+      const fr = frozen.get(c);
+      const auto = !names ? null : fr ? fr.auto : l?.autoKey ? (autoRefs.get(l.autoKey) ?? null) : null;
+      return { startMs: c.startMs, endMs: c.endMs, text: c.text, speaker, autoSpeaker: auto, edited: names && !!l?.edited };
+    });
+  }
+
+  /** Marked categories, with speakers as the saved lines will name them. */
+  private draftSegments(): DraftSegment[] {
+    const { byKey } = this.plan();
+    const list = this.captions();
+    return this.marks().map((m) => ({
+      lineIndexes: m.lines.map((c) => list.indexOf(c)).filter((i) => i >= 0),
+      category: m.choice.category,
+      mainSpeakers: resolveDraftSpeakers(m.choice.mainSpeakers, byKey),
+      participants: resolveDraftSpeakers(m.choice.participants, byKey),
+    }));
+  }
+
+  /** People in `lines` (all lines when omitted), named as they will be saved. */
+  private livePeople(lines?: SpeechSegment[]): PersonCount[] {
+    const { lines: plan, byKey } = this.plan();
+    const list = this.captions();
+    const want = lines ? new Set(lines) : null;
+    const by = new Map<string, PersonCount>();
+    list.forEach((c, i) => {
+      if (want && !want.has(c)) return;
+      const key = plan[i]?.key;
+      const r = key ? byKey.get(key) : null;
+      if (!key || !r) return;
+      const p = by.get(r.key);
+      if (p) p.lines++;
+      else by.set(r.key, { speaker: { ...r, key }, lines: 1 });
+    });
+    return [...by.values()].sort((a, b) => b.lines - a.lines || a.speaker.name.localeCompare(b.speaker.name));
+  }
+
+  // ── Correct speakers while processing ─────────────────────────────────
+
+  openLivePicker(c: SpeechSegment, ev: Event): void {
+    ev.stopPropagation();
+    if (!this.namesOn()) return;
+    this.pickLine.set(c);
+  }
+
+  /** The picker's line: its speaker now and how many lines share it. */
+  pickInfo(c: SpeechSegment): { current: SpeakerRef | null; same: number } {
+    const l = this.planLine(c);
+    const { byKey, lines } = this.plan();
+    if (!l?.key) return { current: null, same: 1 };
+    const r = byKey.get(l.key) ?? null;
+    return { current: r ? { ...r, key: l.key } : null, same: lines.filter((x) => x.key === l.key).length };
+  }
+
+  pickPeople(): PersonCount[] {
+    return this.livePeople();
+  }
+
+  onLivePicked(c: SpeechSegment, { speaker, all }: SpeakerChoice): void {
+    // A searched profile becomes a live key of its own.
+    let target: string = NO_SPEAKER;
+    if (speaker) {
+      if (/^(pid|prof|ref):/.test(speaker.key)) target = speaker.key;
+      else target = this.liveKeyFor(speaker);
+    }
+    const from = this.planLine(c)?.key ?? null;
+    if (all && from && from !== target) {
+      const n = this.plan().lines.filter((l) => l.key === from).length;
+      // Every key that now means `from`: tracker people (so their later lines
+      // follow too), restored / picked speakers and lines fixed one by one.
+      const keys = new Set<string>([...this.knownRefs.keys(), ...this.renames().keys()]);
+      for (const p of this.tracker?.people ?? []) keys.add(`pid:${p.id}`);
+      for (const l of this.plan().lines) if (l.key) keys.add(l.key);
+      for (const v of this.lineFix().values()) keys.add(v);
+      for (const f of this.frozen().values()) if (f.key) keys.add(f.key);
+      this.renames.set(renameAll(this.renames(), keys, from, target));
+      this.notice(`${n} lines changed — later lines by the same person follow.`);
+    } else {
+      const lineFix = new Map(this.lineFix());
+      lineFix.set(c, target);
+      this.lineFix.set(lineFix);
+    }
+    this.pickLine.set(null);
+  }
+
+  private notice(text: string): void {
+    this.status.set(text);
+    setTimeout(() => this.status() === text && this.status.set(''), 4000);
+  }
+
+  // ── Mark categories while processing ──────────────────────────────────
+
+  lineKey(c: SpeechSegment): string {
+    return String(c.startMs);
+  }
+
+  /** Line → its mark. */
+  readonly markOf = computed(() => {
+    const m = new Map<SpeechSegment, LineMark>();
+    for (const mk of this.marks()) for (const c of mk.lines) m.set(c, mk);
+    return m;
+  });
+
+  toggleLine(c: SpeechSegment, ev: MouseEvent): void {
+    ev.stopPropagation();
+    const list = this.captions();
+    const locked = new Set([...this.markOf().keys()].map((x) => this.lineKey(x)));
+    this.selectedKeys.set(
+      toggleSelection(this.selectedKeys(), list.map((x) => this.lineKey(x)), this.lineKey(c), this.selAnchor, ev.shiftKey, locked),
+    );
+    this.selAnchor = this.lineKey(c);
+  }
+
+  clearLineSelection(): void {
+    this.selectedKeys.set(new Set());
+    this.selAnchor = null;
+  }
+
+  openMark(): void {
+    const sel = this.selectedKeys();
+    const lines = this.captions().filter((c) => sel.has(this.lineKey(c)));
+    if (!lines.length) return;
+    this.markEditing.set(null);
+    this.markLines.set(lines);
+    this.markPeople.set(this.livePeople(lines));
+    this.markOpen.set(true);
+  }
+
+  editMark(m: LineMark): void {
+    this.markEditing.set(m);
+    this.markLines.set(m.lines);
+    const people = this.livePeople(m.lines);
+    for (const s of [...m.choice.mainSpeakers, ...m.choice.participants]) {
+      if (!people.some((p) => p.speaker.key === s.key)) people.push({ speaker: s, lines: 0 });
+    }
+    this.markPeople.set(people);
+    this.markOpen.set(true);
+  }
+
+  markSpan(): { startMs: number; endMs: number } | null {
+    const l = this.markLines();
+    return l.length ? { startMs: Math.min(...l.map((c) => c.startMs)), endMs: Math.max(...l.map((c) => c.endMs)) } : null;
+  }
+
+  onMarkSaved(choice: CategoryChoice): void {
+    const editing = this.markEditing();
+    if (editing) {
+      this.marks.set(this.marks().map((m) => (m === editing ? { ...m, choice } : m)));
+    } else {
+      const lines = [...this.markLines()].sort((a, b) => a.startMs - b.startMs);
+      this.marks.set([...this.marks(), { id: ++this.markSeq, lines, choice }].sort((a, b) => a.lines[0].startMs - b.lines[0].startMs));
+      this.clearLineSelection();
+    }
+    this.markOpen.set(false);
+  }
+
+  removeMark(m: LineMark): void {
+    this.marks.set(this.marks().filter((x) => x !== m));
+    this.markOpen.set(false);
+  }
+
+  markLabel(m: LineMark): string {
+    return categoryLabel(m.choice.category);
+  }
+
+  markNames(list: SpeakerRef[]): string {
+    return resolveDraftSpeakers(list, this.plan().byKey).map((s) => s.name).join(', ') || '—';
+  }
+
+  private async loadEvents(): Promise<void> {
+    this.eventsError.set('');
+    try {
+      this.events.set(await this.library.events());
+    } catch (e: any) {
+      this.eventsError.set(`Couldn't load events (${e?.message ?? e}).`);
+    }
+  }
+
+  eventDate(e: EventOption): string {
+    return e.startMs ? new Date(e.startMs).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  }
+
+  async save(): Promise<void> {
+    if (!this.file || this.saving() || !this.saveTitle.trim()) return;
+    this.saving.set(true);
+    this.saveError.set('');
+    const p = this.project();
+    const event = this.saveEvent();
+    try {
+      const id = await this.library.save(
+        {
+          videoId: p?.saved?.videoId ?? null,
+          event,
+          file: this.file,
+          title: this.saveTitle,
+          durationMs: this.durationMs(),
+          language: this.language,
+          lines: this.savedLineDrafts(),
+          segments: this.draftSegments(),
+        },
+        (pct, stage) => this.zone.run(() => {
+          this.savePct.set(pct);
+          this.saveStage.set(stage);
+        }),
+      );
+      this.saveOpen.set(false);
+      const title = this.saveTitle.trim();
+      if (p) {
+        this.project.set({ ...p, name: title, saved: { videoId: id, title, event, atMs: Date.now() } });
+        this.saveNow();
+        this.savedNotice.set(p.saved ? 'Updated' : 'Saved');
+      } else {
+        this.router.navigate(['/livevideosubtitles/videos', id]);
+      }
+    } catch (e: any) {
+      this.saveError.set(`Couldn't save the video (${e?.message ?? e}).`);
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+
   // ── Cleanup ───────────────────────────────────────────────────────────
 
   private reset(): void {
+    this.filling.set(false);
+    this.missingOpen.set(false);
     this.stopFaces();
     const url = this.videoUrl();
     if (url) URL.revokeObjectURL(url);
     this.videoUrl.set(null);
+    this.videoMissing.set(false);
+    this.pendingSeekMs = null;
     this.pcm = null;
     this.error.set('');
     this.autoPaused = false;
@@ -1063,6 +2366,8 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveNow();
+    if (this.isBrowser) window.removeEventListener('pagehide', this.onPageHide);
     this.denoise.dispose();
     if (this.tick) clearInterval(this.tick);
     clearTimeout(this.followResume);
@@ -1073,4 +2378,45 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     const url = this.videoUrl();
     if (url) URL.revokeObjectURL(url);
   }
+}
+
+function plainRef(r: SpeakerRef): SpeakerRef {
+  return { key: r.key, profileId: r.profileId, name: r.name, imageUrl: r.imageUrl };
+}
+
+/** Fallback file picker (browsers that can't remember files). */
+function pickWithInput(): Promise<{ file: File; handle: null } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'video/*';
+    input.onchange = () => resolve(input.files?.[0] ? { file: input.files[0], handle: null } : null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+function fmtTime(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** A file name without its extension. */
+function baseName(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, '');
+}
+
+/** Where two sets of [start, end] ranges overlap. */
+function overlapOf(a: [number, number][], b: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [s1, e1] of a)
+    for (const [s2, e2] of b) {
+      const s = Math.max(s1, s2);
+      const e = Math.min(e1, e2);
+      if (e > s) out.push([s, e]);
+    }
+  return out.sort((x, y) => x[0] - y[0]);
 }
