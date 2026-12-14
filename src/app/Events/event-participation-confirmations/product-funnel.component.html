@@ -604,9 +604,9 @@
 
                     <ng-container *ngSwitchCase="'status'">
                       <!-- Reason (no product / in queue / addon) -->
-                      <ng-container *ngIf="segment === 'noProduct' || segment === 'inQueue' || segment === 'addon'">
+                      <ng-container *ngIf="segment === 'assignProduct' || segment === 'inQueue' || segment === 'addon'">
                         <span class="sx-reason" [class.sx-reason-mut]="segment === 'inQueue'">{{ cell.value }}</span>
-                        <button data-testid="pf-row-assign-product" mat-button class="sx-assign" *ngIf="(segment === 'noProduct' || segment === 'addon') && !row.isOwner" (click)="assignProduct(row)">Assign product</button>
+                        <button data-testid="pf-row-assign-product" mat-button class="sx-assign" *ngIf="(segment === 'assignProduct' || segment === 'addon')" (click)="assignProduct(row)">Assign product</button>
                       </ng-container>
 
                       <!-- Attendance (approved / attended / no-show) -->

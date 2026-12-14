@@ -1,5 +1,5 @@
 import { Component, ElementRef, HostListener, inject, Input, TemplateRef, ViewChild } from '@angular/core';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { Subject, Subscription, firstValueFrom, takeUntil } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { Router } from '@angular/router';
@@ -25,6 +25,7 @@ import { MapRecommendedplaylistToparticipantComponentComponent } from '../../Par
 import { MatCheckboxChange , MatCheckboxModule } from '@angular/material/checkbox';
 import { writeBatch } from 'firebase/firestore';
 import { diffCohortMembers, isRandomizeCategory } from '../cohort-randomize-dialog/cohort-randomize.logic';
+import { NgxMatSelectSearchModule } from 'ngx-mat-select-search';
 
 
 @Component({
@@ -39,7 +40,9 @@ import { diffCohortMembers, isRandomizeCategory } from '../cohort-randomize-dial
     FormsModule,
     MatInputModule,
     MatMenuModule,
-    MatCheckboxModule
+    MatCheckboxModule,
+    MatDialogModule,
+    NgxMatSelectSearchModule
   ],
   templateUrl: './cohort-management.component.html',
   styleUrl: './cohort-management.component.css',
@@ -51,6 +54,8 @@ export class CohortManagementComponent {
   @ViewChild('cohortsearch') cohortSearch !: ElementRef<HTMLInputElement>;
   @ViewChild('chatConfig') chatConfig !: TemplateRef<ElementRef>;
   @ViewChild('duplicateConfig') duplicateConfig !: TemplateRef<ElementRef>;
+  @ViewChild('educationalCohortReview') educationalCohortReview !: TemplateRef<ElementRef>;
+  @ViewChild('ConfirmDialogComponent') ConfirmDialogComponent !: TemplateRef<ElementRef>;
   // ==== Duplicate cohorts ====
   duplicateModelRef : MatDialogRef<any> | null = null;
   duplicateTargetMarathon: string | null = null
@@ -125,6 +130,7 @@ export class CohortManagementComponent {
   mapBigCohortsToAssignment: any = {};
   mapZoneEvent: any = {};
   mapEventQueue : any = {};
+  mapBigCohorts : any = {};
 
   mapBigAssignment: any = {}
   private subscription = new Subject<void>();
@@ -152,7 +158,7 @@ export class CohortManagementComponent {
   viewMode: 'horizontal' | 'vertical' = 'vertical'
 
   // Filter States
-  statusFilter: 'all' | 'active' | 'nonactive' = 'all'
+  statusFilter: 'all' | 'active' | 'nonactive' = 'active'
   categoryFilter: 'all' | 'studio' | 'readiness' | 'educational' | 'operational' = 'all'
   typeFilter: 'all' | 'general' | 'event' = 'all'
 
@@ -222,7 +228,13 @@ export class CohortManagementComponent {
 
   private destroy$ = new Subject<void>()
   private storage = inject(Storage)
-  private _snackBar = inject(MatSnackBar)
+  private _snackBar = inject(MatSnackBar);
+
+  // educational cohort review
+  educationalCohortReviewRef !: MatDialogRef<any>;
+  educationalCohortReviewData : any = null;
+
+  needAttentionEvents = [];
 
   constructor(
     private firestore: Firestore,
@@ -246,12 +258,15 @@ export class CohortManagementComponent {
   ngOnInit(): void {
     // initial load of cohorts
     getDocs(collection(this.firestore, "big cohorts")).then(snap => {
+      const mapBigCohorts = {};
       this.cohortsList = snap.docs.map(e => {
-        let element: any = e.data()
+        let element: any = e.data();
+        mapBigCohorts[e.id] = element;
         element['contentview'] = 'participants'
         return element
       })
       this.filteredCohortsList = this.cohortsList
+      this.mapBigCohorts = mapBigCohorts;
       this.toRunFilterFunctions()
     })
 
@@ -274,6 +289,7 @@ export class CohortManagementComponent {
       this.acceleratorEventList = snap.docs.map((e) => {
         let element: any = e.data()
         element['ref'] = e.ref
+        element['docid'] = e.id;
         this.mapAcceleratorEvent[element['ref'].id] = element['name'];
         this.mapEvent[element['ref'].id] = element;
         return element
@@ -284,6 +300,8 @@ export class CohortManagementComponent {
 
       this.filteredAcceleratorEventList = this.acceleratorEventList
       this.searchableEventList = [...this.acceleratorEventList]
+
+      this.loadNeedAttentionEvents()
 
       // Patch saved event selections
       this.patchSavedEventSelections();
@@ -350,7 +368,6 @@ export class CohortManagementComponent {
       // Patch saved queue selections
       this.patchSavedQueueSelections();
     });
-
   }
 
   ngOnDestroy(): void {
@@ -359,15 +376,50 @@ export class CohortManagementComponent {
     this.subscription.complete();
   }
 
+  async loadNeedAttentionEvents(){
+    const startDate = new Date();
+    const endDate = new Date();
+    console.log('======== log remainder ==========')
+    startDate.setDate(startDate.getDate() - 30);
+
+    const events = this.acceleratorEventList.filter((e)=> (startDate.getTime() <= this.toDate(e['end_date']).getTime()) && (this.toDate(e['end_date']).getTime() <= endDate.getTime()) && (!this.selectedMarathon || e['bigmarathonref']?.id === this.selectedMarathon) );
+    const eventRef = events.map((e)=>e['ref'] ?? doc(collection(this.firestore , 'event collection') , e['docid']));
+
+    console.log('no event : ' , events.length)
+    console.log('start date : ',startDate);
+
+    if (eventRef.length > 0) {
+      try { 
+        const mapEvent = {};
+        const q = query(collection(this.firestore , 'big cohorts log') , where('eventref' , 'in' , eventRef) , where('reviewed' , '==' , false));
+        const logSnap = await getDocs(q);
+        console.log('no log remainder : ' , logSnap)
+        for (const logRef of logSnap.docs){
+          const log = logRef.data();
+          const eventId = logRef.data()['eventref']?.id;
+          mapEvent[eventId] = mapEvent[eventId] ?? { added : 0 , moved : 0 , removed : 0};
+          mapEvent[eventId][log['status']]++ 
+        }
+        this.needAttentionEvents = Object.keys(mapEvent).map((id)=>({...this.mapEvent[id] , log : mapEvent[id]}));
+      } catch (error) {
+        console.log(error)
+      }
+    }
+
+  }
+
   // functon to load cohorts
   loadCohorts(){
     this.loading = true;
     getDocs(collection(this.firestore, "big cohorts")).then(snap => {
+      const mapBigCohorts = {};
       this.cohortsList = snap.docs.map(e => {
-        let element: any = e.data()
+        let element: any = e.data();
+        mapBigCohorts[e.id] = element;
         element['contentview'] = 'participants'
         return element
       })
+      this.mapBigCohorts = mapBigCohorts;
       this.toRunFilterFunctions();
       this.loading = false;
     })
@@ -855,10 +907,15 @@ export class CohortManagementComponent {
       }
 
     }
+
+    const logs = this.createLogsForParticipants(targetCohort , participantIds , 'added');
+    for (const log of logs) {
+      batch.set(log.ref , log.data , {merge : true})
+    }
     
     alert(`Assigned ${participantIds.length} participant(s) to ${targetCohort.name}`);
     batch.update(targetRef, { participantidlist: arrayUnion(...participantIds) });
-    batch.commit();
+    await batch.commit();
     
     if (!targetCohort.participantidlist) targetCohort.participantidlist = [];
     participantIds.forEach(pid => {
@@ -885,15 +942,16 @@ export class CohortManagementComponent {
   }
 
   // function to filter cohorts in cohorts move menu
-  filterMoveMenuCohorts(cohort: string) {
+  filterMoveMenuCohorts(cohort: any) {
     const cohortId = cohort['docid'];
     const eventId = cohort['eventref']?.id;
+    const isEducationalCohort = cohort['cohortCategory'] === 'educational'
     const query = this.moveMenuSearchQuery.toLowerCase().trim();
     let cohorts = this.cohortsList.filter(c =>{
-      if(c.docid !== cohortId && c['eventref']?.id === eventId){
+      if(c.docid !== cohortId && c['eventref']?.id === eventId && (!isEducationalCohort || c['cohortCategory'] === 'educational')){
         console.log(c)
       }
-      return c.docid !== cohortId && c['eventref']?.id === eventId
+      return c.docid !== cohortId && c['eventref']?.id === eventId && (!isEducationalCohort || c['cohortCategory'] === 'educational')
     });
 
     if (query) {
@@ -1087,21 +1145,28 @@ export class CohortManagementComponent {
       cohortCategory: targetCohort.cohortCategory || 'studio'
     };
 
+    if (sourceCohort['cohortCategory']=='educational' && sourceCohort['cohortType'] === 'event') {
+      logData['reviewed'] = false
+    } else if (targetCohort['cohortCategory']=='educational' && targetCohort['cohortType'] === 'event') {
+      logData['reviewed'] = false
+    }
+
     await setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
     console.log('Move log created:', logDocId);
   }
 
   // Create log entries for specific participants with given status
-  async createLogsForParticipants(cohortData: any, participantIds: string[], status: 'added' | 'removed') {
-    if (participantIds.length === 0) return;
+  createLogsForParticipants(cohortData: any, participantIds: string[], status: 'added' | 'removed') {
+    if (participantIds.length === 0) [];
 
     const loggedInProfileId = this.loggedInProfile?.profileid || this.loggedInProfile?.uid || '';
+    const bucket = [];
 
-    const logPromises = participantIds.map(async (participantId: string) => {
-      const logDocId = doc(collection(this.firestore, "big cohorts log")).id;
+    participantIds.forEach((participantId: string) => {
+      const logDocRef = doc(collection(this.firestore, "big cohorts log"));
 
       const logData = {
-        docid: logDocId,
+        docid: logDocRef.id,
         createddate: new Date(),
         profileid: participantId,
         cohortid: cohortData['docid'],
@@ -1118,15 +1183,22 @@ export class CohortManagementComponent {
         cohortCategory: cohortData['cohortCategory'] || 'studio'
       };
 
-      return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
+      if (cohortData['cohortCategory']=='educational' && cohortData['cohortType'] === 'event') {
+        logData['reviewed'] = false
+      }
+
+      // return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
+      bucket.push({ ref : logDocRef , data : logData});
     });
 
-    try {
-      await Promise.all(logPromises);
-      console.log(`Created ${participantIds.length} "${status}" log entries for cohort:`, cohortData['docid']);
-    } catch (error) {
-      console.error(`Error creating ${status} cohort logs:`, error);
-    }
+    return bucket;
+
+    // try {
+    //   await Promise.all(logPromises);
+    //   console.log(`Created ${participantIds.length} "${status}" log entries for cohort:`, cohortData['docid']);
+    // } catch (error) {
+    //   console.error(`Error creating ${status} cohort logs:`, error);
+    // }
   }
 
   @HostListener('document:click', ['$event'])
@@ -2901,6 +2973,11 @@ export class CohortManagementComponent {
       if (payload.sourceCohortId === targetCohort['docid']) return
       const sourceCohort = this.cohortsList.find(c => c['docid'] === payload.sourceCohortId);
       if (sourceCohort) {
+        if ((sourceCohort?.['cohortCategory'] === 'educational' || targetCohort?.['cohortCategory'] === 'educational') && sourceCohort?.['cohortCategory'] !== targetCohort?.['cohortCategory']) {
+          const dailog = this.dialog.open(this.ConfirmDialogComponent, {width: '400px', data: { type: 'info', title: 'Invalid Move', message: `we can't move participant between ${sourceCohort['cohortCategory']} and ${targetCohort['cohortCategory']}`, confirmText: 'Ok' , hideCancel : true }})
+          await dailog.afterClosed().toPromise()
+          return
+        }
         await this.moveParticipantToCohort([payload.participantId], sourceCohort, targetCohort)
       }
       return
@@ -2912,17 +2989,17 @@ export class CohortManagementComponent {
   }
 
   // function to delete participant from cohort
-  async deleteParticipantFromCohort(cohort : any){
+  async deleteParticipantFromCohort(cohort : any , participantsId : string[]){
     const con = confirm('Do you want to delete the selected Participants');
     if (!con) return
     try {
       let cohortParticipants = cohort['participantidlist'] ?? [];
 
       if ([null, undefined, ''].includes(cohort['docid']) || cohortParticipants.length == 0) return
-      cohortParticipants = cohortParticipants.filter((pid) => !this.selectedParticipantIds.has(pid));
+      cohortParticipants = cohortParticipants.filter((pid) => !participantsId.includes(pid));
 
       const checkForActiveStudio = [];
-      const participants = [...this.selectedParticipantIds.values()]
+      const participants = [...participantsId]
 
       for (let pid of participants) {
         const check = await this.checkForActiveParticipantStuidosInCohort(cohort, pid);
@@ -2987,14 +3064,23 @@ export class CohortManagementComponent {
         participantidlist: cohortParticipants
       });
 
+      const logs = this.createLogsForParticipants(cohort , cohortParticipants , 'removed');
+      for (const log of logs) {
+        batch.set(log.ref , log.data , {merge : true})
+      }
       await batch.commit();
-      this.createLogsForParticipants(cohort , participants , 'removed');
       this.loadCohorts();
       this.selectedParticipantIds.clear()
       this.participantSelectCohortId = null
 
     } catch(error) {
       console.log(error);
+    }
+  }
+
+  async deleteSelectedParticipatFromCohort(cohort : any){
+    if (this.selectedParticipantIds.size > 0) {
+      await this.deleteParticipantFromCohort(cohort , [...this.selectedParticipantIds.values()])
     }
   }
 
@@ -3204,11 +3290,16 @@ export class CohortManagementComponent {
         saved.push({ cohort: group.cohort, added, removed })
       }
 
-      await batch.commit()
       for (const entry of saved) {
-        await this.createLogsForParticipants(entry.cohort, entry.added, 'added')
-        await this.createLogsForParticipants(entry.cohort, entry.removed, 'removed')
+        const logs = [];
+        logs.push(...this.createLogsForParticipants(entry.cohort, entry.added, 'added'))
+        logs.push(...this.createLogsForParticipants(entry.cohort, entry.removed, 'removed'))
+        for (const log of logs) {
+          batch.set(log.ref , log.data , {merge : true})
+        }
       }
+      
+      await batch.commit()
 
       const added = saved.reduce((total, entry) => total + entry.added.length, 0)
       const removed = saved.reduce((total, entry) => total + entry.removed.length, 0)
@@ -3936,6 +4027,176 @@ export class CohortManagementComponent {
     }
 
     return null;
+  }
+
+  toDate(value: any): Date | null {
+    if (!value) return null;
+    if (value instanceof Date) return value;
+    if (typeof value?.toDate === 'function') return value.toDate();
+    const date = new Date(value);
+    return isNaN(date.getTime()) ? null : date;
+  }
+
+  // education cohort review
+  async openEducationalCohortReview(eventId ?: string){
+    try {
+      const now = new Date();
+      const events = [...this.acceleratorEventList].filter( event =>this.toDate(event['end_date']) <= now && event['bigmarathonref']?.id === this.selectedMarathon).sort((a,b)=> this.toDate(b?.start_date)?.getTime() - this.toDate(a?.start_date)?.getTime())
+      const data = {
+          selectedEvent : null,
+          eventList : events,
+          logs : [],
+          loading : false,
+          eventSearch : ''
+      }
+      
+      if (eventId) {
+        data['selectedEvent'] = events.find((e)=>e['docid'] === eventId) ?? null;
+        data['logs'] = await this.fetchReviewPendingLogs(eventId);
+      } else {
+        data['selectedEvent'] = events?.[0] ?? null;
+        if (data['selectedEvent']) {
+          data['logs'] = await this.fetchReviewPendingLogs(data['selectedEvent']?.['docid']);
+        }
+      };
+
+      this.educationalCohortReviewData = data;
+      
+      this.educationalCohortReviewRef = this.dialog.open(this.educationalCohortReview , { data : this.educationalCohortReviewData , width : '40vw'});
+
+
+    } catch (error) {
+      console.log(error)
+    }
+  }
+
+
+  async fetchReviewPendingLogs(eventId : string){
+    console.log('from pending review log fetch event name : ' , eventId)
+    if(!eventId) return []
+    try {
+      const eventRef = doc(collection(this.firestore , 'event collection') , eventId);
+      const q = query(collection(this.firestore , 'big cohorts log') , where('eventref' , '==' ,eventRef) , where('reviewed' , '==' , false)); 
+      // where('cohortCategory' , '==' , 'educational')
+      const logSnap = await getDocs(q);
+
+      return logSnap.docs.map((d)=>d.data()).sort((a,b)=>this.toDate(a?.['createddate'])?.getTime() - this.toDate(b?.['createddate'])?.getTime());
+    } catch (error) {
+      console.log(error)
+      return [];
+    }
+  }
+
+  closeEducationalCohortReview(){
+    this.educationalCohortReviewRef.close();
+    this.educationalCohortReviewData = null;
+  }
+
+  async onEventReviewChange(event : any){
+    console.log(event)
+    try {
+      const logs = await this.fetchReviewPendingLogs(event?.['docid']);
+      this.educationalCohortReviewData['selectedEvent'] = event;
+      this.educationalCohortReviewData['logs'] = logs;
+    } catch (error) {
+      console.log(error)
+    }
+  }
+
+  getFilteredEvents(){
+    if (this.educationalCohortReviewData) {
+      const eventList = this.educationalCohortReviewData?.eventList ?? [];
+      const search = this.educationalCohortReviewData?.eventSearch ?? '';
+      const s = search?.trim()?.toLocaleLowerCase() ?? '';
+      if (!s) return eventList;
+      return eventList.filter((e)=>e['name']?.trim()?.toLocaleLowerCase()?.includes(s));
+    } 
+    return []
+  }
+
+  async applyLogChange(log : any){
+    if (!log) { alert('no log'); return}
+    const eventId = log['eventref'] ?? null;
+    const logStatus = log['status'];
+    const sourceCohort = log['fromcohortname'] ?? log['cohortname'];
+    const destinationCohort = log['tocohortname'] ?? log['cohortname'];
+    const profileid = log.profileid ?? log.participantid;
+    let skip = false;
+
+    if (!profileid) {alert('no profile found'); return}
+
+    const generalCohortsList = this.cohortsList.filter((c)=>c['cohortType'] === 'general' && c['cohortCategory'] === 'educational' && c['marathonref']?.id === this.selectedMarathon);
+
+    const generalCohortMap = {};
+
+    for (const c of generalCohortsList) {
+      const cohortName = c['name'];
+      generalCohortMap[cohortName] = c;
+    };
+
+    if(logStatus === 'moved'){
+      if (generalCohortMap[sourceCohort ?? '']) {
+        const participantIdList = generalCohortMap[sourceCohort]?.['participantidlist'] ?? [];
+        if (!participantIdList?.includes(profileid)) {
+          alert(`participant ( ${this.mapProfile[profileid]} ) not found in general cohort ( ${sourceCohort} )`);
+          return
+        }
+      } else {
+        alert(`general cohort is not found ${sourceCohort}`)
+        return
+      } 
+    }
+
+    if (generalCohortMap[destinationCohort ?? '']) {
+      const participantIdList = generalCohortMap[destinationCohort]?.['participantidlist'] ?? [];
+      if (logStatus !== 'removed' && participantIdList?.includes(profileid)) {
+        // alert(`participant ( ${this.mapProfile[profileid]} ) already present in general cohort ( ${destinationCohort} )`);
+        
+        const dailog = this.dialog.open(this.ConfirmDialogComponent, {width: '400px', data: { type: 'danger', title: 'Skip', message: `participant ( ${this.mapProfile[profileid]} ) already present in general cohort ( ${destinationCohort} )`, confirmText: 'Skip' }})
+        const result = await dailog.afterClosed().toPromise()
+        if (!result) return
+        skip = true;
+      } else if(logStatus === 'removed' && !participantIdList?.includes(profileid)) {
+        // alert(`participant ( ${this.mapProfile[profileid]} ) already present in general cohort ( ${destinationCohort} )`);
+        const dailog = this.dialog.open(this.ConfirmDialogComponent, {width: '400px', data: { type: 'danger', title: 'Skip', message: `participant ( ${this.mapProfile[profileid]} ) not present in general cohort ( ${destinationCohort} )`, confirmText: 'Skip' }})
+        const result = await dailog.afterClosed().toPromise()
+        if (!result) return
+        skip = true; 
+      }
+    } else {
+      alert(`general cohort is not found ${destinationCohort}`)
+      return
+    }
+
+   if (!skip) {
+     if(logStatus === 'moved'){
+        await this.moveParticipantToCohort([profileid] , generalCohortMap[sourceCohort] , generalCohortMap[destinationCohort]);
+      } else if(logStatus === 'added') {
+        await this.assignUnassignedToCohort([profileid] , generalCohortMap[destinationCohort]);
+      } else {
+        await this.deleteParticipantFromCohort(destinationCohort , [profileid])
+      }
+   }
+
+   await setDoc(doc(collection(this.firestore , 'big cohorts log') , log['docid']), {
+      reviewed : true
+   } , {merge : true});
+   log['reviewed'] = true;
+  }
+
+  compareEvents = (a: any, b: any) => a && b ? a.id === b.id : a === b;
+
+  getWaringForLog(log : any , options : { category : string }) : string | null{
+    const sourceCohort = this.mapBigCohorts[log['fromcohortid'] ?? log['cohortid']];
+    const destinationCohort = this.mapBigCohorts[log['cohortid']];
+
+    if (log?.status === 'moved') {
+      if ((sourceCohort['cohortCategory'] === 'educational' || destinationCohort['cohortCategory'] === 'educational') && sourceCohort['cohortCategory'] !== destinationCohort['cohortCategory']) {
+        return `Invalid Move Happend from ${sourceCohort['cohortCategory']} - to ${destinationCohort['cohortCategory']}`
+      }
+    }
+
+    return null
   }
 }
 

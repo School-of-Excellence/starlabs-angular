@@ -1483,6 +1483,10 @@ export class ManageCohertsComponent {
         cohortCategory: cohortData['cohortCategory'] || 'studio'
       };
 
+      if (cohortData['cohortCategory']=='educational' && cohortData['cohortType'] === 'event') {
+        logData['reviewed'] = false
+      }
+
       return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
     });
 
@@ -1527,6 +1531,10 @@ export class ManageCohertsComponent {
         cohortType: cohortData['cohortType'] || 'general',
         cohortCategory: cohortData['cohortCategory'] || 'studio'
       };
+
+      if (cohortData['cohortCategory']=='educational' && cohortData['cohortType'] === 'event') {
+        logData['reviewed'] = false
+      }
 
       return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
     });

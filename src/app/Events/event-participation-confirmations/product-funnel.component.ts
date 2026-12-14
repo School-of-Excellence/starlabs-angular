@@ -84,7 +84,7 @@ type SegmentKey =
   | 'noShow'
   | 'unattended'
   | 'revoked'
-  | 'overallRequested';
+  | 'overallRequested' | 'assignProduct';
 
 type ColumnType = 'text' | 'enum' | 'number' | 'date' | 'relation' | 'none';
 
@@ -214,7 +214,7 @@ interface ActionMap{
   docid : string ;
   profileid : string;
   arenaeventid : string;
-  productRef : any;
+  productref : any;
   participantProductId : any;
   isnew : boolean;
   canProceed : boolean;
@@ -337,6 +337,13 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       tip: 'Hold the product but have not requested',
     },
     {
+      key: 'assignProduct',
+      label: 'Assign Product',
+      cls: '',
+      desc: 'no product participant',
+      tip: 'Not a potential participant',
+    },
+    {
       key: 'eligible',
       label: 'Eligible',
       cls: 'elig',
@@ -430,6 +437,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         // { key: 'noProduct', depth: 2 },
         { key: 'inQueue', depth: 2 },
         { key: 'notRequested', depth: 1 },
+        { key: 'assignProduct', depth: 1 },
       ],
     },
     {
@@ -606,7 +614,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       type: 'date',
       defaultHtml: '—',
       defaultColumn: true,
-      visible: () => true,
+      visible: () => this.segment !== 'assignProduct',
       showFilter: true,
     },
     'current journey': {
@@ -826,14 +834,14 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     //   visible: () => true,
     //   showFilter: false,
     // },
-    // participantproductid : {
-    //   label: 'Participant Product ID',
-    //   type: 'enum',
-    //   defaultHtml: '—',
-    //   defaultColumn: false,
-    //   visible: () => true,
-    //   showFilter: false,
-    // }
+    participantproductid : {
+      label: 'Participant Product ID',
+      type: 'enum',
+      defaultHtml: '—',
+      defaultColumn: false,
+      visible: () => true,
+      showFilter: false,
+    }
   };
 
   // ================================== State =========================
@@ -902,6 +910,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     unattended: 0,
     revoked: 0,
     overallRequested: 0,
+    assignProduct : 0,
   };
 
   segmentList: Record<SegmentKey, Array<string>> = {
@@ -921,6 +930,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     unattended: [],
     revoked: [],
     overallRequested: [],
+    assignProduct : [],
   };
 
   // funnel splits
@@ -1702,6 +1712,18 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     return participants;
   }
 
+  getAssignProductParticipants() {
+    const participants = Object.keys(this.participantMetadata);
+    return participants.filter((pid : string)=>{
+      const metadata = this.participantMetadata[pid];
+      if (!metadata) return false;
+      const unconsumedproducts = metadata['unconsumedproducts'] ?? [];
+      const activeProducts = metadata['activeproduct'] ?? [];
+      const arenaProductId = this.arena['productref']?.id; 
+      return !unconsumedproducts.includes(arenaProductId) && !activeProducts.includes(arenaProductId);
+    })
+  }
+
   // function to process event requests into segment lists
   async processEventRequest() {
     const eventRequestedParticipants = Object.keys(this.participantRequestMap);
@@ -1729,6 +1751,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       unattended: [],
       revoked: [],
       overallRequested: [],
+      assignProduct: [],
     };
     const potential = this.getPotentialParticipants();
     const queueParticipants = Object.keys(this.tokenMap).filter((pid: string) => {
@@ -1770,10 +1793,11 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     }
 
     counts['potential'] = potential;
+    counts['assignProduct'] = this.getAssignProductParticipants()
     for (const pid of potential) {
       if (!eventRequestedParticipants.includes(pid)) {
-        counts['notRequested'].push(pid);
       }
+      counts['notRequested'].push(pid);
     }
 
     const unique = [...counts['requested'], ...counts['approved'], ...counts['attended'], ...counts['unattended'], ...counts['revoked']];
@@ -2426,8 +2450,8 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       const participantproductid = this.participantProductMap[pid]?.['docid'] ?? null;
       const requestData = this.getRecentRequestData(this.participantRequestMap[pid]);
       participantActionMap[pid] = participantActionMap[pid] ?? {};
-      let arenaObject = { arenaeventid : parentArenaId , productRef : this.arena['productref'] , participantProductId : participantproductid , isnew : true  , canProceed : true};
-      if (requestData) {
+      let arenaObject = { arenaeventid : parentArenaId , productref : this.arena['productref'] , participantProductId : participantproductid , isnew : true  , canProceed : true , profileid : pid};
+      if (requestData && this.segment !== 'notRequested' && requestData?.status !== 'revoked') {
         arenaObject = {...arenaObject , ...requestData , isnew : false};
       }
       participantActionMap[pid][parentArenaId] = arenaObject;
@@ -2595,7 +2619,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     await this.updateCohortForBigParticipants(batch , participantCohortMap , selected);
     
     // console.log(batch)
-    // await batch.commit()
+    await batch.commit()
     pref.close()
   }
 
@@ -2818,6 +2842,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         cohortCategory: cohortData['cohortCategory'] || 'studio'
       };
 
+      if (cohortData['cohortCategory']=='educational' && cohortData['cohortType'] === 'event') {
+        logData['reviewed'] = false
+      }
+
       // return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
       batch.push({ref : logDocRef , data : logData})
     });
@@ -3003,6 +3031,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         // const batch = writeBatch(this.firestore);
         for (const eventReq of chunk) {
           const participantproductid = eventReq['participantProductId'] ?? null;
+          console.log(participantproductid);
           if (!participantproductid) continue;
           let participationId: string;
           let participationData: any;
@@ -3032,6 +3061,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
               initiatedfrom: 'web',
             };
           }
+          console.log('participationData : ' , participationData)
           const participationRef = doc(this.firestore, 'event participation request', participationId);
           batch.set(participationRef, participationData, { merge: true });
           const productData: any = {
@@ -3756,11 +3786,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       })
       .afterClosed()
       .subscribe(async () => {
-        const seq = this.selectedDeliverySet,
-          variation = this.selectedQueueVariation;
-        // await this.loadData();
-        this.selectedDeliverySet = seq;
-        this.selectedQueueVariation = variation;
+        // const seq = this.selectedDeliverySet,
+        //   variation = this.selectedQueueVariation;
+        // this.selectedDeliverySet = seq;
+        // this.selectedQueueVariation = variation;
       });
   }
 

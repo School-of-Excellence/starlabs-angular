@@ -103,6 +103,14 @@
         Create
       </button>
 
+      <button type="button" class="btn-review" (click)="openEducationalCohortReview()">
+        <svg class="btn-review-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+        </svg>
+        Review
+      </button>
+
       <button data-testid="cman-export-cohorts-data-10" class="icon-btn export-btn" (click)="exportCohortsData()" title="Export all">
         <mat-icon>download</mat-icon>
       </button>
@@ -507,7 +515,7 @@
                 </button>
 
                 <button data-testid="cman-delete-participant-from-cohort-50" class="p-move-btn" *ngIf="isParticipantSelectActive(cohorts['docid']) && selectedParticipantIds.size > 0"
-                  (click)="deleteParticipantFromCohort(cohorts);$event.stopPropagation();">
+                  (click)="deleteSelectedParticipatFromCohort(cohorts);$event.stopPropagation();">
                   <mat-icon>delete</mat-icon> Delete
                 </button>
 
@@ -1013,3 +1021,229 @@
       (click)="duplicateModelRef?.close(duplicateTargetMarathon)">Continue</button>
   </div>
 </ng-template>
+
+<ng-template #educationalCohortReview let-data>
+  <!-- <div class="elp-stage" > -->
+    <div class="elp-m" *ngIf="educationalCohortReviewData">
+
+      <!-- ===== Header ===== -->
+      <div class="elp-hd">
+        <div class="elp-ey">EVENT EDUCATION COHORT LOG</div>
+        <div class="elp-t">Select event</div>
+        <mat-form-field class="elp-field" appearance="outline">
+          <mat-label>Event</mat-label>
+          <mat-select placeholder="Select an event" [value]="data.selectedEvent" (selectionChange)="onEventReviewChange($event?.value)" [compareWith]="compareEvents">  
+            <mat-option>
+              <ngx-mat-select-search [(ngModel)]="data.eventSearch" name="column search" [placeholderLabel]="'Search'" [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl #search></ngx-mat-select-search>
+            </mat-option>
+            <mat-option *ngFor="let e of getFilteredEvents()" [value]="e">{{ e.name }}</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <!-- 
+        /* [disabled]="loading" */
+                      /* (selectionChange)="onEventChange($event.value)" */
+        -->
+
+        <div class="elp-meta" *ngIf="data?.selectedEvent?.name">
+          <span class="elp-pill">Start <span class="elp-pill-val">{{ toDate(data?.selectedEvent?.start_date) | date: 'd MMM y' }}</span></span>
+          <span class="elp-pill">End <span class="elp-pill-val">{{ toDate(data?.selectedEvent?.end_date) | date: 'd MMM y' }}</span></span>
+          <!-- <span class="elp-pill elp-done" *ngIf="event.isCompleted">Event completed</span> -->
+        </div>
+
+        <button type="button" class="elp-close" mat-dialog-close aria-label="Close" (click)="closeEducationalCohortReview()">
+          <svg class="elp-close-ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- ===== Loading ===== -->
+      <div class="elp-ld" *ngIf="loading" role="status" aria-live="polite">
+        <div class="elp-spin"></div>
+        <div class="elp-sk" *ngFor="let n of [1, 2, 3]"></div>
+      </div>
+
+      <ng-container *ngIf="!loading">
+
+        <!-- ===== State 1: no event selected ===== -->
+        <div class="elp-emp" *ngIf="!data?.selectedEvent?.name">
+          <span class="elp-emp-title">No event selected</span>
+          Choose an event above to see its education cohort log.
+        </div>
+
+        <ng-container *ngIf="data?.selectedEvent?.name">
+
+          <!-- ===== Event selected but no logs ===== -->
+          <div class="elp-emp" *ngIf="!data?.logs?.length">
+            <span class="elp-emp-title">No cohort changes</span>
+            This event has no education cohort log entries yet.
+          </div>
+
+          <!-- ===== State 2 / 3: logs ===== -->
+          <ng-container *ngIf="data?.logs?.length && data?.logs as visibleLogs">
+
+            <!-- <div class="elp-tb">
+              <span class="elp-tg" (click)="toggleSelectAll()">
+                <span class="elp-cb" [class.elp-k]="allSelected" [class.elp-p]="someSelected && !allSelected">
+                  {{ allSelected ? '✓' : (someSelected ? '–' : '') }}
+                </span>
+                Select all
+              </span>
+
+              <span class="elp-tg" (click)="toggleLastOnly()">
+                <span class="elp-sw" [class.elp-on]="showLastOnly"></span>
+                Show last action only for each participant
+              </span>
+
+              <span class="elp-cnt">
+                {{ visibleLogs.length }} {{ showLastOnly ? 'participants' : 'entries' }}
+              </span>
+            </div> -->
+
+            <!-- /* (click)="toggleLog(log)" */ 
+/* [class.elp-sel]="log.selected" */ 
+-->
+
+<!-- <span class="elp-cb" [class.elp-k]="log.selected">{{ log.selected ? '✓' : '' }}</span> -->
+            <div class="elp-lg">
+              <div class="elp-cd"
+                  *ngFor="let log of visibleLogs;"
+                  [class.elp-applied]="log.reviewed"
+                  [class.elp-warn]="getWaringForLog(log)">
+
+               <div class="elp-dt" *ngIf="toDate(log.createddate) as dt">
+                  <span class="elp-dt-day">{{ dt | date: 'd' }}</span>
+                  <span class="elp-dt-mon">{{ dt | date: 'MMM' }}</span>
+                  <span class="elp-dt-time">{{ dt | date: 'h:mm a' }}</span>
+                </div>
+
+                <div class="elp-bd">
+                  <div class="elp-pn">{{ mapProfile[log.profileid ?? log.participantid] }}</div>
+                  <div class="elp-ln" [ngSwitch]="log.status">
+
+                    <ng-container *ngSwitchCase="'moved'">
+                      <span class="elp-ac elp-mv">Move</span>{{ log.fromcohortname }} → {{ log.tocohortname }}
+                    </ng-container>
+                    <ng-container *ngSwitchCase="'added'">
+                      <span class="elp-ac elp-ad">Add</span>to {{ log.cohortname }}
+                    </ng-container>
+                    <ng-container *ngSwitchCase="'removed'">
+                      <span class="elp-ac elp-rm">Remove</span>from {{ log.cohortname }}
+                    </ng-container>
+                  </div>
+
+                  <!-- warning -->
+                  <div class="elp-wn" role="note" *ngIf="getWaringForLog(log)">
+                    <svg class="elp-wn-ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                      <path d="M12 3L2 20h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                      <path d="M12 10v4M12 17v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    <span>{{ getWaringForLog(log) || 'Please check this change before applying' }}</span>
+                  </div>
+                </div>
+
+                <button type="button" class="elp-bt"
+                        [disabled]="log.reviewed"
+                        (click)="applyLogChange(log)">
+                  {{ log.reviewed ? 'Applied ✓' : 'Apply' }}
+                </button>
+              </div>
+            </div>
+<!-- 
+            /* (click)="applyLog(log); $event.stopPropagation()" */ -->
+            <!-- <div class="elp-bar">
+              <span>{{ selectedCount }} selected</span>
+              <button type="button" class="elp-bar-btn" [disabled]="!selectedCount" (click)="applySelected()">Apply selected</button>
+            </div> -->
+
+          </ng-container>
+        </ng-container>
+      </ng-container>
+
+    </div>
+  <!-- </div> -->
+</ng-template>
+
+<ng-template #ConfirmDialogComponent let-data>
+  <div class="cfm-box" [ngClass]="'cfm-' + (data.type || 'warning')" role="alertdialog" aria-labelledby="cfm-title" aria-describedby="cfm-msg">
+
+    <div class="cfm-ico" [ngSwitch]="data.type">
+      <svg *ngSwitchCase="'success'" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <svg *ngSwitchCase="'info'" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M12 11v6M12 7.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <svg *ngSwitchDefault viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M12 6v7M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="cfm-body">
+      <h2 class="cfm-title" id="cfm-title">{{ data.title }}</h2>
+      <p class="cfm-msg" id="cfm-msg">{{ data.message }}</p>
+
+      <div class="cfm-actions">
+        <button type="button" class="cfm-btn cfm-cancel" *ngIf="!data.hideCancel" [mat-dialog-close]="false">
+          {{ data.cancelText || 'Cancel' }}
+        </button>
+        <button type="button" class="cfm-btn cfm-ok" [mat-dialog-close]="true" cdkFocusInitial>
+          {{ data.confirmText || 'OK' }}
+        </button>
+      </div>
+    </div>
+  </div>
+</ng-template>
+
+<ng-container>
+  <div class="rmc-stack">
+
+
+    <ng-container *ngFor="let event of needAttentionEvents; let i = index">
+
+      <!-- hidden switch: checked = card is dismissed -->
+      <div *ngIf="!event['later']">
+        <input type="checkbox" class="rmc-toggle" [attr.id]="'rmc-dismiss-' + i" aria-hidden="true" tabindex="-1">
+
+        <div class="rmc-card" [style.animation-delay.ms]="i * 150" role="status">
+          <div class="rmc-accent"></div>
+
+          <div class="rmc-head">
+            <span class="rmc-icon">!</span>
+
+            <div class="rmc-text">
+              <div class="rmc-title">
+                {{ event?.name }}
+                <span class="rmc-tag">Needs review</span>
+              </div>
+              <!-- <div class="rmc-dates">Event ended {{ toDate(event?.start_date) | date : "medium" }} &middot; {{ toDate(event?.end_date) | date : "medium" }}</div> -->
+              <div class="rmc-dates" *ngIf="{ s: toDate(event?.start_date), e: toDate(event?.end_date) } as d">
+                Event ended {{ d.e | date : 'd MMM y' }} &middot;
+                {{ d.s | date : 'd MMM' }} &ndash; {{ d.e | date : 'd MMM y' }}
+              </div>
+              <div class="rmc-msg">
+                {{ (event?.log?.added ?? 0) + (event?.log?.moved ?? 0) + (event?.log?.removed ?? 0) }} education cohort logs are not applied to the general cohort yet.
+              </div>
+            </div>
+
+            <label class="rmc-close" [attr.for]="'rmc-dismiss-' + i" role="button" aria-label="Dismiss reminder">&times;</label>
+          </div>
+
+          <div class="rmc-chips">
+            <span class="rmc-chip rmc-chip-move">{{ event?.log?.moved }} Moved</span>
+            <span class="rmc-chip rmc-chip-add">{{ event?.log?.added }} Added</span>
+            <span class="rmc-chip rmc-chip-remove">{{ event?.log?.removed }} Removed</span>
+          </div>
+
+          <div class="rmc-foot">
+            <label class="rmc-later" [attr.for]="'rmc-dismiss-' + i" role="button">Remind me later</label>
+            <button type="button" class="rmc-review" [attr.for]="'rmc-dismiss-' + i" (click)="openEducationalCohortReview(event['docid']);">Review logs</button>
+          </div>
+        </div>
+      </div>
+
+    </ng-container>
+
+  </div>
+</ng-container>
