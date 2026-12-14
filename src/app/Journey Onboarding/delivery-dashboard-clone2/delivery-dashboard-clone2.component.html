@@ -100,8 +100,8 @@
       </p>
 
       <div class="v3-funnel">
-        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-awaiting" role="button" tabindex="0" [class.is-zero]="kpiAwaitingTotal === 0"
-          (click)="navToAttention('awaiting')" (keydown.enter)="navToAttention('awaiting')" (keydown.space)="$event.preventDefault(); navToAttention('awaiting')">
+        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-awaiting" role="button" tabindex="0" [class.is-zero]="kpiAwaitingTotal === 0" [class.is-act]="v3InlineKind === 'awaiting'"
+          (click)="v3OpenList('awaiting')" (keydown.enter)="v3OpenList('awaiting')" (keydown.space)="$event.preventDefault(); v3OpenList('awaiting')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Awaiting initiation
               <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.awaiting" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
@@ -109,11 +109,11 @@
           </div>
           <div class="v3-fcard__val">{{ kpiAwaitingTotal | number }}</div>
           <div class="v3-fcard__sub">Product not initiated yet. Payment status shown per person.</div>
-          <button data-testid="ddc-btn-012" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); navToAttention('awaiting')">Open list ▾</button>
+          <button data-testid="ddc-btn-012" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenList('awaiting')">{{ v3InlineKind === 'awaiting' ? 'Close list ▴' : 'Open list ▾' }}</button>
         </div>
 
-        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-ready" role="button" tabindex="0" [class.is-zero]="kpiReadyToInitiate === 0"
-          (click)="navToAttention('ready')" (keydown.enter)="navToAttention('ready')" (keydown.space)="$event.preventDefault(); navToAttention('ready')">
+        <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-ready" role="button" tabindex="0" [class.is-zero]="kpiReadyToInitiate === 0" [class.is-act]="v3InlineKind === 'ready'"
+          (click)="v3OpenList('ready')" (keydown.enter)="v3OpenList('ready')" (keydown.space)="$event.preventDefault(); v3OpenList('ready')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Ready to start
               <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.ready" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
@@ -121,11 +121,11 @@
           </div>
           <div class="v3-fcard__val">{{ kpiReadyToInitiate | number }}</div>
           <div class="v3-fcard__sub">Payment cleared, initiate now</div>
-          <button data-testid="ddc-btn-013" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); navToAttention('ready')">Open list ▾</button>
+          <button data-testid="ddc-btn-013" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenList('ready')">{{ v3InlineKind === 'ready' ? 'Close list ▴' : 'Open list ▾' }}</button>
         </div>
 
         <div class="v3-fcard v3-fcard--click" data-testid="ddc-v3-fcard-indelivery" role="button" tabindex="0" [class.is-zero]="kpiOngoingTotal === 0"
-          (click)="v3OpenParticipants('indelivery')" (keydown.enter)="v3OpenParticipants('indelivery')" (keydown.space)="$event.preventDefault(); v3OpenParticipants('indelivery')">
+          (click)="v3OpenFun('deliv')" (keydown.enter)="v3OpenFun('deliv')" (keydown.space)="$event.preventDefault(); v3OpenFun('deliv')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">In delivery
               <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.inDelivery" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
@@ -133,11 +133,11 @@
           </div>
           <div class="v3-fcard__val">{{ kpiOngoingTotal | number }}</div>
           <div class="v3-fcard__sub">{{ v3StartedTotal | number }} started · {{ v3DnITotal | number }} ongoing</div>
-          <button data-testid="ddc-funnel-indelivery" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenParticipants('indelivery')">See who →</button>
+          <button data-testid="ddc-funnel-indelivery" type="button" class="v3-fcard__link" (click)="v3OpenFun('deliv', undefined, $event)">See who →</button>
         </div>
 
         <div class="v3-fcard v3-fcard--light v3-fcard--click" data-testid="ddc-v3-fcard-delivered" role="button" tabindex="0" [class.is-zero]="kpiCompletedTotal === 0"
-          (click)="v3OpenParticipants('completed')" (keydown.enter)="v3OpenParticipants('completed')" (keydown.space)="$event.preventDefault(); v3OpenParticipants('completed')">
+          (click)="v3OpenFun('done')" (keydown.enter)="v3OpenFun('done')" (keydown.space)="$event.preventDefault(); v3OpenFun('done')">
           <div class="v3-fcard__top">
             <span class="v3-fcard__lbl">Delivered
               <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.delivered" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
@@ -145,37 +145,48 @@
           </div>
           <div class="v3-fcard__val">{{ kpiCompletedTotal | number }}</div>
           <div class="v3-fcard__sub">Completed in this period, by completion date</div>
-          <button data-testid="ddc-funnel-delivered" type="button" class="v3-fcard__link" (click)="$event.stopPropagation(); v3OpenParticipants('completed')">See who →</button>
+          <button data-testid="ddc-funnel-delivered" type="button" class="v3-fcard__link" (click)="v3OpenFun('done', undefined, $event)">See who →</button>
         </div>
       </div>
 
       <div class="v3-attn">
         <span class="v3-attn__lbl" [matTooltip]="logicTip.needsAttention" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Needs attention</span>
-        <span class="v3-flag" [class.is-zero]="kpiStuck === 0">
-          <button data-testid="ddc-btn-011" type="button" class="v3-flag__main" (click)="navToAttention('stuck')"
+        <span class="v3-flag v3-flag--red" [class.is-zero]="kpiStuck === 0" [class.is-act]="v3InlineKind === 'stuck'">
+          <button data-testid="ddc-btn-011" type="button" class="v3-flag__main" (click)="v3OpenList('stuck')"
             [matTooltip]="logicTip.stuck" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">
             <i class="v3-dot v3-dot--red"></i><strong class="v3-red">{{ kpiStuck | number }}</strong> stuck &gt; 7 days
           </button>
-          <button data-testid="ddc-v3-notassigned" type="button" class="v3-flag__sub" (click)="v3OpenParticipants('notassigned')"
+          <button data-testid="ddc-v3-notassigned" type="button" class="v3-flag__sub" (click)="v3OpenList('stuck', '__none')"
             matTooltip="Stuck people with no specialist on any of their appointments." [matTooltipShowDelay]="250">
             · {{ v3ApptLoading ? '…' : (v3StuckNotAssigned.length | number) }} not assigned
           </button>
         </span>
-        <button data-testid="ddc-btn-014" type="button" class="v3-flag" [class.is-zero]="kpiInitiatedNotConsuming === 0"
-          (click)="navToAttention('idle')" [matTooltip]="logicTip.idle" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">
+        <button data-testid="ddc-btn-014" type="button" class="v3-flag" [class.is-zero]="kpiInitiatedNotConsuming === 0" [class.is-act]="v3InlineKind === 'idle'"
+          (click)="v3OpenList('idle')" [matTooltip]="logicTip.idle" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">
           <i class="v3-dot"></i><strong>{{ kpiInitiatedNotConsuming | number }}</strong> initiated, not consuming
         </button>
-        <button data-testid="ddc-v3-nostatus" type="button" class="v3-flag" [class.is-zero]="v3NoStatusRecords.length === 0"
+        <button data-testid="ddc-v3-nostatus" type="button" class="v3-flag v3-flag--red" [class.is-zero]="v3NoStatusRecords.length === 0"
           (click)="v3OpenParticipants('nostatus')"
           matTooltip="Eligible, payment fine, but no status and not Ready to start, so nobody has moved them on." [matTooltipShowDelay]="250">
           <i class="v3-dot v3-dot--red"></i><strong class="v3-red">{{ v3NoStatusRecords.length | number }}</strong> no status
         </button>
-        <button data-testid="ddc-v3-care" type="button" class="v3-flag" [class.is-zero]="v3CareQueue.length === 0"
-          (click)="v3OpenParticipants('care')"
+        <button data-testid="ddc-v3-care" type="button" class="v3-flag v3-flag--ind" [class.is-zero]="v3CareQueue.length === 0" [class.is-act]="v3InlineKind === 'care'"
+          (click)="v3OpenList('care')"
           matTooltip="Active DFU enrolments (initiated, in delivery or eligible to start) whose subscription ends in the next 90 days." [matTooltipShowDelay]="250">
           <i class="v3-dot v3-dot--blue"></i><strong class="v3-blue">{{ v3CareQueue.length | number }}</strong> Care Queue · DFU only, subscription ends ≤ 90 days
         </button>
         <span class="v3-attn__hint">Click a number or flag to open its list here.</span>
+      </div>
+
+      <!-- v3 LIST PANE: the list behind a funnel card / flag, opened in place (design #listpane) -->
+      <div class="v3-listpane" id="v3-listpane" *ngIf="v3Inline as l" data-testid="ddc-v3-listpane">
+        <div class="v3-lph">
+          <h3>{{ l.title }}</h3><span class="v3-tg">{{ l.rows.length | number }}</span>
+          <span class="v3-grow"></span>
+          <button data-testid="ddc-v3-listpane-close" type="button" class="v3-btn v3-btn--sm" (click)="v3CloseInline()">Close ✕</button>
+        </div>
+        <div class="v3-sub v3-lph__what" *ngIf="l.what">{{ l.what }}</div>
+        <ng-container *ngTemplateOutlet="v3ListBody; context: { $implicit: l }"></ng-container>
       </div>
     </section>
 
@@ -190,14 +201,14 @@
         <button class="v3-pcard" type="button" data-testid="ddc-strip-all" [class.is-sel]="isStripAllSelected"
           (click)="v3PickProduct(null)">
           <span class="v3-pcard__nm">All products</span>
-          <span class="v3-pcard__v">{{ kpiOngoingTotal | number }}</span>
+          <span class="v3-pcard__v" (click)="v3OpenFun('ongo', undefined, $event)">{{ kpiOngoingTotal | number }}</span>
         </button>
         <button class="v3-pcard" type="button" data-testid="ddc-strip-chip"
           *ngFor="let cardId of visibleCardIds; trackBy: trackByCardId" [class.is-sel]="isStripSelected(cardId)"
           [class.is-zero]="ongoingByCard(cardId) === 0" [title]="getCardName(cardId)"
           (click)="v3PickProduct(cardId)">
           <span class="v3-pcard__nm">{{ getCardName(cardId) }}</span>
-          <span class="v3-pcard__v" (click)="$event.stopPropagation(); openCardFunnelModal(cardId, 'ongoing', $event)">{{ ongoingByCard(cardId) | number }}</span>
+          <span class="v3-pcard__v" (click)="v3OpenFun('ongo', cardId, $event)">{{ ongoingByCard(cardId) | number }}</span>
         </button>
       </div>
     </section>
@@ -206,20 +217,20 @@
     <section class="v3-panel v3-speed" data-testid="ddc-speed">
       <span class="v3-h3">Delivery speed</span>
       <span class="v3-badge v3-badge--period">In period</span>
-      <div class="v3-speed__pill" data-testid="ddc-v3-init-first"
+      <button type="button" class="v3-speed__pill" data-testid="ddc-v3-init-first" (click)="v3OpenSpeed('t1')"
         matTooltip="Days from Initiated to the first ATTENDED session, averaged over everyone in delivery or completed in the period."
         [matTooltipShowDelay]="250">
         <span>Initiated → first session</span>
         <strong>{{ v3Speed.initToFirst === null ? '—' : v3Speed.initToFirst }}<small *ngIf="v3Speed.initToFirst !== null">d</small></strong>
         <span class="v3-muted">from {{ v3Speed.initN | number }} with dates, {{ v3Speed.initMissing | number }} have none</span>
-      </div>
-      <div class="v3-speed__pill" data-testid="ddc-kpi-avg-complete"
+      </button>
+      <button type="button" class="v3-speed__pill" data-testid="ddc-kpi-avg-complete" (click)="v3OpenSpeed('t2')"
         matTooltip="Days from the first attended session to the Completed date, for completions in the period."
         [matTooltipShowDelay]="250">
         <span>First session → delivered</span>
         <strong>{{ v3Speed.firstToDone === null ? '—' : v3Speed.firstToDone }}<small *ngIf="v3Speed.firstToDone !== null">d</small></strong>
         <span class="v3-muted">from {{ v3Speed.doneN | number }} with dates, {{ v3Speed.doneMissing | number }} have none · target {{ avgTimeTarget }}d</span>
-      </div>
+      </button>
       <span class="v3-muted" *ngIf="v3ApptLoading">Loading sessions…</span>
       <span class="v3-warnchip" *ngIf="!v3ApptLoading && v3Speed.tooFew"
         matTooltip="Fewer than {{ V3_MIN_SAMPLE }} participants have both dates, so these averages can swing a lot." [matTooltipShowDelay]="250">Too few dates</span>
@@ -256,27 +267,33 @@
               <table class="v3-table v3-pipe__table">
                 <thead>
                   <tr class="v3-pipe__groups">
-                    <th class="v3-pipe__prod" rowspan="2">Product</th>
-                    <th class="v3-g v3-g--1" colspan="6">1 · Who has it</th>
-                    <th class="v3-g v3-g--2" colspan="5">2 · Where they are now</th>
-                    <th class="v3-g v3-g--3">3 · How fast</th>
-                    <th class="v3-g v3-g--4" colspan="2">4 · Subscription</th>
+                    <th class="v3-pipe__prod" rowspan="3">Product</th>
+                    <th class="v3-g v3-g--1 v3-gs" colspan="6">1 · Who has it</th>
+                    <th class="v3-g v3-g--2 v3-gs v3-w2h" colspan="5">2 · Where they are now</th>
+                    <th class="v3-g v3-g--3 v3-gs" colspan="2">3 · How fast</th>
+                    <th class="v3-g v3-g--4 v3-gs" colspan="2">4 · Subscription</th>
                   </tr>
                   <tr class="v3-pipe__cols">
-                    <th [matTooltip]="logicTip.total" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Total</th>
-                    <th [matTooltip]="logicTip.notEligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Not eligible</th>
-                    <th [matTooltip]="logicTip.eligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Eligible</th>
+                    <th class="v3-gs" rowspan="2" [matTooltip]="logicTip.total" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Total</th>
+                    <th rowspan="2" [matTooltip]="logicTip.notEligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Not<br>eligible</th>
+                    <th class="v3-sub2" colspan="4">Eligible and how they got it
+                      <i class="v3-info" matTooltip="Eligible = Purchased + Bonus + Add-on: people who can take this product now." [matTooltipShowDelay]="250">i</i></th>
+                    <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: eligible and ready, plus initiated with no session done." [matTooltipShowDelay]="250">Yet to<br>start</th>
+                    <th class="v3-sub2 v3-w2" colspan="2">Ongoing
+                      <i class="v3-info" matTooltip="Pre-process = forms and VideoAsks. D&I = Diagnostics and Implementation. For now: Started and Ongoing in STARLABS." [matTooltipShowDelay]="250">i</i></th>
+                    <th class="v3-w2" rowspan="2" matTooltip="No paused status exists in the data yet." [matTooltipShowDelay]="250">Paused</th>
+                    <th class="v3-w2" rowspan="2" [matTooltip]="logicTip.done" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Completed</th>
+                    <th class="v3-gs" rowspan="2" colspan="2">Initiate → start<br>Start → done</th>
+                    <th class="v3-gs" rowspan="2" matTooltip="Active enrolments whose subscription ends in the next 90 days." [matTooltipShowDelay]="250">Ending<br>≤ 90 days</th>
+                    <th rowspan="2" matTooltip="Eligible, not started, subscription already ended." [matTooltipShowDelay]="250">Already<br>ended</th>
+                  </tr>
+                  <tr class="v3-pipe__cols">
+                    <th class="v3-el" [matTooltip]="logicTip.eligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Eligible</th>
                     <th [matTooltip]="logicTip.purchased" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Purch.</th>
                     <th [matTooltip]="logicTip.bonus" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Bonus</th>
-                    <th class="v3-gend" [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
-                    <th matTooltip="Not started yet: eligible and ready, plus initiated with no session done." [matTooltipShowDelay]="250">Yet to start</th>
-                    <th matTooltip="For now = status Started in STARLABS." [matTooltipShowDelay]="250">Pre-process</th>
-                    <th matTooltip="For now = status Ongoing in STARLABS (Started not counted twice)." [matTooltipShowDelay]="250">D&amp;I</th>
-                    <th matTooltip="No paused status exists in the data yet." [matTooltipShowDelay]="250">Paused</th>
-                    <th class="v3-gend" [matTooltip]="logicTip.done" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Completed</th>
-                    <th class="v3-gend">Initiate → start<br>Start → done</th>
-                    <th matTooltip="Active enrolments whose subscription ends in the next 90 days." [matTooltipShowDelay]="250">Ending<br>≤ 90 days</th>
-                    <th matTooltip="Eligible, not started, subscription already ended." [matTooltipShowDelay]="250">Already<br>ended</th>
+                    <th [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
+                    <th class="v3-w2" matTooltip="For now = status Started in STARLABS." [matTooltipShowDelay]="250">Pre-<br>process</th>
+                    <th class="v3-w2" matTooltip="For now = status Ongoing in STARLABS (Started not counted twice)." [matTooltipShowDelay]="250">D&amp;I</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -292,55 +309,55 @@
                       <span class="v3-tag" *ngIf="s.hidden">Hidden</span>
                       <div class="v3-prodsub" *ngIf="s.subLine">{{ s.subLine }}</div>
                     </td>
-                    <td><button data-testid="ddc-div-021" type="button" class="v3-num" (click)="openCardModal(cardId, 'all')">{{ s.total | number }}</button></td>
-                    <td><button data-testid="ddc-div-022" type="button" class="v3-num v3-num--soft" (click)="openCardModal(cardId, 'noteligible')">{{ s.notEligible | number }}</button></td>
-                    <td><button data-testid="ddc-div-020" type="button" class="v3-num v3-num--strong" (click)="openCardModal(cardId, 'filtered')">{{ s.eligible | number }}</button></td>
-                    <td><button data-testid="ddc-div-023" type="button" class="v3-num" (click)="openCardModal(cardId, 'purchased')">{{ s.purchased | number }}</button></td>
-                    <td><button data-testid="ddc-div-024" type="button" class="v3-num" (click)="openCardModal(cardId, 'bonus')">{{ s.bonus | number }}</button></td>
-                    <td class="v3-gend"><button data-testid="ddc-chip-addon" type="button" class="v3-num" (click)="openCardModal(cardId, 'addons')">{{ s.addon | number }}</button></td>
-                    <td><button data-testid="ddc-div-025" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'yettostart', $event)">{{ s.yetToStart | number }}</button></td>
-                    <td><button data-testid="ddc-div-027" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'started', $event)">{{ s.preProcess | number }}</button></td>
-                    <td><button data-testid="ddc-div-028" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'dni', $event)">{{ s.dni | number }}</button></td>
-                    <td class="v3-na">—</td>
-                    <td class="v3-gend"><button data-testid="ddc-div-029" type="button" class="v3-num" (click)="openCardFunnelModal(cardId, 'completed', $event)">{{ s.completed | number }}</button></td>
-                    <td class="v3-gend v3-fast">
+                    <td class="v3-gs"><button data-testid="ddc-div-021" type="button" class="v3-num" [disabled]="!s.total" (click)="v3OpenProd(cardId, 'tot')">{{ s.total | number }}</button></td>
+                    <td><button data-testid="ddc-div-022" type="button" class="v3-num v3-num--soft" [disabled]="!s.notEligible" (click)="v3OpenProd(cardId, 'ne')">{{ s.notEligible | number }}</button></td>
+                    <td class="v3-el"><button data-testid="ddc-div-020" type="button" class="v3-num v3-num--strong" [disabled]="!s.eligible" (click)="v3OpenProd(cardId, 'elig')">{{ s.eligible | number }}</button></td>
+                    <td><button data-testid="ddc-div-023" type="button" class="v3-num" [disabled]="!s.purchased" (click)="v3OpenProd(cardId, 'pu')">{{ s.purchased | number }}</button></td>
+                    <td><button data-testid="ddc-div-024" type="button" class="v3-num" [disabled]="!s.bonus" (click)="v3OpenProd(cardId, 'bo')">{{ s.bonus | number }}</button></td>
+                    <td><button data-testid="ddc-chip-addon" type="button" class="v3-num" [disabled]="!s.addon" (click)="v3OpenProd(cardId, 'ad')">{{ s.addon | number }}</button></td>
+                    <td class="v3-gs v3-w2"><button data-testid="ddc-div-025" type="button" class="v3-num" [disabled]="!s.yetToStart" (click)="v3OpenProd(cardId, 'ns', $event)">{{ s.yetToStart | number }}</button></td>
+                    <td class="v3-w2"><button data-testid="ddc-div-027" type="button" class="v3-num" [disabled]="!s.preProcess" (click)="v3OpenProd(cardId, 'pre', $event)">{{ s.preProcess | number }}</button></td>
+                    <td class="v3-w2"><button data-testid="ddc-div-028" type="button" class="v3-num" [disabled]="!s.dni" (click)="v3OpenProd(cardId, 'dni', $event)">{{ s.dni | number }}</button></td>
+                    <td class="v3-na v3-w2">—</td>
+                    <td class="v3-w2"><button data-testid="ddc-div-029" type="button" class="v3-num" [disabled]="!s.completed" (click)="v3OpenProd(cardId, 'done', $event)">{{ s.completed | number }}</button></td>
+                    <td class="v3-gs v3-fast" colspan="2">
                       <div class="v3-fast__row">
                         <span class="v3-mini">Init → start</span>
                         <button data-testid="ddc-div-030" type="button" class="v3-fast__v" *ngIf="s.initToStart > 0"
-                          (click)="openCardAvgModal(cardId, 'initToStart', $event)">{{ s.initToStart }}d</button>
+                          (click)="v3OpenSpeed('t1', $event)">{{ s.initToStart }}d</button>
                         <span class="v3-muted" *ngIf="!(s.initToStart > 0)">No dates</span>
                       </div>
                       <div class="v3-fast__row">
                         <span class="v3-mini">Start → done</span>
                         <button data-testid="ddc-div-031" type="button" class="v3-fast__v" *ngIf="s.startToDone > 0"
-                          (click)="openCardAvgModal(cardId, 'startToComplete', $event)">{{ s.startToDone }}d</button>
+                          (click)="v3OpenSpeed('t2', $event)">{{ s.startToDone }}d</button>
                         <span class="v3-muted" *ngIf="!(s.startToDone > 0)">No dates</span>
                       </div>
                     </td>
-                    <td><button data-testid="ddc-v3-ending90" type="button" class="v3-num" (click)="v3OpenCell(cardId, 'ending90', $event)">{{ s.ending90 | number }}</button></td>
-                    <td><button data-testid="ddc-btn-033" type="button" class="v3-num" (click)="openCardModal(cardId, 'nonactive')">{{ s.ended | number }}</button></td>
+                    <td class="v3-gs"><button data-testid="ddc-v3-ending90" type="button" class="v3-num" [disabled]="!s.ending90" (click)="v3OpenProd(cardId, 'es', $event)">{{ s.ending90 | number }}</button></td>
+                    <td><button data-testid="ddc-btn-033" type="button" class="v3-num" [disabled]="!s.ended" (click)="v3OpenProd(cardId, 'se')">{{ s.ended | number }}</button></td>
                     </ng-container>
                   </tr>
                   <tr *ngIf="v3PipelineCardIds.length === 0">
-                    <td colspan="15" class="v3-empty">No DFU participants found for this filter.</td>
+                    <td colspan="16" class="v3-empty">No DFU participants found for this filter.</td>
                   </tr>
                 </tbody>
                 <tfoot *ngIf="v3PipelineCardIds.length > 0">
                   <tr *ngIf="v3PipelineTotals as t">
                     <td class="v3-pipe__prod">Total · {{ v3PipelineCardIds.length }} products</td>
-                    <td>{{ t.total | number }}</td>
+                    <td class="v3-gs">{{ t.total | number }}</td>
                     <td>{{ t.notEligible | number }}</td>
-                    <td>{{ t.eligible | number }}</td>
+                    <td class="v3-el">{{ t.eligible | number }}</td>
                     <td>{{ t.purchased | number }}</td>
                     <td>{{ t.bonus | number }}</td>
-                    <td class="v3-gend">{{ t.addon | number }}</td>
-                    <td>{{ t.yetToStart | number }}</td>
-                    <td>{{ t.preProcess | number }}</td>
-                    <td>{{ t.dni | number }}</td>
-                    <td class="v3-na">—</td>
-                    <td class="v3-gend">{{ t.completed | number }}</td>
-                    <td class="v3-gend"></td>
-                    <td>{{ t.ending90 | number }}</td>
+                    <td>{{ t.addon | number }}</td>
+                    <td class="v3-gs v3-w2">{{ t.yetToStart | number }}</td>
+                    <td class="v3-w2">{{ t.preProcess | number }}</td>
+                    <td class="v3-w2">{{ t.dni | number }}</td>
+                    <td class="v3-na v3-w2">—</td>
+                    <td class="v3-w2">{{ t.completed | number }}</td>
+                    <td class="v3-gs" colspan="2"></td>
+                    <td class="v3-gs">{{ t.ending90 | number }}</td>
                     <td>{{ t.ended | number }}</td>
                   </tr>
                 </tfoot>
@@ -1113,94 +1130,154 @@
       </ng-container>
 
       <ng-container *ngIf="outerTabIndex === V3_TAB.participants">
-          <!-- ========== v3 PARTICIPANTS: one list, status chips ========== -->
-          <section class="v3-panel" data-testid="ddc-v3-participants">
-            <div class="v3-panel__head">
-              <span class="v3-h2">Participants</span>
-              <span class="v3-muted">Everyone with a DFU product in scope, one row per person and product.</span>
-              <span class="v3-grow"></span>
-              <button data-testid="ddc-v3-p-export" type="button" class="v3-btn" (click)="v3ExportParticipants()">Export</button>
+          <!-- ========== v3 PARTICIPANTS (design: action tabs, status chips, per-tab table) ========== -->
+          <section class="v3-panel" id="v3-act" data-testid="ddc-v3-participants">
+            <div class="v3-sechead">
+              <h3>Participants</h3>
+              <span class="v3-sub">{{ v3IsActChip ? 'Who needs a push, why, who owns it, and what was last done.' : 'Every DFU participant, every product. Filter to check any number on the screen.' }}</span>
             </div>
 
-            <div class="v3-chips">
-              <button type="button" class="v3-chip" *ngFor="let c of V3_CHIPS; trackBy: v3TrackKey" [class.is-active]="v3Chip === c.key"
-                (click)="v3SetChip(c.key)">{{ c.label }} <span class="v3-chip__n">{{ v3ChipCount(c.key) | number }}</span></button>
-              <span class="v3-chip is-active v3-chip--focus" *ngIf="V3_FOCUS_LABELS[v3Chip]">
-                {{ V3_FOCUS_LABELS[v3Chip] }} <span class="v3-chip__n">{{ v3ChipCount(v3Chip) | number }}</span>
-                <button type="button" class="v3-chip__x" (click)="v3SetChip('all')" aria-label="Clear">×</button>
-              </span>
+            <div class="v3-seg v3-act-tabs" role="tablist">
+              <button type="button" *ngFor="let c of V3_CHIPS; trackBy: v3TrackKey" [class.on]="v3Chip === c.key"
+                (click)="v3SetChip(c.key)">{{ c.label }} <b>{{ v3ChipCount(c.key) | number }}</b></button>
+              <button type="button" class="on" *ngIf="V3_FOCUS_LABELS[v3Chip]">{{ V3_FOCUS_LABELS[v3Chip] }} <b>{{ v3ChipCount(v3Chip) | number }}</b>
+                <span class="v3-act-tabs__x" role="button" aria-label="Clear" (click)="$event.stopPropagation(); v3SetChip('all')">×</span></button>
+            </div>
+            <div class="v3-sub v3-act-tip">{{ V3_CHIP_TIPS[v3Chip] }}</div>
+
+            <div class="v3-popchips" *ngIf="v3Chip === 'all'">
+              <button type="button" *ngFor="let k of V3_POP_CHIPS; trackBy: v3TrackKey" [class.on]="v3PStatus === k"
+                [class.bad]="k === 'No status' && v3PopCount(k) > 0" (click)="v3TogglePop(k)"><b>{{ v3PopCount(k) | number }}</b>{{ k }}</button>
             </div>
 
-            <div class="v3-tiles">
-              <div class="v3-tile" *ngFor="let t of v3Tiles; trackBy: v3TrackKey" [class.is-alert]="t.alert && t.n > 0">
-                <span class="v3-tile__n">{{ t.n | number }}</span><span class="v3-tile__l">{{ t.label }}</span>
+            <ng-container *ngIf="v3Chip === 'completed'">
+              <div class="v3-tw v3-tw--mb">
+                <table class="v3-t v3-comp-t">
+                  <thead><tr><th>Product</th><th>Purchased</th><th>Bonus</th><th>Add-on</th><th>Total</th></tr></thead>
+                  <tbody>
+                    <tr *ngFor="let e of v3CompTable; trackBy: v3TrackKey" [class.sel]="v3PProduct === e.product">
+                      <td><b>{{ e.product }}</b></td>
+                      <td *ngFor="let t of ['Purchased', 'Bonus', 'Add-on']">
+                        <button type="button" class="v3-n v3-clk" *ngIf="e.c[t]" (click)="v3PickComp(e.product, t)">{{ e.c[t] }}</button>
+                        <span class="v3-muted" *ngIf="!e.c[t]">0</span>
+                      </td>
+                      <td><button type="button" class="v3-n v3-clk" (click)="v3PickComp(e.product, '')"><b>{{ e.total }}</b></button></td>
+                    </tr>
+                    <tr class="tot"><td><b>Total</b></td><td><b>{{ v3CompTotal('Purchased') }}</b></td><td><b>{{ v3CompTotal('Bonus') }}</b></td>
+                      <td><b>{{ v3CompTotal('Add-on') }}</b></td><td><b>{{ v3CompTotal('total') }}</b></td></tr>
+                  </tbody>
+                </table>
               </div>
-            </div>
+            </ng-container>
 
-            <div class="v3-filters">
-              <input data-testid="ddc-v3-p-search" class="v3-input" type="search" placeholder="Search name…"
-                [(ngModel)]="v3PSearch" (ngModelChange)="v3ResetPage()">
-              <select data-testid="ddc-v3-p-product" class="v3-select" [(ngModel)]="v3PProduct" (ngModelChange)="v3ResetPage()">
+            <!-- toolbar: status lists -->
+            <div class="v3-toolbar" *ngIf="!v3IsActChip">
+              <input data-testid="ddc-v3-p-search" type="search" placeholder="Search by name…" [(ngModel)]="v3PSearch" (ngModelChange)="v3ResetPage()">
+              <select data-testid="ddc-v3-p-product" [(ngModel)]="v3PProduct" (ngModelChange)="v3ResetPage()">
                 <option value="">All products</option>
                 <option *ngFor="let p of v3ProductOptions" [value]="p">{{ p }}</option>
               </select>
-              <select data-testid="ddc-v3-p-how" class="v3-select" [(ngModel)]="v3PHow" (ngModelChange)="v3ResetPage()">
-                <option value="">How they got it</option>
+              <select data-testid="ddc-v3-p-how" [(ngModel)]="v3PHow" (ngModelChange)="v3ResetPage()">
+                <option value="">Purchased, bonus, add-on</option>
                 <option value="Purchased">Purchased</option>
                 <option value="Bonus">Bonus</option>
                 <option value="Add-on">Add-on</option>
               </select>
-              <select data-testid="ddc-v3-p-status" class="v3-select" [(ngModel)]="v3PStatus" (ngModelChange)="v3ResetPage()">
-                <option value="">Any status</option>
-                <option *ngFor="let s of V3_STATUSES" [value]="s">{{ s }}</option>
+              <select data-testid="ddc-v3-p-status" *ngIf="v3Chip === 'all'" [(ngModel)]="v3PStatus" (ngModelChange)="v3ResetPage()">
+                <option value="">All statuses</option>
+                <option *ngFor="let s of V3_POP_CHIPS" [value]="s">{{ s }}</option>
               </select>
-              <select data-testid="ddc-v3-p-specialist" class="v3-select" [(ngModel)]="v3PSpecialist" (ngModelChange)="v3ResetPage()">
-                <option value="">Any specialist</option>
+              <select data-testid="ddc-v3-p-specialist" [(ngModel)]="v3PSpecialist" (ngModelChange)="v3ResetPage()">
+                <option value="">All specialists</option>
                 <option value="__none">Not assigned</option>
                 <option *ngFor="let s of v3SpecialistOptions" [value]="s">{{ s }}</option>
               </select>
+              <button data-testid="ddc-v3-p-clear" type="button" class="v3-btn v3-btn--sm" *ngIf="v3AnyPFilter" (click)="v3ClearPFilters()">Clear filters</button>
+              <span class="v3-grow"></span>
+              <span class="v3-sub"><b>{{ v3FilteredRows.length | number }}</b> rows</span>
+              <button data-testid="ddc-v3-p-export" type="button" class="v3-btn" (click)="v3ExportParticipants()">Export</button>
             </div>
 
-            <div class="v3-tablewrap">
-              <table class="v3-table v3-ptable">
+            <!-- toolbar: action lists -->
+            <div class="v3-toolbar" *ngIf="v3IsActChip">
+              <input data-testid="ddc-v3-a-search" type="search" placeholder="Search by name…" [(ngModel)]="v3PSearch" (ngModelChange)="v3ResetPage()">
+              <select data-testid="ddc-v3-a-owner" [(ngModel)]="v3PSpecialist" (ngModelChange)="v3ResetPage()">
+                <option value="">All owners</option>
+                <option value="__none">No owner</option>
+                <option *ngFor="let s of v3SpecialistOptions" [value]="s">{{ s }}</option>
+              </select>
+              <select data-testid="ddc-v3-a-journey" [(ngModel)]="v3PJourney" (ngModelChange)="v3ResetPage()">
+                <option value="">All journeys</option>
+                <option *ngFor="let j of v3JourneyOptions" [value]="j">{{ j }}</option>
+              </select>
+              <span class="v3-grow"></span>
+              <button data-testid="ddc-v3-a-noowner" type="button" class="v3-flag v3-flag--red v3-flag--btn" *ngIf="v3NoOwnerCount && v3PSpecialist !== '__none'"
+                (click)="v3PSpecialist = '__none'; v3ResetPage()">{{ v3NoOwnerCount | number }} with no owner</button>
+              <span class="v3-sub">{{ v3FilteredRows.length | number }} people</span>
+              <button data-testid="ddc-v3-a-export" type="button" class="v3-btn" (click)="v3ExportParticipants()">Export</button>
+            </div>
+
+            <!-- table: status lists -->
+            <div class="v3-tw" *ngIf="!v3IsActChip">
+              <table class="v3-t v3-act-t">
                 <thead>
-                  <tr>
-                    <th>Name</th><th>Product</th><th>How they got it</th><th>Eligible</th><th>Status</th>
-                    <th>Implementation specialist</th><th>Since</th>
-                  </tr>
+                  <tr><th>Name</th><th>Product</th><th>How they got it</th><th>Eligible</th><th>Status</th>
+                    <th>Implementation Specialist</th><th>{{ v3Chip === 'completed' ? 'Completed on' : 'Since' }}</th></tr>
                 </thead>
                 <tbody>
                   <tr *ngFor="let r of v3PagedRows; trackBy: v3TrackRow">
-                    <td class="v3-strong">{{ r.name }}</td>
+                    <td><b>{{ r.name }}</b></td>
                     <td>{{ r.product }}</td>
-                    <td>{{ r.how }}</td>
-                    <td>{{ r.eligible ? 'Yes' : 'No' }}</td>
-                    <td><span class="v3-st" [ngClass]="v3StatusClass(r.status)">{{ r.status }}</span></td>
-                    <td>
-                      <span *ngIf="r.specialist">{{ r.specialist }}</span>
-                      <span class="v3-muted" *ngIf="!r.specialist && (r.status === 'Pre-process' || r.status === 'D&I' || r.status === 'Initiated')">{{ v3ApptLoading ? 'Loading…' : 'Not assigned' }}</span>
-                      <span class="v3-muted" *ngIf="!r.specialist && !(r.status === 'Pre-process' || r.status === 'D&I' || r.status === 'Initiated')">—</span>
-                    </td>
-                    <td>{{ r.since ? (r.since | date:'dd MMM yyyy') : '—' }}</td>
+                    <td>{{ r.eligible ? r.how : '—' }}</td>
+                    <td><ng-container *ngIf="r.eligible">Yes</ng-container><span class="v3-tg v3-tg--bad" *ngIf="!r.eligible">No</span></td>
+                    <td><b class="v3-red" *ngIf="r.status === 'No status'">No status</b><ng-container *ngIf="r.status !== 'No status'">{{ r.status }}</ng-container></td>
+                    <td><ng-container *ngIf="r.specialist">{{ r.specialist }}</ng-container>
+                      <b class="v3-red" *ngIf="!r.specialist">{{ v3ApptLoading ? 'Loading…' : 'Not assigned' }}</b></td>
+                    <td class="v3-nowrap">{{ r.since ? v3Fmt(r.since) : '—' }}</td>
                   </tr>
                   <tr *ngIf="v3FilteredRows.length === 0">
-                    <td colspan="7" class="v3-empty">No participants match these filters.</td>
+                    <td colspan="7"><div class="v3-emptybox">{{ v3Chip === 'nostatus' && !v3ChipCount('nostatus') ? 'Everyone eligible is in a stage.' : 'No one matches. Clear the filters.' }}</div></td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
-            <div class="v3-pager" *ngIf="v3FilteredRows.length > 0">
-              <span class="v3-muted">{{ (v3PPage - 1) * v3PPageSize + 1 }}–{{ v3PPage * v3PPageSize > v3FilteredRows.length ? v3FilteredRows.length : v3PPage * v3PPageSize }}
-                of {{ v3FilteredRows.length | number }}</span>
-              <span class="v3-grow"></span>
-              <select class="v3-select v3-select--sm" [(ngModel)]="v3PPageSize" (ngModelChange)="v3ResetPage()">
-                <option *ngFor="let s of v3PageSizes" [ngValue]="s">{{ s }} / page</option>
-              </select>
-              <button type="button" class="v3-btn" [disabled]="v3PPage <= 1" (click)="v3PPage = v3PPage - 1">‹ Prev</button>
-              <span class="v3-muted">Page {{ v3PPage }} of {{ v3PPages }}</span>
-              <button type="button" class="v3-btn" [disabled]="v3PPage >= v3PPages" (click)="v3PPage = v3PPage + 1">Next ›</button>
+            <!-- table: action lists -->
+            <div class="v3-tw" *ngIf="v3IsActChip">
+              <table class="v3-t v3-act-t v3-act-t--act">
+                <thead>
+                  <tr><th>Name</th><th>Product</th><th *ngIf="v3Chip === 'needs'">List</th><th>Why it needs action</th><th>Owner</th><th>Latest note</th></tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let r of v3PagedRows; trackBy: v3TrackRow">
+                    <td><b>{{ r.name }}</b><div class="v3-sub" *ngIf="r.journey">{{ r.journey }}</div></td>
+                    <td>{{ r.product }}</td>
+                    <td *ngIf="v3Chip === 'needs'"><span class="v3-tg" [class.v3-tg--bad]="r.actKind === 'stuck' || r.actKind === 'payment'">{{ V3_ACT_LABEL[r.actKind] || '—' }}</span></td>
+                    <td><ng-container *ngIf="r.actWhy"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: r.actWhy }"></ng-container></ng-container></td>
+                    <td><ng-container *ngIf="r.specialist">{{ r.specialist }}</ng-container>
+                      <b class="v3-red" *ngIf="!r.specialist">{{ v3ApptLoading ? 'Loading…' : 'Not assigned' }}</b></td>
+                    <td>
+                      <div class="v3-nt" *ngIf="r.note"><b>{{ r.note.t }}</b><div class="v3-sub" *ngIf="r.note.sub">{{ r.note.sub }}</div></div>
+                      <button type="button" class="v3-addn" *ngIf="!r.note && r.actSrc" (click)="v3AddNote(r)">+ Add note</button>
+                    </td>
+                  </tr>
+                  <tr *ngIf="v3FilteredRows.length === 0">
+                    <td colspan="6"><div class="v3-emptybox">No one matches. Clear the search or the filters.</div></td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
+
+            <div class="v3-pager2">
+              Show <select [(ngModel)]="v3PPageSize" (ngModelChange)="v3ResetPage()">
+                <option *ngFor="let s of v3PageSizes" [ngValue]="s">{{ s }}</option>
+              </select>
+              · {{ v3FilteredRows.length ? (v3PPage - 1) * v3PPageSize + 1 : 0 }}–{{ v3PPage * v3PPageSize > v3FilteredRows.length ? v3FilteredRows.length : v3PPage * v3PPageSize }} of {{ v3FilteredRows.length | number }}
+              <button type="button" class="v3-btn v3-btn--sm" [disabled]="v3PPage <= 1" (click)="v3PPage = v3PPage - 1">‹ Prev</button>
+              <button type="button" class="v3-btn v3-btn--sm" [disabled]="v3PPage >= v3PPages" (click)="v3PPage = v3PPage + 1">Next ›</button>
+            </div>
+            <div class="v3-sub v3-foot2" *ngIf="!v3IsActChip">Rows = Total (Eligible + Not eligible) + people initiated, in delivery or completed in the period, so the status counts above match the Product pipeline columns.</div>
+            <div class="v3-sub v3-foot2" *ngIf="v3IsActChip">Owner = Implementation Specialist on their sessions. Notes are the participant's saved notes; the latest one shows here.</div>
           </section>
       </ng-container>
 
@@ -1217,11 +1294,12 @@
                 <span class="v3-weeknav__lbl">{{ v3WeekFrom | date:'dd MMM yyyy' }} – {{ v3WeekTo | date:'dd MMM yyyy' }}</span>
                 <button data-testid="ddc-v3-week-next" type="button" class="v3-iconbtn" (click)="v3ShiftWeek(1)" aria-label="Next week">›</button>
               </div>
+              <button data-testid="ddc-v3-week-this" type="button" class="v3-btn v3-btn--sm" *ngIf="!v3IsThisWeek" (click)="v3GoThisWeek()">This week</button>
               <select data-testid="ddc-msel-136" class="v3-select v3-select--bare" [(ngModel)]="weeklyStatusFilter" (ngModelChange)="applyWeeklyFilters()">
                 <option value="all">All statuses</option>
-                <option value="booked">Booked</option>
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
+                <option value="booked">Booked</option>
               </select>
               <span class="v3-grow"></span>
               <div class="v3-seg v3-seg--light" role="group" aria-label="Group sessions">
@@ -1236,17 +1314,17 @@
             <div class="v3-muted v3-pad" *ngIf="weeklyReportLoading">Loading…</div>
             <ng-container *ngIf="!weeklyReportLoading && weeklyReportCardId">
               <div class="v3-wk-kpis" *ngIf="v3WeekKpis as k">
-                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Participants seen</span><span class="v3-wk-kpi__n">{{ k.seen | number }}</span></div>
-                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Completed</span><span class="v3-wk-kpi__n v3-blue">{{ k.completed | number }}</span></div>
-                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Cancelled</span><span class="v3-wk-kpi__n v3-red">{{ k.cancelled | number }}</span></div>
-                <div class="v3-wk-kpi"><span class="v3-wk-kpi__l">Booked ahead</span><span class="v3-wk-kpi__n v3-blue">{{ k.bookedAhead | number }}</span></div>
+                <button data-testid="ddc-v3-wk-kpi-seen" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('seen')"><span class="v3-wk-kpi__l">Participants seen</span><span class="v3-wk-kpi__n">{{ k.seen | number }}</span></button>
+                <button data-testid="ddc-v3-wk-kpi-completed" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('completed')"><span class="v3-wk-kpi__l">Completed</span><span class="v3-wk-kpi__n v3-blue">{{ k.completed | number }}</span></button>
+                <button data-testid="ddc-v3-wk-kpi-cancelled" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('cancelled')"><span class="v3-wk-kpi__l">Cancelled</span><span class="v3-wk-kpi__n v3-red">{{ k.cancelled | number }}</span></button>
+                <button data-testid="ddc-v3-wk-kpi-booked" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('booked')"><span class="v3-wk-kpi__l">Booked ahead</span><span class="v3-wk-kpi__n v3-blue">{{ k.bookedAhead | number }}</span></button>
               </div>
 
               <div class="v3-wk-scroll">
                 <!-- Day-wise -->
                 <table class="v3-table v3-wtable" *ngIf="v3WeekView === 'day'" data-testid="ddc-v3-week-table-day">
                   <thead>
-                    <tr><th>Time</th><th>Participant name</th><th>Session name / status</th><th>Specialist name</th><th>Initiated date</th><th>Ongoing days</th></tr>
+                    <tr><th>Time</th><th>Participant name</th><th>Session name / Status</th><th>Specialist name</th><th>Initiated date</th><th>Ongoing days</th></tr>
                   </thead>
                   <tbody>
                     <ng-container *ngFor="let d of v3WeekDays; trackBy: v3TrackKey">
@@ -1273,7 +1351,7 @@
                 <!-- Specialist-wise -->
                 <table class="v3-table v3-wtable" *ngIf="v3WeekView === 'specialist'" data-testid="ddc-v3-week-table-spec">
                   <thead>
-                    <tr><th>Specialist name</th><th>Participant name</th><th>Session name / status</th><th>Initiated date</th><th>Ongoing days</th></tr>
+                    <tr><th>Specialist name</th><th>Participant name</th><th>Session name / Status</th><th>Initiated date</th><th>Ongoing days</th></tr>
                   </thead>
                   <tbody>
                     <ng-container *ngFor="let g of v3WeekBySpecialist; trackBy: v3TrackKey">
@@ -1296,99 +1374,171 @@
                   </tbody>
                 </table>
               </div>
+              <div class="v3-pager2">{{ v3WeekRows.length | number }} session{{ v3WeekRows.length === 1 ? '' : 's' }} this week · who cancelled is not recorded yet</div>
             </ng-container>
           </section>
       </ng-container>
 
       <ng-container *ngIf="outerTabIndex === V3_TAB.specialists">
-          <!-- ========== v3 SPECIALIST LOAD ========== -->
+          <!-- ========== v3 SPECIALIST LOAD (design ledger + sheet view) ========== -->
           <section class="v3-panel" data-testid="ddc-v3-specialists">
-            <div class="v3-panel__head">
-              <span class="v3-h2">Specialist load</span>
-              <span class="v3-muted">Who is delivering whom right now (status Ongoing), from the specialists on their appointments.</span>
+            <div class="v3-lm-head">
+              <div><h3>Specialist load</h3>
+                <p>Each CW specialist's participants by product and the hours of sessions they held this week. Click a specialist for their participants.</p></div>
             </div>
             <div class="v3-warnbar" *ngIf="v3ApptError">{{ v3ApptError }}</div>
             <div class="v3-muted v3-pad" *ngIf="v3ApptLoading">Loading appointments…</div>
 
-            <div class="v3-tiles" *ngIf="v3SpecTotals as t">
-              <div class="v3-tile"><span class="v3-tile__n">{{ t.ongoing | number }}</span><span class="v3-tile__l">In delivery</span></div>
-              <div class="v3-tile"><span class="v3-tile__n">{{ t.specialists | number }}</span><span class="v3-tile__l">Specialists</span></div>
-              <div class="v3-tile"><span class="v3-tile__n">{{ t.hours | number:'1.0-1' }}</span><span class="v3-tile__l">Hours this week</span></div>
-              <div class="v3-tile" [class.is-alert]="t.notBooked > 0"><span class="v3-tile__n">{{ t.notBooked | number }}</span><span class="v3-tile__l">No next session</span></div>
-              <div class="v3-tile" [class.is-alert]="t.stuck > 0"><span class="v3-tile__n">{{ t.stuck | number }}</span><span class="v3-tile__l">Stuck &gt; {{ V3_STUCK_DAYS }} days</span></div>
-              <div class="v3-tile v3-tile--na"><span class="v3-tile__n">—</span><span class="v3-tile__l">Availability (no source yet)</span></div>
+            <div class="v3-lm-kpis" *ngIf="v3SpecTotals as t">
+              <button data-testid="ddc-v3-s-kpi-all" type="button" class="v3-lm-k" [class.on]="v3SpecFilter === 'all'" (click)="v3SpecKpi('all')">
+                <small>Ongoing participants</small><b>{{ t.ongoing | number }}</b><span>{{ t.specialists | number }} specialists</span></button>
+              <button data-testid="ddc-v3-s-kpi-notbooked" type="button" class="v3-lm-k bad" [class.on]="v3SpecFilter === 'notbooked'" (click)="v3SpecKpi('notbooked')">
+                <small>Not booked</small><b>{{ t.notBooked | number }}</b><span>No upcoming session</span></button>
+              <button data-testid="ddc-v3-s-kpi-stuck" type="button" class="v3-lm-k bad" [class.on]="v3SpecFilter === 'stuck'" (click)="v3SpecKpi('stuck')">
+                <small>Stuck</small><b>{{ t.stuck | number }}</b><span>No session for {{ V3_STUCK_DAYS }}+ days</span></button>
+              <div class="v3-lm-k is-info"><small>Hours used this week</small><b>{{ t.hours | number:'1.0-1' }} h</b><span>Availability given is not recorded yet</span></div>
             </div>
 
-            <div class="v3-filters">
-              <input data-testid="ddc-v3-s-search" class="v3-input" type="search" placeholder="Search specialist or participant…" [(ngModel)]="v3SpecSearch">
-              <div class="v3-seg v3-seg--light">
-                <button type="button" class="v3-seg__btn" [class.is-active]="v3SpecFilter === 'all'" (click)="v3SpecFilter = 'all'">All</button>
-                <button type="button" class="v3-seg__btn" [class.is-active]="v3SpecFilter === 'notbooked'" (click)="v3SpecFilter = 'notbooked'">Not booked</button>
-                <button type="button" class="v3-seg__btn" [class.is-active]="v3SpecFilter === 'stuck'" (click)="v3SpecFilter = 'stuck'">Stuck</button>
+            <div class="v3-lm-bar">
+              <div class="grp"><input data-testid="ddc-v3-s-search" type="search" placeholder="Search specialist or participant" [(ngModel)]="v3SpecSearch"></div>
+              <div class="v3-seg" role="group" aria-label="View">
+                <button data-testid="ddc-v3-s-detail" type="button" [class.on]="v3SpecView === 'detail'" (click)="v3SpecView = 'detail'">Detailed view</button>
+                <button data-testid="ddc-v3-s-map" type="button" [class.on]="v3SpecView === 'map'" (click)="v3SpecView = 'map'">Sheet view</button>
               </div>
             </div>
-            <div class="v3-chips">
-              <button type="button" class="v3-chip" [class.is-active]="!v3SpecProduct" (click)="v3SpecProduct = ''">All products</button>
-              <button type="button" class="v3-chip" *ngFor="let p of v3SpecProductChips; trackBy: v3TrackKey" [class.is-active]="v3SpecProduct === p.name"
-                (click)="v3SpecProduct = v3SpecProduct === p.name ? '' : p.name">{{ p.name }} <span class="v3-chip__n">{{ p.n }}</span></button>
+            <div class="v3-lm-key" role="group" aria-label="Filter by product">
+              <button type="button" [attr.aria-pressed]="!v3SpecProduct" (click)="v3SpecProduct = ''">All products <b>{{ v3SpecTotals.ongoing }}</b></button>
+              <button type="button" *ngFor="let p of v3SpecProductChips; trackBy: v3TrackKey" [style.--pc]="v3ProdColor(p.name)"
+                [attr.aria-pressed]="v3SpecProduct === p.name" (click)="v3SpecProduct = v3SpecProduct === p.name ? '' : p.name; v3SpecOpen = null"><i></i>{{ p.name }} <b>{{ p.n }}</b></button>
             </div>
 
-            <div class="v3-tablewrap">
-              <table class="v3-table v3-stable">
-                <thead>
-                  <tr><th>Specialist</th><th>Ongoing</th><th>Products</th><th>Hours this week</th><th>Not booked</th><th>Stuck</th><th>Availability</th></tr>
-                </thead>
-                <tbody>
-                  <ng-container *ngFor="let s of v3SpecialistRowsFiltered; trackBy: v3TrackKey">
-                    <tr class="v3-srow" [class.is-open]="v3SpecOpen === s.id" [class.is-unassigned]="s.unassigned"
-                      (click)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id">
-                      <td class="v3-strong"><span class="v3-caret">{{ v3SpecOpen === s.id ? '▾' : '▸' }}</span> {{ s.name }}</td>
-                      <td>{{ s.ongoing }}</td>
-                      <td><span class="v3-tag" *ngFor="let p of s.products">{{ p.name }} · {{ p.n }}</span></td>
-                      <td>
-                        <div class="v3-bar"><i [style.width.%]="(s.hoursWeek / v3MaxHours()) * 100"></i></div>
-                        <span>{{ s.hoursWeek | number:'1.0-1' }} h</span>
-                      </td>
-                      <td [class.v3-red]="s.notBooked > 0">{{ s.notBooked }}</td>
-                      <td [class.v3-red]="s.stuck > 0">{{ s.stuck }}</td>
-                      <td class="v3-na">—</td>
-                    </tr>
-                    <tr class="v3-sdetail" *ngIf="v3SpecOpen === s.id">
-                      <td colspan="7">
-                        <table class="v3-table v3-subtable">
-                          <thead><tr><th>Participant</th><th>Product</th><th>Initiated</th><th>Hours used</th><th>Next session</th></tr></thead>
-                          <tbody>
-                            <tr *ngFor="let p of v3SpecPeople(s); trackBy: v3TrackRow">
-                              <td>{{ p.name }}</td>
-                              <td>{{ p.product }}</td>
-                              <td>{{ p.initiated ? (p.initiated | date:'dd MMM yyyy') : '—' }} <span class="v3-muted" *ngIf="p.initiated">({{ v3Ago(p.initiated) }})</span></td>
-                              <td>
-                                <div class="v3-bar v3-bar--sm"><i [style.width.%]="(p.hours / v3MaxPersonHours(s)) * 100"></i></div>
-                                {{ p.hours | number:'1.0-1' }} h
-                              </td>
-                              <td>
-                                <span *ngIf="p.next">{{ p.next | date:'EEE dd MMM, HH:mm' }}</span>
-                                <span class="v3-red" *ngIf="!p.next && p.stuck">Stuck {{ p.idleDays }} days</span>
-                                <span class="v3-muted" *ngIf="!p.next && !p.stuck">Not booked</span>
-                              </td>
-                            </tr>
-                            <tr *ngIf="v3SpecPeople(s).length === 0"><td colspan="5" class="v3-empty">Nobody matches these filters.</td></tr>
-                          </tbody>
-                        </table>
-                      </td>
-                    </tr>
-                  </ng-container>
-                  <tr *ngIf="!v3ApptLoading && v3SpecialistRowsFiltered.length === 0">
-                    <td colspan="7" class="v3-empty">No specialists match these filters.</td>
+            <!-- Detailed view -->
+            <div class="v3-ldg" *ngIf="v3SpecView === 'detail' && v3SpecialistRowsFiltered.length">
+              <table class="v3-ldg-t">
+                <thead><tr><th>CW specialist</th><th>Ongoing</th><th>Products</th><th>Hours this week</th><th>Not booked</th><th></th></tr></thead>
+                <tbody class="v3-ldg-sp" *ngFor="let s of v3SpecialistRowsFiltered; trackBy: v3TrackKey" [class.open]="v3SpecOpen === s.id">
+                  <tr class="v3-ldg-row" tabindex="0" [attr.aria-expanded]="v3SpecOpen === s.id"
+                    (click)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id"
+                    (keydown.enter)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id">
+                    <td class="v3-ldg-who"><b [class.v3-red]="s.unassigned">{{ s.name }}</b>
+                      <small>{{ s.stuck ? s.stuck + ' stuck' : 'No one stuck' }}</small></td>
+                    <td class="v3-ldg-on"><span class="v3-ldg-big">{{ s.ongoing }}</span></td>
+                    <td class="v3-ldg-pm"><div class="v3-ldg-mix">
+                      <span *ngFor="let p of s.products"><i class="v3-ldg-sw" [style.background]="v3ProdColor(p.name)"></i>{{ p.name }} <b>{{ p.n }}</b></span></div></td>
+                    <td class="v3-ldg-hc"><div class="v3-ldg-h"><span><b>{{ s.hoursWeek | number:'1.0-1' }} h</b> <span class="v3-ldg-mute">this week</span></span>
+                      <i [style.width.%]="(s.hoursWeek / v3MaxHours()) * 100"></i></div></td>
+                    <td class="v3-ldg-n" data-l="Not booked" [class.bad]="s.notBooked > 0">{{ s.notBooked }}</td>
+                    <td class="v3-ldg-cv"><span class="v3-ldg-chev" aria-hidden="true">›</span></td>
+                  </tr>
+                  <tr class="v3-ldg-det" *ngIf="v3SpecOpen === s.id">
+                    <td colspan="6">
+                      <table class="v3-ldg-pt">
+                        <thead><tr><th>Participant</th><th>Product</th><th>Initiated on</th><th>Hours consumed so far</th><th>Next session</th></tr></thead>
+                        <tbody>
+                          <tr *ngFor="let p of v3SpecPeople(s); trackBy: v3TrackRow">
+                            <td class="v3-ldg-nm"><b>{{ p.name }}</b></td>
+                            <td data-l="Product"><span><i class="v3-ldg-sw" [style.background]="v3ProdColor(p.product)"></i>{{ p.product }}</span></td>
+                            <td data-l="Initiated on"><span>{{ v3Fmt(p.initiated) }} <small *ngIf="p.initiated">{{ v3Ago(p.initiated) }}</small></span></td>
+                            <td data-l="Hours consumed so far"><span class="v3-ldg-cons"><i [style.width.px]="(p.hours / v3MaxPersonHours(s)) * 70 + 6"></i><b>{{ p.hours | number:'1.0-1' }} h</b></span></td>
+                            <td data-l="Next session"><span class="v3-ldg-s" [ngClass]="v3NextLabel(p).k">{{ v3NextLabel(p).t }}</span></td>
+                          </tr>
+                          <tr *ngIf="v3SpecPeople(s).length === 0"><td colspan="5" class="v3-lm-empty">Nobody matches these filters.</td></tr>
+                        </tbody>
+                      </table>
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p class="v3-foot">Hours = attended sessions this week (Mon–Sun); a session with no end time counts as 1 h.
-              Stuck = no next session booked and last session more than {{ V3_STUCK_DAYS }} days ago. Availability and utilisation need a data source; they show — for now.</p>
+
+            <!-- Sheet view: one cell = one person -->
+            <div class="v3-tw" *ngIf="v3SpecView === 'map' && v3SpecialistRowsFiltered.length">
+              <table class="v3-t v3-lm-map">
+                <thead><tr><th>#</th><th>CW specialist</th><th class="r">Hours this week</th><th class="r">People</th><th>Participants (one cell = one person)</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let s of v3SpecialistRowsFiltered; let i = index; trackBy: v3TrackKey">
+                    <td class="v3-sub">{{ i + 1 }}</td>
+                    <td><b [class.v3-red]="s.unassigned">{{ s.name }}</b></td>
+                    <td class="r">{{ s.hoursWeek | number:'1.0-1' }}</td>
+                    <td class="r"><b>{{ v3SpecPeople(s).length }}</b></td>
+                    <td><div class="v3-lm-cells">
+                      <span class="v3-lm-c" *ngFor="let p of v3SpecPeople(s); trackBy: v3TrackRow" [class.st]="p.stuck" [style.--pc]="v3ProdColor(p.product)"
+                        [title]="p.product + ' · ' + v3NextLabel(p).t">{{ p.name }}</span></div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="v3-lm-empty" *ngIf="!v3ApptLoading && v3SpecialistRowsFiltered.length === 0">No one matches. Clear the search or pick another filter.</div>
+
+            <div class="v3-lm-foot">
+              <span><b>Stuck</b> = not booked and no session for more than {{ V3_STUCK_DAYS }} days.</span>
+              <span><b>Ongoing</b> = status Ongoing in STARLABS (no paused status yet).</span>
+              <span><b>Hours this week</b> = attended sessions Mon–Sun; a session with no end time counts as 1 h.</span>
+              <span><b>Hours consumed so far</b> = a participant's total attended session hours in the product till now.</span>
+            </div>
           </section>
       </ng-container>
     </div>
+
+    <!-- ========== v3 LIST POPUP (design showList): the people behind any number ========== -->
+    <div class="v3-ov" *ngIf="v3L as l" (click)="v3CloseList()" data-testid="ddc-v3-list-overlay">
+      <div class="v3-modal" role="dialog" aria-modal="true" [attr.aria-label]="l.title" (click)="$event.stopPropagation()" data-testid="ddc-v3-list-modal">
+        <div class="v3-mh">
+          <div class="v3-lph"><h3>{{ l.title }}</h3><span class="v3-tg">{{ l.rows.length | number }}</span></div>
+          <button data-testid="ddc-v3-list-close" type="button" class="v3-btn v3-btn--sm" (click)="v3CloseList()">Close ✕</button>
+        </div>
+        <div class="v3-mb">
+          <div class="v3-nlwhat" *ngIf="l.what">{{ l.what }}</div>
+          <ng-container *ngTemplateOutlet="v3ListBody; context: { $implicit: l }"></ng-container>
+        </div>
+      </div>
+    </div>
+
+    <ng-template #v3ListBody let-l>
+      <div class="v3-toolbar" *ngIf="l.rows.length">
+        <input data-testid="ddc-v3-list-search" type="search" placeholder="Search by name…" [(ngModel)]="l.q" (ngModelChange)="l.page = 1">
+        <select data-testid="ddc-v3-list-spec" *ngIf="l.specCol >= 0" [(ngModel)]="l.sp" (ngModelChange)="l.page = 1">
+          <option value="">All specialists</option>
+          <option value="__none">Not assigned</option>
+          <option *ngFor="let sp of v3LSpecs(l)" [value]="sp">{{ sp }}</option>
+        </select>
+        <span class="v3-grow"></span>
+        <span class="v3-sub">{{ v3LRows(l).length | number }} {{ l.key.startsWith('speed') ? 'products' : 'people' }}</span>
+        <button data-testid="ddc-v3-list-export" type="button" class="v3-btn" (click)="v3LExport(l)">Export</button>
+      </div>
+      <div class="v3-emptybox" *ngIf="!l.rows.length">{{ l.empty }}</div>
+      <ng-container *ngIf="l.rows.length">
+        <div class="v3-tw">
+          <table class="v3-t v3-nlt">
+            <thead><tr><th *ngFor="let c of l.cols">{{ c }}</th><th *ngIf="l.hasNote">Latest note</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let r of v3LPage(l); trackBy: v3TrackLRow">
+                <td *ngFor="let c of r.cells"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: c }"></ng-container></td>
+                <td *ngIf="l.hasNote">
+                  <div class="v3-nt" *ngIf="r.note"><b>{{ r.note.t }}</b><div class="v3-sub" *ngIf="r.note.sub">{{ r.note.sub }}</div></div>
+                  <button type="button" class="v3-addn" *ngIf="!r.note && r.src" (click)="addNotes(r.src)">+ Add note</button>
+                  <span class="v3-muted" *ngIf="!r.note && !r.src">—</span>
+                </td>
+              </tr>
+              <tr *ngIf="!v3LRows(l).length"><td [attr.colspan]="l.cols.length + (l.hasNote ? 1 : 0)">
+                <div class="v3-emptybox">No one matches. Clear the search or the specialist filter.</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="v3-pager2">
+          Show <select [(ngModel)]="l.per" (ngModelChange)="l.page = 1"><option *ngFor="let n of v3ListSizes" [ngValue]="n">{{ n }}</option></select>
+          · {{ v3LFrom(l) }}–{{ v3LTo(l) }} of {{ v3LRows(l).length | number }}
+          <button type="button" class="v3-btn v3-btn--sm" [disabled]="l.page <= 1" (click)="l.page = l.page - 1">‹ Prev</button>
+          <button type="button" class="v3-btn v3-btn--sm" [disabled]="l.page >= v3LPages(l)" (click)="l.page = l.page + 1">Next ›</button>
+        </div>
+      </ng-container>
+    </ng-template>
+
+    <ng-template #v3CellTpl let-c>
+      <ng-container *ngIf="c.pre">{{ c.pre }}</ng-container><span [ngClass]="'v3-c-' + (c.k || 'txt')">{{ c.t }}</span><ng-container *ngIf="c.post"> <span class="v3-sub">{{ c.post }}</span></ng-container><span class="v3-tg v3-tg--bad v3-tg--gap" *ngIf="c.tag">{{ c.tag }}</span>
+      <div class="v3-sub" *ngIf="c.sub">{{ c.sub }}</div>
+    </ng-template>
   </div><!-- /.dd-app -->
   <!-- VideoAsk viewer (2026-12-03): the question (image / video) next to the participant's recorded answer -->
   <div data-testid="ddc-va-overlay" class="modal-overlay dd-va-overlay" *ngIf="videoAskView" (click)="closeVideoAskView()">
