@@ -19960,3 +19960,11 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 @media (prefers-reduced-motion: reduce) {
   .dd-app .v3-ldg-chev, .dd-app .v3-lm-k, .dd-app .v3-btn { transition: none; }
 }
+
+/* v3 fonts win over the older ":host .dd-app" Geist tokens: point those tokens at the design fonts too */
+:host .dd-app {
+  --ff-sans: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ff-mono: 'Figtree', system-ui, sans-serif;
+  font-family: var(--v3-font);
+  font-variant-numeric: tabular-nums;
+}
