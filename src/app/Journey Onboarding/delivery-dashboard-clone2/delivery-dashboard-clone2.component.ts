@@ -9516,6 +9516,7 @@ export class DeliveryDashboardClone2Component {
             since: this.toDateOrNull(since),
             key: this.v3Key(r.profileid, r?.productref?.id),
             subEnd: this.v3SubEnd(r),
+            subStart: this.toDateOrNull(r?.subscriptionstart),
         };
     }
 
@@ -9542,6 +9543,20 @@ export class DeliveryDashboardClone2Component {
                     push(r, id, isStarted ? 'Pre-process' : 'D&I', true, r?.statusdate?.ongoing);
                 }
                 for (const r of f.completed) push(r, id, 'Completed', true, r?.statusdate?.completed);
+            }
+            // Same person twice under one product group = two different products in that group: name each.
+            const n = new Map<string, number>();
+            rows.forEach(r => n.set(r.profileid + '|' + r.product, (n.get(r.profileid + '|' + r.product) || 0) + 1));
+            // Same person + same exact product twice = a renewal (old enrolment ended, new one running):
+            // tell the two apart by subscription dates.
+            const byProd = new Map<string, number>();
+            rows.forEach(r => byProd.set(r.profileid + '|' + r.productId, (byProd.get(r.profileid + '|' + r.productId) || 0) + 1));
+            for (const r of rows) {
+                if ((n.get(r.profileid + '|' + r.product) || 0) < 2) continue;
+                const exact = this.v3ProdNameOf(r.productId);
+                const span = 'Enrolment ' + (r.subStart ? this.v3Fmt(r.subStart) : '?') + ' – ' + (r.subEnd ? this.v3Fmt(r.subEnd) : '?');
+                if ((byProd.get(r.profileid + '|' + r.productId) || 0) > 1) r.prodSub = span;
+                else if (exact && exact !== r.product) r.prodSub = exact;
             }
             return rows;
         });
@@ -9984,8 +9999,37 @@ export class DeliveryDashboardClone2Component {
     private v3LRow(pid: string, spec: string, cells: V3Cell[], src?: any): V3Row {
         return { name: this.v3NameOf(pid), pid, spec, cells, note: this.v3NoteOf(pid), src };
     }
+    /** A list row built from an enrolment record: keeps the record so a repeated person can be told apart. */
+    private v3LRowR(r: any, spec: string, cells: V3Cell[]): V3Row {
+        return { ...this.v3LRow(r?.profileid, spec, cells), rec: r };
+    }
+    /** The exact product an enrolment is for (a product group card can hold several products). */
+    v3ProdNameOf(productId: string | undefined): string {
+        return productId ? String(this.mapProductName?.[productId] || this.mapProduct?.[productId] || '').trim() : '';
+    }
+    /**
+     * Someone who holds two products inside one product group (e.g. a purchased CTD product plus an add-on
+     * CTD product) is two enrolments, so they are two rows — counts stay per enrolment, as on the live
+     * dashboard. Their rows would read identically, so each one names the exact product it is for.
+     */
+    private v3MarkRepeats(rows: V3Row[], cols: string[]): void {
+        const n = new Map<string, number>();
+        rows.forEach(r => n.set(r.pid, (n.get(r.pid) || 0) + 1));
+        const at = cols.indexOf('Product') >= 0 ? cols.indexOf('Product') : 0;
+        const same = new Map<string, number>();
+        rows.forEach(r => { const k = r.pid + '|' + (r.rec?.productref?.id || ''); same.set(k, (same.get(k) || 0) + 1); });
+        for (const r of rows) {
+            if ((n.get(r.pid) || 0) < 2 || !r.rec) continue;
+            const exact = this.v3ProdNameOf(r.rec?.productref?.id);
+            const renewal = (same.get(r.pid + '|' + (r.rec?.productref?.id || '')) || 0) > 1;
+            const st = this.toDateOrNull(r.rec?.subscriptionstart), en = this.v3SubEnd(r.rec);
+            const sub = renewal ? 'Enrolment ' + (st ? this.v3Fmt(st) : '?') + ' – ' + (en ? this.v3Fmt(en) : '?') : exact;
+            if (sub && sub !== r.cells[at]?.t) r.cells[at] = { ...r.cells[at], sub };
+        }
+    }
     private v3MakeList(key: string, title: string, what: string, cols: string[], rows: V3Row[],
         o: { empty?: string; inline?: boolean; note?: boolean; sp?: string } = {}): V3List {
+        this.v3MarkRepeats(rows, cols);
         const specCol = cols.indexOf('Implementation Specialist');
         return {
             key, title, what, cols, rows, specCol, hasNote: o.note ?? specCol >= 0,
@@ -10085,7 +10129,7 @@ export class DeliveryDashboardClone2Component {
                     const last = this.v3Facts(ppid).last;
                     const end = this.v3SubEnd(e.r);
                     const left = end ? Math.max(0, Math.ceil((end.getTime() - now) / 86400000)) : null;
-                    return this.v3LRow(e.r.profileid, spec, [
+                    return this.v3LRowR(e.r, spec, [
                         { t: this.v3NameOf(e.r.profileid), k: 'name' }, { t: this.getCardName(e.cardId) },
                         { t: this.v3StageOf(e.cardId, e.r), sub: 'Last appt. ' + (last ? this.v3Fmt(last) : 'none yet') },
                         { ...this.v3DaysCell(left, 30, true), t: left === null ? '—' : left + ' days left', sub: end ? this.v3Fmt(end) : '' },
@@ -10131,7 +10175,7 @@ export class DeliveryDashboardClone2Component {
             const isNe = ne.has(id);
             const stage = isNe ? null : this.v3StageMap(cardId).get(id);
             const spec = ppidSpec(r);
-            return this.v3LRow(r.profileid, spec, [
+            return this.v3LRowR(r, spec, [
                 { t: this.v3NameOf(r.profileid), k: 'name' },
                 { t: isNe ? 'Not eligible' : this.v3HowOf(r) },
                 isNe ? (ended.has(id) ? { t: 'Sub. ended', k: 'tag-bad' } : { t: '—', k: 'muted' })
@@ -10140,7 +10184,7 @@ export class DeliveryDashboardClone2Component {
         };
         const stageRow = (r: any, stage: string, since: any): V3Row => {
             const spec = ppidSpec(r);
-            return this.v3LRow(r.profileid, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: stage }, { t: this.v3Fmt(since) }, this.v3SpecCell(spec)]);
+            return this.v3LRowR(r, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: stage }, { t: this.v3Fmt(since) }, this.v3SpecCell(spec)]);
         };
         const C = ['Name', 'Type', 'Stage now', 'Implementation Specialist'];
         const S = ['Name', 'Stage', 'Since', 'Implementation Specialist'];
@@ -10174,7 +10218,7 @@ export class DeliveryDashboardClone2Component {
                 const c = (t: string) => recs.filter((r: any) => this.v3HowOf(r) === t).length;
                 const rows = recs.map((r: any) => {
                     const spec = ppidSpec(r);
-                    return this.v3LRow(r.profileid, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3HowOf(r) },
+                    return this.v3LRowR(r, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3HowOf(r) },
                         { t: this.v3Fmt(r?.statusdate?.completed) }, this.v3SpecCell(spec)]);
                 });
                 l = this.v3MakeList('prod-done', 'Completed', name + ' · every completed cycle in the period. ' + c('Purchased') + ' purchased · '
@@ -10183,7 +10227,7 @@ export class DeliveryDashboardClone2Component {
             case 'es': {
                 const rows = this.v3CardEnding90List(cardId).map((r: any) => {
                     const spec = ppidSpec(r);
-                    return this.v3LRow(r.profileid, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3StageOf(cardId, r) },
+                    return this.v3LRowR(r, spec, [{ t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3StageOf(cardId, r) },
                         { t: this.v3Fmt(this.v3SubEnd(r)) }, this.v3SpecCell(spec)]);
                 });
                 l = this.v3MakeList('prod-es', 'Subscription ending ≤ ' + this.V3_CARE_DAYS + ' days', name + ' · subscription ends in the next ' + this.V3_CARE_DAYS + ' days.',
@@ -10212,12 +10256,12 @@ export class DeliveryDashboardClone2Component {
                 const prod: V3Cell = { t: this.getCardName(id) };
                 if (k === 'deliv') {
                     const last = this.v3Facts(ppid).last;
-                    rows.push(this.v3LRow(r.profileid, spec, [nm, prod, { t: started.has(ppid) ? 'Started · Diagnostics' : 'Ongoing · Implementation' },
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: started.has(ppid) ? 'Started · Diagnostics' : 'Ongoing · Implementation' },
                         { t: last ? this.v3Fmt(last) : '—', k: last ? '' : 'muted' }, this.v3SpecCell(spec)]));
                 } else if (k === 'done') {
-                    rows.push(this.v3LRow(r.profileid, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.completed) }, this.v3SpecCell(spec)]));
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.completed) }, this.v3SpecCell(spec)]));
                 } else {
-                    rows.push(this.v3LRow(r.profileid, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.ongoing) }, this.v3SpecCell(spec)]));
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.ongoing) }, this.v3SpecCell(spec)]));
                 }
             }
         }
@@ -10387,7 +10431,7 @@ export class DeliveryDashboardClone2Component {
 type V3CellKind = '' | 'name' | 'strong' | 'muted' | 'bad' | 'tag' | 'tag-ok' | 'tag-bad' | 'tag-warn' | 'tag-pri' | 'days' | 'days-mid';
 interface V3Cell { t: string; k?: V3CellKind; pre?: string; post?: string; sub?: string; tag?: string; tagK?: string; }
 interface V3Note { t: string; sub: string; }
-interface V3Row { name: string; pid: string; spec: string; cells: V3Cell[]; note: V3Note | null; src?: any; }
+interface V3Row { name: string; pid: string; spec: string; cells: V3Cell[]; note: V3Note | null; src?: any; rec?: any; }
 interface V3List {
     key: string; title: string; what: string; cols: string[]; rows: V3Row[]; specCol: number; hasNote: boolean;
     empty: string; q: string; sp: string; page: number; per: number; inline: boolean;
