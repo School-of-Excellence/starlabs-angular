@@ -13,6 +13,9 @@ import { MatInputModule } from '@angular/material/input';
 import { MarkAppointmentProcedureComponent } from '../mark-appointment-procedure/mark-appointment-procedure.component';
 import { AddDeliveryActivitiesComponent } from '../add-delivery-activities/add-delivery-activities.component';
 import { ConfirmComponent } from '../../DialogBox/confirm/confirm.component';
+import { firstValueFrom } from 'rxjs';
+import { OnboardingRemarkComponent } from '../../Journey Onboarding/onboarding-remark/onboarding-remark.component';
+import { buildOnboardingRemarkData, saveOnboardingRemark } from '../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
 
 @Component({
   selector: 'app-mark-appointment-status',
@@ -254,6 +257,28 @@ export class MarkAppointmentStatusComponent implements OnInit {
     console.log(newStart)
     console.log(newEnd)
     var totalMinutes = ((newEnd.getHours()*60 + newEnd.getMinutes()) - (newStart.getHours()*60 + newStart.getMinutes()))
+
+    // Journey onboarding marked Attended → the same onboarding report the Journey Coach dashboard's
+    // To Be Onboarded "Mark Onboard" opens; it marks the journey product onboarded (operator, 2026-12-10).
+    // Report closed without submitting → nothing is saved, the appointment stays pending.
+    if (this.attended && this.data['onboarding'] == true) {
+      const pjpId = this.data['participantjourneyproductid'] ?? this.data['participantjourneyproduct'];
+      const remarkData = pjpId ? await buildOnboardingRemarkData(this.firestore, pjpId) : null;
+      if (!remarkData) {
+        alert("This onboarding has no journey product linked — mark it from the Journey Coach dashboard.");
+        return;
+      }
+      const value = await firstValueFrom(this.dialog.open(OnboardingRemarkComponent, {
+        data: remarkData,
+        disableClose: false,
+        panelClass: 'custom-dialog-container'
+      }).afterClosed());
+      if ([null, undefined, ''].includes(value)) {
+        this.guard.openSnackBar("Onboarding report not submitted — nothing saved", "OK", 2000);
+        return;
+      }
+      await saveOnboardingRemark(this.firestore, pjpId, value);
+    }
 
     if(!this.attended){
       if (this.data['journeycoach'] == true || this.data['onboarding'] == true) {

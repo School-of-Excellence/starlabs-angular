@@ -764,7 +764,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       const participantEmail = str(this.mapProfile[data.profileid]?.['email']);
 
       let currentChallengeName = '';
-      if (this.workshopData?.challenges[data.currentChallengeIndex]) {
+      if (this.workshopData?.challenges?.[data.currentChallengeIndex]) {
         const challenge = this.workshopData.challenges[data.currentChallengeIndex];
         if (challenge.type === 'challenge' && challenge.challenges?.[data.currentSubChallengeIndex]) {
           // A sub-challenge is not guaranteed to carry `name` — some are stored with `heading`
@@ -3345,7 +3345,9 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       while (challenges.length <= participant.currentChallengeIndex) challenges.push({});
 
       const currentChallenge = { ...challenges[participant.currentChallengeIndex] };
-      const workshopChallenge = this.workshopData!.challenges[participant.currentChallengeIndex];
+      const workshopChallenge = this.workshopData?.challenges?.[participant.currentChallengeIndex];
+      // A workshop whose Challenges tab was never saved has no `challenges` (2026-12-10): nothing to move to.
+      if (!workshopChallenge) return;
 
       if (workshopChallenge.type === 'zoomcall') {
         console.log(`Skipping zoomcall challenge for participant ${participant.profileid}`);
@@ -3380,11 +3382,11 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   getButtonText(participant: any): string {
-    return moveButtonText(participant, this.workshopData?.challenges[participant.currentChallengeIndex]);
+    return moveButtonText(participant, this.workshopData?.challenges?.[participant.currentChallengeIndex]);
   }
 
   getButtonTooltip(participant: any): string {
-    return moveButtonTooltip(participant, this.workshopData?.challenges[participant.currentChallengeIndex]);
+    return moveButtonTooltip(participant, this.workshopData?.challenges?.[participant.currentChallengeIndex]);
   }
 
   updateChallengeProgress(currentChallenge: any, participant: any, workshopChallenge: any, now: any) {

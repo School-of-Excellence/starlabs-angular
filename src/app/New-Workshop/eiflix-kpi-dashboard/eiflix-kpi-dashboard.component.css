@@ -92,6 +92,11 @@
 .kpi-pk { fill: #e6cf9e; stroke: #fff; stroke-width: 2; }
 .kpi-tag { fill: #fff; }
 .kpi-tagt { fill: #0f2740; font: 700 12px var(--sans); }
+/* Sign-ups hover (2026-12-09): invisible strips on top catch the pointer; the tag, dot and guide never do */
+.kpi-hit { fill: transparent; pointer-events: all; }
+.kpi-hov { pointer-events: none; }
+.kpi-hov-gl { stroke: rgba(230,207,158,.55); stroke-width: 1; stroke-dasharray: 3 4; }
+.kpi-tagl { fill: #5b6b7f; font-weight: 500; }
 .kpi-chart-skel { height: 180px; margin-top: auto; }
 
 /* Installs */
@@ -196,8 +201,17 @@ table.kpi-table { width: 100%; border-collapse: collapse; min-width: 760px; marg
 .kpi-thumb--4 { background: linear-gradient(135deg, #0f2740, #1a3c5e); }
 .kpi-vname { font-weight: 600; overflow-wrap: anywhere; }
 .kpi-wtop { font-size: 14px; margin-bottom: 6px; }
-.kpi-segbar { position: relative; display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--track); gap: 2px; }
-.kpi-segbar > span:not(.kpi-sr) { display: block; height: 100%; flex: 0 1 auto; min-width: 2px; }   /* shrink so the gaps never push the last segment out */
+.kpi-segbar { position: relative; display: flex; height: 8px; border-radius: 99px; background: var(--track); gap: 2px; }   /* no overflow:hidden: the hover tag shows above */
+.kpi-segbar > span:not(.kpi-sr) { position: relative; display: block; height: 100%; flex: 0 1 auto; min-width: 2px; }   /* shrink so the gaps never push the last segment out */
+.kpi-segbar > span:first-child { border-radius: 99px 0 0 99px; }
+.kpi-segbar > span:nth-last-child(2) { border-top-right-radius: 99px; border-bottom-right-radius: 99px; }
+/* hovering a piece (2026-12-09): a taller invisible hit area, then "<platform> · <time>" above the piece */
+.kpi-segbar > span:not(.kpi-sr)::before { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+.kpi-segtip { display: none; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 3; align-items: center; gap: 6px;
+  white-space: nowrap; font: 500 12px/1 var(--sans); font-style: normal; color: var(--t2); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 99px; padding: 6px 10px; box-shadow: 0 8px 20px -10px rgba(26,60,94,.45); pointer-events: none; }
+.kpi-segtip b { color: var(--t1); font-weight: 700; }
+.kpi-segbar > span:not(.kpi-sr):hover .kpi-segtip { display: inline-flex; }
 .kpi-cpw { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .kpi-cpw svg { display: block; }
 

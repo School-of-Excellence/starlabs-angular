@@ -342,9 +342,13 @@ describe('EiFlix KPI engine — installs for a custom range', () => {
     expect(installsWindow(DAYS, { from: '2026-12-03', to: '2026-12-03' }, NOW)).toEqual({ from: '2026-12-03', through: '2026-12-03' });
   });
 
-  it('a range ending after the latest reported day: the same number of days, ending on that day', () => {
-    expect(installsWindow(DAYS, { from: '2026-11-28', to: '2026-12-07' }, NOW)).toEqual({ from: '2026-11-24', through: '2026-12-03' });
-    expect(installsWindow(DAYS, { from: '2026-12-01', to: '2026-12-05' }, NOW)).toEqual({ from: '2026-11-29', through: '2026-12-03' });
+  it('a range ending after the latest reported day keeps its start and stops on that day (operator 2026-12-09)', () => {
+    expect(installsWindow(DAYS, { from: '2026-11-28', to: '2026-12-07' }, NOW)).toEqual({ from: '2026-11-28', through: '2026-12-03' });
+    expect(installsWindow(DAYS, { from: '2026-12-01', to: '2026-12-05' }, NOW)).toEqual({ from: '2026-12-01', through: '2026-12-03' });
+    expect(installsKpi(DAYS, { from: '2026-11-28', to: '2026-12-07' }, NOW)).toEqual({ from: '2026-11-28', through: '2026-12-03', android: 50 - 8, ios: 39 - 7, total: 89 - 15, tv: 3 });
+    // wholly after the latest reported day: nothing to show yet (the card says "No store numbers yet.")
+    expect(installsWindow(DAYS, { from: '2026-12-04', to: '2026-12-07' }, NOW)).toBeNull();
+    expect(installsKpi(DAYS, { from: '2026-12-07', to: '2026-12-07' }, NOW)).toBeNull();
     // the presets are unchanged
     expect(installsWindow(DAYS, '7d', NOW)).toEqual({ from: '2026-11-27', through: '2026-12-03' });
     expect(installsWindow(DAYS, 'today', NOW)).toEqual({ from: '2026-12-03', through: '2026-12-03' });

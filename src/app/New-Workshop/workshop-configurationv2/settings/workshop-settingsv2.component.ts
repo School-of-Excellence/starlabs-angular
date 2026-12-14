@@ -737,6 +737,8 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
   }
   railHasContent(id: string): boolean {
     if (id === 'access') return this.accessAnyone;
+    // The enrolment email is the chosen template (2026-12-10); the old subject/description no longer count.
+    if (id === 'mail') return !!this.mailTemplateId;
     const s = this.sections.find(x => x.id === id)!;
     return s.controls.some(k => { const val = this.v(k); return Array.isArray(val) ? val.length > 0 : typeof val === 'object' && val ? Object.values(val).some(x => Array.isArray(x) ? x.length : !!x) : !!val; });
   }

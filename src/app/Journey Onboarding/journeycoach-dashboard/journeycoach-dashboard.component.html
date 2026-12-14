@@ -651,6 +651,11 @@
                   (click)="![null,undefined].includes(mapCoachAppointments[row['profileid']]) && mapCoachAppointments[row['profileid']][0]['attended'] ? null : openSchedule(row,'coach')">
                   {{ [null,undefined].includes(mapCoachAppointments[row['profileid']]) ? 'Schedule' : mapCoachAppointments[row['profileid']][0]['attended'] ? 'Completed' : ((mapCoachAppointments[row['profileid']][0]?.['starttime']?.toDate() | date:'MMM d h:mma') | uppercase) }}
                 </button>
+                <!-- The coaching call is running now (started, not ended, not marked) -->
+                <span data-testid="jcd-span-coach-live" class="jcd-live-pill"
+                  *ngIf="tableType=='overallParticipants' && isCoachLive(mapCoachAppointments[row['profileid']]?.[0])">
+                  <i></i>Live
+                </span>
               </span>
 
               <!-- Coaching call: who it is scheduled with (only when a call is booked and not yet attended) -->
@@ -665,12 +670,17 @@
               </span>
 
               <!-- Mark Coach Complete / Book Again -->
-              <span *ngIf="column.key === 'markcoach'">
+              <span *ngIf="column.key === 'markcoach'" style="display:inline-flex;align-items:center;white-space:nowrap">
                 <ng-container *ngIf="mapCoachAppointments[row['profileid']]?.[0] as appointment">
                   <button data-testid="jcd-btn-156" class="jcd-action-btn jcd-action-btn--active" *ngIf="!appointment.attended && !appointment.cancelled; else bookAgainTpl" (click)="markJCcomplete(row,appointment)">Mark Complete</button>
                   <ng-template #bookAgainTpl>
                     <button data-testid="jcd-btn-157" class="jcd-outline-btn" (click)="openSchedule(row,'coach')">Book Again</button>
                   </ng-template>
+                  <!-- ⋯ → View details: the appointment detail dialog; Update Status there once the call has started -->
+                  <button data-testid="jcd-btn-coach-menu" class="jcd-coach-menu-btn" [matMenuTriggerFor]="coachMenu" aria-label="Coaching call actions">&#8943;</button>
+                  <mat-menu #coachMenu="matMenu">
+                    <button mat-menu-item data-testid="jcd-btn-coach-details" (click)="openCoachDetail(appointment)">View details</button>
+                  </mat-menu>
                 </ng-container>
               </span>
 

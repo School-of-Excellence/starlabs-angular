@@ -1,0 +1,1797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Question — table pages and sorting mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Pages + sorting mockup (2026-12-10) — StarLabs /eiflixdailyquestion. Static HTML + CSS, no scripts. Sample data only.
+   The screen's own stylesheet is copied in unchanged; the NEW block at the end is the only new styling.
+   mk-* classes are mockup framing only. */
+
+/* ---------- mockup framing (not part of the screen) ---------- */
+body { margin:0; background:#e7ebf0; color:#1a2535; font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif; }
+.mk-wrap { max-width:1328px; margin:0 auto; padding:24px 24px 64px; }
+.mk-h { margin:0 0 6px; font:600 24px/1.2 'Playfair Display',Georgia,serif; color:#1a3c5e; }
+.mk-label { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#617086; margin:34px 0 10px; }
+.mk-frame { border:1px solid #d3d9e2; border-radius:14px; overflow:hidden; }
+.mk-frame > .edq-root { min-height:0; }
+.mk-stage { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; justify-content:center; padding:32px 24px; background:rgba(16,28,44,.42); }
+.mk-pad { padding:20px 24px; background:#f4f6f9; }
+.mk-three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+.mk-transparent { background:transparent; min-height:0; }
+.mk-option { margin-top:56px; padding-top:22px; border-top:2px solid #cfd6e0; }
+.mk-crop { padding:9px 12px; border-top:1px dashed #cfd6e0; background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); font-size:11.5px; font-style:italic; color:#8a98ac; text-align:center; }
+.mk-phone-row { display:flex; gap:24px; align-items:flex-start; padding:24px; background:#f4f6f9; }
+.mk-phone { flex:none; width:375px; height:1640px; border:1px solid #c4cdd9; border-radius:28px; background:#fff; box-shadow:0 20px 40px -24px rgba(26,37,53,.4); }
+.mk-note { font-size:13px; color:#56647b; max-width:420px; line-height:1.55; }
+.mk-note b { color:#1a2535; }
+
+.mk-note-row { display:flex; gap:24px; align-items:flex-start; }
+.mk-list { margin:8px 0 0; padding-left:18px; font-size:13px; color:#56647b; line-height:1.6; max-width:980px; }
+.mk-list b { color:#1a2535; }
+.mk-heads { display:flex; gap:28px; align-items:center; padding:18px 24px; background:#f4f6f9; }
+.mk-heads table { width:180px; }
+.mk-cap { font-size:11px; color:#617086; text-align:center; margin-top:6px; }
+
+/* EiFlix Daily Question (2026-12-08) — ported from the approved mockup B
+   (specs/journals/2026-12-08-eiflix-daily-question-config/mockup-b.html). Heritage Ledger tokens on the component root,
+   never :root. No bare Bootstrap class names (row/col/btn/card/badge/active/show/hidden). */
+
+
+
+/* ---------- tokens (component root) ---------- */
+.edq-root {
+  --primary:#1a3c5e; --primary-light:#2a5a8e; --primary-deep:#14304b; --primary-tint:#eef3f9; --primary-line:#b8c7d9;
+  --accent:#c8a96e; --accent-ink:#7d5f26; --accent-tint:#fbf7ee; --accent-line:#e6d6b2; --accent-on-navy:#dcc391;
+  --bg:#f4f6f9; --surface:#fff; --head:#fafbfc; --picked:#f1f5fa;
+  --border:#dde3ec; --border-light:#edf0f5; --border-strong:#c4cdd9;
+  --t1:#1a2535; --t2:#56647b; --t3:#617086;
+  --live:#2e7d52; --live-bg:#e8f5ed; --live-line:#bfe0cb;
+  --off:#5a6172; --off-bg:#e9ebf1; --off-line:#d3d8e2;
+  --done:#1258a8; --done-bg:#e1edfb; --done-line:#bcd3f0;
+  --warn:#a8630f; --warn-bg:#fff4e0; --warn-line:#f0d7ab;
+  --danger:#c0392b; --danger-bg:#fdecea; --danger-line:#f1c4be;
+  --ring:0 0 0 3px rgba(42,90,142,.2);
+  --shadow-sheet:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);
+  --shadow-pop:0 24px 48px -20px rgba(26,37,53,.34),0 2px 6px rgba(26,37,53,.06);
+  font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color:var(--t1); letter-spacing:normal; text-align:left;
+  font-variant-numeric:lining-nums tabular-nums;
+  background:var(--bg); min-height:100%;
+}
+/* hardening against global Bootstrap 5 + Material */
+:where(.edq-root),:where(.edq-root) *,:where(.edq-root) *::before,:where(.edq-root) *::after { box-sizing:border-box; }
+:where(.edq-root) :where(button,input,select,textarea) { font:inherit; color:inherit; letter-spacing:inherit; margin:0; }
+:where(.edq-root) :where(button) { cursor:pointer; -webkit-appearance:none; appearance:none; background:none; border:0; padding:0; text-transform:none; text-align:inherit; }
+.edq-root.edq-root :is(h1,h2,h3,p) { margin:0; padding:0; letter-spacing:normal; }
+.edq-root :focus-visible { outline:2px solid var(--primary-light); outline-offset:2px; }
+.edq-root label { white-space:normal; margin:0; }
+.edq-ic { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.edq-ic--sm { width:15px; height:15px; }
+
+/* ---------- page + header (KPI shell) ---------- */
+.edq-page { max-width:1280px; margin:0 auto; padding:28px 24px 40px; }
+.edq-head { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:18px; }
+.edq-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); }
+.edq-root h1.edq-title { margin:4px 0 2px; font:600 30px/1.15 'Playfair Display',Georgia,serif; color:var(--primary); }
+.edq-tools { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+
+/* master switch block */
+.edq-master { display:inline-flex; align-items:center; gap:12px; height:40px; padding:0 8px 0 14px; border:1px solid var(--border); border-radius:9px; background:var(--surface); font-size:13.5px; font-weight:600; color:var(--t1); cursor:pointer; }
+
+/* switch (nx-switch) */
+.edq-switch { position:relative; flex:none; width:42px; height:24px; border-radius:999px; background:#b7c1ce; transition:background .15s; }
+.edq-switch::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.22); transition:left .15s; }
+.edq-switch.is-on { background:var(--primary); }
+.edq-switch.is-on::after { left:21px; }
+.edq-switch:disabled { opacity:.5; cursor:default; }
+
+/* tabs */
+.edq-tabs { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:18px; }
+.edq-tab { height:42px; padding:0 2px; margin-bottom:-1px; border-bottom:2px solid transparent; font-size:14px; font-weight:600; color:var(--t2); }
+.edq-tab:hover { color:var(--primary); }
+.edq-tab.is-on { color:var(--primary); border-bottom-color:var(--accent); }
+
+/* sheet */
+.edq-sheet { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-sheet); margin-bottom:16px; }
+.edq-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:16px 20px; border-bottom:1px solid var(--border-light); }
+.edq-sheet-body { padding:18px 20px 20px; }
+.edq-root h2.edq-h2 { margin:0; font:600 19px/1.2 'Playfair Display',Georgia,serif; color:var(--primary); }
+
+/* buttons */
+.edq-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:40px; padding:0 18px; border:1px solid var(--primary); border-radius:9px; background:var(--primary); color:#fff; font-size:13.5px; font-weight:600; white-space:nowrap; }
+.edq-primary:hover { background:var(--primary-deep); }
+.edq-primary .edq-ic { color:var(--accent-on-navy); }
+.edq-primary:disabled { background:#e9edf3; border-color:var(--border); color:#6f7d90; cursor:default; }
+.edq-tool { display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 15px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--t1); font-size:13.5px; font-weight:500; white-space:nowrap; }
+.edq-tool:hover { border-color:var(--primary-line); background:#fbfcfe; }
+.edq-tool:disabled { opacity:.6; cursor:default; }
+.edq-tool--sm { height:34px; padding:0 12px; font-size:13px; border-radius:8px; }
+.edq-iconbtn { display:inline-grid; place-items:center; width:34px; height:34px; border:1px solid transparent; border-radius:8px; color:var(--t2); }
+.edq-iconbtn:hover { border-color:var(--border); background:var(--surface); color:var(--primary); }
+.edq-iconbtn:disabled { opacity:.4; cursor:default; }
+.edq-iconbtn--b { border-color:var(--border); background:var(--surface); }
+.edq-link { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0 6px; border-radius:7px; color:var(--primary-light); font-size:13px; font-weight:600; text-decoration:underline; text-decoration-color:rgba(42,90,142,.35); text-underline-offset:3px; }
+.edq-danger { display:inline-flex; align-items:center; gap:7px; height:38px; padding:0 12px; border-radius:8px; color:var(--danger); font-size:13.5px; font-weight:600; }
+.edq-danger:hover, .edq-danger.is-pressed { background:var(--danger-bg); }
+.edq-danger:disabled { opacity:.6; cursor:default; }
+
+/* status pills */
+.edq-pill { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px; font-size:12px; font-weight:600; white-space:nowrap; }
+.edq-pill--warn { background:var(--warn-bg); color:var(--warn); }
+.edq-pill--ok { background:var(--live-bg); color:var(--live); }
+.edq-pill--mute { background:#f1f3f7; color:var(--t3); }
+.edq-tag { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 7px; border:1px solid; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; }
+.edq-tag::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-tag--off { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+
+/* ---------- Questions tab: month calendar ---------- */
+.edq-monthnav { display:flex; align-items:center; gap:8px; }
+.edq-root h2.edq-month { min-width:170px; text-align:center; }
+.edq-cal { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+.edq-wd { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); }
+.edq-day { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; min-height:118px; padding:9px 10px 11px; background:var(--surface); border-right:1px solid var(--border-light); border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-cal > :nth-child(7n) { border-right:0; }
+.edq-cal > :nth-last-child(-n+7) { border-bottom:0; }
+button.edq-day:hover { background:#f8fafd; }
+.edq-day-top { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:20px; }
+.edq-day-top > .edq-day-n { margin-right:auto; }
+.edq-day-n { font-size:13px; font-weight:700; color:var(--t1); }
+.edq-day.is-past .edq-day-n { color:var(--t3); font-weight:600; }
+.edq-day.is-out { background:#fafbfc; }
+.edq-day.is-out .edq-day-n { color:#b7c1ce; font-weight:600; }
+.edq-day.is-today { box-shadow:inset 0 0 0 2px var(--primary); z-index:1; }
+.edq-today { display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-type { align-self:flex-start; display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:6px; font-size:11.5px; font-weight:600; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.edq-type--text { background:var(--primary-tint); color:var(--primary); }
+.edq-type--radio { background:var(--accent-tint); color:var(--accent-ink); box-shadow:inset 0 0 0 1px var(--accent-line); }
+.edq-type--checkbox { background:var(--done-bg); color:var(--done); }
+.edq-day-q { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; font-size:12.5px; line-height:1.35; color:var(--t1); }
+.edq-day.is-past .edq-day-q { color:var(--t2); }
+.edq-day.is-off { background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); }
+.edq-day-empty { flex:1; display:grid; place-items:center; border:1px dashed var(--border); border-radius:8px; color:#b7c1ce; }
+button.edq-day:hover .edq-day-empty { border-color:var(--primary-line); color:var(--primary); }
+.edq-day.is-gap .edq-day-empty { border-color:var(--warn-line); background:#fffaf1; color:var(--warn); font-size:12px; font-weight:600; }
+
+/* a day's questions: every question of the date is its own click target (enabled first) */
+.edq-dq { display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; margin:0 -5px; padding:3px 5px 4px; border-radius:7px; text-align:left; }
+.edq-day.is-has:not(.is-multi) .edq-dq { flex:1; }
+.edq-dq:hover { background:#f4f7fb; }
+.edq-day.is-off .edq-dq:hover { background:rgba(255,255,255,.7); }
+.edq-dq-tags { display:flex; align-items:center; gap:6px; min-width:0; }
+.edq-dq.is-off .edq-type, .edq-dq.is-off .edq-day-q { opacity:.55; }
+.edq-day.is-multi { gap:4px; }
+.edq-day.is-multi .edq-dq + .edq-dq { border-top:1px solid var(--border-light); border-top-left-radius:0; border-top-right-radius:0; padding-top:6px; }
+.edq-day.is-multi .edq-day-q { -webkit-line-clamp:2; }
+
+/* ---------- dialog editor (nx-panel) ---------- */
+.edq-scrim { position:fixed; inset:0; z-index:1050; display:flex; align-items:flex-start; justify-content:center; padding:calc(clamp(40px, 7.4vh, 64px) + 24px) 16px 48px; overflow-y:auto; background:rgba(16,28,44,.42); }
+/* The page sits inside mat-drawer-content (its own stacking context), so the app toolbar (sticky, z 10) is drawn above
+   this scrim whatever its z-index. The top padding clears the toolbar: keep clamp(40px, 7.4vh, 64px) IN SYNC with
+   .toolbar in app.component.css (same as the workshop-dashboard panel). */
+.edq-dialog { width:600px; max-width:100%; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 26px 50px -22px rgba(14,32,52,.42),0 2px 6px rgba(14,32,52,.08); }
+.edq-dialog:focus { outline:none; }
+.edq-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 14px 10px 20px; }
+.edq-root .edq-dialog-title { font:600 21px/1.2 'Playfair Display',Georgia,serif; color:var(--primary); }
+.edq-dialog-body { display:flex; flex-direction:column; gap:14px; padding:6px 20px 18px; }
+.edq-dialog-foot { display:flex; align-items:center; gap:10px; padding:12px 14px 12px 20px; border-top:1px solid var(--border-light); background:var(--head); border-radius:0 0 14px 14px; }
+.edq-dialog-foot .edq-spacer { flex:1; }
+.edq-row2 { display:grid; grid-template-columns:200px minmax(0,1fr); gap:14px; align-items:end; }
+
+/* fields */
+.edq-field { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.edq-flabel { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:11.5px; font-weight:600; color:var(--t3); letter-spacing:.04em; }
+.edq-flabel em { font-style:normal; font-weight:500; letter-spacing:0; color:#8a98ac; }
+.edq-input { height:40px; width:100%; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; color:var(--t1); }
+.edq-input::placeholder, .edq-textarea::placeholder { color:var(--t3); opacity:1; }
+.edq-input:focus, .edq-textarea:focus, .edq-select:focus { outline:none; border-color:var(--primary-light); box-shadow:var(--ring); }
+.edq-input:disabled, .edq-select:disabled, .edq-textarea:disabled { background:var(--head); color:var(--t3); cursor:default; }
+.edq-link:disabled, .edq-seg button:disabled { cursor:default; }
+.edq-input.is-error { border-color:var(--danger); box-shadow:0 0 0 3px rgba(192,57,43,.12); }
+.edq-input--num { width:120px; }
+.edq-textarea { width:100%; min-height:66px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; line-height:1.4; resize:vertical; }
+.edq-dateinput { position:relative; display:block; }
+.edq-dateinput .edq-input { padding-right:38px; }
+.edq-dateinput .edq-ic { position:absolute; right:11px; top:11px; color:var(--t2); pointer-events:none; }
+/* The native date input does the picking; the face shows the date as drawn ("Tue, 8 Dec 2026"). */
+.edq-date-native { position:relative; color:transparent; cursor:pointer; }
+.edq-date-native::-webkit-datetime-edit { opacity:0; }
+.edq-date-native::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:auto; height:auto; margin:0; padding:0; opacity:0; cursor:pointer; }
+.edq-date-native:disabled { color:transparent; cursor:default; }
+.edq-date-native:disabled::-webkit-calendar-picker-indicator { display:none; }
+.edq-date-face { position:absolute; left:13px; right:38px; top:0; bottom:0; display:flex; align-items:center; overflow:hidden; white-space:nowrap; pointer-events:none; font-size:13.5px; color:var(--t1); }
+.edq-date-native:disabled ~ .edq-date-face { color:var(--t3); }
+.edq-select { height:40px; width:100%; max-width:320px; padding:0 36px 0 12px; border:1px solid var(--border); border-radius:8px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2356647b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; -webkit-appearance:none; appearance:none; font-size:13.5px; color:var(--t1); }
+.edq-err { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:-6px; color:var(--danger); font-size:12.5px; font-weight:500; }
+.edq-err .edq-link { min-height:24px; color:var(--danger); text-decoration-color:rgba(192,57,43,.35); }
+
+/* segmented (wsx-seg) */
+.edq-seg { display:inline-flex; align-self:flex-start; padding:3px; border:1px solid var(--border); border-radius:10px; background:#f4f6f9; gap:2px; }
+.edq-seg button { display:inline-flex; align-items:center; height:32px; padding:0 12px; border-radius:7px; color:var(--t2); font-size:13px; font-weight:500; white-space:nowrap; }
+.edq-seg button.is-on { background:#fff; color:var(--primary); font-weight:600; box-shadow:0 1px 2px rgba(26,37,53,.12); }
+
+/* options editor */
+.edq-opts { display:flex; flex-direction:column; gap:8px; }
+.edq-opt { display:flex; align-items:center; gap:8px; }
+.edq-opt .edq-input { flex:1; }
+.edq-opt-mark { flex:none; width:15px; height:15px; border:1.5px solid var(--border-strong); border-radius:50%; }
+.edq-opt-mark--sq { border-radius:4px; }
+.edq-opt .edq-iconbtn:hover:not(:disabled) { background:var(--danger-bg); border-color:transparent; color:var(--danger); }
+.edq-opts .edq-link { align-self:flex-start; margin-left:17px; }
+
+/* switch rows */
+.edq-switches { border:1px solid var(--border); border-radius:10px; }
+.edq-switchrow { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:50px; padding:4px 14px 4px 16px; font-size:13.5px; font-weight:600; }
+.edq-switchrow + .edq-switchrow { border-top:1px solid var(--border-light); }
+
+/* inline banner */
+.edq-banner { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; padding:10px 10px 10px 14px; border:1px solid var(--border); border-radius:10px; font-size:13.5px; font-weight:500; }
+.edq-banner > span { display:inline-flex; align-items:center; gap:8px; flex:1; min-width:200px; }
+.edq-banner--danger { background:#fff8f7; border-color:var(--danger-line); color:var(--danger); }
+
+/* ---------- Settings tab ---------- */
+.edq-setgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+.edq-setgrid > .edq-sheet { margin-bottom:0; }
+.edq-setgrid + .edq-sheet { margin-top:16px; }
+.edq-pair { display:flex; flex-wrap:wrap; gap:16px 24px; }
+.edq-pair.is-disabled { opacity:.5; }
+.edq-people { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:14px; }
+.edq-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; white-space:nowrap; height:36px; padding:0 2px 0 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; font-weight:600; }
+.edq-chip .edq-spin { width:12px; height:12px; }
+/* a long email ends in … (the name stays whole) instead of pushing the chip past the sheet */
+.edq-chip-id { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; color:var(--t3); }
+.edq-chip-x { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:6px; color:var(--t2); }
+.edq-chip-x:hover { background:var(--danger-bg); color:var(--danger); }
+.edq-searchfield { max-width:380px; }
+.edq-search { position:relative; display:block; }
+.edq-search > .edq-ic { position:absolute; left:12px; top:11px; color:var(--t3); pointer-events:none; }
+.edq-search .edq-input { padding-left:38px; }
+.edq-pop { position:absolute; left:0; right:0; top:46px; z-index:5; padding:6px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-pop); }
+.edq-pop-row { display:flex; flex-direction:column; width:100%; min-height:44px; padding:6px 10px; border-radius:8px; }
+.edq-pop-row:hover, .edq-pop-row.is-hot { background:var(--picked); }
+.edq-pop-row b { font-size:13.5px; font-weight:600; color:var(--t1); }
+.edq-pop-row small { font-size:12.5px; color:var(--t2); }
+.edq-group-h { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--t3); }
+.edq-group-h::after { content:""; flex:1; border-top:1px solid var(--border-light); }
+.edq-words { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px 16px; }
+.edq-words + .edq-group-h { margin-top:24px; }
+.edq-words .is-wide { grid-column:span 2; }
+.edq-words .is-full { grid-column:1 / -1; }
+
+/* ---------- small states ---------- */
+.edq-spin { display:inline-block; width:16px; height:16px; border:2px solid #d3dde9; border-top-color:var(--primary); border-radius:50%; animation:edq-spin .8s linear infinite; }
+@keyframes edq-spin { to { transform:rotate(360deg); } }
+.edq-loading { display:flex; align-items:center; gap:10px; padding:22px 20px; color:var(--t2); font-size:13.5px; }
+.edq-msg { display:flex; flex-direction:column; align-items:center; gap:12px; padding:26px 20px 24px; text-align:center; }
+.edq-msg-ic { display:grid; place-items:center; width:48px; height:48px; border:1px solid var(--border); border-radius:50%; background:#f7f9fb; color:var(--danger); box-shadow:0 0 0 6px #fff,0 0 0 7px var(--accent-line); }
+.edq-root .edq-msg-title { font:600 18px/1.25 'Playfair Display',Georgia,serif; color:var(--t1); }
+
+/* ---------- answers (2026-12-10, mockup specs/journals/2026-12-10-eiflix-daily-question-responses/mockup.html:
+   the calendar counts, then Option A, the Responses tab) ---------- */
+/* the calendar: each question dated today or before carries its own answer count */
+.edq-cal .edq-dq-tags { flex-wrap:wrap; row-gap:4px; }
+.edq-dq-count { margin-left:auto; display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:999px; background:#f1f3f7; color:var(--t1); font-size:11.5px; font-weight:700; }
+.edq-dq-count .edq-ic { width:13px; height:13px; color:var(--t3); }
+.edq-dq.is-off .edq-dq-count { opacity:.55; }
+/* the Responses tab: the month's questions (today and before) on the left, the picked one's answers on the right */
+.edq-rs-wrap { container:edqrs / inline-size; }
+.edq-resp { display:grid; grid-template-columns:340px minmax(0,1fr); gap:16px; align-items:start; margin-bottom:16px; }
+.edq-resp > .edq-sheet { margin-bottom:0; }
+.edq-rl { overflow:hidden; }
+.edq-rl-head { padding:12px 14px; }
+.edq-rl-head .edq-monthnav { width:100%; justify-content:space-between; }
+.edq-root .edq-rl-head h2.edq-month { min-width:0; font-size:17px; }
+.edq-rl-list { display:flex; flex-direction:column; max-height:760px; overflow-y:auto; }
+.edq-rq { display:flex; flex-direction:column; gap:6px; padding:11px 14px 12px 12px; border-left:3px solid transparent; border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-rq:last-child { border-bottom:0; }
+.edq-rq:hover { background:#f8fafd; }
+.edq-rq.is-on { background:var(--picked); border-left-color:var(--accent); }
+/* the ring inside the row: the scrolling list (and the sheet) would clip one drawn outside (review 2026-12-10) */
+.edq-rq:focus-visible { outline-offset:-3px; }
+.edq-rq.is-off .edq-rq-q { opacity:.6; }
+.edq-rq-top { display:flex; align-items:center; gap:8px; min-width:0; }
+.edq-rq-date { font-size:12.5px; font-weight:700; color:var(--t1); white-space:nowrap; }
+.edq-rq-n { margin-left:auto; display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:700; color:var(--t1); }
+.edq-rq-n .edq-ic { color:var(--t3); }
+.edq-rq-q { display:flex; flex-direction:column; align-items:flex-start; gap:5px; min-width:0; }
+.edq-rq-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:13px; line-height:1.35; color:var(--t2); overflow-wrap:anywhere; }
+.edq-rq.is-on .edq-rq-text { color:var(--t1); }
+.edq-rd-head { display:flex; flex-direction:column; gap:6px; padding:16px 20px 14px; border-bottom:1px solid var(--border-light); }
+.edq-root h2.edq-rd-q { font-size:21px; line-height:1.25; overflow-wrap:anywhere; }
+.edq-rd-tags { display:flex; align-items:center; gap:6px; }
+.edq-rd-body { display:flex; flex-direction:column; gap:16px; }
+.edq-rd-empty { display:grid; place-items:center; min-height:120px; border:1px dashed var(--border); border-radius:10px; color:var(--t3); font-size:13.5px; font-weight:600; }
+.edq-tag--late { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.edq-stat { display:flex; flex-direction:column; gap:2px; padding:10px 14px; border:1px solid var(--border-light); border-radius:10px; background:var(--head); }
+.edq-stat b { font:600 22px/1.15 'Playfair Display',Georgia,serif; color:var(--primary); }
+/* option bars: % of all answers (a multiple-choice answer can pick several, an empty answer picks none) */
+.edq-bars { display:flex; flex-direction:column; gap:10px; padding-bottom:18px; border-bottom:1px solid var(--border-light); }
+.edq-bar { display:grid; grid-template-columns:minmax(90px,200px) minmax(0,1fr) auto; align-items:center; gap:12px; font-size:13px; }
+.edq-bar-l { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-weight:600; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-bar-t { height:10px; border-radius:999px; background:#edf1f6; overflow:hidden; }
+.edq-bar-f { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,var(--primary-light),var(--primary)); }
+.edq-bar-n { min-width:70px; text-align:right; color:var(--t2); white-space:nowrap; }
+.edq-bar-n b { color:var(--t1); }
+/* the answers table */
+.edq-rt-search { width:100%; max-width:320px; }
+.edq-rt-wrap { border:1px solid var(--border-light); border-radius:10px; overflow:hidden; }
+.edq-rt { width:100%; border-collapse:collapse; table-layout:fixed; font-size:13px; }
+.edq-rt col.c-who { width:28%; }
+.edq-rt col.c-on { width:140px; }
+.edq-rt col.c-via { width:84px; }
+.edq-rt th { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); text-align:left; white-space:nowrap; }
+.edq-rt td { padding:10px 12px; border-bottom:1px solid var(--border-light); vertical-align:top; text-align:left; }
+.edq-rt tr:last-child td { border-bottom:0; }
+.edq-rt-who b { display:block; font-weight:600; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-who b.is-id { font-weight:500; color:var(--t3); font-size:12.5px; }
+.edq-rt-who small { display:block; font-size:12px; color:var(--t3); overflow-wrap:anywhere; }
+.edq-rt-on { white-space:nowrap; }
+.edq-rt-on .edq-tag { margin-top:5px; }
+.edq-rt-date { display:block; color:var(--t1); }
+.edq-rt-via { color:var(--t2); }
+.edq-atext { display:block; color:var(--t1); line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
+.edq-atext.is-clamped { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
+.edq-amore { margin:2px 0 0 -6px; min-height:28px; }
+.edq-achips { display:flex; flex-wrap:wrap; gap:5px; }
+.edq-achip { display:inline-flex; align-items:center; max-width:100%; min-height:24px; padding:3px 9px; border:1px solid var(--border); border-radius:12px; background:#fff; font-size:12.5px; font-weight:500; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12.5px; color:var(--t3); }
+
+/* ---------- Streaks tab (2026-12-10, approved mockup specs/journals/2026-12-10-eiflix-daily-question-streaks/mockup.html):
+   the cards count AND filter; only people with a streak record are listed ---------- */
+.edq-sc-row { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+.edq-sc { display:flex; flex-direction:column; gap:4px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-sheet); text-align:left; }
+.edq-sc:hover { border-color:var(--border-strong); }
+.edq-sc.is-on { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary),var(--shadow-sheet); background:var(--picked); }
+.edq-sc-l { display:flex; align-items:center; gap:7px; min-width:0; font-size:12.5px; font-weight:600; color:var(--t2); white-space:nowrap; }
+.edq-sc-t { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.edq-sc b { font:600 24px/1.1 'Playfair Display',Georgia,serif; color:var(--primary); }
+.edq-sc-dot { flex:none; width:8px; height:8px; border-radius:50%; }
+.edq-sc-dot--done { background:var(--live); }
+.edq-sc-dot--todo { background:#d08a1c; }
+.edq-sc-dot--restore { background:var(--danger); }
+.edq-sc-dot--lost { background:#a3acba; }
+.edq-sc-dot--new { background:var(--accent); }
+.edq-sk-wrap { container:edqsk / inline-size; }
+.edq-sk-tools { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.edq-sk col.c-who { width:auto; }
+.edq-sk col.c-st { width:178px; }
+.edq-sk col.c-n { width:84px; }
+.edq-sk col.c-d { width:118px; }
+.edq-rt.edq-sk .edq-num { text-align:right; font-variant-numeric:tabular-nums; }
+.edq-sk td.edq-num, .edq-sk td.edq-day-c { padding-top:12px; }
+.edq-sk .edq-streak { font-weight:700; color:var(--t1); }
+.edq-sk .edq-streak.is-zero { color:var(--t3); font-weight:500; }
+.edq-sk td.is-full { color:var(--danger); font-weight:600; }
+.edq-sk tr.is-lost .edq-rt-who b { color:var(--t2); }
+.edq-who-top { display:flex; align-items:center; gap:7px; min-width:0; }
+.edq-who-top b { min-width:0; }
+.edq-new { flex:none; display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-st { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 9px; border:1px solid; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
+.edq-st::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-st--done { color:var(--live); background:var(--live-bg); border-color:var(--live-line); }
+.edq-st--todo { color:var(--warn); background:var(--warn-bg); border-color:var(--warn-line); }
+.edq-st--restore { color:var(--danger); background:var(--danger-bg); border-color:var(--danger-line); }
+.edq-st--lost { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-st-sub { display:block; margin-top:5px; font-size:12px; color:var(--t3); }
+
+@media (max-width:900px) {
+  .edq-setgrid { grid-template-columns:minmax(0,1fr); }
+  .edq-words .is-wide { grid-column:1 / -1; }
+}
+@media (max-width:640px) {
+  .edq-page { padding:18px 16px 40px; }
+  /* four tabs since Responses (2026-12-10): at 14px with 28px gaps they need 348px, wider than a 375px phone's page */
+  .edq-tabs { gap:12px; }
+  .edq-tab { font-size:13px; }
+  .edq-root h1.edq-title { font-size:26px; }
+  .edq-day { min-height:64px; padding:6px; }
+  .edq-day-q, .edq-type, .edq-dq .edq-tag { display:none; }
+  .edq-dq { min-height:22px; justify-content:center; }
+  .edq-dq::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--primary); }
+  .edq-dq.is-off::before { background:#b7c1ce; }
+  .edq-row2 { grid-template-columns:minmax(0,1fr); }
+  /* phones (measured at 375 and 360px): the month row, the weekday heads, the Today pill / Off tag and the dialog
+     footer stay inside their box */
+  .edq-monthnav { flex:1 1 100%; min-width:0; gap:6px; }
+  .edq-root h2.edq-month { flex:1; min-width:0; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .edq-wd { padding:8px 2px; text-align:center; letter-spacing:0; }
+  .edq-day-top { flex-wrap:wrap; gap:3px; }
+  .edq-today { justify-content:center; width:100%; min-width:0; padding:0; overflow:hidden; font-size:10px; }
+  .edq-day-top .edq-tag { max-width:100%; padding:0 4px; overflow:hidden; }
+  .edq-day-top .edq-tag::before { display:none; }
+  .edq-dialog-foot { flex-wrap:wrap; }
+  .edq-dialog-foot .edq-primary { margin-left:auto; }
+  /* answers on a phone: the calendar keeps its dots only; bars and each answer stack. The calendar's phone rules hide
+     type tags and stretch the Today pill: not in the Responses tab. */
+  .edq-dq-count { display:none; }
+  .edq-rq .edq-type, .edq-rd-tags .edq-type { display:inline-flex; }
+  .edq-rq .edq-today { width:auto; padding:0 7px; font-size:11px; }
+  .edq-root h2.edq-rd-q { font-size:18px; }
+  .edq-stats { gap:8px; }
+  .edq-stat { padding:8px 10px; }
+  .edq-stat b { font-size:19px; }
+  .edq-bar { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; }
+  .edq-bar-t { grid-column:1 / -1; grid-row:2; }
+  .edq-rt-search { max-width:none; }
+  .edq-rt, .edq-rt tbody, .edq-rt tr, .edq-rt td { display:block; width:auto; }
+  .edq-rt colgroup, .edq-rt thead { display:none; }
+  .edq-rt tr { padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt tr:last-child { border-bottom:0; }
+  .edq-rt td { padding:0; border:0; }
+  .edq-rt-ans:not(:empty) { margin-top:7px; }
+  .edq-rt td.edq-rt-on, .edq-rt td.edq-rt-via { display:inline-flex; align-items:center; gap:6px; margin-top:7px; font-size:12px; color:var(--t3); }
+  .edq-rt-on .edq-rt-date { color:var(--t3); }
+  .edq-rt-on .edq-tag { margin-top:0; }
+  .edq-rt td.edq-rt-via { margin-left:6px; }
+  .edq-rt-via::before { content:"·"; margin-right:6px; }
+}
+/* Responses, by the width the block actually gets: narrower than 960px the list sits above the answers and scrolls on its
+   own (300px), so the answers are never far below. */
+@container edqrs (max-width:960px) {
+  .edq-resp { grid-template-columns:minmax(0,1fr); }
+  .edq-rl-list { max-height:300px; }
+}
+/* Streaks, by the width the block actually gets (review 2026-12-10: with 7 fixed columns the table squeezed Name to
+   nothing below ~980px and cut Restores off; six cards cut their labels). Narrower than 980px: the cards three by three
+   and each person stacks with labelled numbers; phone width: the cards two by two. */
+@container edqsk (max-width:980px) {
+  .edq-sc-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .edq-rt.edq-sk, .edq-rt.edq-sk tbody, .edq-rt.edq-sk td { display:block; width:auto; }
+  .edq-rt.edq-sk colgroup, .edq-rt.edq-sk thead { display:none; }
+  .edq-rt.edq-sk tr { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt.edq-sk tr:last-child { border-bottom:0; }
+  .edq-rt.edq-sk td { padding:0; border:0; }
+  .edq-sk td.edq-rt-who, .edq-sk td.edq-st-cell { flex:1 1 100%; }
+  .edq-sk .edq-st-sub { display:inline; margin:0 0 0 8px; }
+  .edq-rt.edq-sk td.edq-num, .edq-rt.edq-sk td.edq-day-c { display:inline-flex; gap:4px; padding:0; font-size:12.5px; text-align:left; }
+  .edq-sk td.edq-num::before, .edq-sk td.edq-day-c::before { content:attr(data-label); color:var(--t3); font-weight:500; }
+}
+@container edqsk (max-width:600px) {
+  .edq-sc-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .edq-sc { padding:10px 12px; }
+  .edq-sc b { font-size:20px; }
+}
+
+
+/* ═════════ NEW — sorting and pages (2026-12-10) ═════════ */
+/* a sortable column head is a button; the sorted one is darker with its arrow, the others show a faint ↕ */
+.edq-rt th:has(> .edq-sort) { padding:0; }
+.edq-sort { display:flex; align-items:center; gap:4px; width:100%; padding:9px 10px; font:inherit; letter-spacing:inherit; text-transform:inherit; color:inherit; text-align:inherit; white-space:nowrap; }
+.edq-rt th.edq-num .edq-sort { flex-direction:row-reverse; justify-content:flex-start; }
+.edq-sort-ic { flex:none; width:12px; height:12px; opacity:.35; }
+/* Streaks: each column as wide as its head + arrow needs (measured); so the table now stacks below a 1060px block
+   (was 980), which keeps Name at 200px+ */
+.edq-sk col.c-st { width:172px; } .edq-sk col.c-streak { width:88px; } .edq-sk col.c-best { width:76px; }
+.edq-sk col.c-last { width:142px; } .edq-sk col.c-ans { width:100px; } .edq-sk col.c-first { width:130px; }
+.edq-sk col.c-rest { width:102px; }
+.edq-sort:hover { color:var(--t1); }
+.edq-sort:hover .edq-sort-ic { opacity:.7; }
+.edq-sort.is-on { color:var(--primary); }
+.edq-sort.is-on .edq-sort-ic { opacity:1; }
+/* the pager (the other StarLabs tables' words: Items per page · 1 – 50 of 186 · first / previous / next / last) */
+.edq-pager { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 20px; margin-top:12px; font-size:12.5px; color:var(--t2); }
+.edq-pager-size { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+.edq-select--sm { width:auto; height:32px; padding:0 30px 0 10px; font-size:13px; background-position:right 10px center; }
+.edq-pager-range { color:var(--t1); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.edq-pager-nav { display:inline-flex; align-items:center; gap:2px; }
+.edq-pager-nav .edq-iconbtn { width:32px; height:32px; }
+.edq-pager--b { justify-content:space-between; }
+.edq-pg { min-width:32px; height:32px; padding:0 8px; border-radius:8px; font-size:13px; font-weight:600; color:var(--t2); }
+.edq-pg:hover { background:var(--picked); color:var(--t1); }
+.edq-pg.is-on { background:var(--primary); color:#fff; }
+/* the stacked layouts have no column heads: the same sort as a menu + a direction button (hidden otherwise) */
+.edq-rt-tools, .edq-sk-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.edq-sortbar { display:none; align-items:center; gap:6px; }
+@container edqsk (max-width:980px) { .edq-sk-tools .edq-sortbar { display:inline-flex; } }
+@media (max-width:640px) {
+  .edq-rd-body .edq-rt-tools .edq-sortbar { display:inline-flex; }
+  .edq-rt-tools .edq-rt-search, .edq-sk-tools .edq-rt-search { flex:1 1 100%; }
+  .edq-pager { justify-content:space-between; gap:10px 12px; }
+}
+
+
+</style>
+</head>
+<body>
+<div class="mk-wrap">
+<h1 class="mk-h">Tables: pages and sorting — Responses and Streaks</h1>
+<ul class="mk-list">
+  <li><b>Sorting:</b> click a column head; click it again to flip. The first click sorts the useful way: names and
+      words A→Z, numbers largest first, dates latest first. Rows with no value (no time, no date) always go last.</li>
+  <li><b>Opens as today:</b> Responses by Answered, earliest first; Streaks by Status (Not answered yet → Can restore →
+      Answered today → Streak lost), then the longest streak.</li>
+  <li><b>Pages</b> replace “Show more”, in the words the other StarLabs tables use (Items per page 25 / 50 / 100, default
+      50). The pager shows once there are more than 25 rows. A new search, card, sort or page size goes back to page 1.</li>
+  <li>Picking another question keeps the sort and the page size, back on page 1. Long text answers keep their own
+      “Show more”.</li>
+  <li>The arrows need room: the Streaks columns get a little wider, so the Streaks table stacks (as on a phone, with the
+      sort menu) when its block is narrower than 1060 px instead of 980 px.</li>
+</ul>
+
+<div class="mk-label">1 · Responses — a text question with 61 answers: sorted by Answered (earliest first), page 1</div>
+<div class="mk-frame">
+<div class="edq-root"><div class="edq-page">
+  
+    <header class="edq-head">
+      <div><div class="edq-eyebrow">EiFlix</div><h1 class="edq-title">Daily Question</h1></div>
+      <div class="edq-tools">
+        <label class="edq-master">Show in app <button class="edq-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Show in app"></button></label>
+        <span class="edq-pill edq-pill--mute">No changes</span>
+        <button class="edq-primary" type="button" disabled>Save</button>
+      </div>
+    </header>
+    <div class="edq-tabs" role="tablist"><button class="edq-tab" type="button" role="tab" aria-selected="false">Questions</button><button class="edq-tab is-on" type="button" role="tab" aria-selected="true">Responses</button><button class="edq-tab" type="button" role="tab" aria-selected="false">Streaks</button><button class="edq-tab" type="button" role="tab" aria-selected="false">Settings</button></div>
+  <div class="edq-rs-wrap"><div class="edq-resp">
+    <section class="edq-sheet edq-rl">
+      <div class="edq-sheet-head edq-rl-head"><div class="edq-monthnav">
+        <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Previous month"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 class="edq-h2 edq-month">December 2026</h2>
+        <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Next month" disabled><svg class="edq-ic" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+      </div></div>
+      <div class="edq-rl-list"><button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Thu, 10 Dec</span><span class="edq-today">Today</span><span class="edq-rq-n" aria-label="17 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>17</span></span><span class="edq-rq-q"><span class="edq-type edq-type--text">Text</span><span>What would make tomorrow a great day?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Wed, 9 Dec</span><span class="edq-rq-n" aria-label="42 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>42</span></span><span class="edq-rq-q"><span class="edq-type edq-type--checkbox">Multiple choice</span><span>Which practices did you do today?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Tue, 8 Dec</span><span class="edq-rq-n" aria-label="50 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>50</span></span><span class="edq-rq-q"><span class="edq-type edq-type--radio">Single choice</span><span>How focused were you at work today?</span></span></button>
+<button class="edq-rq is-off" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Tue, 8 Dec</span><span class="edq-tag edq-tag--off">Off</span><span class="edq-rq-n" aria-label="3 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>3</span></span><span class="edq-rq-q"><span class="edq-type edq-type--radio">Single choice</span><span>How rested do you feel today?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Mon, 7 Dec</span><span class="edq-rq-n" aria-label="44 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>44</span></span><span class="edq-rq-q"><span class="edq-type edq-type--checkbox">Multiple choice</span><span>Where did you feel resistance today?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Sun, 6 Dec</span><span class="edq-rq-n" aria-label="47 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>47</span></span><span class="edq-rq-q"><span class="edq-type edq-type--text">Text</span><span>Who made a difference to you this week?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Sat, 5 Dec</span><span class="edq-rq-n" aria-label="52 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>52</span></span><span class="edq-rq-q"><span class="edq-type edq-type--radio">Single choice</span><span>How much did you sleep last night?</span></span></button>
+<button class="edq-rq is-on" type="button" aria-current="true"><span class="edq-rq-top"><span class="edq-rq-date">Fri, 4 Dec</span><span class="edq-rq-n" aria-label="61 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>61</span></span><span class="edq-rq-q"><span class="edq-type edq-type--text">Text</span><span>Write one belief you want to let go of.</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Thu, 3 Dec</span><span class="edq-rq-n" aria-label="55 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>55</span></span><span class="edq-rq-q"><span class="edq-type edq-type--checkbox">Multiple choice</span><span>Which practices did you do today?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Wed, 2 Dec</span><span class="edq-rq-n" aria-label="49 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>49</span></span><span class="edq-rq-q"><span class="edq-type edq-type--text">Text</span><span>What is one thing you are grateful for today?</span></span></button>
+<button class="edq-rq" type="button"><span class="edq-rq-top"><span class="edq-rq-date">Tue, 1 Dec</span><span class="edq-rq-n" aria-label="58 answers"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>58</span></span><span class="edq-rq-q"><span class="edq-type edq-type--radio">Single choice</span><span>How did your morning practice feel today?</span></span></button></div>
+    </section>
+    
+        <section class="edq-sheet edq-rd">
+          <div class="edq-rd-head">
+            <div class="edq-eyebrow">Fri, 4 Dec 2026</div>
+            <h2 class="edq-h2 edq-rd-q">Write one belief you want to let go of.</h2>
+            <div class="edq-rd-tags"><span class="edq-type edq-type--text">Text</span></div>
+          </div>
+          <div class="edq-sheet-body edq-rd-body">
+            <div class="edq-stats"><div class="edq-stat"><span class="edq-flabel">Answers</span><b>61</b></div><div class="edq-stat"><span class="edq-flabel">On time</span><b>59</b></div><div class="edq-stat"><span class="edq-flabel">Restored</span><b>2</b></div></div>
+            
+      <div class="edq-rt-tools">
+        <span class="edq-search edq-rt-search"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg><input class="edq-input" type="text" placeholder="Search name or email" aria-label="Search name or email"></span>
+        <span class="edq-sortbar"><select class="edq-select edq-select--sm" aria-label="Sort by"><option>Name</option><option>Answer</option><option selected>Answered</option><option>From</option></select><button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Ascending"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></span>
+      </div>
+      <div class="edq-rt-wrap"><table class="edq-rt">
+        <colgroup><col class="c-who"><col><col class="c-on"><col class="c-via"></colgroup>
+        <thead><tr><th scope="col"><button class="edq-sort" type="button">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" aria-sort="ascending"><button class="edq-sort is-on" type="button">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">From<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th></tr></thead>
+        <tbody><tr><td class="edq-rt-who"><b>Priya Raman</b><small>priya.raman@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">That I have to be perfect before I start.</span></td><td class="edq-rt-on"><span class="edq-rt-date">6:05 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Arjun Mehta</b><small>arjun.m@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">I am not good with money.</span></td><td class="edq-rt-on"><span class="edq-rt-date">6:31 am</span></td><td class="edq-rt-via">Web</td></tr>
+<tr><td class="edq-rt-who"><b>Lakshmi Iyer</b><small>lakshmi.iyer@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext is-clamped">That asking for help means I am weak.
+I grew up hearing that you sort out your own problems, and I still feel that pull every time I get stuck at work. Today I noticed it twice, once with my manager and once at home, and both times saying it out loud made it smaller. I want to keep practising this until asking feels normal and not like a failure. Writing it here is the first step.</span><button class="edq-link edq-amore" type="button">Show more</button></td><td class="edq-rt-on"><span class="edq-rt-date">7:12 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Meera Nair</b><small>meera.nair@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">Rest has to be earned.</span></td><td class="edq-rt-on"><span class="edq-rt-date">8:44 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Karthik Subramanian</b><small>karthik.s@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">That it is too late to change careers.</span></td><td class="edq-rt-on"><span class="edq-rt-date">11:20 am</span></td><td class="edq-rt-via">Web</td></tr>
+<tr><td class="edq-rt-who"><b>Anita Joseph</b><small>anita.joseph@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">I can not speak in front of a group.</span></td><td class="edq-rt-on"><span class="edq-rt-date">1:02 pm</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Rahul Verma</b><small>rahul.verma@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">Everyone else has it figured out.</span></td><td class="edq-rt-on"><span class="edq-rt-date">9:48 pm</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Daniel Thomas</b><small>dthomas@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">That I am not a morning person.</span></td><td class="edq-rt-on"><span class="edq-rt-date">6 Dec, 9:40 pm</span><span class="edq-tag edq-tag--late">Restored</span></td><td class="edq-rt-via">App</td></tr></tbody>
+      </table><div class="mk-crop">… 42 more rows in the mockup sample</div></div>
+      <div class="edq-pager">
+        <label class="edq-pager-size">Items per page <select class="edq-select edq-select--sm" aria-label="Items per page"><option>25</option><option selected>50</option><option>100</option></select></label>
+        <span class="edq-pager-range">1 – 50 of 61</span>
+        <span class="edq-pager-nav">
+          <button class="edq-iconbtn" type="button" aria-label="First page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Previous page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Next page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Last page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 18l6-6-6-6"/></svg></button>
+        </span>
+      </div>
+          </div>
+        </section>
+  </div></div>
+</div></div></div>
+
+<div class="mk-label">2 · The same question sorted by Name A→Z, on its last page (51 – 61 of 61)</div>
+<div class="mk-frame"><div class="edq-root mk-transparent"><div class="mk-pad">
+        <section class="edq-sheet edq-rd">
+          <div class="edq-rd-head">
+            <div class="edq-eyebrow">Fri, 4 Dec 2026</div>
+            <h2 class="edq-h2 edq-rd-q">Write one belief you want to let go of.</h2>
+            <div class="edq-rd-tags"><span class="edq-type edq-type--text">Text</span></div>
+          </div>
+          <div class="edq-sheet-body edq-rd-body">
+            <div class="edq-stats"><div class="edq-stat"><span class="edq-flabel">Answers</span><b>61</b></div><div class="edq-stat"><span class="edq-flabel">On time</span><b>59</b></div><div class="edq-stat"><span class="edq-flabel">Restored</span><b>2</b></div></div>
+            
+      <div class="edq-rt-tools">
+        <span class="edq-search edq-rt-search"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg><input class="edq-input" type="text" placeholder="Search name or email" aria-label="Search name or email"></span>
+        <span class="edq-sortbar"><select class="edq-select edq-select--sm" aria-label="Sort by"><option selected>Name</option><option>Answer</option><option>Answered</option><option>From</option></select><button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Ascending"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></span>
+      </div>
+      <div class="edq-rt-wrap"><table class="edq-rt">
+        <colgroup><col class="c-who"><col><col class="c-on"><col class="c-via"></colgroup>
+        <thead><tr><th scope="col" aria-sort="ascending"><button class="edq-sort is-on" type="button">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">From<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th></tr></thead>
+        <tbody><tr><td class="edq-rt-who"><b>Karthik Subramanian</b><small>karthik.s@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">That it is too late to change careers.</span></td><td class="edq-rt-on"><span class="edq-rt-date">11:20 am</span></td><td class="edq-rt-via">Web</td></tr>
+<tr><td class="edq-rt-who"><b>Lakshmi Iyer</b><small>lakshmi.iyer@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext is-clamped">That asking for help means I am weak.
+I grew up hearing that you sort out your own problems, and I still feel that pull every time I get stuck at work. Today I noticed it twice, once with my manager and once at home, and both times saying it out loud made it smaller. I want to keep practising this until asking feels normal and not like a failure. Writing it here is the first step.</span><button class="edq-link edq-amore" type="button">Show more</button></td><td class="edq-rt-on"><span class="edq-rt-date">7:12 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Meera Nair</b><small>meera.nair@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">Rest has to be earned.</span></td><td class="edq-rt-on"><span class="edq-rt-date">8:44 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Priya Raman</b><small>priya.raman@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">That I have to be perfect before I start.</span></td><td class="edq-rt-on"><span class="edq-rt-date">6:05 am</span></td><td class="edq-rt-via">App</td></tr>
+<tr><td class="edq-rt-who"><b>Rahul Verma</b><small>rahul.verma@example.com</small></td><td class="edq-rt-ans"><span class="edq-atext">Everyone else has it figured out.</span></td><td class="edq-rt-on"><span class="edq-rt-date">9:48 pm</span></td><td class="edq-rt-via">App</td></tr></tbody>
+      </table><div class="mk-crop">… 6 more rows in the mockup sample</div></div>
+      <div class="edq-pager">
+        <label class="edq-pager-size">Items per page <select class="edq-select edq-select--sm" aria-label="Items per page"><option>25</option><option selected>50</option><option>100</option></select></label>
+        <span class="edq-pager-range">51 – 61 of 61</span>
+        <span class="edq-pager-nav">
+          <button class="edq-iconbtn" type="button" aria-label="First page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Previous page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Next page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Last page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 18l6-6-6-6"/></svg></button>
+        </span>
+      </div>
+          </div>
+        </section></div></div></div>
+
+<div class="mk-label">3 · Column heads — the four looks</div>
+<div class="mk-frame"><div class="edq-root mk-transparent"><div class="mk-heads">
+      <div><div class="edq-rt-wrap"><table class="edq-rt"><thead><tr><th scope="col"><button class="edq-sort" type="button">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th></tr></thead></table></div><div class="mk-cap">not sorted (faint ↕)</div></div>
+      <div><div class="edq-rt-wrap"><table class="edq-rt"><thead><tr><th scope="col" aria-sort="ascending"><button class="edq-sort is-on" type="button">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></th></tr></thead></table></div><div class="mk-cap">sorted, earliest first</div></div>
+      <div><div class="edq-rt-wrap"><table class="edq-rt"><thead><tr><th scope="col" aria-sort="descending"><button class="edq-sort is-on" type="button">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button></th></tr></thead></table></div><div class="mk-cap">click again: latest first</div></div>
+      <div><div class="edq-rt-wrap"><table class="edq-rt"><thead><tr><th scope="col" class="edq-num" aria-sort="descending"><button class="edq-sort is-on" type="button">Streak<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button></th></tr></thead></table></div><div class="mk-cap">a number column, largest first</div></div>
+    </div></div></div>
+
+<div class="mk-label">4 · Streaks — sorted by Streak (largest first), page 1 of 4</div>
+<div class="mk-frame">
+<div class="edq-root"><div class="edq-page">
+  
+    <header class="edq-head">
+      <div><div class="edq-eyebrow">EiFlix</div><h1 class="edq-title">Daily Question</h1></div>
+      <div class="edq-tools">
+        <label class="edq-master">Show in app <button class="edq-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Show in app"></button></label>
+        <span class="edq-pill edq-pill--mute">No changes</span>
+        <button class="edq-primary" type="button" disabled>Save</button>
+      </div>
+    </header>
+    <div class="edq-tabs" role="tablist"><button class="edq-tab" type="button" role="tab" aria-selected="false">Questions</button><button class="edq-tab" type="button" role="tab" aria-selected="false">Responses</button><button class="edq-tab is-on" type="button" role="tab" aria-selected="true">Streaks</button><button class="edq-tab" type="button" role="tab" aria-selected="false">Settings</button></div>
+  <div class="edq-sk-wrap">
+    <div class="edq-sc-row"><button class="edq-sc is-on" type="button" aria-pressed="true"><span class="edq-sc-l">People</span><b>186</b></button><button class="edq-sc" type="button" aria-pressed="false"><span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--done"></span>Answered today</span><b>74</b></button><button class="edq-sc" type="button" aria-pressed="false"><span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--todo"></span>Not answered yet</span><b>61</b></button><button class="edq-sc" type="button" aria-pressed="false"><span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--restore"></span>Can restore</span><b>19</b></button><button class="edq-sc" type="button" aria-pressed="false"><span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--lost"></span>Streak lost</span><b>32</b></button><button class="edq-sc" type="button" aria-pressed="false"><span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--new"></span>New users</span><b>23</b></button></div>
+    <section class="edq-sheet">
+      <div class="edq-sheet-body">
+        <div class="edq-sk-tools">
+          <span class="edq-search edq-rt-search"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg><input class="edq-input" type="text" placeholder="Search name or email" aria-label="Search name or email"></span>
+          <span class="edq-sortbar"><select class="edq-select edq-select--sm" aria-label="Sort by"><option>Name</option><option>Status</option><option selected>Streak</option><option>Best</option><option>Last answered</option><option>Answers</option><option>First answer</option><option>Restores</option></select><button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Descending"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button></span>
+        </div>
+        
+      <div class="edq-rt-wrap"><table class="edq-rt edq-sk">
+        <colgroup><col class="c-who"><col class="c-st"><col class="c-streak"><col class="c-best"><col class="c-last"><col class="c-ans"><col class="c-first"><col class="c-rest"></colgroup>
+        <thead><tr><th scope="col"><button class="edq-sort" type="button">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Status<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num" aria-sort="descending"><button class="edq-sort is-on" type="button">Streak<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Best<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Last answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Answers<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">First answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Restores<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th></tr></thead>
+        <tbody><tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Priya Raman</b></span><small>priya.raman@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">23</td><td class="edq-num" data-label="Best">23</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">23</td><td class="edq-day-c" data-label="First answer">18 Nov</td><td class="edq-num" data-label="Restores">1/5</td></tr>
+<tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Lakshmi Iyer</b></span><small>lakshmi.iyer@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">19</td><td class="edq-num" data-label="Best">19</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">22</td><td class="edq-day-c" data-label="First answer">18 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-restore"><td class="edq-rt-who"><span class="edq-who-top"><b>Daniel Thomas</b></span><small>dthomas@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--restore">Can restore</span><small class="edq-st-sub">Missed 2 days · last day</small></td><td class="edq-num edq-streak" data-label="Streak">15</td><td class="edq-num" data-label="Best">15</td><td class="edq-day-c" data-label="Last answered">7 Dec</td><td class="edq-num" data-label="Answers">20</td><td class="edq-day-c" data-label="First answer">20 Nov</td><td class="edq-num" data-label="Restores">2/5</td></tr>
+<tr class="is-todo"><td class="edq-rt-who"><span class="edq-who-top"><b>Arjun Mehta</b></span><small>arjun.m@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--todo">Not answered yet</span></td><td class="edq-num edq-streak" data-label="Streak">12</td><td class="edq-num" data-label="Best">12</td><td class="edq-day-c" data-label="Last answered">9 Dec</td><td class="edq-num" data-label="Answers">18</td><td class="edq-day-c" data-label="First answer">22 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-restore"><td class="edq-rt-who"><span class="edq-who-top"><b>Rahul Verma</b></span><small>rahul.verma@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--restore">Can restore</span><small class="edq-st-sub">Missed 1 day</small></td><td class="edq-num edq-streak" data-label="Streak">7</td><td class="edq-num" data-label="Best">7</td><td class="edq-day-c" data-label="Last answered">8 Dec</td><td class="edq-num" data-label="Answers">10</td><td class="edq-day-c" data-label="First answer">28 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>s.krishnan@example.com</b><span class="edq-new">New</span></span></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">5</td><td class="edq-num" data-label="Best">5</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">5</td><td class="edq-day-c" data-label="First answer">6 Dec</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-todo"><td class="edq-rt-who"><span class="edq-who-top"><b>Meera Nair</b></span><small>meera.nair@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--todo">Not answered yet</span></td><td class="edq-num edq-streak" data-label="Streak">3</td><td class="edq-num" data-label="Best">9</td><td class="edq-day-c" data-label="Last answered">9 Dec</td><td class="edq-num" data-label="Answers">14</td><td class="edq-day-c" data-label="First answer">25 Nov</td><td class="edq-num" data-label="Restores">1/5</td></tr>
+<tr class="is-todo"><td class="edq-rt-who"><span class="edq-who-top"><b>Kavya Menon</b><span class="edq-new">New</span></span><small>kavya.menon@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--todo">Not answered yet</span></td><td class="edq-num edq-streak" data-label="Streak">2</td><td class="edq-num" data-label="Best">2</td><td class="edq-day-c" data-label="Last answered">9 Dec</td><td class="edq-num" data-label="Answers">2</td><td class="edq-day-c" data-label="First answer">8 Dec</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Anita Joseph</b></span><small>anita.joseph@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">1</td><td class="edq-num" data-label="Best">6</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">9</td><td class="edq-day-c" data-label="First answer">21 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Sneha Pillai</b><span class="edq-new">New</span></span><small>sneha.p@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">1</td><td class="edq-num" data-label="Best">1</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">1</td><td class="edq-day-c" data-label="First answer">10 Dec</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-lost"><td class="edq-rt-who"><span class="edq-who-top"><b>Karthik Subramanian</b></span><small>karthik.s@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--lost">Streak lost</span></td><td class="edq-num edq-streak is-zero" data-label="Streak">0</td><td class="edq-num" data-label="Best">11</td><td class="edq-day-c" data-label="Last answered">3 Dec</td><td class="edq-num" data-label="Answers">12</td><td class="edq-day-c" data-label="First answer">19 Nov</td><td class="edq-num is-full" data-label="Restores">5/5</td></tr>
+<tr class="is-lost"><td class="edq-rt-who"><span class="edq-who-top"><b>Vikram Rao</b></span><small>vikram.rao@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--lost">Streak lost</span></td><td class="edq-num edq-streak is-zero" data-label="Streak">0</td><td class="edq-num" data-label="Best">4</td><td class="edq-day-c" data-label="Last answered">1 Dec</td><td class="edq-num" data-label="Answers">4</td><td class="edq-day-c" data-label="First answer">27 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-lost"><td class="edq-rt-who"><span class="edq-who-top"><b class="is-id">8fK2pQx7LmN3vR1tYz0a</b></span></td><td class="edq-st-cell"><span class="edq-st edq-st--lost">Streak lost</span></td><td class="edq-num edq-streak is-zero" data-label="Streak">0</td><td class="edq-num" data-label="Best">2</td><td class="edq-day-c" data-label="Last answered">29 Nov</td><td class="edq-num" data-label="Answers">2</td><td class="edq-day-c" data-label="First answer">28 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr></tbody>
+      </table><div class="mk-crop">… 37 more rows in the mockup sample</div></div>
+      <div class="edq-pager">
+        <label class="edq-pager-size">Items per page <select class="edq-select edq-select--sm" aria-label="Items per page"><option>25</option><option selected>50</option><option>100</option></select></label>
+        <span class="edq-pager-range">1 – 50 of 186</span>
+        <span class="edq-pager-nav">
+          <button class="edq-iconbtn" type="button" aria-label="First page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Previous page" disabled><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Next page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+          <button class="edq-iconbtn" type="button" aria-label="Last page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 18l6-6-6-6"/></svg></button>
+        </span>
+      </div>
+      </div>
+    </section></div>
+</div></div></div>
+
+<div class="mk-label">5 · Phone, 375 px — no column heads when the rows stack, so the same sort is a menu + a direction button; the pager wraps</div>
+<div class="mk-frame"><div class="mk-phone-row">
+  <iframe class="mk-phone" style="height:1180px" title="Streaks on a phone" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;title&gt;Daily Question — table pages and sorting mockup&lt;/title&gt;
+&lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.googleapis.com&quot;&gt;
+&lt;link href=&quot;https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;display=swap&quot; rel=&quot;stylesheet&quot;&gt;
+&lt;style&gt;
+/* Pages + sorting mockup (2026-12-10) — StarLabs /eiflixdailyquestion. Static HTML + CSS, no scripts. Sample data only.
+   The screen&#x27;s own stylesheet is copied in unchanged; the NEW block at the end is the only new styling.
+   mk-* classes are mockup framing only. */
+
+/* ---------- mockup framing (not part of the screen) ---------- */
+body { margin:0; background:#e7ebf0; color:#1a2535; font:400 14px/1.45 &#x27;DM Sans&#x27;,system-ui,-apple-system,&#x27;Segoe UI&#x27;,sans-serif; }
+.mk-wrap { max-width:1328px; margin:0 auto; padding:24px 24px 64px; }
+.mk-h { margin:0 0 6px; font:600 24px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:#1a3c5e; }
+.mk-label { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#617086; margin:34px 0 10px; }
+.mk-frame { border:1px solid #d3d9e2; border-radius:14px; overflow:hidden; }
+.mk-frame &gt; .edq-root { min-height:0; }
+.mk-stage { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; justify-content:center; padding:32px 24px; background:rgba(16,28,44,.42); }
+.mk-pad { padding:20px 24px; background:#f4f6f9; }
+.mk-three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+.mk-transparent { background:transparent; min-height:0; }
+.mk-option { margin-top:56px; padding-top:22px; border-top:2px solid #cfd6e0; }
+.mk-crop { padding:9px 12px; border-top:1px dashed #cfd6e0; background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); font-size:11.5px; font-style:italic; color:#8a98ac; text-align:center; }
+.mk-phone-row { display:flex; gap:24px; align-items:flex-start; padding:24px; background:#f4f6f9; }
+.mk-phone { flex:none; width:375px; height:1640px; border:1px solid #c4cdd9; border-radius:28px; background:#fff; box-shadow:0 20px 40px -24px rgba(26,37,53,.4); }
+.mk-note { font-size:13px; color:#56647b; max-width:420px; line-height:1.55; }
+.mk-note b { color:#1a2535; }
+
+.mk-note-row { display:flex; gap:24px; align-items:flex-start; }
+.mk-list { margin:8px 0 0; padding-left:18px; font-size:13px; color:#56647b; line-height:1.6; max-width:980px; }
+.mk-list b { color:#1a2535; }
+.mk-heads { display:flex; gap:28px; align-items:center; padding:18px 24px; background:#f4f6f9; }
+.mk-heads table { width:180px; }
+.mk-cap { font-size:11px; color:#617086; text-align:center; margin-top:6px; }
+
+/* EiFlix Daily Question (2026-12-08) — ported from the approved mockup B
+   (specs/journals/2026-12-08-eiflix-daily-question-config/mockup-b.html). Heritage Ledger tokens on the component root,
+   never :root. No bare Bootstrap class names (row/col/btn/card/badge/active/show/hidden). */
+
+
+
+/* ---------- tokens (component root) ---------- */
+.edq-root {
+  --primary:#1a3c5e; --primary-light:#2a5a8e; --primary-deep:#14304b; --primary-tint:#eef3f9; --primary-line:#b8c7d9;
+  --accent:#c8a96e; --accent-ink:#7d5f26; --accent-tint:#fbf7ee; --accent-line:#e6d6b2; --accent-on-navy:#dcc391;
+  --bg:#f4f6f9; --surface:#fff; --head:#fafbfc; --picked:#f1f5fa;
+  --border:#dde3ec; --border-light:#edf0f5; --border-strong:#c4cdd9;
+  --t1:#1a2535; --t2:#56647b; --t3:#617086;
+  --live:#2e7d52; --live-bg:#e8f5ed; --live-line:#bfe0cb;
+  --off:#5a6172; --off-bg:#e9ebf1; --off-line:#d3d8e2;
+  --done:#1258a8; --done-bg:#e1edfb; --done-line:#bcd3f0;
+  --warn:#a8630f; --warn-bg:#fff4e0; --warn-line:#f0d7ab;
+  --danger:#c0392b; --danger-bg:#fdecea; --danger-line:#f1c4be;
+  --ring:0 0 0 3px rgba(42,90,142,.2);
+  --shadow-sheet:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);
+  --shadow-pop:0 24px 48px -20px rgba(26,37,53,.34),0 2px 6px rgba(26,37,53,.06);
+  font:400 14px/1.45 &#x27;DM Sans&#x27;,system-ui,-apple-system,&#x27;Segoe UI&#x27;,sans-serif;
+  color:var(--t1); letter-spacing:normal; text-align:left;
+  font-variant-numeric:lining-nums tabular-nums;
+  background:var(--bg); min-height:100%;
+}
+/* hardening against global Bootstrap 5 + Material */
+:where(.edq-root),:where(.edq-root) *,:where(.edq-root) *::before,:where(.edq-root) *::after { box-sizing:border-box; }
+:where(.edq-root) :where(button,input,select,textarea) { font:inherit; color:inherit; letter-spacing:inherit; margin:0; }
+:where(.edq-root) :where(button) { cursor:pointer; -webkit-appearance:none; appearance:none; background:none; border:0; padding:0; text-transform:none; text-align:inherit; }
+.edq-root.edq-root :is(h1,h2,h3,p) { margin:0; padding:0; letter-spacing:normal; }
+.edq-root :focus-visible { outline:2px solid var(--primary-light); outline-offset:2px; }
+.edq-root label { white-space:normal; margin:0; }
+.edq-ic { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.edq-ic--sm { width:15px; height:15px; }
+
+/* ---------- page + header (KPI shell) ---------- */
+.edq-page { max-width:1280px; margin:0 auto; padding:28px 24px 40px; }
+.edq-head { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:18px; }
+.edq-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); }
+.edq-root h1.edq-title { margin:4px 0 2px; font:600 30px/1.15 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-tools { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+
+/* master switch block */
+.edq-master { display:inline-flex; align-items:center; gap:12px; height:40px; padding:0 8px 0 14px; border:1px solid var(--border); border-radius:9px; background:var(--surface); font-size:13.5px; font-weight:600; color:var(--t1); cursor:pointer; }
+
+/* switch (nx-switch) */
+.edq-switch { position:relative; flex:none; width:42px; height:24px; border-radius:999px; background:#b7c1ce; transition:background .15s; }
+.edq-switch::after { content:&quot;&quot;; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.22); transition:left .15s; }
+.edq-switch.is-on { background:var(--primary); }
+.edq-switch.is-on::after { left:21px; }
+.edq-switch:disabled { opacity:.5; cursor:default; }
+
+/* tabs */
+.edq-tabs { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:18px; }
+.edq-tab { height:42px; padding:0 2px; margin-bottom:-1px; border-bottom:2px solid transparent; font-size:14px; font-weight:600; color:var(--t2); }
+.edq-tab:hover { color:var(--primary); }
+.edq-tab.is-on { color:var(--primary); border-bottom-color:var(--accent); }
+
+/* sheet */
+.edq-sheet { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-sheet); margin-bottom:16px; }
+.edq-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:16px 20px; border-bottom:1px solid var(--border-light); }
+.edq-sheet-body { padding:18px 20px 20px; }
+.edq-root h2.edq-h2 { margin:0; font:600 19px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+
+/* buttons */
+.edq-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:40px; padding:0 18px; border:1px solid var(--primary); border-radius:9px; background:var(--primary); color:#fff; font-size:13.5px; font-weight:600; white-space:nowrap; }
+.edq-primary:hover { background:var(--primary-deep); }
+.edq-primary .edq-ic { color:var(--accent-on-navy); }
+.edq-primary:disabled { background:#e9edf3; border-color:var(--border); color:#6f7d90; cursor:default; }
+.edq-tool { display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 15px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--t1); font-size:13.5px; font-weight:500; white-space:nowrap; }
+.edq-tool:hover { border-color:var(--primary-line); background:#fbfcfe; }
+.edq-tool:disabled { opacity:.6; cursor:default; }
+.edq-tool--sm { height:34px; padding:0 12px; font-size:13px; border-radius:8px; }
+.edq-iconbtn { display:inline-grid; place-items:center; width:34px; height:34px; border:1px solid transparent; border-radius:8px; color:var(--t2); }
+.edq-iconbtn:hover { border-color:var(--border); background:var(--surface); color:var(--primary); }
+.edq-iconbtn:disabled { opacity:.4; cursor:default; }
+.edq-iconbtn--b { border-color:var(--border); background:var(--surface); }
+.edq-link { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0 6px; border-radius:7px; color:var(--primary-light); font-size:13px; font-weight:600; text-decoration:underline; text-decoration-color:rgba(42,90,142,.35); text-underline-offset:3px; }
+.edq-danger { display:inline-flex; align-items:center; gap:7px; height:38px; padding:0 12px; border-radius:8px; color:var(--danger); font-size:13.5px; font-weight:600; }
+.edq-danger:hover, .edq-danger.is-pressed { background:var(--danger-bg); }
+.edq-danger:disabled { opacity:.6; cursor:default; }
+
+/* status pills */
+.edq-pill { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px; font-size:12px; font-weight:600; white-space:nowrap; }
+.edq-pill--warn { background:var(--warn-bg); color:var(--warn); }
+.edq-pill--ok { background:var(--live-bg); color:var(--live); }
+.edq-pill--mute { background:#f1f3f7; color:var(--t3); }
+.edq-tag { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 7px; border:1px solid; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; }
+.edq-tag::before { content:&quot;&quot;; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-tag--off { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+
+/* ---------- Questions tab: month calendar ---------- */
+.edq-monthnav { display:flex; align-items:center; gap:8px; }
+.edq-root h2.edq-month { min-width:170px; text-align:center; }
+.edq-cal { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+.edq-wd { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); }
+.edq-day { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; min-height:118px; padding:9px 10px 11px; background:var(--surface); border-right:1px solid var(--border-light); border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-cal &gt; :nth-child(7n) { border-right:0; }
+.edq-cal &gt; :nth-last-child(-n+7) { border-bottom:0; }
+button.edq-day:hover { background:#f8fafd; }
+.edq-day-top { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:20px; }
+.edq-day-top &gt; .edq-day-n { margin-right:auto; }
+.edq-day-n { font-size:13px; font-weight:700; color:var(--t1); }
+.edq-day.is-past .edq-day-n { color:var(--t3); font-weight:600; }
+.edq-day.is-out { background:#fafbfc; }
+.edq-day.is-out .edq-day-n { color:#b7c1ce; font-weight:600; }
+.edq-day.is-today { box-shadow:inset 0 0 0 2px var(--primary); z-index:1; }
+.edq-today { display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-type { align-self:flex-start; display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:6px; font-size:11.5px; font-weight:600; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.edq-type--text { background:var(--primary-tint); color:var(--primary); }
+.edq-type--radio { background:var(--accent-tint); color:var(--accent-ink); box-shadow:inset 0 0 0 1px var(--accent-line); }
+.edq-type--checkbox { background:var(--done-bg); color:var(--done); }
+.edq-day-q { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; font-size:12.5px; line-height:1.35; color:var(--t1); }
+.edq-day.is-past .edq-day-q { color:var(--t2); }
+.edq-day.is-off { background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); }
+.edq-day-empty { flex:1; display:grid; place-items:center; border:1px dashed var(--border); border-radius:8px; color:#b7c1ce; }
+button.edq-day:hover .edq-day-empty { border-color:var(--primary-line); color:var(--primary); }
+.edq-day.is-gap .edq-day-empty { border-color:var(--warn-line); background:#fffaf1; color:var(--warn); font-size:12px; font-weight:600; }
+
+/* a day&#x27;s questions: every question of the date is its own click target (enabled first) */
+.edq-dq { display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; margin:0 -5px; padding:3px 5px 4px; border-radius:7px; text-align:left; }
+.edq-day.is-has:not(.is-multi) .edq-dq { flex:1; }
+.edq-dq:hover { background:#f4f7fb; }
+.edq-day.is-off .edq-dq:hover { background:rgba(255,255,255,.7); }
+.edq-dq-tags { display:flex; align-items:center; gap:6px; min-width:0; }
+.edq-dq.is-off .edq-type, .edq-dq.is-off .edq-day-q { opacity:.55; }
+.edq-day.is-multi { gap:4px; }
+.edq-day.is-multi .edq-dq + .edq-dq { border-top:1px solid var(--border-light); border-top-left-radius:0; border-top-right-radius:0; padding-top:6px; }
+.edq-day.is-multi .edq-day-q { -webkit-line-clamp:2; }
+
+/* ---------- dialog editor (nx-panel) ---------- */
+.edq-scrim { position:fixed; inset:0; z-index:1050; display:flex; align-items:flex-start; justify-content:center; padding:calc(clamp(40px, 7.4vh, 64px) + 24px) 16px 48px; overflow-y:auto; background:rgba(16,28,44,.42); }
+/* The page sits inside mat-drawer-content (its own stacking context), so the app toolbar (sticky, z 10) is drawn above
+   this scrim whatever its z-index. The top padding clears the toolbar: keep clamp(40px, 7.4vh, 64px) IN SYNC with
+   .toolbar in app.component.css (same as the workshop-dashboard panel). */
+.edq-dialog { width:600px; max-width:100%; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 26px 50px -22px rgba(14,32,52,.42),0 2px 6px rgba(14,32,52,.08); }
+.edq-dialog:focus { outline:none; }
+.edq-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 14px 10px 20px; }
+.edq-root .edq-dialog-title { font:600 21px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-dialog-body { display:flex; flex-direction:column; gap:14px; padding:6px 20px 18px; }
+.edq-dialog-foot { display:flex; align-items:center; gap:10px; padding:12px 14px 12px 20px; border-top:1px solid var(--border-light); background:var(--head); border-radius:0 0 14px 14px; }
+.edq-dialog-foot .edq-spacer { flex:1; }
+.edq-row2 { display:grid; grid-template-columns:200px minmax(0,1fr); gap:14px; align-items:end; }
+
+/* fields */
+.edq-field { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.edq-flabel { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:11.5px; font-weight:600; color:var(--t3); letter-spacing:.04em; }
+.edq-flabel em { font-style:normal; font-weight:500; letter-spacing:0; color:#8a98ac; }
+.edq-input { height:40px; width:100%; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; color:var(--t1); }
+.edq-input::placeholder, .edq-textarea::placeholder { color:var(--t3); opacity:1; }
+.edq-input:focus, .edq-textarea:focus, .edq-select:focus { outline:none; border-color:var(--primary-light); box-shadow:var(--ring); }
+.edq-input:disabled, .edq-select:disabled, .edq-textarea:disabled { background:var(--head); color:var(--t3); cursor:default; }
+.edq-link:disabled, .edq-seg button:disabled { cursor:default; }
+.edq-input.is-error { border-color:var(--danger); box-shadow:0 0 0 3px rgba(192,57,43,.12); }
+.edq-input--num { width:120px; }
+.edq-textarea { width:100%; min-height:66px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; line-height:1.4; resize:vertical; }
+.edq-dateinput { position:relative; display:block; }
+.edq-dateinput .edq-input { padding-right:38px; }
+.edq-dateinput .edq-ic { position:absolute; right:11px; top:11px; color:var(--t2); pointer-events:none; }
+/* The native date input does the picking; the face shows the date as drawn (&quot;Tue, 8 Dec 2026&quot;). */
+.edq-date-native { position:relative; color:transparent; cursor:pointer; }
+.edq-date-native::-webkit-datetime-edit { opacity:0; }
+.edq-date-native::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:auto; height:auto; margin:0; padding:0; opacity:0; cursor:pointer; }
+.edq-date-native:disabled { color:transparent; cursor:default; }
+.edq-date-native:disabled::-webkit-calendar-picker-indicator { display:none; }
+.edq-date-face { position:absolute; left:13px; right:38px; top:0; bottom:0; display:flex; align-items:center; overflow:hidden; white-space:nowrap; pointer-events:none; font-size:13.5px; color:var(--t1); }
+.edq-date-native:disabled ~ .edq-date-face { color:var(--t3); }
+.edq-select { height:40px; width:100%; max-width:320px; padding:0 36px 0 12px; border:1px solid var(--border); border-radius:8px; background:#fff url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; width=&#x27;12&#x27; height=&#x27;12&#x27; viewBox=&#x27;0 0 24 24&#x27; fill=&#x27;none&#x27; stroke=&#x27;%2356647b&#x27; stroke-width=&#x27;2.4&#x27; stroke-linecap=&#x27;round&#x27; stroke-linejoin=&#x27;round&#x27;%3E%3Cpath d=&#x27;M6 9l6 6 6-6&#x27;/%3E%3C/svg%3E&quot;) no-repeat right 12px center; -webkit-appearance:none; appearance:none; font-size:13.5px; color:var(--t1); }
+.edq-err { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:-6px; color:var(--danger); font-size:12.5px; font-weight:500; }
+.edq-err .edq-link { min-height:24px; color:var(--danger); text-decoration-color:rgba(192,57,43,.35); }
+
+/* segmented (wsx-seg) */
+.edq-seg { display:inline-flex; align-self:flex-start; padding:3px; border:1px solid var(--border); border-radius:10px; background:#f4f6f9; gap:2px; }
+.edq-seg button { display:inline-flex; align-items:center; height:32px; padding:0 12px; border-radius:7px; color:var(--t2); font-size:13px; font-weight:500; white-space:nowrap; }
+.edq-seg button.is-on { background:#fff; color:var(--primary); font-weight:600; box-shadow:0 1px 2px rgba(26,37,53,.12); }
+
+/* options editor */
+.edq-opts { display:flex; flex-direction:column; gap:8px; }
+.edq-opt { display:flex; align-items:center; gap:8px; }
+.edq-opt .edq-input { flex:1; }
+.edq-opt-mark { flex:none; width:15px; height:15px; border:1.5px solid var(--border-strong); border-radius:50%; }
+.edq-opt-mark--sq { border-radius:4px; }
+.edq-opt .edq-iconbtn:hover:not(:disabled) { background:var(--danger-bg); border-color:transparent; color:var(--danger); }
+.edq-opts .edq-link { align-self:flex-start; margin-left:17px; }
+
+/* switch rows */
+.edq-switches { border:1px solid var(--border); border-radius:10px; }
+.edq-switchrow { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:50px; padding:4px 14px 4px 16px; font-size:13.5px; font-weight:600; }
+.edq-switchrow + .edq-switchrow { border-top:1px solid var(--border-light); }
+
+/* inline banner */
+.edq-banner { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; padding:10px 10px 10px 14px; border:1px solid var(--border); border-radius:10px; font-size:13.5px; font-weight:500; }
+.edq-banner &gt; span { display:inline-flex; align-items:center; gap:8px; flex:1; min-width:200px; }
+.edq-banner--danger { background:#fff8f7; border-color:var(--danger-line); color:var(--danger); }
+
+/* ---------- Settings tab ---------- */
+.edq-setgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+.edq-setgrid &gt; .edq-sheet { margin-bottom:0; }
+.edq-setgrid + .edq-sheet { margin-top:16px; }
+.edq-pair { display:flex; flex-wrap:wrap; gap:16px 24px; }
+.edq-pair.is-disabled { opacity:.5; }
+.edq-people { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:14px; }
+.edq-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; white-space:nowrap; height:36px; padding:0 2px 0 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; font-weight:600; }
+.edq-chip .edq-spin { width:12px; height:12px; }
+/* a long email ends in … (the name stays whole) instead of pushing the chip past the sheet */
+.edq-chip-id { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; color:var(--t3); }
+.edq-chip-x { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:6px; color:var(--t2); }
+.edq-chip-x:hover { background:var(--danger-bg); color:var(--danger); }
+.edq-searchfield { max-width:380px; }
+.edq-search { position:relative; display:block; }
+.edq-search &gt; .edq-ic { position:absolute; left:12px; top:11px; color:var(--t3); pointer-events:none; }
+.edq-search .edq-input { padding-left:38px; }
+.edq-pop { position:absolute; left:0; right:0; top:46px; z-index:5; padding:6px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-pop); }
+.edq-pop-row { display:flex; flex-direction:column; width:100%; min-height:44px; padding:6px 10px; border-radius:8px; }
+.edq-pop-row:hover, .edq-pop-row.is-hot { background:var(--picked); }
+.edq-pop-row b { font-size:13.5px; font-weight:600; color:var(--t1); }
+.edq-pop-row small { font-size:12.5px; color:var(--t2); }
+.edq-group-h { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--t3); }
+.edq-group-h::after { content:&quot;&quot;; flex:1; border-top:1px solid var(--border-light); }
+.edq-words { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px 16px; }
+.edq-words + .edq-group-h { margin-top:24px; }
+.edq-words .is-wide { grid-column:span 2; }
+.edq-words .is-full { grid-column:1 / -1; }
+
+/* ---------- small states ---------- */
+.edq-spin { display:inline-block; width:16px; height:16px; border:2px solid #d3dde9; border-top-color:var(--primary); border-radius:50%; animation:edq-spin .8s linear infinite; }
+@keyframes edq-spin { to { transform:rotate(360deg); } }
+.edq-loading { display:flex; align-items:center; gap:10px; padding:22px 20px; color:var(--t2); font-size:13.5px; }
+.edq-msg { display:flex; flex-direction:column; align-items:center; gap:12px; padding:26px 20px 24px; text-align:center; }
+.edq-msg-ic { display:grid; place-items:center; width:48px; height:48px; border:1px solid var(--border); border-radius:50%; background:#f7f9fb; color:var(--danger); box-shadow:0 0 0 6px #fff,0 0 0 7px var(--accent-line); }
+.edq-root .edq-msg-title { font:600 18px/1.25 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--t1); }
+
+/* ---------- answers (2026-12-10, mockup specs/journals/2026-12-10-eiflix-daily-question-responses/mockup.html:
+   the calendar counts, then Option A, the Responses tab) ---------- */
+/* the calendar: each question dated today or before carries its own answer count */
+.edq-cal .edq-dq-tags { flex-wrap:wrap; row-gap:4px; }
+.edq-dq-count { margin-left:auto; display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:999px; background:#f1f3f7; color:var(--t1); font-size:11.5px; font-weight:700; }
+.edq-dq-count .edq-ic { width:13px; height:13px; color:var(--t3); }
+.edq-dq.is-off .edq-dq-count { opacity:.55; }
+/* the Responses tab: the month&#x27;s questions (today and before) on the left, the picked one&#x27;s answers on the right */
+.edq-rs-wrap { container:edqrs / inline-size; }
+.edq-resp { display:grid; grid-template-columns:340px minmax(0,1fr); gap:16px; align-items:start; margin-bottom:16px; }
+.edq-resp &gt; .edq-sheet { margin-bottom:0; }
+.edq-rl { overflow:hidden; }
+.edq-rl-head { padding:12px 14px; }
+.edq-rl-head .edq-monthnav { width:100%; justify-content:space-between; }
+.edq-root .edq-rl-head h2.edq-month { min-width:0; font-size:17px; }
+.edq-rl-list { display:flex; flex-direction:column; max-height:760px; overflow-y:auto; }
+.edq-rq { display:flex; flex-direction:column; gap:6px; padding:11px 14px 12px 12px; border-left:3px solid transparent; border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-rq:last-child { border-bottom:0; }
+.edq-rq:hover { background:#f8fafd; }
+.edq-rq.is-on { background:var(--picked); border-left-color:var(--accent); }
+/* the ring inside the row: the scrolling list (and the sheet) would clip one drawn outside (review 2026-12-10) */
+.edq-rq:focus-visible { outline-offset:-3px; }
+.edq-rq.is-off .edq-rq-q { opacity:.6; }
+.edq-rq-top { display:flex; align-items:center; gap:8px; min-width:0; }
+.edq-rq-date { font-size:12.5px; font-weight:700; color:var(--t1); white-space:nowrap; }
+.edq-rq-n { margin-left:auto; display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:700; color:var(--t1); }
+.edq-rq-n .edq-ic { color:var(--t3); }
+.edq-rq-q { display:flex; flex-direction:column; align-items:flex-start; gap:5px; min-width:0; }
+.edq-rq-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:13px; line-height:1.35; color:var(--t2); overflow-wrap:anywhere; }
+.edq-rq.is-on .edq-rq-text { color:var(--t1); }
+.edq-rd-head { display:flex; flex-direction:column; gap:6px; padding:16px 20px 14px; border-bottom:1px solid var(--border-light); }
+.edq-root h2.edq-rd-q { font-size:21px; line-height:1.25; overflow-wrap:anywhere; }
+.edq-rd-tags { display:flex; align-items:center; gap:6px; }
+.edq-rd-body { display:flex; flex-direction:column; gap:16px; }
+.edq-rd-empty { display:grid; place-items:center; min-height:120px; border:1px dashed var(--border); border-radius:10px; color:var(--t3); font-size:13.5px; font-weight:600; }
+.edq-tag--late { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.edq-stat { display:flex; flex-direction:column; gap:2px; padding:10px 14px; border:1px solid var(--border-light); border-radius:10px; background:var(--head); }
+.edq-stat b { font:600 22px/1.15 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+/* option bars: % of all answers (a multiple-choice answer can pick several, an empty answer picks none) */
+.edq-bars { display:flex; flex-direction:column; gap:10px; padding-bottom:18px; border-bottom:1px solid var(--border-light); }
+.edq-bar { display:grid; grid-template-columns:minmax(90px,200px) minmax(0,1fr) auto; align-items:center; gap:12px; font-size:13px; }
+.edq-bar-l { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-weight:600; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-bar-t { height:10px; border-radius:999px; background:#edf1f6; overflow:hidden; }
+.edq-bar-f { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,var(--primary-light),var(--primary)); }
+.edq-bar-n { min-width:70px; text-align:right; color:var(--t2); white-space:nowrap; }
+.edq-bar-n b { color:var(--t1); }
+/* the answers table */
+.edq-rt-search { width:100%; max-width:320px; }
+.edq-rt-wrap { border:1px solid var(--border-light); border-radius:10px; overflow:hidden; }
+.edq-rt { width:100%; border-collapse:collapse; table-layout:fixed; font-size:13px; }
+.edq-rt col.c-who { width:28%; }
+.edq-rt col.c-on { width:140px; }
+.edq-rt col.c-via { width:84px; }
+.edq-rt th { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); text-align:left; white-space:nowrap; }
+.edq-rt td { padding:10px 12px; border-bottom:1px solid var(--border-light); vertical-align:top; text-align:left; }
+.edq-rt tr:last-child td { border-bottom:0; }
+.edq-rt-who b { display:block; font-weight:600; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-who b.is-id { font-weight:500; color:var(--t3); font-size:12.5px; }
+.edq-rt-who small { display:block; font-size:12px; color:var(--t3); overflow-wrap:anywhere; }
+.edq-rt-on { white-space:nowrap; }
+.edq-rt-on .edq-tag { margin-top:5px; }
+.edq-rt-date { display:block; color:var(--t1); }
+.edq-rt-via { color:var(--t2); }
+.edq-atext { display:block; color:var(--t1); line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
+.edq-atext.is-clamped { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
+.edq-amore { margin:2px 0 0 -6px; min-height:28px; }
+.edq-achips { display:flex; flex-wrap:wrap; gap:5px; }
+.edq-achip { display:inline-flex; align-items:center; max-width:100%; min-height:24px; padding:3px 9px; border:1px solid var(--border); border-radius:12px; background:#fff; font-size:12.5px; font-weight:500; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12.5px; color:var(--t3); }
+
+/* ---------- Streaks tab (2026-12-10, approved mockup specs/journals/2026-12-10-eiflix-daily-question-streaks/mockup.html):
+   the cards count AND filter; only people with a streak record are listed ---------- */
+.edq-sc-row { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+.edq-sc { display:flex; flex-direction:column; gap:4px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-sheet); text-align:left; }
+.edq-sc:hover { border-color:var(--border-strong); }
+.edq-sc.is-on { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary),var(--shadow-sheet); background:var(--picked); }
+.edq-sc-l { display:flex; align-items:center; gap:7px; min-width:0; font-size:12.5px; font-weight:600; color:var(--t2); white-space:nowrap; }
+.edq-sc-t { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.edq-sc b { font:600 24px/1.1 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-sc-dot { flex:none; width:8px; height:8px; border-radius:50%; }
+.edq-sc-dot--done { background:var(--live); }
+.edq-sc-dot--todo { background:#d08a1c; }
+.edq-sc-dot--restore { background:var(--danger); }
+.edq-sc-dot--lost { background:#a3acba; }
+.edq-sc-dot--new { background:var(--accent); }
+.edq-sk-wrap { container:edqsk / inline-size; }
+.edq-sk-tools { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.edq-sk col.c-who { width:auto; }
+.edq-sk col.c-st { width:178px; }
+.edq-sk col.c-n { width:84px; }
+.edq-sk col.c-d { width:118px; }
+.edq-rt.edq-sk .edq-num { text-align:right; font-variant-numeric:tabular-nums; }
+.edq-sk td.edq-num, .edq-sk td.edq-day-c { padding-top:12px; }
+.edq-sk .edq-streak { font-weight:700; color:var(--t1); }
+.edq-sk .edq-streak.is-zero { color:var(--t3); font-weight:500; }
+.edq-sk td.is-full { color:var(--danger); font-weight:600; }
+.edq-sk tr.is-lost .edq-rt-who b { color:var(--t2); }
+.edq-who-top { display:flex; align-items:center; gap:7px; min-width:0; }
+.edq-who-top b { min-width:0; }
+.edq-new { flex:none; display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-st { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 9px; border:1px solid; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
+.edq-st::before { content:&quot;&quot;; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-st--done { color:var(--live); background:var(--live-bg); border-color:var(--live-line); }
+.edq-st--todo { color:var(--warn); background:var(--warn-bg); border-color:var(--warn-line); }
+.edq-st--restore { color:var(--danger); background:var(--danger-bg); border-color:var(--danger-line); }
+.edq-st--lost { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-st-sub { display:block; margin-top:5px; font-size:12px; color:var(--t3); }
+
+@media (max-width:900px) {
+  .edq-setgrid { grid-template-columns:minmax(0,1fr); }
+  .edq-words .is-wide { grid-column:1 / -1; }
+}
+@media (max-width:640px) {
+  .edq-page { padding:18px 16px 40px; }
+  /* four tabs since Responses (2026-12-10): at 14px with 28px gaps they need 348px, wider than a 375px phone&#x27;s page */
+  .edq-tabs { gap:12px; }
+  .edq-tab { font-size:13px; }
+  .edq-root h1.edq-title { font-size:26px; }
+  .edq-day { min-height:64px; padding:6px; }
+  .edq-day-q, .edq-type, .edq-dq .edq-tag { display:none; }
+  .edq-dq { min-height:22px; justify-content:center; }
+  .edq-dq::before { content:&quot;&quot;; width:8px; height:8px; border-radius:50%; background:var(--primary); }
+  .edq-dq.is-off::before { background:#b7c1ce; }
+  .edq-row2 { grid-template-columns:minmax(0,1fr); }
+  /* phones (measured at 375 and 360px): the month row, the weekday heads, the Today pill / Off tag and the dialog
+     footer stay inside their box */
+  .edq-monthnav { flex:1 1 100%; min-width:0; gap:6px; }
+  .edq-root h2.edq-month { flex:1; min-width:0; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .edq-wd { padding:8px 2px; text-align:center; letter-spacing:0; }
+  .edq-day-top { flex-wrap:wrap; gap:3px; }
+  .edq-today { justify-content:center; width:100%; min-width:0; padding:0; overflow:hidden; font-size:10px; }
+  .edq-day-top .edq-tag { max-width:100%; padding:0 4px; overflow:hidden; }
+  .edq-day-top .edq-tag::before { display:none; }
+  .edq-dialog-foot { flex-wrap:wrap; }
+  .edq-dialog-foot .edq-primary { margin-left:auto; }
+  /* answers on a phone: the calendar keeps its dots only; bars and each answer stack. The calendar&#x27;s phone rules hide
+     type tags and stretch the Today pill: not in the Responses tab. */
+  .edq-dq-count { display:none; }
+  .edq-rq .edq-type, .edq-rd-tags .edq-type { display:inline-flex; }
+  .edq-rq .edq-today { width:auto; padding:0 7px; font-size:11px; }
+  .edq-root h2.edq-rd-q { font-size:18px; }
+  .edq-stats { gap:8px; }
+  .edq-stat { padding:8px 10px; }
+  .edq-stat b { font-size:19px; }
+  .edq-bar { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; }
+  .edq-bar-t { grid-column:1 / -1; grid-row:2; }
+  .edq-rt-search { max-width:none; }
+  .edq-rt, .edq-rt tbody, .edq-rt tr, .edq-rt td { display:block; width:auto; }
+  .edq-rt colgroup, .edq-rt thead { display:none; }
+  .edq-rt tr { padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt tr:last-child { border-bottom:0; }
+  .edq-rt td { padding:0; border:0; }
+  .edq-rt-ans:not(:empty) { margin-top:7px; }
+  .edq-rt td.edq-rt-on, .edq-rt td.edq-rt-via { display:inline-flex; align-items:center; gap:6px; margin-top:7px; font-size:12px; color:var(--t3); }
+  .edq-rt-on .edq-rt-date { color:var(--t3); }
+  .edq-rt-on .edq-tag { margin-top:0; }
+  .edq-rt td.edq-rt-via { margin-left:6px; }
+  .edq-rt-via::before { content:&quot;·&quot;; margin-right:6px; }
+}
+/* Responses, by the width the block actually gets: narrower than 960px the list sits above the answers and scrolls on its
+   own (300px), so the answers are never far below. */
+@container edqrs (max-width:960px) {
+  .edq-resp { grid-template-columns:minmax(0,1fr); }
+  .edq-rl-list { max-height:300px; }
+}
+/* Streaks, by the width the block actually gets (review 2026-12-10: with 7 fixed columns the table squeezed Name to
+   nothing below ~980px and cut Restores off; six cards cut their labels). Narrower than 980px: the cards three by three
+   and each person stacks with labelled numbers; phone width: the cards two by two. */
+@container edqsk (max-width:980px) {
+  .edq-sc-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .edq-rt.edq-sk, .edq-rt.edq-sk tbody, .edq-rt.edq-sk td { display:block; width:auto; }
+  .edq-rt.edq-sk colgroup, .edq-rt.edq-sk thead { display:none; }
+  .edq-rt.edq-sk tr { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt.edq-sk tr:last-child { border-bottom:0; }
+  .edq-rt.edq-sk td { padding:0; border:0; }
+  .edq-sk td.edq-rt-who, .edq-sk td.edq-st-cell { flex:1 1 100%; }
+  .edq-sk .edq-st-sub { display:inline; margin:0 0 0 8px; }
+  .edq-rt.edq-sk td.edq-num, .edq-rt.edq-sk td.edq-day-c { display:inline-flex; gap:4px; padding:0; font-size:12.5px; text-align:left; }
+  .edq-sk td.edq-num::before, .edq-sk td.edq-day-c::before { content:attr(data-label); color:var(--t3); font-weight:500; }
+}
+@container edqsk (max-width:600px) {
+  .edq-sc-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .edq-sc { padding:10px 12px; }
+  .edq-sc b { font-size:20px; }
+}
+
+
+/* ═════════ NEW — sorting and pages (2026-12-10) ═════════ */
+/* a sortable column head is a button; the sorted one is darker with its arrow, the others show a faint ↕ */
+.edq-rt th:has(&gt; .edq-sort) { padding:0; }
+.edq-sort { display:flex; align-items:center; gap:4px; width:100%; padding:9px 10px; font:inherit; letter-spacing:inherit; text-transform:inherit; color:inherit; text-align:inherit; white-space:nowrap; }
+.edq-rt th.edq-num .edq-sort { flex-direction:row-reverse; justify-content:flex-start; }
+.edq-sort-ic { flex:none; width:12px; height:12px; opacity:.35; }
+/* Streaks: each column as wide as its head + arrow needs (measured); so the table now stacks below a 1060px block
+   (was 980), which keeps Name at 200px+ */
+.edq-sk col.c-st { width:172px; } .edq-sk col.c-streak { width:88px; } .edq-sk col.c-best { width:76px; }
+.edq-sk col.c-last { width:142px; } .edq-sk col.c-ans { width:100px; } .edq-sk col.c-first { width:130px; }
+.edq-sk col.c-rest { width:102px; }
+.edq-sort:hover { color:var(--t1); }
+.edq-sort:hover .edq-sort-ic { opacity:.7; }
+.edq-sort.is-on { color:var(--primary); }
+.edq-sort.is-on .edq-sort-ic { opacity:1; }
+/* the pager (the other StarLabs tables&#x27; words: Items per page · 1 – 50 of 186 · first / previous / next / last) */
+.edq-pager { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 20px; margin-top:12px; font-size:12.5px; color:var(--t2); }
+.edq-pager-size { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+.edq-select--sm { width:auto; height:32px; padding:0 30px 0 10px; font-size:13px; background-position:right 10px center; }
+.edq-pager-range { color:var(--t1); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.edq-pager-nav { display:inline-flex; align-items:center; gap:2px; }
+.edq-pager-nav .edq-iconbtn { width:32px; height:32px; }
+.edq-pager--b { justify-content:space-between; }
+.edq-pg { min-width:32px; height:32px; padding:0 8px; border-radius:8px; font-size:13px; font-weight:600; color:var(--t2); }
+.edq-pg:hover { background:var(--picked); color:var(--t1); }
+.edq-pg.is-on { background:var(--primary); color:#fff; }
+/* the stacked layouts have no column heads: the same sort as a menu + a direction button (hidden otherwise) */
+.edq-rt-tools, .edq-sk-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.edq-sortbar { display:none; align-items:center; gap:6px; }
+@container edqsk (max-width:980px) { .edq-sk-tools .edq-sortbar { display:inline-flex; } }
+@media (max-width:640px) {
+  .edq-rd-body .edq-rt-tools .edq-sortbar { display:inline-flex; }
+  .edq-rt-tools .edq-rt-search, .edq-sk-tools .edq-rt-search { flex:1 1 100%; }
+  .edq-pager { justify-content:space-between; gap:10px 12px; }
+}
+
+body { background:#f4f6f9; } .mk-crop { display:none; }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div class=&quot;edq-root&quot;&gt;&lt;div class=&quot;edq-page&quot;&gt;
+  
+    &lt;header class=&quot;edq-head&quot;&gt;
+      &lt;div&gt;&lt;div class=&quot;edq-eyebrow&quot;&gt;EiFlix&lt;/div&gt;&lt;h1 class=&quot;edq-title&quot;&gt;Daily Question&lt;/h1&gt;&lt;/div&gt;
+      &lt;div class=&quot;edq-tools&quot;&gt;
+        &lt;label class=&quot;edq-master&quot;&gt;Show in app &lt;button class=&quot;edq-switch is-on&quot; type=&quot;button&quot; role=&quot;switch&quot; aria-checked=&quot;true&quot; aria-label=&quot;Show in app&quot;&gt;&lt;/button&gt;&lt;/label&gt;
+        &lt;span class=&quot;edq-pill edq-pill--mute&quot;&gt;No changes&lt;/span&gt;
+        &lt;button class=&quot;edq-primary&quot; type=&quot;button&quot; disabled&gt;Save&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/header&gt;
+    &lt;div class=&quot;edq-tabs&quot; role=&quot;tablist&quot;&gt;&lt;button class=&quot;edq-tab&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Questions&lt;/button&gt;&lt;button class=&quot;edq-tab&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Responses&lt;/button&gt;&lt;button class=&quot;edq-tab is-on&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;true&quot;&gt;Streaks&lt;/button&gt;&lt;button class=&quot;edq-tab&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;false&quot;&gt;Settings&lt;/button&gt;&lt;/div&gt;
+  &lt;div class=&quot;edq-sk-wrap&quot;&gt;
+    &lt;div class=&quot;edq-sc-row&quot;&gt;&lt;button class=&quot;edq-sc is-on&quot; type=&quot;button&quot; aria-pressed=&quot;true&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;People&lt;/span&gt;&lt;b&gt;186&lt;/b&gt;&lt;/button&gt;&lt;button class=&quot;edq-sc&quot; type=&quot;button&quot; aria-pressed=&quot;false&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;&lt;span class=&quot;edq-sc-dot edq-sc-dot--done&quot;&gt;&lt;/span&gt;Answered today&lt;/span&gt;&lt;b&gt;74&lt;/b&gt;&lt;/button&gt;&lt;button class=&quot;edq-sc&quot; type=&quot;button&quot; aria-pressed=&quot;false&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;&lt;span class=&quot;edq-sc-dot edq-sc-dot--todo&quot;&gt;&lt;/span&gt;Not answered yet&lt;/span&gt;&lt;b&gt;61&lt;/b&gt;&lt;/button&gt;&lt;button class=&quot;edq-sc&quot; type=&quot;button&quot; aria-pressed=&quot;false&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;&lt;span class=&quot;edq-sc-dot edq-sc-dot--restore&quot;&gt;&lt;/span&gt;Can restore&lt;/span&gt;&lt;b&gt;19&lt;/b&gt;&lt;/button&gt;&lt;button class=&quot;edq-sc&quot; type=&quot;button&quot; aria-pressed=&quot;false&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;&lt;span class=&quot;edq-sc-dot edq-sc-dot--lost&quot;&gt;&lt;/span&gt;Streak lost&lt;/span&gt;&lt;b&gt;32&lt;/b&gt;&lt;/button&gt;&lt;button class=&quot;edq-sc&quot; type=&quot;button&quot; aria-pressed=&quot;false&quot;&gt;&lt;span class=&quot;edq-sc-l&quot;&gt;&lt;span class=&quot;edq-sc-dot edq-sc-dot--new&quot;&gt;&lt;/span&gt;New users&lt;/span&gt;&lt;b&gt;23&lt;/b&gt;&lt;/button&gt;&lt;/div&gt;
+    &lt;section class=&quot;edq-sheet&quot;&gt;
+      &lt;div class=&quot;edq-sheet-body&quot;&gt;
+        &lt;div class=&quot;edq-sk-tools&quot;&gt;
+          &lt;span class=&quot;edq-search edq-rt-search&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;circle cx=&quot;11&quot; cy=&quot;11&quot; r=&quot;7&quot;/&gt;&lt;path d=&quot;M21 21l-4.35-4.35&quot;/&gt;&lt;/svg&gt;&lt;input class=&quot;edq-input&quot; type=&quot;text&quot; placeholder=&quot;Search name or email&quot; aria-label=&quot;Search name or email&quot;&gt;&lt;/span&gt;
+          &lt;span class=&quot;edq-sortbar&quot;&gt;&lt;select class=&quot;edq-select edq-select--sm&quot; aria-label=&quot;Sort by&quot;&gt;&lt;option&gt;Name&lt;/option&gt;&lt;option&gt;Status&lt;/option&gt;&lt;option selected&gt;Streak&lt;/option&gt;&lt;option&gt;Best&lt;/option&gt;&lt;option&gt;Last answered&lt;/option&gt;&lt;option&gt;Answers&lt;/option&gt;&lt;option&gt;First answer&lt;/option&gt;&lt;option&gt;Restores&lt;/option&gt;&lt;/select&gt;&lt;button class=&quot;edq-iconbtn edq-iconbtn--b&quot; type=&quot;button&quot; aria-label=&quot;Descending&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M12 5v14M19 12l-7 7-7-7&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/span&gt;
+        &lt;/div&gt;
+        
+      &lt;div class=&quot;edq-rt-wrap&quot;&gt;&lt;table class=&quot;edq-rt edq-sk&quot;&gt;
+        &lt;colgroup&gt;&lt;col class=&quot;c-who&quot;&gt;&lt;col class=&quot;c-st&quot;&gt;&lt;col class=&quot;c-streak&quot;&gt;&lt;col class=&quot;c-best&quot;&gt;&lt;col class=&quot;c-last&quot;&gt;&lt;col class=&quot;c-ans&quot;&gt;&lt;col class=&quot;c-first&quot;&gt;&lt;col class=&quot;c-rest&quot;&gt;&lt;/colgroup&gt;
+        &lt;thead&gt;&lt;tr&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Name&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Status&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot; class=&quot;edq-num&quot; aria-sort=&quot;descending&quot;&gt;&lt;button class=&quot;edq-sort is-on&quot; type=&quot;button&quot;&gt;Streak&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M12 5v14M19 12l-7 7-7-7&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot; class=&quot;edq-num&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Best&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Last answered&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot; class=&quot;edq-num&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Answers&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;First answer&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot; class=&quot;edq-num&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Restores&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+        &lt;tbody&gt;&lt;tr class=&quot;is-done&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;Priya Raman&lt;/b&gt;&lt;/span&gt;&lt;small&gt;priya.raman@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--done&quot;&gt;Answered today&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;23&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;23&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;10 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;23&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;18 Nov&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;1/5&lt;/td&gt;&lt;/tr&gt;
+&lt;tr class=&quot;is-done&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;Lakshmi Iyer&lt;/b&gt;&lt;/span&gt;&lt;small&gt;lakshmi.iyer@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--done&quot;&gt;Answered today&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;19&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;19&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;10 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;22&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;18 Nov&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;0/5&lt;/td&gt;&lt;/tr&gt;
+&lt;tr class=&quot;is-restore&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;Daniel Thomas&lt;/b&gt;&lt;/span&gt;&lt;small&gt;dthomas@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--restore&quot;&gt;Can restore&lt;/span&gt;&lt;small class=&quot;edq-st-sub&quot;&gt;Missed 2 days · last day&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;15&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;15&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;7 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;20&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;20 Nov&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;2/5&lt;/td&gt;&lt;/tr&gt;
+&lt;tr class=&quot;is-todo&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;Arjun Mehta&lt;/b&gt;&lt;/span&gt;&lt;small&gt;arjun.m@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--todo&quot;&gt;Not answered yet&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;12&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;12&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;9 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;18&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;22 Nov&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;0/5&lt;/td&gt;&lt;/tr&gt;
+&lt;tr class=&quot;is-restore&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;Rahul Verma&lt;/b&gt;&lt;/span&gt;&lt;small&gt;rahul.verma@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--restore&quot;&gt;Can restore&lt;/span&gt;&lt;small class=&quot;edq-st-sub&quot;&gt;Missed 1 day&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;7&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;7&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;8 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;10&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;28 Nov&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;0/5&lt;/td&gt;&lt;/tr&gt;
+&lt;tr class=&quot;is-done&quot;&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;span class=&quot;edq-who-top&quot;&gt;&lt;b&gt;s.krishnan@example.com&lt;/b&gt;&lt;span class=&quot;edq-new&quot;&gt;New&lt;/span&gt;&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-st-cell&quot;&gt;&lt;span class=&quot;edq-st edq-st--done&quot;&gt;Answered today&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-num edq-streak&quot; data-label=&quot;Streak&quot;&gt;5&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Best&quot;&gt;5&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;Last answered&quot;&gt;10 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Answers&quot;&gt;5&lt;/td&gt;&lt;td class=&quot;edq-day-c&quot; data-label=&quot;First answer&quot;&gt;6 Dec&lt;/td&gt;&lt;td class=&quot;edq-num&quot; data-label=&quot;Restores&quot;&gt;0/5&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;
+      &lt;/table&gt;&lt;div class=&quot;mk-crop&quot;&gt;… 44 more rows in the mockup sample&lt;/div&gt;&lt;/div&gt;
+      &lt;div class=&quot;edq-pager&quot;&gt;
+        &lt;label class=&quot;edq-pager-size&quot;&gt;Items per page &lt;select class=&quot;edq-select edq-select--sm&quot; aria-label=&quot;Items per page&quot;&gt;&lt;option&gt;25&lt;/option&gt;&lt;option selected&gt;50&lt;/option&gt;&lt;option&gt;100&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+        &lt;span class=&quot;edq-pager-range&quot;&gt;1 – 50 of 186&lt;/span&gt;
+        &lt;span class=&quot;edq-pager-nav&quot;&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;First page&quot; disabled&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M6 5v14M18 18l-6-6 6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Previous page&quot; disabled&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M15 18l-6-6 6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Next page&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M9 18l6-6-6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Last page&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M18 5v14M6 18l6-6-6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+        &lt;/span&gt;
+      &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/section&gt;&lt;/div&gt;
+&lt;/div&gt;&lt;/div&gt;&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+  <iframe class="mk-phone" style="height:1180px" title="Responses on a phone" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;title&gt;Daily Question — table pages and sorting mockup&lt;/title&gt;
+&lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.googleapis.com&quot;&gt;
+&lt;link href=&quot;https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;display=swap&quot; rel=&quot;stylesheet&quot;&gt;
+&lt;style&gt;
+/* Pages + sorting mockup (2026-12-10) — StarLabs /eiflixdailyquestion. Static HTML + CSS, no scripts. Sample data only.
+   The screen&#x27;s own stylesheet is copied in unchanged; the NEW block at the end is the only new styling.
+   mk-* classes are mockup framing only. */
+
+/* ---------- mockup framing (not part of the screen) ---------- */
+body { margin:0; background:#e7ebf0; color:#1a2535; font:400 14px/1.45 &#x27;DM Sans&#x27;,system-ui,-apple-system,&#x27;Segoe UI&#x27;,sans-serif; }
+.mk-wrap { max-width:1328px; margin:0 auto; padding:24px 24px 64px; }
+.mk-h { margin:0 0 6px; font:600 24px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:#1a3c5e; }
+.mk-label { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#617086; margin:34px 0 10px; }
+.mk-frame { border:1px solid #d3d9e2; border-radius:14px; overflow:hidden; }
+.mk-frame &gt; .edq-root { min-height:0; }
+.mk-stage { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; justify-content:center; padding:32px 24px; background:rgba(16,28,44,.42); }
+.mk-pad { padding:20px 24px; background:#f4f6f9; }
+.mk-three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+.mk-transparent { background:transparent; min-height:0; }
+.mk-option { margin-top:56px; padding-top:22px; border-top:2px solid #cfd6e0; }
+.mk-crop { padding:9px 12px; border-top:1px dashed #cfd6e0; background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); font-size:11.5px; font-style:italic; color:#8a98ac; text-align:center; }
+.mk-phone-row { display:flex; gap:24px; align-items:flex-start; padding:24px; background:#f4f6f9; }
+.mk-phone { flex:none; width:375px; height:1640px; border:1px solid #c4cdd9; border-radius:28px; background:#fff; box-shadow:0 20px 40px -24px rgba(26,37,53,.4); }
+.mk-note { font-size:13px; color:#56647b; max-width:420px; line-height:1.55; }
+.mk-note b { color:#1a2535; }
+
+.mk-note-row { display:flex; gap:24px; align-items:flex-start; }
+.mk-list { margin:8px 0 0; padding-left:18px; font-size:13px; color:#56647b; line-height:1.6; max-width:980px; }
+.mk-list b { color:#1a2535; }
+.mk-heads { display:flex; gap:28px; align-items:center; padding:18px 24px; background:#f4f6f9; }
+.mk-heads table { width:180px; }
+.mk-cap { font-size:11px; color:#617086; text-align:center; margin-top:6px; }
+
+/* EiFlix Daily Question (2026-12-08) — ported from the approved mockup B
+   (specs/journals/2026-12-08-eiflix-daily-question-config/mockup-b.html). Heritage Ledger tokens on the component root,
+   never :root. No bare Bootstrap class names (row/col/btn/card/badge/active/show/hidden). */
+
+
+
+/* ---------- tokens (component root) ---------- */
+.edq-root {
+  --primary:#1a3c5e; --primary-light:#2a5a8e; --primary-deep:#14304b; --primary-tint:#eef3f9; --primary-line:#b8c7d9;
+  --accent:#c8a96e; --accent-ink:#7d5f26; --accent-tint:#fbf7ee; --accent-line:#e6d6b2; --accent-on-navy:#dcc391;
+  --bg:#f4f6f9; --surface:#fff; --head:#fafbfc; --picked:#f1f5fa;
+  --border:#dde3ec; --border-light:#edf0f5; --border-strong:#c4cdd9;
+  --t1:#1a2535; --t2:#56647b; --t3:#617086;
+  --live:#2e7d52; --live-bg:#e8f5ed; --live-line:#bfe0cb;
+  --off:#5a6172; --off-bg:#e9ebf1; --off-line:#d3d8e2;
+  --done:#1258a8; --done-bg:#e1edfb; --done-line:#bcd3f0;
+  --warn:#a8630f; --warn-bg:#fff4e0; --warn-line:#f0d7ab;
+  --danger:#c0392b; --danger-bg:#fdecea; --danger-line:#f1c4be;
+  --ring:0 0 0 3px rgba(42,90,142,.2);
+  --shadow-sheet:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);
+  --shadow-pop:0 24px 48px -20px rgba(26,37,53,.34),0 2px 6px rgba(26,37,53,.06);
+  font:400 14px/1.45 &#x27;DM Sans&#x27;,system-ui,-apple-system,&#x27;Segoe UI&#x27;,sans-serif;
+  color:var(--t1); letter-spacing:normal; text-align:left;
+  font-variant-numeric:lining-nums tabular-nums;
+  background:var(--bg); min-height:100%;
+}
+/* hardening against global Bootstrap 5 + Material */
+:where(.edq-root),:where(.edq-root) *,:where(.edq-root) *::before,:where(.edq-root) *::after { box-sizing:border-box; }
+:where(.edq-root) :where(button,input,select,textarea) { font:inherit; color:inherit; letter-spacing:inherit; margin:0; }
+:where(.edq-root) :where(button) { cursor:pointer; -webkit-appearance:none; appearance:none; background:none; border:0; padding:0; text-transform:none; text-align:inherit; }
+.edq-root.edq-root :is(h1,h2,h3,p) { margin:0; padding:0; letter-spacing:normal; }
+.edq-root :focus-visible { outline:2px solid var(--primary-light); outline-offset:2px; }
+.edq-root label { white-space:normal; margin:0; }
+.edq-ic { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.edq-ic--sm { width:15px; height:15px; }
+
+/* ---------- page + header (KPI shell) ---------- */
+.edq-page { max-width:1280px; margin:0 auto; padding:28px 24px 40px; }
+.edq-head { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:18px; }
+.edq-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); }
+.edq-root h1.edq-title { margin:4px 0 2px; font:600 30px/1.15 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-tools { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+
+/* master switch block */
+.edq-master { display:inline-flex; align-items:center; gap:12px; height:40px; padding:0 8px 0 14px; border:1px solid var(--border); border-radius:9px; background:var(--surface); font-size:13.5px; font-weight:600; color:var(--t1); cursor:pointer; }
+
+/* switch (nx-switch) */
+.edq-switch { position:relative; flex:none; width:42px; height:24px; border-radius:999px; background:#b7c1ce; transition:background .15s; }
+.edq-switch::after { content:&quot;&quot;; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.22); transition:left .15s; }
+.edq-switch.is-on { background:var(--primary); }
+.edq-switch.is-on::after { left:21px; }
+.edq-switch:disabled { opacity:.5; cursor:default; }
+
+/* tabs */
+.edq-tabs { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:18px; }
+.edq-tab { height:42px; padding:0 2px; margin-bottom:-1px; border-bottom:2px solid transparent; font-size:14px; font-weight:600; color:var(--t2); }
+.edq-tab:hover { color:var(--primary); }
+.edq-tab.is-on { color:var(--primary); border-bottom-color:var(--accent); }
+
+/* sheet */
+.edq-sheet { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-sheet); margin-bottom:16px; }
+.edq-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:16px 20px; border-bottom:1px solid var(--border-light); }
+.edq-sheet-body { padding:18px 20px 20px; }
+.edq-root h2.edq-h2 { margin:0; font:600 19px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+
+/* buttons */
+.edq-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:40px; padding:0 18px; border:1px solid var(--primary); border-radius:9px; background:var(--primary); color:#fff; font-size:13.5px; font-weight:600; white-space:nowrap; }
+.edq-primary:hover { background:var(--primary-deep); }
+.edq-primary .edq-ic { color:var(--accent-on-navy); }
+.edq-primary:disabled { background:#e9edf3; border-color:var(--border); color:#6f7d90; cursor:default; }
+.edq-tool { display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 15px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--t1); font-size:13.5px; font-weight:500; white-space:nowrap; }
+.edq-tool:hover { border-color:var(--primary-line); background:#fbfcfe; }
+.edq-tool:disabled { opacity:.6; cursor:default; }
+.edq-tool--sm { height:34px; padding:0 12px; font-size:13px; border-radius:8px; }
+.edq-iconbtn { display:inline-grid; place-items:center; width:34px; height:34px; border:1px solid transparent; border-radius:8px; color:var(--t2); }
+.edq-iconbtn:hover { border-color:var(--border); background:var(--surface); color:var(--primary); }
+.edq-iconbtn:disabled { opacity:.4; cursor:default; }
+.edq-iconbtn--b { border-color:var(--border); background:var(--surface); }
+.edq-link { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:0 6px; border-radius:7px; color:var(--primary-light); font-size:13px; font-weight:600; text-decoration:underline; text-decoration-color:rgba(42,90,142,.35); text-underline-offset:3px; }
+.edq-danger { display:inline-flex; align-items:center; gap:7px; height:38px; padding:0 12px; border-radius:8px; color:var(--danger); font-size:13.5px; font-weight:600; }
+.edq-danger:hover, .edq-danger.is-pressed { background:var(--danger-bg); }
+.edq-danger:disabled { opacity:.6; cursor:default; }
+
+/* status pills */
+.edq-pill { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px; font-size:12px; font-weight:600; white-space:nowrap; }
+.edq-pill--warn { background:var(--warn-bg); color:var(--warn); }
+.edq-pill--ok { background:var(--live-bg); color:var(--live); }
+.edq-pill--mute { background:#f1f3f7; color:var(--t3); }
+.edq-tag { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 7px; border:1px solid; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; }
+.edq-tag::before { content:&quot;&quot;; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-tag--off { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+
+/* ---------- Questions tab: month calendar ---------- */
+.edq-monthnav { display:flex; align-items:center; gap:8px; }
+.edq-root h2.edq-month { min-width:170px; text-align:center; }
+.edq-cal { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); }
+.edq-wd { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); }
+.edq-day { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; min-height:118px; padding:9px 10px 11px; background:var(--surface); border-right:1px solid var(--border-light); border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-cal &gt; :nth-child(7n) { border-right:0; }
+.edq-cal &gt; :nth-last-child(-n+7) { border-bottom:0; }
+button.edq-day:hover { background:#f8fafd; }
+.edq-day-top { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:20px; }
+.edq-day-top &gt; .edq-day-n { margin-right:auto; }
+.edq-day-n { font-size:13px; font-weight:700; color:var(--t1); }
+.edq-day.is-past .edq-day-n { color:var(--t3); font-weight:600; }
+.edq-day.is-out { background:#fafbfc; }
+.edq-day.is-out .edq-day-n { color:#b7c1ce; font-weight:600; }
+.edq-day.is-today { box-shadow:inset 0 0 0 2px var(--primary); z-index:1; }
+.edq-today { display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-type { align-self:flex-start; display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:6px; font-size:11.5px; font-weight:600; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.edq-type--text { background:var(--primary-tint); color:var(--primary); }
+.edq-type--radio { background:var(--accent-tint); color:var(--accent-ink); box-shadow:inset 0 0 0 1px var(--accent-line); }
+.edq-type--checkbox { background:var(--done-bg); color:var(--done); }
+.edq-day-q { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; font-size:12.5px; line-height:1.35; color:var(--t1); }
+.edq-day.is-past .edq-day-q { color:var(--t2); }
+.edq-day.is-off { background:repeating-linear-gradient(135deg,#fafbfc 0 8px,#f3f5f8 8px 16px); }
+.edq-day-empty { flex:1; display:grid; place-items:center; border:1px dashed var(--border); border-radius:8px; color:#b7c1ce; }
+button.edq-day:hover .edq-day-empty { border-color:var(--primary-line); color:var(--primary); }
+.edq-day.is-gap .edq-day-empty { border-color:var(--warn-line); background:#fffaf1; color:var(--warn); font-size:12px; font-weight:600; }
+
+/* a day&#x27;s questions: every question of the date is its own click target (enabled first) */
+.edq-dq { display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; margin:0 -5px; padding:3px 5px 4px; border-radius:7px; text-align:left; }
+.edq-day.is-has:not(.is-multi) .edq-dq { flex:1; }
+.edq-dq:hover { background:#f4f7fb; }
+.edq-day.is-off .edq-dq:hover { background:rgba(255,255,255,.7); }
+.edq-dq-tags { display:flex; align-items:center; gap:6px; min-width:0; }
+.edq-dq.is-off .edq-type, .edq-dq.is-off .edq-day-q { opacity:.55; }
+.edq-day.is-multi { gap:4px; }
+.edq-day.is-multi .edq-dq + .edq-dq { border-top:1px solid var(--border-light); border-top-left-radius:0; border-top-right-radius:0; padding-top:6px; }
+.edq-day.is-multi .edq-day-q { -webkit-line-clamp:2; }
+
+/* ---------- dialog editor (nx-panel) ---------- */
+.edq-scrim { position:fixed; inset:0; z-index:1050; display:flex; align-items:flex-start; justify-content:center; padding:calc(clamp(40px, 7.4vh, 64px) + 24px) 16px 48px; overflow-y:auto; background:rgba(16,28,44,.42); }
+/* The page sits inside mat-drawer-content (its own stacking context), so the app toolbar (sticky, z 10) is drawn above
+   this scrim whatever its z-index. The top padding clears the toolbar: keep clamp(40px, 7.4vh, 64px) IN SYNC with
+   .toolbar in app.component.css (same as the workshop-dashboard panel). */
+.edq-dialog { width:600px; max-width:100%; background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 26px 50px -22px rgba(14,32,52,.42),0 2px 6px rgba(14,32,52,.08); }
+.edq-dialog:focus { outline:none; }
+.edq-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 14px 10px 20px; }
+.edq-root .edq-dialog-title { font:600 21px/1.2 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-dialog-body { display:flex; flex-direction:column; gap:14px; padding:6px 20px 18px; }
+.edq-dialog-foot { display:flex; align-items:center; gap:10px; padding:12px 14px 12px 20px; border-top:1px solid var(--border-light); background:var(--head); border-radius:0 0 14px 14px; }
+.edq-dialog-foot .edq-spacer { flex:1; }
+.edq-row2 { display:grid; grid-template-columns:200px minmax(0,1fr); gap:14px; align-items:end; }
+
+/* fields */
+.edq-field { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.edq-flabel { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:11.5px; font-weight:600; color:var(--t3); letter-spacing:.04em; }
+.edq-flabel em { font-style:normal; font-weight:500; letter-spacing:0; color:#8a98ac; }
+.edq-input { height:40px; width:100%; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; color:var(--t1); }
+.edq-input::placeholder, .edq-textarea::placeholder { color:var(--t3); opacity:1; }
+.edq-input:focus, .edq-textarea:focus, .edq-select:focus { outline:none; border-color:var(--primary-light); box-shadow:var(--ring); }
+.edq-input:disabled, .edq-select:disabled, .edq-textarea:disabled { background:var(--head); color:var(--t3); cursor:default; }
+.edq-link:disabled, .edq-seg button:disabled { cursor:default; }
+.edq-input.is-error { border-color:var(--danger); box-shadow:0 0 0 3px rgba(192,57,43,.12); }
+.edq-input--num { width:120px; }
+.edq-textarea { width:100%; min-height:66px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#fff; font-size:13.5px; line-height:1.4; resize:vertical; }
+.edq-dateinput { position:relative; display:block; }
+.edq-dateinput .edq-input { padding-right:38px; }
+.edq-dateinput .edq-ic { position:absolute; right:11px; top:11px; color:var(--t2); pointer-events:none; }
+/* The native date input does the picking; the face shows the date as drawn (&quot;Tue, 8 Dec 2026&quot;). */
+.edq-date-native { position:relative; color:transparent; cursor:pointer; }
+.edq-date-native::-webkit-datetime-edit { opacity:0; }
+.edq-date-native::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:auto; height:auto; margin:0; padding:0; opacity:0; cursor:pointer; }
+.edq-date-native:disabled { color:transparent; cursor:default; }
+.edq-date-native:disabled::-webkit-calendar-picker-indicator { display:none; }
+.edq-date-face { position:absolute; left:13px; right:38px; top:0; bottom:0; display:flex; align-items:center; overflow:hidden; white-space:nowrap; pointer-events:none; font-size:13.5px; color:var(--t1); }
+.edq-date-native:disabled ~ .edq-date-face { color:var(--t3); }
+.edq-select { height:40px; width:100%; max-width:320px; padding:0 36px 0 12px; border:1px solid var(--border); border-radius:8px; background:#fff url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; width=&#x27;12&#x27; height=&#x27;12&#x27; viewBox=&#x27;0 0 24 24&#x27; fill=&#x27;none&#x27; stroke=&#x27;%2356647b&#x27; stroke-width=&#x27;2.4&#x27; stroke-linecap=&#x27;round&#x27; stroke-linejoin=&#x27;round&#x27;%3E%3Cpath d=&#x27;M6 9l6 6 6-6&#x27;/%3E%3C/svg%3E&quot;) no-repeat right 12px center; -webkit-appearance:none; appearance:none; font-size:13.5px; color:var(--t1); }
+.edq-err { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:-6px; color:var(--danger); font-size:12.5px; font-weight:500; }
+.edq-err .edq-link { min-height:24px; color:var(--danger); text-decoration-color:rgba(192,57,43,.35); }
+
+/* segmented (wsx-seg) */
+.edq-seg { display:inline-flex; align-self:flex-start; padding:3px; border:1px solid var(--border); border-radius:10px; background:#f4f6f9; gap:2px; }
+.edq-seg button { display:inline-flex; align-items:center; height:32px; padding:0 12px; border-radius:7px; color:var(--t2); font-size:13px; font-weight:500; white-space:nowrap; }
+.edq-seg button.is-on { background:#fff; color:var(--primary); font-weight:600; box-shadow:0 1px 2px rgba(26,37,53,.12); }
+
+/* options editor */
+.edq-opts { display:flex; flex-direction:column; gap:8px; }
+.edq-opt { display:flex; align-items:center; gap:8px; }
+.edq-opt .edq-input { flex:1; }
+.edq-opt-mark { flex:none; width:15px; height:15px; border:1.5px solid var(--border-strong); border-radius:50%; }
+.edq-opt-mark--sq { border-radius:4px; }
+.edq-opt .edq-iconbtn:hover:not(:disabled) { background:var(--danger-bg); border-color:transparent; color:var(--danger); }
+.edq-opts .edq-link { align-self:flex-start; margin-left:17px; }
+
+/* switch rows */
+.edq-switches { border:1px solid var(--border); border-radius:10px; }
+.edq-switchrow { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:50px; padding:4px 14px 4px 16px; font-size:13.5px; font-weight:600; }
+.edq-switchrow + .edq-switchrow { border-top:1px solid var(--border-light); }
+
+/* inline banner */
+.edq-banner { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; padding:10px 10px 10px 14px; border:1px solid var(--border); border-radius:10px; font-size:13.5px; font-weight:500; }
+.edq-banner &gt; span { display:inline-flex; align-items:center; gap:8px; flex:1; min-width:200px; }
+.edq-banner--danger { background:#fff8f7; border-color:var(--danger-line); color:var(--danger); }
+
+/* ---------- Settings tab ---------- */
+.edq-setgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+.edq-setgrid &gt; .edq-sheet { margin-bottom:0; }
+.edq-setgrid + .edq-sheet { margin-top:16px; }
+.edq-pair { display:flex; flex-wrap:wrap; gap:16px 24px; }
+.edq-pair.is-disabled { opacity:.5; }
+.edq-people { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:14px; }
+.edq-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; white-space:nowrap; height:36px; padding:0 2px 0 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; font-weight:600; }
+.edq-chip .edq-spin { width:12px; height:12px; }
+/* a long email ends in … (the name stays whole) instead of pushing the chip past the sheet */
+.edq-chip-id { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; color:var(--t3); }
+.edq-chip-x { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:6px; color:var(--t2); }
+.edq-chip-x:hover { background:var(--danger-bg); color:var(--danger); }
+.edq-searchfield { max-width:380px; }
+.edq-search { position:relative; display:block; }
+.edq-search &gt; .edq-ic { position:absolute; left:12px; top:11px; color:var(--t3); pointer-events:none; }
+.edq-search .edq-input { padding-left:38px; }
+.edq-pop { position:absolute; left:0; right:0; top:46px; z-index:5; padding:6px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-pop); }
+.edq-pop-row { display:flex; flex-direction:column; width:100%; min-height:44px; padding:6px 10px; border-radius:8px; }
+.edq-pop-row:hover, .edq-pop-row.is-hot { background:var(--picked); }
+.edq-pop-row b { font-size:13.5px; font-weight:600; color:var(--t1); }
+.edq-pop-row small { font-size:12.5px; color:var(--t2); }
+.edq-group-h { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--t3); }
+.edq-group-h::after { content:&quot;&quot;; flex:1; border-top:1px solid var(--border-light); }
+.edq-words { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px 16px; }
+.edq-words + .edq-group-h { margin-top:24px; }
+.edq-words .is-wide { grid-column:span 2; }
+.edq-words .is-full { grid-column:1 / -1; }
+
+/* ---------- small states ---------- */
+.edq-spin { display:inline-block; width:16px; height:16px; border:2px solid #d3dde9; border-top-color:var(--primary); border-radius:50%; animation:edq-spin .8s linear infinite; }
+@keyframes edq-spin { to { transform:rotate(360deg); } }
+.edq-loading { display:flex; align-items:center; gap:10px; padding:22px 20px; color:var(--t2); font-size:13.5px; }
+.edq-msg { display:flex; flex-direction:column; align-items:center; gap:12px; padding:26px 20px 24px; text-align:center; }
+.edq-msg-ic { display:grid; place-items:center; width:48px; height:48px; border:1px solid var(--border); border-radius:50%; background:#f7f9fb; color:var(--danger); box-shadow:0 0 0 6px #fff,0 0 0 7px var(--accent-line); }
+.edq-root .edq-msg-title { font:600 18px/1.25 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--t1); }
+
+/* ---------- answers (2026-12-10, mockup specs/journals/2026-12-10-eiflix-daily-question-responses/mockup.html:
+   the calendar counts, then Option A, the Responses tab) ---------- */
+/* the calendar: each question dated today or before carries its own answer count */
+.edq-cal .edq-dq-tags { flex-wrap:wrap; row-gap:4px; }
+.edq-dq-count { margin-left:auto; display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:999px; background:#f1f3f7; color:var(--t1); font-size:11.5px; font-weight:700; }
+.edq-dq-count .edq-ic { width:13px; height:13px; color:var(--t3); }
+.edq-dq.is-off .edq-dq-count { opacity:.55; }
+/* the Responses tab: the month&#x27;s questions (today and before) on the left, the picked one&#x27;s answers on the right */
+.edq-rs-wrap { container:edqrs / inline-size; }
+.edq-resp { display:grid; grid-template-columns:340px minmax(0,1fr); gap:16px; align-items:start; margin-bottom:16px; }
+.edq-resp &gt; .edq-sheet { margin-bottom:0; }
+.edq-rl { overflow:hidden; }
+.edq-rl-head { padding:12px 14px; }
+.edq-rl-head .edq-monthnav { width:100%; justify-content:space-between; }
+.edq-root .edq-rl-head h2.edq-month { min-width:0; font-size:17px; }
+.edq-rl-list { display:flex; flex-direction:column; max-height:760px; overflow-y:auto; }
+.edq-rq { display:flex; flex-direction:column; gap:6px; padding:11px 14px 12px 12px; border-left:3px solid transparent; border-bottom:1px solid var(--border-light); text-align:left; }
+.edq-rq:last-child { border-bottom:0; }
+.edq-rq:hover { background:#f8fafd; }
+.edq-rq.is-on { background:var(--picked); border-left-color:var(--accent); }
+/* the ring inside the row: the scrolling list (and the sheet) would clip one drawn outside (review 2026-12-10) */
+.edq-rq:focus-visible { outline-offset:-3px; }
+.edq-rq.is-off .edq-rq-q { opacity:.6; }
+.edq-rq-top { display:flex; align-items:center; gap:8px; min-width:0; }
+.edq-rq-date { font-size:12.5px; font-weight:700; color:var(--t1); white-space:nowrap; }
+.edq-rq-n { margin-left:auto; display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:700; color:var(--t1); }
+.edq-rq-n .edq-ic { color:var(--t3); }
+.edq-rq-q { display:flex; flex-direction:column; align-items:flex-start; gap:5px; min-width:0; }
+.edq-rq-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:13px; line-height:1.35; color:var(--t2); overflow-wrap:anywhere; }
+.edq-rq.is-on .edq-rq-text { color:var(--t1); }
+.edq-rd-head { display:flex; flex-direction:column; gap:6px; padding:16px 20px 14px; border-bottom:1px solid var(--border-light); }
+.edq-root h2.edq-rd-q { font-size:21px; line-height:1.25; overflow-wrap:anywhere; }
+.edq-rd-tags { display:flex; align-items:center; gap:6px; }
+.edq-rd-body { display:flex; flex-direction:column; gap:16px; }
+.edq-rd-empty { display:grid; place-items:center; min-height:120px; border:1px dashed var(--border); border-radius:10px; color:var(--t3); font-size:13.5px; font-weight:600; }
+.edq-tag--late { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.edq-stat { display:flex; flex-direction:column; gap:2px; padding:10px 14px; border:1px solid var(--border-light); border-radius:10px; background:var(--head); }
+.edq-stat b { font:600 22px/1.15 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+/* option bars: % of all answers (a multiple-choice answer can pick several, an empty answer picks none) */
+.edq-bars { display:flex; flex-direction:column; gap:10px; padding-bottom:18px; border-bottom:1px solid var(--border-light); }
+.edq-bar { display:grid; grid-template-columns:minmax(90px,200px) minmax(0,1fr) auto; align-items:center; gap:12px; font-size:13px; }
+.edq-bar-l { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-weight:600; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-bar-t { height:10px; border-radius:999px; background:#edf1f6; overflow:hidden; }
+.edq-bar-f { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,var(--primary-light),var(--primary)); }
+.edq-bar-n { min-width:70px; text-align:right; color:var(--t2); white-space:nowrap; }
+.edq-bar-n b { color:var(--t1); }
+/* the answers table */
+.edq-rt-search { width:100%; max-width:320px; }
+.edq-rt-wrap { border:1px solid var(--border-light); border-radius:10px; overflow:hidden; }
+.edq-rt { width:100%; border-collapse:collapse; table-layout:fixed; font-size:13px; }
+.edq-rt col.c-who { width:28%; }
+.edq-rt col.c-on { width:140px; }
+.edq-rt col.c-via { width:84px; }
+.edq-rt th { padding:9px 12px; background:var(--head); border-bottom:1px solid var(--border-light); font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); text-align:left; white-space:nowrap; }
+.edq-rt td { padding:10px 12px; border-bottom:1px solid var(--border-light); vertical-align:top; text-align:left; }
+.edq-rt tr:last-child td { border-bottom:0; }
+.edq-rt-who b { display:block; font-weight:600; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-who b.is-id { font-weight:500; color:var(--t3); font-size:12.5px; }
+.edq-rt-who small { display:block; font-size:12px; color:var(--t3); overflow-wrap:anywhere; }
+.edq-rt-on { white-space:nowrap; }
+.edq-rt-on .edq-tag { margin-top:5px; }
+.edq-rt-date { display:block; color:var(--t1); }
+.edq-rt-via { color:var(--t2); }
+.edq-atext { display:block; color:var(--t1); line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
+.edq-atext.is-clamped { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
+.edq-amore { margin:2px 0 0 -6px; min-height:28px; }
+.edq-achips { display:flex; flex-wrap:wrap; gap:5px; }
+.edq-achip { display:inline-flex; align-items:center; max-width:100%; min-height:24px; padding:3px 9px; border:1px solid var(--border); border-radius:12px; background:#fff; font-size:12.5px; font-weight:500; line-height:1.3; color:var(--t1); overflow-wrap:anywhere; }
+.edq-rt-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:12.5px; color:var(--t3); }
+
+/* ---------- Streaks tab (2026-12-10, approved mockup specs/journals/2026-12-10-eiflix-daily-question-streaks/mockup.html):
+   the cards count AND filter; only people with a streak record are listed ---------- */
+.edq-sc-row { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
+.edq-sc { display:flex; flex-direction:column; gap:4px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-sheet); text-align:left; }
+.edq-sc:hover { border-color:var(--border-strong); }
+.edq-sc.is-on { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary),var(--shadow-sheet); background:var(--picked); }
+.edq-sc-l { display:flex; align-items:center; gap:7px; min-width:0; font-size:12.5px; font-weight:600; color:var(--t2); white-space:nowrap; }
+.edq-sc-t { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.edq-sc b { font:600 24px/1.1 &#x27;Playfair Display&#x27;,Georgia,serif; color:var(--primary); }
+.edq-sc-dot { flex:none; width:8px; height:8px; border-radius:50%; }
+.edq-sc-dot--done { background:var(--live); }
+.edq-sc-dot--todo { background:#d08a1c; }
+.edq-sc-dot--restore { background:var(--danger); }
+.edq-sc-dot--lost { background:#a3acba; }
+.edq-sc-dot--new { background:var(--accent); }
+.edq-sk-wrap { container:edqsk / inline-size; }
+.edq-sk-tools { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.edq-sk col.c-who { width:auto; }
+.edq-sk col.c-st { width:178px; }
+.edq-sk col.c-n { width:84px; }
+.edq-sk col.c-d { width:118px; }
+.edq-rt.edq-sk .edq-num { text-align:right; font-variant-numeric:tabular-nums; }
+.edq-sk td.edq-num, .edq-sk td.edq-day-c { padding-top:12px; }
+.edq-sk .edq-streak { font-weight:700; color:var(--t1); }
+.edq-sk .edq-streak.is-zero { color:var(--t3); font-weight:500; }
+.edq-sk td.is-full { color:var(--danger); font-weight:600; }
+.edq-sk tr.is-lost .edq-rt-who b { color:var(--t2); }
+.edq-who-top { display:flex; align-items:center; gap:7px; min-width:0; }
+.edq-who-top b { min-width:0; }
+.edq-new { flex:none; display:inline-flex; align-items:center; height:18px; padding:0 7px; border:1px solid var(--accent-line); border-radius:999px; background:var(--accent-tint); color:var(--accent-ink); font-size:11px; font-weight:700; }
+.edq-st { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 9px; border:1px solid; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
+.edq-st::before { content:&quot;&quot;; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.edq-st--done { color:var(--live); background:var(--live-bg); border-color:var(--live-line); }
+.edq-st--todo { color:var(--warn); background:var(--warn-bg); border-color:var(--warn-line); }
+.edq-st--restore { color:var(--danger); background:var(--danger-bg); border-color:var(--danger-line); }
+.edq-st--lost { color:var(--off); background:var(--off-bg); border-color:var(--off-line); }
+.edq-st-sub { display:block; margin-top:5px; font-size:12px; color:var(--t3); }
+
+@media (max-width:900px) {
+  .edq-setgrid { grid-template-columns:minmax(0,1fr); }
+  .edq-words .is-wide { grid-column:1 / -1; }
+}
+@media (max-width:640px) {
+  .edq-page { padding:18px 16px 40px; }
+  /* four tabs since Responses (2026-12-10): at 14px with 28px gaps they need 348px, wider than a 375px phone&#x27;s page */
+  .edq-tabs { gap:12px; }
+  .edq-tab { font-size:13px; }
+  .edq-root h1.edq-title { font-size:26px; }
+  .edq-day { min-height:64px; padding:6px; }
+  .edq-day-q, .edq-type, .edq-dq .edq-tag { display:none; }
+  .edq-dq { min-height:22px; justify-content:center; }
+  .edq-dq::before { content:&quot;&quot;; width:8px; height:8px; border-radius:50%; background:var(--primary); }
+  .edq-dq.is-off::before { background:#b7c1ce; }
+  .edq-row2 { grid-template-columns:minmax(0,1fr); }
+  /* phones (measured at 375 and 360px): the month row, the weekday heads, the Today pill / Off tag and the dialog
+     footer stay inside their box */
+  .edq-monthnav { flex:1 1 100%; min-width:0; gap:6px; }
+  .edq-root h2.edq-month { flex:1; min-width:0; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .edq-wd { padding:8px 2px; text-align:center; letter-spacing:0; }
+  .edq-day-top { flex-wrap:wrap; gap:3px; }
+  .edq-today { justify-content:center; width:100%; min-width:0; padding:0; overflow:hidden; font-size:10px; }
+  .edq-day-top .edq-tag { max-width:100%; padding:0 4px; overflow:hidden; }
+  .edq-day-top .edq-tag::before { display:none; }
+  .edq-dialog-foot { flex-wrap:wrap; }
+  .edq-dialog-foot .edq-primary { margin-left:auto; }
+  /* answers on a phone: the calendar keeps its dots only; bars and each answer stack. The calendar&#x27;s phone rules hide
+     type tags and stretch the Today pill: not in the Responses tab. */
+  .edq-dq-count { display:none; }
+  .edq-rq .edq-type, .edq-rd-tags .edq-type { display:inline-flex; }
+  .edq-rq .edq-today { width:auto; padding:0 7px; font-size:11px; }
+  .edq-root h2.edq-rd-q { font-size:18px; }
+  .edq-stats { gap:8px; }
+  .edq-stat { padding:8px 10px; }
+  .edq-stat b { font-size:19px; }
+  .edq-bar { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; }
+  .edq-bar-t { grid-column:1 / -1; grid-row:2; }
+  .edq-rt-search { max-width:none; }
+  .edq-rt, .edq-rt tbody, .edq-rt tr, .edq-rt td { display:block; width:auto; }
+  .edq-rt colgroup, .edq-rt thead { display:none; }
+  .edq-rt tr { padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt tr:last-child { border-bottom:0; }
+  .edq-rt td { padding:0; border:0; }
+  .edq-rt-ans:not(:empty) { margin-top:7px; }
+  .edq-rt td.edq-rt-on, .edq-rt td.edq-rt-via { display:inline-flex; align-items:center; gap:6px; margin-top:7px; font-size:12px; color:var(--t3); }
+  .edq-rt-on .edq-rt-date { color:var(--t3); }
+  .edq-rt-on .edq-tag { margin-top:0; }
+  .edq-rt td.edq-rt-via { margin-left:6px; }
+  .edq-rt-via::before { content:&quot;·&quot;; margin-right:6px; }
+}
+/* Responses, by the width the block actually gets: narrower than 960px the list sits above the answers and scrolls on its
+   own (300px), so the answers are never far below. */
+@container edqrs (max-width:960px) {
+  .edq-resp { grid-template-columns:minmax(0,1fr); }
+  .edq-rl-list { max-height:300px; }
+}
+/* Streaks, by the width the block actually gets (review 2026-12-10: with 7 fixed columns the table squeezed Name to
+   nothing below ~980px and cut Restores off; six cards cut their labels). Narrower than 980px: the cards three by three
+   and each person stacks with labelled numbers; phone width: the cards two by two. */
+@container edqsk (max-width:980px) {
+  .edq-sc-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .edq-rt.edq-sk, .edq-rt.edq-sk tbody, .edq-rt.edq-sk td { display:block; width:auto; }
+  .edq-rt.edq-sk colgroup, .edq-rt.edq-sk thead { display:none; }
+  .edq-rt.edq-sk tr { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:11px 12px; border-bottom:1px solid var(--border-light); }
+  .edq-rt.edq-sk tr:last-child { border-bottom:0; }
+  .edq-rt.edq-sk td { padding:0; border:0; }
+  .edq-sk td.edq-rt-who, .edq-sk td.edq-st-cell { flex:1 1 100%; }
+  .edq-sk .edq-st-sub { display:inline; margin:0 0 0 8px; }
+  .edq-rt.edq-sk td.edq-num, .edq-rt.edq-sk td.edq-day-c { display:inline-flex; gap:4px; padding:0; font-size:12.5px; text-align:left; }
+  .edq-sk td.edq-num::before, .edq-sk td.edq-day-c::before { content:attr(data-label); color:var(--t3); font-weight:500; }
+}
+@container edqsk (max-width:600px) {
+  .edq-sc-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .edq-sc { padding:10px 12px; }
+  .edq-sc b { font-size:20px; }
+}
+
+
+/* ═════════ NEW — sorting and pages (2026-12-10) ═════════ */
+/* a sortable column head is a button; the sorted one is darker with its arrow, the others show a faint ↕ */
+.edq-rt th:has(&gt; .edq-sort) { padding:0; }
+.edq-sort { display:flex; align-items:center; gap:4px; width:100%; padding:9px 10px; font:inherit; letter-spacing:inherit; text-transform:inherit; color:inherit; text-align:inherit; white-space:nowrap; }
+.edq-rt th.edq-num .edq-sort { flex-direction:row-reverse; justify-content:flex-start; }
+.edq-sort-ic { flex:none; width:12px; height:12px; opacity:.35; }
+/* Streaks: each column as wide as its head + arrow needs (measured); so the table now stacks below a 1060px block
+   (was 980), which keeps Name at 200px+ */
+.edq-sk col.c-st { width:172px; } .edq-sk col.c-streak { width:88px; } .edq-sk col.c-best { width:76px; }
+.edq-sk col.c-last { width:142px; } .edq-sk col.c-ans { width:100px; } .edq-sk col.c-first { width:130px; }
+.edq-sk col.c-rest { width:102px; }
+.edq-sort:hover { color:var(--t1); }
+.edq-sort:hover .edq-sort-ic { opacity:.7; }
+.edq-sort.is-on { color:var(--primary); }
+.edq-sort.is-on .edq-sort-ic { opacity:1; }
+/* the pager (the other StarLabs tables&#x27; words: Items per page · 1 – 50 of 186 · first / previous / next / last) */
+.edq-pager { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 20px; margin-top:12px; font-size:12.5px; color:var(--t2); }
+.edq-pager-size { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+.edq-select--sm { width:auto; height:32px; padding:0 30px 0 10px; font-size:13px; background-position:right 10px center; }
+.edq-pager-range { color:var(--t1); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.edq-pager-nav { display:inline-flex; align-items:center; gap:2px; }
+.edq-pager-nav .edq-iconbtn { width:32px; height:32px; }
+.edq-pager--b { justify-content:space-between; }
+.edq-pg { min-width:32px; height:32px; padding:0 8px; border-radius:8px; font-size:13px; font-weight:600; color:var(--t2); }
+.edq-pg:hover { background:var(--picked); color:var(--t1); }
+.edq-pg.is-on { background:var(--primary); color:#fff; }
+/* the stacked layouts have no column heads: the same sort as a menu + a direction button (hidden otherwise) */
+.edq-rt-tools, .edq-sk-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.edq-sortbar { display:none; align-items:center; gap:6px; }
+@container edqsk (max-width:980px) { .edq-sk-tools .edq-sortbar { display:inline-flex; } }
+@media (max-width:640px) {
+  .edq-rd-body .edq-rt-tools .edq-sortbar { display:inline-flex; }
+  .edq-rt-tools .edq-rt-search, .edq-sk-tools .edq-rt-search { flex:1 1 100%; }
+  .edq-pager { justify-content:space-between; gap:10px 12px; }
+}
+
+body { background:#f4f6f9; } .mk-crop { display:none; }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;&lt;div class=&quot;edq-root&quot;&gt;&lt;div class=&quot;edq-page&quot;&gt;
+        &lt;section class=&quot;edq-sheet edq-rd&quot;&gt;
+          &lt;div class=&quot;edq-rd-head&quot;&gt;
+            &lt;div class=&quot;edq-eyebrow&quot;&gt;Fri, 4 Dec 2026&lt;/div&gt;
+            &lt;h2 class=&quot;edq-h2 edq-rd-q&quot;&gt;Write one belief you want to let go of.&lt;/h2&gt;
+            &lt;div class=&quot;edq-rd-tags&quot;&gt;&lt;span class=&quot;edq-type edq-type--text&quot;&gt;Text&lt;/span&gt;&lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div class=&quot;edq-sheet-body edq-rd-body&quot;&gt;
+            &lt;div class=&quot;edq-stats&quot;&gt;&lt;div class=&quot;edq-stat&quot;&gt;&lt;span class=&quot;edq-flabel&quot;&gt;Answers&lt;/span&gt;&lt;b&gt;61&lt;/b&gt;&lt;/div&gt;&lt;div class=&quot;edq-stat&quot;&gt;&lt;span class=&quot;edq-flabel&quot;&gt;On time&lt;/span&gt;&lt;b&gt;59&lt;/b&gt;&lt;/div&gt;&lt;div class=&quot;edq-stat&quot;&gt;&lt;span class=&quot;edq-flabel&quot;&gt;Restored&lt;/span&gt;&lt;b&gt;2&lt;/b&gt;&lt;/div&gt;&lt;/div&gt;
+            
+      &lt;div class=&quot;edq-rt-tools&quot;&gt;
+        &lt;span class=&quot;edq-search edq-rt-search&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;circle cx=&quot;11&quot; cy=&quot;11&quot; r=&quot;7&quot;/&gt;&lt;path d=&quot;M21 21l-4.35-4.35&quot;/&gt;&lt;/svg&gt;&lt;input class=&quot;edq-input&quot; type=&quot;text&quot; placeholder=&quot;Search name or email&quot; aria-label=&quot;Search name or email&quot;&gt;&lt;/span&gt;
+        &lt;span class=&quot;edq-sortbar&quot;&gt;&lt;select class=&quot;edq-select edq-select--sm&quot; aria-label=&quot;Sort by&quot;&gt;&lt;option&gt;Name&lt;/option&gt;&lt;option&gt;Answer&lt;/option&gt;&lt;option selected&gt;Answered&lt;/option&gt;&lt;option&gt;From&lt;/option&gt;&lt;/select&gt;&lt;button class=&quot;edq-iconbtn edq-iconbtn--b&quot; type=&quot;button&quot; aria-label=&quot;Ascending&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M12 19V5M5 12l7-7 7 7&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/span&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;edq-rt-wrap&quot;&gt;&lt;table class=&quot;edq-rt&quot;&gt;
+        &lt;colgroup&gt;&lt;col class=&quot;c-who&quot;&gt;&lt;col&gt;&lt;col class=&quot;c-on&quot;&gt;&lt;col class=&quot;c-via&quot;&gt;&lt;/colgroup&gt;
+        &lt;thead&gt;&lt;tr&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Name&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;Answer&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot; aria-sort=&quot;ascending&quot;&gt;&lt;button class=&quot;edq-sort is-on&quot; type=&quot;button&quot;&gt;Answered&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M12 19V5M5 12l7-7 7 7&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;th scope=&quot;col&quot;&gt;&lt;button class=&quot;edq-sort&quot; type=&quot;button&quot;&gt;From&lt;svg class=&quot;edq-ic edq-sort-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 9l4-4 4 4M16 15l-4 4-4-4&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+        &lt;tbody&gt;&lt;tr&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;b&gt;Priya Raman&lt;/b&gt;&lt;small&gt;priya.raman@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-ans&quot;&gt;&lt;span class=&quot;edq-atext&quot;&gt;That I have to be perfect before I start.&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-on&quot;&gt;&lt;span class=&quot;edq-rt-date&quot;&gt;6:05 am&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-via&quot;&gt;App&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;b&gt;Arjun Mehta&lt;/b&gt;&lt;small&gt;arjun.m@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-ans&quot;&gt;&lt;span class=&quot;edq-atext&quot;&gt;I am not good with money.&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-on&quot;&gt;&lt;span class=&quot;edq-rt-date&quot;&gt;6:31 am&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-via&quot;&gt;Web&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;b&gt;Lakshmi Iyer&lt;/b&gt;&lt;small&gt;lakshmi.iyer@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-ans&quot;&gt;&lt;span class=&quot;edq-atext is-clamped&quot;&gt;That asking for help means I am weak.
+I grew up hearing that you sort out your own problems, and I still feel that pull every time I get stuck at work. Today I noticed it twice, once with my manager and once at home, and both times saying it out loud made it smaller. I want to keep practising this until asking feels normal and not like a failure. Writing it here is the first step.&lt;/span&gt;&lt;button class=&quot;edq-link edq-amore&quot; type=&quot;button&quot;&gt;Show more&lt;/button&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-on&quot;&gt;&lt;span class=&quot;edq-rt-date&quot;&gt;7:12 am&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-via&quot;&gt;App&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td class=&quot;edq-rt-who&quot;&gt;&lt;b&gt;Meera Nair&lt;/b&gt;&lt;small&gt;meera.nair@example.com&lt;/small&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-ans&quot;&gt;&lt;span class=&quot;edq-atext&quot;&gt;Rest has to be earned.&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-on&quot;&gt;&lt;span class=&quot;edq-rt-date&quot;&gt;8:44 am&lt;/span&gt;&lt;/td&gt;&lt;td class=&quot;edq-rt-via&quot;&gt;App&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;
+      &lt;/table&gt;&lt;/div&gt;
+      &lt;div class=&quot;edq-pager&quot;&gt;
+        &lt;label class=&quot;edq-pager-size&quot;&gt;Items per page &lt;select class=&quot;edq-select edq-select--sm&quot; aria-label=&quot;Items per page&quot;&gt;&lt;option&gt;25&lt;/option&gt;&lt;option selected&gt;50&lt;/option&gt;&lt;option&gt;100&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+        &lt;span class=&quot;edq-pager-range&quot;&gt;1 – 50 of 61&lt;/span&gt;
+        &lt;span class=&quot;edq-pager-nav&quot;&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;First page&quot; disabled&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M6 5v14M18 18l-6-6 6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Previous page&quot; disabled&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M15 18l-6-6 6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Next page&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M9 18l6-6-6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button class=&quot;edq-iconbtn&quot; type=&quot;button&quot; aria-label=&quot;Last page&quot;&gt;&lt;svg class=&quot;edq-ic&quot; viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M18 5v14M6 18l6-6-6-6&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+        &lt;/span&gt;
+      &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;&lt;/div&gt;&lt;/div&gt;&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+</div></div>
+
+<div class="mk-option">
+<h1 class="mk-h">Option B — page numbers instead</h1>
+<div class="mk-label">B · Fixed 50 a page; the page numbers in place of first / last and Items per page (sorting as above)</div>
+<div class="mk-frame"><div class="edq-root mk-transparent"><div class="mk-pad">
+  <section class="edq-sheet"><div class="edq-sheet-body">
+      <div class="edq-rt-wrap"><table class="edq-rt edq-sk">
+        <colgroup><col class="c-who"><col class="c-st"><col class="c-streak"><col class="c-best"><col class="c-last"><col class="c-ans"><col class="c-first"><col class="c-rest"></colgroup>
+        <thead><tr><th scope="col"><button class="edq-sort" type="button">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Status<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num" aria-sort="descending"><button class="edq-sort is-on" type="button">Streak<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Best<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">Last answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Answers<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col"><button class="edq-sort" type="button">First answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th><th scope="col" class="edq-num"><button class="edq-sort" type="button">Restores<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4"/></svg></button></th></tr></thead>
+        <tbody><tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Priya Raman</b></span><small>priya.raman@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">23</td><td class="edq-num" data-label="Best">23</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">23</td><td class="edq-day-c" data-label="First answer">18 Nov</td><td class="edq-num" data-label="Restores">1/5</td></tr>
+<tr class="is-done"><td class="edq-rt-who"><span class="edq-who-top"><b>Lakshmi Iyer</b></span><small>lakshmi.iyer@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--done">Answered today</span></td><td class="edq-num edq-streak" data-label="Streak">19</td><td class="edq-num" data-label="Best">19</td><td class="edq-day-c" data-label="Last answered">10 Dec</td><td class="edq-num" data-label="Answers">22</td><td class="edq-day-c" data-label="First answer">18 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-restore"><td class="edq-rt-who"><span class="edq-who-top"><b>Daniel Thomas</b></span><small>dthomas@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--restore">Can restore</span><small class="edq-st-sub">Missed 2 days · last day</small></td><td class="edq-num edq-streak" data-label="Streak">15</td><td class="edq-num" data-label="Best">15</td><td class="edq-day-c" data-label="Last answered">7 Dec</td><td class="edq-num" data-label="Answers">20</td><td class="edq-day-c" data-label="First answer">20 Nov</td><td class="edq-num" data-label="Restores">2/5</td></tr>
+<tr class="is-todo"><td class="edq-rt-who"><span class="edq-who-top"><b>Arjun Mehta</b></span><small>arjun.m@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--todo">Not answered yet</span></td><td class="edq-num edq-streak" data-label="Streak">12</td><td class="edq-num" data-label="Best">12</td><td class="edq-day-c" data-label="Last answered">9 Dec</td><td class="edq-num" data-label="Answers">18</td><td class="edq-day-c" data-label="First answer">22 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr>
+<tr class="is-restore"><td class="edq-rt-who"><span class="edq-who-top"><b>Rahul Verma</b></span><small>rahul.verma@example.com</small></td><td class="edq-st-cell"><span class="edq-st edq-st--restore">Can restore</span><small class="edq-st-sub">Missed 1 day</small></td><td class="edq-num edq-streak" data-label="Streak">7</td><td class="edq-num" data-label="Best">7</td><td class="edq-day-c" data-label="Last answered">8 Dec</td><td class="edq-num" data-label="Answers">10</td><td class="edq-day-c" data-label="First answer">28 Nov</td><td class="edq-num" data-label="Restores">0/5</td></tr></tbody>
+      </table></div>
+      <div class="edq-pager edq-pager--b">
+        <span class="edq-pager-range">51 – 100 of 186</span>
+        <span class="edq-pager-nav">
+          <button class="edq-iconbtn" type="button" aria-label="Previous page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button class="edq-pg" type="button">1</button><button class="edq-pg is-on" type="button" aria-current="page">2</button><button class="edq-pg" type="button">3</button><button class="edq-pg" type="button">4</button>
+          <button class="edq-iconbtn" type="button" aria-label="Next page"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+        </span>
+      </div></div></section>
+</div></div></div>
+</div>
+
+</div></body>
+</html>

@@ -7,6 +7,16 @@
 // - each question saves on its own from its dialog ("Save question").
 // Every rule is in eiflix-daily-question.model.ts (pure, unit-tested); the reads and writes in eiflix-daily-question.data.ts.
 // Hook prefix: edq (the question dialog is part of this component; focus is trapped in it while it is open).
+//
+// Answers (2026-12-10, mockup specs/journals/2026-12-10-eiflix-daily-question-responses/mockup.html): each question dated
+// today or before shows its answer count in the calendar; the Responses tab (Option A, chosen over the first-built Option B
+// dialog view) lists the month's questions dated today or before with their counts, and the picked one's answers. Rules in
+// eiflix-daily-question.responses.ts (pure, unit-tested). Read when the tab opens (again on each open: the list and the
+// answers already on screen stay until the new ones arrive), on a month change and on each pick.
+//
+// Streaks tab (2026-12-10, approved mockup specs/journals/2026-12-10-eiflix-daily-question-streaks/mockup.html): only the
+// people with a streak record (ciquestions/_streaks/responses), each with the apps' status for today. Rules in
+// eiflix-daily-question.streaks.ts. Read when the tab opens (again on each open; the old list stays until the new one).
 import { Component, ElementRef, NgZone, OnDestroy, OnInit, PLATFORM_ID, ViewChild, inject } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -18,16 +28,71 @@ import {
   AnswerCount, AnswersState, DEFAULT_UTC_OFFSET, DailyQuestion, DayCell, DraftCheck, MonthRef, Person, QuestionDraft,
   QuestionType, SettingsCheck, SettingsForm, TEXT_DEFAULTS, TYPE_LABEL, ZoneOption, addMonths, answersStateFrom,
   buildCalendar, checkDraft, checkSettings, chipFor, cloneForm, dayKey, deleteConfirmText, deleteDecision, draftFrom,
-  formatDayLong, formatDayShort, isAnsweredState, isRealDay, lastEnabledDay, monthOf, monthRange, monthTitle, newDraft,
+  formatDayLong, formatDayNoYear, formatDayShort, isAnsweredState, isDayClosed, isRealDay, lastEnabledDay, monthOf, monthRange, monthTitle, newDraft,
   nextFreeDay, parseSettings, planQuestionSave, questionPayload, searchPeople, settingsFingerprint, settingsSaveAllowed,
   settingsWrite, withType, zoneOptions,
 } from './eiflix-daily-question.model';
 import {
-  countAnswers, createQuestion, deleteQuestion, readQuestionsBetween, readQuestionsFrom, readQuestionsOn, readSettings,
-  updateQuestion, writeSettings,
+  countAnswers, createQuestion, deleteQuestion, readPeople, readQuestionDocsBetween, readQuestionsBetween, readQuestionsFrom, readQuestionsOn,
+  readResponses, readSettings, readStreaks, updateQuestion, writeSettings,
 } from './eiflix-daily-question.data';
+import {
+  OptionBar, RESP_COLUMNS, RESP_DEFAULT_SORT, RespCol, ResponseSummary, ResponseView, canHaveAnswers, countLabel, filterViews,
+  hasLaterMonth, listCountLabel, optionBars, parseResponses, pickAfterLoad, responseList, responseRange, responseView,
+  sortResponseViews, summarize,
+} from './eiflix-daily-question.responses';
+import {
+  PersonInfo, STREAK_COLUMNS, STREAK_DEFAULT_SORT, StreakCol, StreakFilter, StreakView, buildStreakViews, earliestLastAnswered,
+  filterStreakViews, parseStreaks, rulesFrom, sortStreakViews, streakCounts, streakQuestionsFrom,
+} from './eiflix-daily-question.streaks';
+import {
+  DEFAULT_PAGE_SIZE, PAGE_SIZES, PageMove, SortDir, SortState, flipSort, isFirstPage, isLastPage, movePage, nextSort, pageSizeOf,
+  pageSlice, rangeLabel, showsPager, sortBy, sortOf,
+} from './eiflix-daily-question.table';
 
 type LoadState = 'loading' | 'ready' | 'failed';
+
+type Tab = 'questions' | 'responses' | 'streaks' | 'settings';
+
+/** The Responses tab: the answers of the question picked in the list. */
+interface ResponsesState {
+  token: number;
+  question: DailyQuestion;
+  state: LoadState;
+  views: ResponseView[];
+  summary: ResponseSummary;
+  /** Choice questions only. */
+  bars: OptionBar[];
+  search: string;
+  /** The page shown (0-based; kept inside the pages there are when read). */
+  page: number;
+  /** Long text answers opened with "Show more" (profile ids). */
+  expanded: Set<string>;
+  /** The search and sort the cached `filtered` rows were made for. */
+  filterKey: string | null;
+  filtered: ResponseView[];
+}
+
+/** The sort arrows: ↑ ascending, ↓ descending, a faint ↕ on the other heads. */
+const SORT_ICON: Record<SortDir | 'none', string> = {
+  asc: 'M12 19V5M5 12l7-7 7 7',
+  desc: 'M12 5v14M19 12l-7 7-7-7',
+  none: 'M8 9l4-4 4 4M16 15l-4 4-4-4',
+};
+
+/** The Responses tab's list: one month's questions dated today or before, newest first. */
+interface RespListState {
+  month: MonthRef;
+  state: LoadState;
+  questions: DailyQuestion[];
+}
+
+/** The Streaks tab: everyone with a streak record. */
+interface StreaksState {
+  state: LoadState;
+  views: StreakView[];
+  counts: Record<StreakFilter, number>;
+}
 
 interface EditorState {
   token: number;
@@ -59,7 +124,7 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
   readonly defaults = TEXT_DEFAULTS;
   readonly weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  tab: 'questions' | 'settings' = 'questions';
+  tab: Tab = 'questions';
   load: LoadState = 'loading';
   private loadToken = 0;
   private destroyed = false;
@@ -86,11 +151,45 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
   /** Today and later: the schedule (gaps, the default date of "Add question"). */
   private futureQs: DailyQuestion[] = [];
   private monthToken = 0;
+  /** Answer counts per question id, for the calendar (questions dated today or before only). */
+  counts = new Map<string, AnswerCount>();
+  private countToken = 0;
 
   // ─────────── the question dialog ───────────
   editor: EditorState | null = null;
   private editorToken = 0;
   @ViewChild('editorEl') private editorEl?: ElementRef<HTMLElement>;
+
+  // ─────────── responses ───────────
+  /** null until the tab is first opened (then today's month). */
+  respMonth: MonthRef | null = null;
+  respMonthLabel = '';
+  respList: RespListState | null = null;
+  private respListToken = 0;
+  private listCountToken = 0;
+  pickedId: string | null = null;
+  resp: ResponsesState | null = null;
+  private respToken = 0;
+  /** The answers table's sort and page size: kept from question to question (each opens on its first page). */
+  respSort: SortState<RespCol> = RESP_DEFAULT_SORT;
+  respPageSize = DEFAULT_PAGE_SIZE;
+  readonly respColumns = RESP_COLUMNS;
+  readonly pageSizes = PAGE_SIZES;
+  /** Names for the answers and the streaks, per profile id (null: found nowhere). Kept while the screen is open. */
+  private names = new Map<string, PersonInfo>();
+
+  // ─────────── streaks ───────────
+  streaks: StreaksState | null = null;
+  private streakToken = 0;
+  streakFilter: StreakFilter = 'all';
+  streakSearch = '';
+  streakSort: SortState<StreakCol> = STREAK_DEFAULT_SORT;
+  streakPageSize = DEFAULT_PAGE_SIZE;
+  /** The page shown (0-based; kept inside the pages there are when read). */
+  streakPageIdx = 0;
+  readonly streakColumns = STREAK_COLUMNS;
+  private streakKey: string | null = null;
+  private streakCache: StreakView[] = [];
 
   // ─────────── restore any day: people ───────────
   peopleState: 'idle' | 'loading' | 'ready' = 'idle';
@@ -147,8 +246,11 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
         this.monthQs = inMonth;
         this.monthLoad = 'ready';
         this.rebuild();
+        void this.refreshCounts();
         this.load = 'ready';
         if (this.tab === 'settings') void this.ensurePeople();
+        if (this.tab === 'responses') this.openResponses();
+        if (this.tab === 'streaks') void this.loadStreaks();
       });
     } catch (err) {
       console.error('Daily question: could not load:', err);
@@ -180,6 +282,7 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
         this.monthQs = qs;
         this.monthLoad = 'ready';
         this.rebuild();
+        void this.refreshCounts();
       });
     } catch (err) {
       console.error('Daily question: could not load the month:', err);
@@ -203,6 +306,7 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
         this.monthQs = inMonth;
         this.monthLoad = 'ready';
         this.rebuild();
+        void this.refreshCounts();
       });
     } catch (err) {
       console.error('Daily question: could not reload the questions:', err);
@@ -212,9 +316,33 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
 
   retryMonth(): void { void this.reloadQuestions(); }
 
-  setTab(tab: 'questions' | 'settings'): void {
+  /**
+   * Counts the answers of every question in the calendar dated today or before (all at once, aggregate reads). A failed
+   * count shows `—`, never 0. Older counts stay on screen until the new ones arrive.
+   */
+  private async refreshCounts(): Promise<void> {
+    const token = ++this.countToken;
+    const today = this.today;
+    const seen = new Set<string>();
+    const qs = this.cells.flatMap(c => c.questions).filter(q => !seen.has(q.id) && seen.add(q.id) && canHaveAnswers(q, today));
+    if (!qs.length) return;
+    const results = await Promise.all(qs.map(q => countAnswers(this.firestore, q.id).then(r => [q.id, r] as const)));
+    this.zone.run(() => {
+      if (token !== this.countToken || this.destroyed) return;
+      const next = new Map(this.counts);
+      for (const [id, r] of results) next.set(id, r);
+      this.counts = next;
+    });
+  }
+
+  /** The calendar's count for one question ('' = none shown). */
+  countFor(q: DailyQuestion): string { return countLabel(this.counts.get(q.id)); }
+
+  setTab(tab: Tab): void {
     this.tab = tab;
     if (tab === 'settings' && this.load === 'ready') void this.ensurePeople();
+    if (tab === 'responses' && this.load === 'ready') this.openResponses();
+    if (tab === 'streaks' && this.load === 'ready') void this.loadStreaks();
   }
 
   shiftMonth(n: number): void {
@@ -269,7 +397,12 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
         if (snapshot.utcoffsetminutes !== this.savedOffset) {
           this.savedOffset = snapshot.utcoffsetminutes;
           void this.reloadQuestions();
+          // A new zone moves "today" and every answer time: the Responses tab reads its list and answers again (review
+          // 2026-12-10: the header Save is on that tab too). What is on screen stays until the new read arrives.
+          if (this.tab === 'responses') this.openResponses();
         }
+        // The streak statuses go by the saved settings: work them out again (the list stays on screen meanwhile).
+        if (this.streaks) void this.loadStreaks();
       });
     } catch (err) {
       console.error('Daily question: could not save the settings:', err);
@@ -409,6 +542,23 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
   /** Has answers, or the count is not known yet / failed. */
   get answered(): boolean { return !!this.editor && isAnsweredState(this.editor.answers); }
 
+  /** The question's day is over: the dialog is view only (no edit, no Delete). */
+  get closed(): boolean { return !!this.editor && isDayClosed(this.editor.original, this.today); }
+
+  /**
+   * Midnight (in the saved zone) passed while the dialog was open and its question's day is now over: nothing is
+   * written; the dialog goes back to the saved question, view only, and says the save did not happen.
+   */
+  private dayClosedMeanwhile(ed: EditorState): boolean {
+    if (!ed.original || !isDayClosed(ed.original, this.today)) return false;
+    this.zone.run(() => {
+      ed.draft = draftFrom(ed.original!);
+      ed.deleteBlocked = false;
+      this.snack('Could not save the question.', 4000);
+    });
+    return true;
+  }
+
   /** The date can't move once the question has answers (or while that is not known). */
   get dateLocked(): boolean { return !!this.editor?.original && this.answered; }
 
@@ -473,6 +623,7 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
     const ed = this.editor;
     if (!ed || ed.saving || ed.deleting) return;
     this.today = this.freshToday();
+    if (this.dayClosedMeanwhile(ed)) return;
     if (!this.check?.canSave) return;
     ed.saving = true;
     const draft: QuestionDraft = { ...ed.draft, options: [...ed.draft.options] };
@@ -516,6 +667,8 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
   async deleteCurrent(): Promise<void> {
     const ed = this.editor;
     if (!ed?.original || ed.saving || ed.deleting) return;
+    this.today = this.freshToday();
+    if (this.dayClosedMeanwhile(ed)) return;   // a question whose day is over is never deleted (the button is hidden)
     const original = ed.original;
     ed.deleting = true;
     ed.deleteBlocked = false;
@@ -536,6 +689,11 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
     // The confirm may have stayed open for minutes: count again, so an answer that came in meanwhile is never orphaned.
     const again = await countAnswers(this.firestore, original.id);
     if (this.editor !== ed) return;
+    this.today = this.freshToday();
+    if (this.dayClosedMeanwhile(ed)) {   // … and midnight may have passed while it was open
+      this.zone.run(() => { ed.deleting = false; });
+      return;
+    }
     if (deleteDecision(again) === 'blocked') {
       this.zone.run(() => {
         this.applyCount(ed, again);
@@ -563,9 +721,307 @@ export class EiflixDailyQuestionComponent implements OnInit, OnDestroy {
   /** From the "Answered questions can't be deleted." banner: switch it off and save. */
   switchOffInstead(): void {
     const ed = this.editor;
-    if (!ed) return;
+    if (!ed || ed.saving || ed.deleting) return;
+    this.today = this.freshToday();
+    if (this.dayClosedMeanwhile(ed)) return;
     ed.draft = { ...ed.draft, enabled: false };
     ed.deleteBlocked = false;
     void this.saveQuestion();
   }
+
+  // ═══════════════════════════ Responses ═══════════════════════════
+
+  /** Each open reads the month's list again (and then the picked question's answers); first open: today's month. */
+  private openResponses(): void {
+    this.today = this.freshToday();
+    if (!this.respMonth || !responseRange(this.respMonth, this.today)) this.respMonth = monthOf(this.today);
+    void this.loadRespList();
+  }
+
+  /**
+   * The month's questions dated today or before, their counts, then the picked one's answers (the same question while it
+   * is still listed, else the newest). A list already on screen for this month stays while it re-reads.
+   */
+  private async loadRespList(): Promise<void> {
+    const month = this.respMonth;
+    if (!month) return;
+    const token = ++this.respListToken;
+    const today = this.today;
+    this.respMonthLabel = monthTitle(month);
+    const prev = this.respList;
+    const keep = prev?.state === 'ready' && prev.month.year === month.year && prev.month.month === month.month;
+    if (!keep) this.respList = { month, state: 'loading', questions: [] };
+    try {
+      const range = responseRange(month, today);
+      const qs = range ? await readQuestionsBetween(this.firestore, range.from, range.to) : [];
+      this.zone.run(() => {
+        if (token !== this.respListToken || this.destroyed) return;
+        const questions = responseList(qs, today);
+        this.respList = { month, state: 'ready', questions };
+        void this.countList(questions);
+        const pick = pickAfterLoad(questions, this.pickedId);
+        if (pick) {
+          void this.loadResponses(pick);
+        } else {
+          ++this.respToken;
+          this.pickedId = null;
+          this.resp = null;
+        }
+      });
+    } catch (err) {
+      console.error('Daily question: could not load the questions:', err);
+      this.zone.run(() => {
+        if (token !== this.respListToken || this.destroyed) return;
+        if (!keep) this.respList = { month, state: 'failed', questions: [] };
+      });
+    }
+  }
+
+  retryRespList(): void {
+    this.today = this.freshToday();
+    void this.loadRespList();
+  }
+
+  /** The list's counts (aggregate reads, all at once), into the calendar's map. Older counts stay until the new ones. */
+  private async countList(qs: DailyQuestion[]): Promise<void> {
+    const token = ++this.listCountToken;
+    if (!qs.length) return;
+    const results = await Promise.all(qs.map(q => countAnswers(this.firestore, q.id).then(r => [q.id, r] as const)));
+    this.zone.run(() => {
+      if (token !== this.listCountToken || this.destroyed) return;
+      const next = new Map(this.counts);
+      for (const [id, r] of results) next.set(id, r);
+      this.counts = next;
+    });
+  }
+
+  get canNextRespMonth(): boolean { return !!this.respMonth && hasLaterMonth(this.respMonth, this.today); }
+
+  shiftRespMonth(n: number): void {
+    if (!this.respMonth) return;
+    this.today = this.freshToday();
+    if (n > 0 && !hasLaterMonth(this.respMonth, this.today)) return;
+    this.respMonth = addMonths(this.respMonth, n);
+    ++this.respToken;
+    this.pickedId = null;
+    this.resp = null;
+    void this.loadRespList();
+  }
+
+  /** The list's count for one question ('' until it is known). */
+  listCount(q: DailyQuestion): string { return listCountLabel(this.counts.get(q.id)); }
+
+  rowDay(key: string): string { return formatDayNoYear(key); }
+
+  /** A click on a row: its answers (the row already shown is not read again, unless its read failed). */
+  pickQuestion(q: DailyQuestion): void {
+    if (q.id === this.pickedId && this.resp && this.resp.state !== 'failed') return;
+    void this.loadResponses(q);
+  }
+
+  retryResponses(): void {
+    if (this.resp?.state === 'failed') void this.loadResponses(this.resp.question);
+  }
+
+  /**
+   * Every answer of the question (one read), then the names not known yet; they show together. Read again for the
+   * question already on screen, its answers stay (with the search) until the new ones arrive.
+   */
+  private async loadResponses(q: DailyQuestion): Promise<void> {
+    const token = ++this.respToken;
+    const prev = this.resp;
+    this.pickedId = q.id;
+    this.resp = prev?.question.id === q.id && prev.state === 'ready'
+      ? { ...prev, token, question: q }
+      : {
+          token, question: q, state: 'loading', views: [], summary: summarize([]), bars: [], search: '', page: 0,
+          expanded: new Set(), filterKey: null, filtered: [],
+        };
+    try {
+      const rows = parseResponses(await readResponses(this.firestore, q.id), q.type);
+      await this.resolveNames(rows.map(r => r.profileId));
+      this.zone.run(() => {
+        const r = this.resp;
+        if (!r || r.token !== token || this.destroyed) return;
+        const offset = this.savedOffset;
+        this.resp = {
+          ...r,
+          state: 'ready',
+          views: rows.map(row => responseView(row, this.names.get(row.profileId), q.date, offset)),
+          summary: summarize(rows),
+          bars: q.type === 'text' ? [] : optionBars(q.options, rows),
+          filterKey: null,
+        };
+        this.counts = new Map(this.counts).set(q.id, { ok: true, count: rows.length });
+      });
+    } catch (err) {
+      console.error('Daily question: could not load the answers:', err);
+      this.zone.run(() => {
+        const r = this.resp;
+        if (r && r.token === token && r.state !== 'ready') this.resp = { ...r, state: 'failed' };
+      });
+    }
+  }
+
+  /** Looks up the people not known yet (30 ids a query). A failed lookup is not kept, so the next open tries again. */
+  private async resolveNames(ids: string[]): Promise<void> {
+    const todo = [...new Set(ids)].filter(id => !this.names.has(id));
+    if (!todo.length) return;
+    const found = await readPeople(this.firestore, todo);
+    found.forEach((p, id) => this.names.set(id, p));
+  }
+
+  /** The rows matching the search, in the sort picked (all of them, not only the page shown). */
+  get respFiltered(): ResponseView[] {
+    const r = this.resp;
+    if (!r) return [];
+    const key = `${this.respSort.col}|${this.respSort.dir}|${r.search}`;
+    if (r.filterKey !== key) {
+      r.filterKey = key;
+      r.filtered = sortResponseViews(filterViews(r.views, r.search), this.respSort);
+    }
+    return r.filtered;
+  }
+
+  get respRows(): ResponseView[] {
+    const r = this.resp;
+    return r ? pageSlice(this.respFiltered, r.page, this.respPageSize) : [];
+  }
+
+  get respShowsPager(): boolean { return showsPager(this.respFiltered.length); }
+  get respRange(): string { return rangeLabel(this.resp?.page ?? 0, this.respPageSize, this.respFiltered.length); }
+  get respAtFirst(): boolean { return isFirstPage(this.resp?.page ?? 0, this.respFiltered.length, this.respPageSize); }
+  get respAtLast(): boolean { return isLastPage(this.resp?.page ?? 0, this.respFiltered.length, this.respPageSize); }
+
+  onRespSearch(value: string): void {
+    const r = this.resp;
+    if (!r) return;
+    r.search = value;
+    r.page = 0;
+  }
+
+  /** A column head: sorts by it, or flips it when it is the sorted one; back to the first page. */
+  sortResp(col: RespCol): void { this.setRespSort(nextSort(this.respSort, col, RESP_COLUMNS)); }
+  /** The narrow screens' Sort by menu and direction button. */
+  sortRespBy(col: RespCol): void { this.setRespSort(sortBy(col, RESP_COLUMNS)); }
+  flipRespSort(): void { this.setRespSort(flipSort(this.respSort)); }
+
+  private setRespSort(s: SortState<RespCol>): void {
+    this.respSort = s;
+    if (this.resp) this.resp.page = 0;
+  }
+
+  moveRespPage(move: PageMove): void {
+    const r = this.resp;
+    if (r) r.page = movePage(move, r.page, this.respFiltered.length, this.respPageSize);
+  }
+
+  setRespPageSize(n: unknown): void {
+    this.respPageSize = pageSizeOf(n);
+    if (this.resp) this.resp.page = 0;
+  }
+
+  expandAnswer(profileId: string): void {
+    this.resp?.expanded.add(profileId);
+  }
+
+  // ═══════════════════════════ Streaks ═══════════════════════════
+
+  /**
+   * Every streak record, the enabled questions since the earliest last answer (the missed days), then the people not
+   * known yet. Statuses use the SAVED settings and today in the saved zone. A list already on screen stays while it
+   * re-reads; Loading only shows the first time (or after a failure).
+   */
+  private async loadStreaks(): Promise<void> {
+    const token = ++this.streakToken;
+    if (!this.streaks || this.streaks.state === 'failed') {
+      this.streaks = { state: 'loading', views: [], counts: streakCounts([]) };
+    }
+    try {
+      // One snapshot: today in the saved zone and the saved rules (a settings save starts a new load, which wins).
+      const today = this.freshToday();
+      const rules = rulesFrom(this.loadedForm);
+      const streaks = parseStreaks(await readStreaks(this.firestore));
+      const from = earliestLastAnswered(streaks);
+      const docs = from && from < today ? await readQuestionDocsBetween(this.firestore, from, today) : [];
+      await this.resolveNames(streaks.map(s => s.profileId));
+      this.zone.run(() => {
+        if (token !== this.streakToken || this.destroyed) return;
+        const views = buildStreakViews(streaks, this.names, rules, today, streakQuestionsFrom(docs, today));
+        this.streaks = { state: 'ready', views, counts: streakCounts(views) };
+        this.streakKey = null;
+      });
+    } catch (err) {
+      console.error('Daily question: could not load the streaks:', err);
+      this.zone.run(() => {
+        if (token !== this.streakToken || this.destroyed) return;
+        if (this.streaks?.state !== 'ready') this.streaks = { state: 'failed', views: [], counts: streakCounts([]) };
+      });
+    }
+  }
+
+  retryStreaks(): void { void this.loadStreaks(); }
+
+  setStreakFilter(f: StreakFilter): void {
+    this.streakFilter = f;
+    this.streakPageIdx = 0;
+  }
+
+  onStreakSearch(value: string): void {
+    this.streakSearch = value;
+    this.streakPageIdx = 0;
+  }
+
+  /** A column head: sorts by it, or flips it when it is the sorted one; back to the first page. */
+  sortStreaks(col: StreakCol): void { this.setStreakSort(nextSort(this.streakSort, col, STREAK_COLUMNS)); }
+  /** The narrow screens' Sort by menu and direction button. */
+  sortStreaksBy(col: StreakCol): void { this.setStreakSort(sortBy(col, STREAK_COLUMNS)); }
+  flipStreakSort(): void { this.setStreakSort(flipSort(this.streakSort)); }
+
+  private setStreakSort(s: SortState<StreakCol>): void {
+    this.streakSort = s;
+    this.streakPageIdx = 0;
+  }
+
+  moveStreakPage(move: PageMove): void {
+    this.streakPageIdx = movePage(move, this.streakPageIdx, this.streakFiltered.length, this.streakPageSize);
+  }
+
+  setStreakPageSize(n: unknown): void {
+    this.streakPageSize = pageSizeOf(n);
+    this.streakPageIdx = 0;
+  }
+
+  /** The people matching the card picked and the search, in the sort picked (all of them, not only the page shown). */
+  get streakFiltered(): StreakView[] {
+    const views = this.streaks?.views ?? [];
+    const key = `${this.streakSort.col}|${this.streakSort.dir}|${this.streakFilter}|${this.streakSearch}`;
+    if (this.streakKey !== key) {
+      this.streakKey = key;
+      this.streakCache = sortStreakViews(filterStreakViews(views, this.streakFilter, this.streakSearch), this.streakSort);
+    }
+    return this.streakCache;
+  }
+
+  get streakRows(): StreakView[] { return pageSlice(this.streakFiltered, this.streakPageIdx, this.streakPageSize); }
+
+  get streakShowsPager(): boolean { return showsPager(this.streakFiltered.length); }
+  get streakRange(): string { return rangeLabel(this.streakPageIdx, this.streakPageSize, this.streakFiltered.length); }
+  get streakAtFirst(): boolean { return isFirstPage(this.streakPageIdx, this.streakFiltered.length, this.streakPageSize); }
+  get streakAtLast(): boolean { return isLastPage(this.streakPageIdx, this.streakFiltered.length, this.streakPageSize); }
+
+  // ─────────── the sort heads (both tables) ───────────
+
+  /** The head's arrow: ↑ / ↓ on the sorted column, a faint ↕ on the others. */
+  sortIcon<C extends string>(s: SortState<C>, col: C): string { return SORT_ICON[sortOf(s, col) ?? 'none']; }
+
+  /** aria-sort on the sorted column's head only. */
+  ariaSort<C extends string>(s: SortState<C>, col: C): string | null {
+    const d = sortOf(s, col);
+    return d === 'asc' ? 'ascending' : d === 'desc' ? 'descending' : null;
+  }
+
+  /** The direction button's arrow and name (narrow screens). */
+  dirIcon(dir: SortDir): string { return SORT_ICON[dir]; }
+  dirLabel(dir: SortDir): string { return dir === 'asc' ? 'Ascending' : 'Descending'; }
 }
