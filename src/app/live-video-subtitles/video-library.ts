@@ -26,7 +26,9 @@ export type CategoryId =
   | 'education'
   | 'activity'
   | 'demo'
-  | 'story';
+  | 'story'
+  | 'breakthrough'
+  | 'check_with_ah';
 
 /** In the order the operator listed them. */
 export const CATEGORIES: readonly { id: CategoryId; label: string }[] = [
@@ -38,6 +40,8 @@ export const CATEGORIES: readonly { id: CategoryId; label: string }[] = [
   { id: 'activity', label: 'Activity' },
   { id: 'demo', label: 'Demo' },
   { id: 'story', label: 'Story' },
+  { id: 'breakthrough', label: 'Breakthrough' },
+  { id: 'check_with_ah', label: 'Check with A&H' },
 ];
 
 export function categoryLabel(id: string): string {

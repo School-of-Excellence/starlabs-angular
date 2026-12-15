@@ -343,6 +343,8 @@ a.lvs-btn {
 [data-category='activity'] { --cat: #e06fb0; }
 [data-category='demo'] { --cat: #1fb5c7; }
 [data-category='story'] { --cat: #b8894a; }
+[data-category='breakthrough'] { --cat: #0f766e; }
+[data-category='check_with_ah'] { --cat: #64748b; }
 
 .lvv-cat {
   padding: 3px 8px;

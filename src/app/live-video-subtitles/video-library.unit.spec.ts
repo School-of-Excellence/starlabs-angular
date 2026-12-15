@@ -53,7 +53,7 @@ function drafts(): LineDraft[] {
 }
 
 describe('video library', () => {
-  it('LVL-U-1 lists the eight categories in the operator order', () => {
+  it('LVL-U-1 lists the ten categories in the operator order', () => {
     expect(CATEGORIES.map((c) => c.label)).toEqual([
       'Consultation',
       'Directive',
@@ -63,6 +63,8 @@ describe('video library', () => {
       'Activity',
       'Demo',
       'Story',
+      'Breakthrough',
+      'Check with A&H',
     ]);
   });
 

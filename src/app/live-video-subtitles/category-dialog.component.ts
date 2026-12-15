@@ -17,7 +17,7 @@ export interface CategoryChoice {
 }
 
 /**
- * "Mark category" for a set of lines: one of the eight categories, then the
+ * "Mark category" for a set of lines: one of the categories, then the
  * main speakers and participants (multi-select, never both) from the people
  * who speak in those lines. Used while a video is processed and on a saved
  * video's page.
