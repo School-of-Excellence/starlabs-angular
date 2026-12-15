@@ -40,6 +40,8 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { CommunicationSendersService } from './communication/communication-senders.service';
 import { readNewUserData, readParticipantMetaByProfileIds } from './workshop-dashboard.new-user-data';
+import { SavedAttendance, attendancePeople, readZoomAttendance, zoomCallKey } from './zoom-attendance-dialog/zoom-attendance';
+import type { ZoomAttendanceDialogData, ZoomAttendanceDialogResult } from './zoom-attendance-dialog/zoom-attendance-dialog.component';
 import {
   NO_JOURNEY, NO_TAG, TableFilterOptions, TablePeopleFilter, TableRowLookups, applyTableFilters, progressDocSizes,
   tableChallengeOptions, tableFilterOptions, tableFiltersActive,
@@ -347,6 +349,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     ['enrolled', 'All Enrolled'], ['activeParticipants', 'Active Participants'],
     ['totalEnrolled', 'Total Enrolled'], ['totalStarted', 'Total Started'], ['notStarted', 'Not Started'],
     ['notstartedcurrent', 'Ready to Start'],
+    // Zoom attendance: "N attended" on an expanded zoom call opens its people (2026-12-15)
+    ['zoomAttended', 'Attended'],
     // At a glance additions (panel titles for the new cards)
     ['completedParticipants', 'Completed'],
     ['joinedRecently', 'Joined in the last 7 days'],
@@ -700,6 +704,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       this.accessResolved = true;
       console.log('load dashboard....');
       this.loadWorkshopDashboard();
+      void this.loadZoomAttendance();
       this.loadSubscriberCodes();
       this.startGlanceClock();
     }
@@ -4670,6 +4675,150 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
       console.error('Could not open the Enroll dialog:', err);
       this.enrollDialogOpen = false;
       this.snackbarService.show('Could not open Enroll. Check the connection and try again.', 'Close', 4000);
+    }
+  }
+
+  // ───────── Zoom attendance (operator 2026-12-15) ─────────
+  // An expanded zoom call in the Challenge Progress Overview offers an attendance sheet upload (zoom-attendance-dialog).
+  // Saved per zoom call in workshopsettings/{workshopId}.zoomattendance.<challengeid>.
+  // Who (operator 2026-12-15): EVERYONE who can open the dashboard sees who attended; only the shared clear list
+  // (static meta data/Workshop Admin.clearworkshop — the people with the Clear button) uploads, replaces and deletes.
+
+  /** Saved attendance by zoom call key. 'loading' until the settings doc has been read once. */
+  zoomAttendance: Record<string, SavedAttendance> = {};
+  zoomAttendanceState: 'loading' | 'ready' | 'failed' = 'loading';
+  private zoomDialogOpen = false;
+
+  /** This workshop's saved zoom attendance, from its settings doc. Read once, and again whenever the dialog closes. */
+  async loadZoomAttendance(): Promise<void> {
+    if (!this.workshopId) return;
+    try {
+      const snap = await getDoc(doc(this.firestoreDefault, 'workshopsettings', this.workshopId));
+      this.zoomAttendance = readZoomAttendance(snap.exists() ? snap.data() : null);
+      this.zoomAttendanceState = 'ready';
+    } catch (err) {
+      console.warn('Could not read the zoom attendance for this workshop:', err);
+      this.zoomAttendanceState = 'failed';
+    }
+    this.cdr.markForCheck();
+  }
+
+  /** The key zoom call i's attendance is saved under (its challengeid), or null. */
+  zoomCallKeyAt(i: number): string | null {
+    return zoomCallKey(this.workshopData?.challenges?.[i]);
+  }
+
+  zoomAttendanceAt(i: number): SavedAttendance | null {
+    const key = this.zoomCallKeyAt(i);
+    return key ? this.zoomAttendance[key] || null : null;
+  }
+
+  /** Every name and email the sheet is matched against is in: the enrolled people's metadata and new_user_data. */
+  get zoomPeopleReady(): boolean {
+    return this.newUserDataState === 'ready' && this.enrolledDelivered && !!this.participantMetaDocdata;
+  }
+
+  /** Upload, replace and delete a zoom call's attendance: only the shared clear list (operator 2026-12-15). */
+  get canManageZoomAttendance(): boolean { return this.access.inClearList(); }
+
+  /**
+   * A saved upload can always be viewed; a new one needs the clear list, the call's key, the saved state read, and every
+   * person in.
+   * Not disabled while its own dialog is open (openZoomAttendance refuses a second one): the dialog hands focus back to
+   * this button when it closes, and a disabled button cannot take it.
+   */
+  zoomAttendanceDisabled(i: number): boolean {
+    if (this.zoomAttendanceAt(i)) return false;
+    if (!this.canManageZoomAttendance) return true;
+    return !this.zoomCallKeyAt(i) || this.zoomAttendanceState !== 'ready' || !this.zoomPeopleReady;
+  }
+
+  /**
+   * "N attended" → the side panel with the people who attended this zoom call, like a status chip's list (operator
+   * 2026-12-15). Open to everyone who sees the count; waits for the people's names, as the upload does.
+   */
+  onZoomAttendedClick(i: number): void {
+    const saved = this.zoomAttendanceAt(i);
+    if (!saved || !this.zoomPeopleReady) return;
+    this.showParticipantList([...new Set(saved.profileids)], {
+      status: 'zoomAttended', challengeIndex: i, subChallengeIndex: -1,
+      challengeName: this.challengeStatistics[i]?.challengeName || 'Zoom call',
+      subChallengeName: 'Zoom attendance', count: saved.profileids.length,
+    });
+  }
+
+  /** The button: everyone once something is saved; before that, only the people who can upload. */
+  zoomAttendanceButtonShown(i: number): boolean {
+    return !!this.zoomAttendanceAt(i) || this.canManageZoomAttendance;
+  }
+
+  /** The line next to the button while nothing is saved. */
+  zoomAttendanceNote(i: number): string {
+    if (this.zoomAttendanceState === 'loading') return 'Checking for an upload…';
+    if (this.zoomAttendanceState === 'failed') return 'Could not check for an upload. Reload to try again.';
+    if (!this.canManageZoomAttendance) return 'Not uploaded yet';
+    if (!this.zoomCallKeyAt(i)) return "Save this workshop's Challenges once, then upload.";
+    if (this.newUserDataState === 'failed' || (this.metaFirstDone && !this.participantMetaDocdata)) {
+      return 'People could not be loaded. Reload to upload.';
+    }
+    if (!this.zoomPeopleReady) return 'Loading people…';
+    return 'Not uploaded yet';
+  }
+
+  async openZoomAttendance(i: number): Promise<void> {
+    const key = this.zoomCallKeyAt(i);
+    if (!key || !this.workshopId || this.zoomDialogOpen || this.zoomAttendanceDisabled(i)) return;
+    const saved = this.zoomAttendanceAt(i);
+    if (!saved && !this.canManageZoomAttendance) return;
+    this.zoomDialogOpen = true;
+    try {
+      const { ZoomAttendanceDialogComponent } = await import('./zoom-attendance-dialog/zoom-attendance-dialog.component');
+      const challenge = this.workshopData?.challenges?.[i];
+      // Every enrolment row of this workshop (Started, Not started, …): the same people as All Enrolled.
+      const people = this.newUserDataReady.then(() => this.newUserDataState === 'ready'
+        ? attendancePeople(this.enrolledParticipants.map(p => p.profileid), this.mapProfile, this.mapProfileNew)
+        : null);
+      const data: ZoomAttendanceDialogData = {
+        workshopId: this.workshopId,
+        callKey: key,
+        callTitle: [challenge?.heading, challenge?.subheading].filter(Boolean).join(': ') || 'Zoom call',
+        people,
+        saved,
+        canManage: this.canManageZoomAttendance,
+        uploadedBy: this.loggedinProfile || null,
+        personOf: id => {
+          const m = this.mapProfile[id] || this.mapProfileNew[id] || {};
+          return { name: m['name'] || '', email: m['email'] || '' };
+        },
+      };
+      const dialogRef = this.dialog.open<InstanceType<typeof ZoomAttendanceDialogComponent>, ZoomAttendanceDialogData, ZoomAttendanceDialogResult>(ZoomAttendanceDialogComponent, {
+        width: '760px', maxWidth: '94vw', maxHeight: '90vh',
+        panelClass: 'zat-panel', ariaLabelledBy: 'zat-heading', restoreFocus: true, data,
+      });
+      dialogRef.afterClosed().subscribe(result => {
+        this.zoomDialogOpen = false;
+        if (result) {
+          if (result.entry) {
+            this.zoomAttendance = { ...this.zoomAttendance, [key]: result.entry };
+          } else {
+            const { [key]: _gone, ...rest } = this.zoomAttendance;
+            this.zoomAttendance = rest;
+          }
+          // Only for this admin's own upload or delete — not when someone else's got there first.
+          if (result.savedNow && result.entry) {
+            const n = result.entry.profileids.length;
+            this.snackbarService.show(`${n} ${n === 1 ? 'person' : 'people'} saved as attended.`, 'Close', 4000);
+          } else if (result.deleted && !result.entry) {
+            this.snackbarService.show('Zoom attendance deleted.', 'Close', 4000);
+          }
+        }
+        // Also picks up an upload the dialog was closed on without its result (Esc, backdrop).
+        void this.loadZoomAttendance();
+      });
+    } catch (err) {
+      console.error('Could not open Zoom attendance:', err);
+      this.zoomDialogOpen = false;
+      this.snackbarService.show('Could not open Zoom attendance. Check the connection and try again.', 'Close', 4000);
     }
   }
 
