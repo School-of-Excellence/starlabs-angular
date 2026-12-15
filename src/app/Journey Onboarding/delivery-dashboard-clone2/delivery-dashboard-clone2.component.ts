@@ -8405,6 +8405,7 @@ export class DeliveryDashboardClone2Component {
                     this.v3ApptRequested.add(id);
                 }
                 this.v3ApptVersion++;
+                this.v3RefreshLists();
             }
             const appointmentsByProduct = new Map<string, any[]>(docIds.map(id => [id, this.v3Appts.get(id) || []] as [string, any[]]));
 
@@ -9097,6 +9098,7 @@ export class DeliveryDashboardClone2Component {
         this.v3ApptRunning = true;
         this.v3ApptLoading = true;
         this.v3ApptError = null;
+        this.v3LoadAvailability();
         try {
             await this.loadEisRoles();
             for (let i = 0; i < missing.length; i += 30) {
@@ -9124,6 +9126,7 @@ export class DeliveryDashboardClone2Component {
             this.v3ApptRunning = false;
             this.v3ApptLoading = false;
             this.v3ApptVersion++;
+            this.v3RefreshLists();
             this.cdr.markForCheck();
         }
         if (this.v3ApptRerun) { this.v3ApptRerun = false; this.v3EnsureAppointments(); }
@@ -9756,6 +9759,43 @@ export class DeliveryDashboardClone2Component {
         });
     }
 
+    /**
+     * Hours of availability each specialist GAVE this week, from the `availability` collection (one doc per
+     * slot block the specialist opens: profileref, starttime, endtime — written by add-appointment-availability).
+     * One read-only query for this week's blocks. Feeds "Utilisation this week" and the "h a day" line.
+     */
+    v3AvailHours = new Map<string, number>();
+    v3AvailState: 'idle' | 'loading' | 'done' | 'error' = 'idle';
+    async v3LoadAvailability(): Promise<void> {
+        if (this.v3AvailState === 'loading' || this.v3AvailState === 'done') return;
+        this.v3AvailState = 'loading';
+        try {
+            const from = this.v3WeekStart();
+            const to = new Date(from.getTime() + 7 * 86400000);
+            const snap = await runInInjectionContext(this.injector, () =>
+                getDocs(query(collection(this.firestore, 'availability'), where('starttime', '>=', from), where('starttime', '<', to))));
+            const map = new Map<string, number>();
+            for (const d of snap.docs) {
+                const a = d.data();
+                const ref = a['profileref'];
+                const id = (ref?.id || (ref?.path || ref || '').toString().split('/').pop() || '').toString();
+                const st = this.toDateOrNull(a['starttime']), en = this.toDateOrNull(a['endtime']);
+                if (!id || !st || !en || en <= st) continue;
+                map.set(id, (map.get(id) || 0) + (en.getTime() - st.getTime()) / 3600000);
+            }
+            this.v3AvailHours = map;
+            this.v3AvailState = 'done';
+        } catch (err) {
+            console.error('v3: availability lookup failed', err);
+            this.v3AvailState = 'error';
+        } finally {
+            this.v3ApptVersion++;      // every v3 memo keys on this, so the ledger + KPI recompute once
+            this.cdr.markForCheck();
+        }
+    }
+    /** "73%" — null when the specialist gave no availability this week (nothing to divide by). */
+    v3Pct(used: number, given: number): number | null { return given > 0 ? Math.round((used / given) * 100) : null; }
+
     /** Hours of attended sessions this week, per specialist. */
     private get v3WeekHours(): Map<string, number> {
         return this.v3Memo('weekHours', [this.v3ApptVersion], () => {
@@ -9796,6 +9836,8 @@ export class DeliveryDashboardClone2Component {
                     ongoing: people.length,
                     products: [...products.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n),
                     hoursWeek: Math.round((hours.get(id) || 0) * 10) / 10,
+                    given: Math.round((this.v3AvailHours.get(id) || 0) * 10) / 10,
+                    perDay: Math.round(((this.v3AvailHours.get(id) || 0) / 5) * 10) / 10,
                     notBooked: people.filter(p => !p.next).length,
                     stuck: people.filter(p => p.stuck).length,
                 };
@@ -9820,7 +9862,12 @@ export class DeliveryDashboardClone2Component {
     private v3SpecTotalsCalc() {
         const people = this.v3SpecialistParticipants;
         const hours = [...this.v3WeekHours.values()].reduce((s, h) => s + h, 0);
+        // Utilisation over the CW specialists in the ledger: hours of sessions held ÷ availability they gave.
+        const rows = this.v3SpecialistRows.filter(s => !s.unassigned);
+        const used = rows.reduce((a, s) => a + s.hoursWeek, 0);
+        const given = rows.reduce((a, s) => a + s.given, 0);
         return {
+            used: Math.round(used * 10) / 10, given: Math.round(given * 10) / 10, pct: this.v3Pct(used, given),
             ongoing: people.length,
             specialists: this.v3SpecialistRows.filter(s => !s.unassigned).length,
             notBooked: people.filter(p => !p.next).length,
@@ -9935,7 +9982,13 @@ export class DeliveryDashboardClone2Component {
             });
     }
     v3WeekStatusClass(statusKey: string): string {
-        return statusKey === 'cancelled' ? 'v3-st--alert' : 'v3-st--active';
+        return statusKey === 'cancelled' ? 'v3-st--alert' : statusKey === 'completed' ? 'v3-st--done' : 'v3-st--active';
+    }
+    /** One colour per weekday (Mon..Sun) for the Day-wise group bands. */
+    private readonly V3_DAY_COLORS = ['#2A78D6', '#1BAF7A', '#8E7CC3', '#EB6834', '#D4A20F', '#0F8FA6', '#C2477E'];
+    v3DayColor(d: any): string {
+        const dt = d?.rows?.[0]?.start;
+        return this.V3_DAY_COLORS[dt instanceof Date ? (dt.getDay() + 6) % 7 : 0];
     }
     v3DaysLabel(days: any): string {
         return typeof days === 'number' ? days + ' day' + (days === 1 ? '' : 's') : '—';
@@ -10066,6 +10119,18 @@ export class DeliveryDashboardClone2Component {
     }
     v3TrackLRow = (i: number, r: V3Row) => (r.pid || r.name) + '|' + i;
     v3CloseList() { this.v3L = null; }
+    /** How to build the open popup list again (set by the function that opened it). */
+    private v3LRedo: (() => void) | null = null;
+    /**
+     * A list is a snapshot taken when it is opened. When appointments arrive after that, its specialist and last
+     * appointment would stay "Not assigned" / "—", so rebuild it, keeping the user's search, filter and page.
+     */
+    private v3RefreshLists() {
+        const keep = (o: V3List, n: V3List): V3List => ({ ...n, q: o.q, sp: o.sp, page: o.page, per: o.per });
+        if (this.v3Inline) this.v3Inline = keep(this.v3Inline, this.v3BuildInline(this.v3InlineKind, this.v3Inline.sp));
+        const open = this.v3L;
+        if (open && this.v3LRedo) { this.v3LRedo(); this.v3L = keep(open, this.v3L!); }
+    }
     v3CloseInline() { this.v3Inline = null; this.v3InlineKind = ''; }
 
     // ----- inline lists: funnel cards + Needs attention flags -------------------------------
@@ -10165,6 +10230,7 @@ export class DeliveryDashboardClone2Component {
 
     v3OpenProd(cardId: string, k: string, ev?: Event) {
         ev?.stopPropagation();
+        this.v3LRedo = () => this.v3OpenProd(cardId, k);
         const name = this.getCardName(cardId);
         const f = this.getCardFunnel(cardId);
         const ppidSpec = (r: any) => this.v3SpecialistLabel(this.v3Ppid(r));
@@ -10242,6 +10308,7 @@ export class DeliveryDashboardClone2Component {
 
     v3OpenFun(k: 'deliv' | 'done' | 'ongo', cardId?: string, ev?: Event) {
         ev?.stopPropagation();
+        this.v3LRedo = () => this.v3OpenFun(k, cardId);
         const ids = cardId ? [cardId] : this.v3AllCardIds;
         const scope = cardId ? this.getCardName(cardId) : 'all products';
         const rows: V3Row[] = [];
@@ -10280,6 +10347,7 @@ export class DeliveryDashboardClone2Component {
 
     v3OpenSpeed(k: 't1' | 't2', ev?: Event) {
         ev?.stopPropagation();
+        this.v3LRedo = () => this.v3OpenSpeed(k);
         const rows: V3Row[] = this.v3PipelineCardIds.map(id => {
             const s = this.v3CardStats(id);
             const d = k === 't1' ? s.initToStart : s.startToDone;
@@ -10297,6 +10365,7 @@ export class DeliveryDashboardClone2Component {
     // ----- weekly report tiles --------------------------------------------------------------
 
     v3OpenWeek(kind: 'seen' | 'completed' | 'cancelled' | 'booked') {
+        this.v3LRedo = () => this.v3OpenWeek(kind);
         const now = Date.now();
         let src = this.v3WeekRows;
         if (kind === 'seen') {
@@ -10424,6 +10493,123 @@ export class DeliveryDashboardClone2Component {
         if (p.next) return { t: 'Booked ' + this.v3Fmt(p.next), k: 'ok' };
         if (p.stuck) return { t: 'Stuck ' + p.idleDays + ' days', k: 'bad' };
         return { t: 'Not booked', k: '' };
+    }
+
+    // ----- person panel (design: stage card / row → "Next step · Where they are · Key facts · Why they show here") -----
+
+    v3Prof: { items: any[]; i: number; col: string; kind: 'sched' | 'wait' | 'plan' | 'card' } | null = null;
+    v3ProfAppts: any[] | null = null;
+    readonly V3_STEPS = ['Paid', 'Initiated', 'Onboarding', 'Diagnostics', 'Implementation', 'Review', 'Completed'];
+
+    /** Open the panel for one stage card; ‹ › walk the other cards of the same column. */
+    v3OpenPerson(card: any, col: string, kind: 'sched' | 'wait' | 'plan' | 'card', items: any[] | null | undefined, ev?: Event) {
+        if (ev && (ev.target as HTMLElement)?.closest?.('button')) return;   // the card's own buttons keep working
+        const list = (items && items.length) ? [...items] : [card];
+        this.v3Prof = { items: list, i: Math.max(0, list.indexOf(card)), col, kind };
+        this.v3LoadProfAppts();
+    }
+    v3ProfStep(d: number) {
+        if (!this.v3Prof) return;
+        const i = Math.min(this.v3Prof.items.length - 1, Math.max(0, this.v3Prof.i + d));
+        if (i === this.v3Prof.i) return;
+        this.v3Prof = { ...this.v3Prof, i };
+        this.v3LoadProfAppts();
+    }
+    v3CloseProf() { this.v3Prof = null; this.v3ProfAppts = null; }
+    @HostListener('document:keydown', ['$event'])
+    v3ProfKeys(e: KeyboardEvent) {
+        if (!this.v3Prof || /INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement)?.tagName || '')) return;
+        if (e.key === 'ArrowRight') this.v3ProfStep(1);
+        else if (e.key === 'ArrowLeft') this.v3ProfStep(-1);
+        else if (e.key === 'Escape') this.v3CloseProf();
+    }
+
+    private v3ProfEnrolment(card: any): string { return card?.enrolmentid || card?.participantproductid || card?.docid || ''; }
+
+    /** The person's appointments for the history list (read-only; cached ones first). */
+    private async v3LoadProfAppts() {
+        const card = this.v3Prof?.items[this.v3Prof.i];
+        const pp = this.v3ProfEnrolment(card);
+        this.v3ProfAppts = this.v3Appts.get(pp) || null;
+        if (this.v3ProfAppts || !pp) return;
+        try {
+            const snap = await runInInjectionContext(this.injector, () =>
+                getDocs(query(collection(this.firestore, 'appointments'), where('participantproductid', '==', pp))));
+            if (this.v3ProfEnrolment(this.v3Prof?.items[this.v3Prof!.i]) !== pp) return;   // moved on meanwhile
+            this.v3ProfAppts = snap.docs.map(d => d.data());
+        } catch { this.v3ProfAppts = []; }
+        this.cdr.markForCheck();
+    }
+
+    private v3StepOf(col: string, status: string): number {
+        const c = (col || '').toLowerCase();
+        if (/celebration|completion|completed/.test(c)) return 6;
+        if (/review|report|post video/.test(c)) return 5;
+        if (/implementation/.test(c)) return 4;
+        if (/diagnostic/.test(c)) return 3;
+        if (/onboarding|pre-process|pre video|form|aspiration|atc|wishlist|impact|request/.test(c)) return 2;
+        const st = (status || '').toLowerCase();
+        return st === 'completed' ? 6 : st === 'ongoing' ? 4 : st === 'initiated' ? 1 : 0;
+    }
+
+    get v3ProfModel(): any {
+        const P = this.v3Prof;
+        if (!P) return null;
+        return this.v3Memo('prof', [P, P.i, this.v3ProfAppts, this.v3ApptVersion], () => {
+            const card = P.items[P.i];
+            const pp = this.v3ProfEnrolment(card);
+            const rec = (this.allMatchedProductsRaw || []).find((r: any) => r?.docid === pp)
+                || (this.everyProductRecordRaw || []).find((r: any) => r?.docid === pp) || card;
+            const pid = card?.profileid || card?.clientid || rec?.profileid || this.getStageModalProfileId(card);
+            const name = this.mapMetaData?.[pid]?.['name'] || pid || 'Participant';
+            const productId = rec?.productref?.id;
+            const product = (productId && (this.mapProductName?.[productId] || this.mapProduct?.[productId])) || this.selectedProductLabel || '';
+            const status = String(rec?.status || card?.status || '').toLowerCase();
+            const day = 86400000, now = Date.now();
+            const when = P.kind === 'sched' ? this.toDateOrNull(card?.scheduledSlot || card?.starttime) : null;
+            const tentative = this.toDateOrNull(card?.tentativestart || rec?.tentativestart);
+            const plan = !when && !!tentative && (!status || status === 'initiated');
+            const late = plan && tentative!.getTime() < now;
+            const step = plan ? 1 : this.v3StepOf(P.col, status);
+            const spec = pp ? this.v3SpecialistLabel(pp) : '';
+            const appts = (this.v3ProfAppts || []).map(a => {
+                const st = this.toDateOrNull(a['starttime']);
+                const tag = a['cancelled'] === true ? 'Cancelled' : a['attended'] ? 'Attended' : st && st.getTime() > now ? 'Booked' : 'Missed';
+                return { t: this.resolveAppointmentType(a) || 'Appointment', d: st, tag };
+            }).filter(a => a.d).sort((a, b) => b.d!.getTime() - a.d!.getTime());
+            const lastHeld = appts.find(a => a.tag === 'Attended');
+            const subEnd = this.v3SubEnd(rec);
+            const facts: [string, string, boolean][] = [];
+            if (plan) {
+                const n = Math.abs(Math.round((now - tentative!.getTime()) / day));
+                facts.push(['Planned start', this.v3Fmt(tentative), late], [late ? 'Late by' : 'Starts in', n + ' day' + (n === 1 ? '' : 's'), late]);
+            } else if (when) {
+                facts.push(['Next appointment', this.v3Fmt(when) + ', ' + when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }), false], ['Stage', P.col, false]);
+            } else {
+                facts.push(['Status', status ? status[0].toUpperCase() + status.slice(1) : 'No status', !status], ['Stage', P.col, false]);
+            }
+            if (lastHeld) facts.push(['Last appointment', this.v3Fmt(lastHeld.d) + ' · Attended', false]);
+            if (subEnd) {
+                const left = Math.round((subEnd.getTime() - now) / day);
+                facts.push(['Subscription ends', left < 0 ? 'Ended ' + this.v3Fmt(subEnd) : this.v3Fmt(subEnd) + ' · ' + left + 'd left', left <= 30]);
+            }
+            const needsSpec = !plan && step >= 3 && status !== 'completed' && !spec;
+            let next: [string, boolean, boolean];   // [text, red, show Book appointment]
+            if (late) next = ['Initiate now — the planned start has passed.', true, false];
+            else if (plan) next = ['Nothing to do yet. Initiate on the planned start date.', false, false];
+            else if (status === 'completed' || step === 6 && P.kind !== 'sched' && P.kind !== 'wait') next = ['Delivered. Nothing to do.', false, false];
+            else if (when) next = ['Appointment booked for ' + this.v3Fmt(when) + '. Nothing to do now.', false, false];
+            else if (needsSpec) next = ['No Implementation Specialist on their appointments yet, so the stage cannot move.', true, true];
+            else next = ['Book their ' + P.col + ' appointment.', false, true];
+            return {
+                card, pp, name, product, step, spec, facts, appts, next,
+                initials: String(name).split(' ').filter(Boolean).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase(),
+                where: plan ? 'Planned start · ' + P.col : 'Stage · ' + P.col,
+                red: late || needsSpec,
+                why: plan ? 'Product not started yet; planned start is ' + this.v3Fmt(tentative) + '.'
+                    : 'Shown under ' + P.col + ' on the ' + (product || 'product') + ' stage board.',
+            };
+        });
     }
 }
 

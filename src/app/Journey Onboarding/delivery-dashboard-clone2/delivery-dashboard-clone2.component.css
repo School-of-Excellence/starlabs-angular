@@ -19968,3 +19968,75 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
   font-family: var(--v3-font);
   font-variant-numeric: tabular-nums;
 }
+
+/* Specialist load: hours used of given + % (design .ldg-h em / .low) */
+.dd-app .v3-ldg-h em { font-style: normal; font-weight: 800; color: var(--v3-blue); margin-left: 4px; }
+.dd-app .v3-ldg-h.low em { color: var(--v3-ink3); }
+.dd-app .v3-ldg-h.low i { background: var(--v3-ink3); opacity: .55; }
+
+/* Weekly Report colours: status (Completed green · Cancelled red · Booked blue), a colour per day, a colour per specialist */
+.dd-app .v3-green { color: var(--v3-green); }
+.dd-app .v3-wtable .v3-st--done { background: #E7F6EE; color: #157347; }
+.dd-app .v3-wtable .v3-st--alert { background: var(--v3-red-soft); color: var(--v3-red); }
+.dd-app .v3-wtable .v3-st--active { background: var(--v3-blue-soft); color: var(--v3-blue); }
+.dd-app .v3-wr > td:first-child { box-shadow: inset 4px 0 0 var(--wr, transparent); }
+.dd-app .v3-wr--completed { --wr: #1E9E5A; }
+.dd-app .v3-wr--cancelled { --wr: var(--v3-red); }
+.dd-app .v3-wr--booked { --wr: var(--v3-blue-2); }
+.dd-app .v3-wr--cancelled td { background: #FFF8F7; }
+.dd-app .v3-wday td { background: color-mix(in srgb, var(--dc, #94A3B8) 12%, #fff) !important; border-top: 2px solid color-mix(in srgb, var(--dc, #94A3B8) 45%, #fff);
+  box-shadow: inset 4px 0 0 var(--dc, #94A3B8); color: var(--v3-ink); }
+.dd-app .v3-wdot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; background: var(--dc, var(--sc, #94A3B8)); }
+.dd-app .v3-wspec { background: color-mix(in srgb, var(--sc, #94A3B8) 10%, #fff) !important; box-shadow: inset 4px 0 0 var(--sc, #94A3B8); }
+.dd-app .v3-wspec .v3-wdot { background: var(--sc); }
+.dd-app .v3-wspec ~ td:first-of-type { box-shadow: none; }
+
+/* Person panel (design drawer .wide + .pf-*). z 980: under the forms / VideoAsk viewers (990 / 995) it opens. */
+.dd-app .v3-pov { position: fixed; inset: 0; z-index: 980; background: rgba(15, 34, 54, .32); display: flex; justify-content: flex-end; }
+.dd-app .v3-prof { width: min(560px, 100vw); height: 100%; background: #F6F9FC; display: flex; flex-direction: column; box-shadow: -24px 0 60px -30px rgba(15, 34, 54, .5);
+  border-radius: 22px 0 0 22px; animation: v3-prof-in .22s ease-out; color: var(--v3-ink); }
+@keyframes v3-prof-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.dd-app .v3-prof__mh { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--v3-hair); background: #fff; border-radius: 22px 0 0 0; }
+.dd-app .v3-prof__nav { display: flex; gap: 6px; align-items: center; }
+.dd-app .v3-prof__nav .v3-btn { min-width: 40px; justify-content: center; }
+.dd-app .v3-prof__x { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--v3-blue-soft); color: var(--v3-blue); font-size: 20px; cursor: pointer; }
+.dd-app .v3-prof__mb { padding: 18px; overflow: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+.dd-app .v3-prof__top { display: flex; gap: 14px; align-items: center; }
+.dd-app .v3-prof__av { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font: 800 19px var(--v3-display); background: var(--v3-blue-2); color: #fff; flex: none; }
+.dd-app .v3-prof__top h2 { margin: 0; font: 700 22px/1.15 var(--v3-display); letter-spacing: -.02em; }
+.dd-app .v3-prof__tags { margin-top: 6px; }
+.dd-app .v3-tg--pri { background: var(--v3-blue-soft); color: var(--v3-blue); }
+.dd-app .v3-eyebrow { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--v3-ink3); font-weight: 700; margin-bottom: 10px; }
+.dd-app .v3-eyebrow .v3-sub { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12.5px; margin-left: 6px; }
+.dd-app .v3-prof__next { background: #fff; border: 1px solid var(--v3-tint-line); border-left: 5px solid var(--v3-blue-2); border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
+.dd-app .v3-prof__next.r { border-left-color: var(--v3-red); }
+.dd-app .v3-prof__next .v3-eyebrow { margin-bottom: 4px; }
+.dd-app .v3-prof__next b { font-size: 15.5px; }
+.dd-app .v3-prof__acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.dd-app .v3-prof__sec { background: rgba(10, 111, 176, .075); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+.dd-app .v3-track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dd-app .v3-track .s { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--v3-ink2); line-height: 1.2; }
+.dd-app .v3-track .s i { display: block; height: 8px; border-radius: 99px; background: var(--v3-track); margin-bottom: 6px; }
+.dd-app .v3-track .s.done i { background: #5B9BD5; }
+.dd-app .v3-track .s.now i { background: var(--v3-blue-2); box-shadow: 0 0 0 3px var(--v3-blue-soft); }
+.dd-app .v3-track .s.now { color: var(--v3-ink); font-weight: 800; }
+.dd-app .v3-track .s.now.r i { background: var(--v3-red); box-shadow: 0 0 0 3px var(--v3-red-soft); }
+.dd-app .v3-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dd-app .v3-facts > div { background: #fff; border-radius: 10px; padding: 9px 11px; font-size: 12.5px; color: var(--v3-ink2); }
+.dd-app .v3-facts > div b { display: block; font-size: 15px; color: var(--v3-ink); margin-top: 2px; }
+.dd-app .v3-facts > div b.v3-red { color: var(--v3-red); }
+.dd-app .v3-facts__wide { grid-column: 1 / -1; }
+.dd-app .v3-tl { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--v3-tint-line); }
+.dd-app .v3-tl li { position: relative; padding: 0 0 12px 8px; font-size: 13.5px; }
+.dd-app .v3-tl li::before { content: ''; position: absolute; left: -21px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #5B9BD5; }
+.dd-app .v3-tl li.miss::before { border-color: var(--v3-red); }
+.dd-app .v3-tl li .v3-tg { margin-left: 6px; font-size: 12px; padding: 1px 8px; }
+.dd-app .v3-prof__why { color: var(--v3-ink); font-size: 14px; }
+.dd-app .v3-prof__hint { text-align: center; margin: 14px 0 4px; }
+@media (max-width: 600px) {
+  .dd-app .v3-prof { border-radius: 0; }
+  .dd-app .v3-prof__mh { border-radius: 0; }
+  .dd-app .v3-track .s { font-size: 10px; }
+  .dd-app .v3-facts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .dd-app .v3-prof { animation: none; } }

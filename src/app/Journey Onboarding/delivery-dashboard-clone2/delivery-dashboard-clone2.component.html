@@ -926,7 +926,7 @@
 
                       <ng-container *ngIf="getStageTab(col) !== 'waiting'">
                         <ng-container *ngIf="col.toLowerCase().trim() === 'onboarding'; else regularScheduledTpl">
-                          <div class="card is-clickable" data-testid="dd2-stage-card-onboarding" *ngFor="let card of getScheduledOnboardingCards(); trackBy: trackByCard" (click)="openSubmissions(card)">
+                          <div class="card is-clickable" data-testid="dd2-stage-card-onboarding" *ngFor="let card of getScheduledOnboardingCards(); trackBy: trackByCard" (click)="v3OpenPerson(card, col, 'sched', getScheduledOnboardingCards(), $event)">
                             <div class="card-top">
                               <div class="card-info">
                                 <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid)) }}</span><div class="card-name">{{ mapMetaData[card.profileid || card.clientid]?.name || (card.profileid || card.clientid) }}</div>
@@ -948,7 +948,7 @@
                           </div>
                         </ng-container>
                         <ng-template #regularScheduledTpl>
-                          <div class="card is-clickable" data-testid="dd2-stage-card-scheduled" *ngFor="let app of getStageScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="openSubmissions(app)">
+                          <div class="card is-clickable" data-testid="dd2-stage-card-scheduled" *ngFor="let app of getStageScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="v3OpenPerson(app, col, 'sched', getStageScheduledCards(col.toLowerCase().trim()), $event)">
                             <div class="card-top">
                               <div class="card-info">
                                 <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app)) }}</span><div class="card-name">{{ mapMetaData[getStageModalProfileId(app)]?.name || getStageModalProfileId(app) }}</div>
@@ -977,7 +977,7 @@
                           <div class="stage-subgroup-label" *ngIf="groups.overdue.length > 0">
                             Overdue Tentative Start ({{ groups.overdue.length }})
                           </div>
-                          <div class="card card--overdue" *ngFor="let c of groups.overdue; trackBy: trackByCard">
+                          <div class="card card--overdue is-clickable" data-testid="dd2-stage-card-plan" *ngFor="let c of groups.overdue; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'plan', groups.overdue, $event)">
                             <div class="card-top">
                               <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
@@ -1006,7 +1006,7 @@
                           <div class="stage-subgroup-label" *ngIf="groups.upcoming.length > 0">
                             Upcoming Tentative Start ({{ groups.upcoming.length }})
                           </div>
-                          <div class="card" *ngFor="let c of groups.upcoming; trackBy: trackByCard">
+                          <div class="card is-clickable" *ngFor="let c of groups.upcoming; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'plan', groups.upcoming, $event)">
                             <div class="card-top">
                               <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name }}</div></div>
                             </div>
@@ -1031,7 +1031,7 @@
                           <div class="stage-subgroup-label" *ngIf="groups.noDate.length > 0">
                             No Tentative Date ({{ groups.noDate.length }})
                           </div>
-                          <div class="card" *ngFor="let c of groups.noDate; trackBy: trackByCard">
+                          <div class="card is-clickable" *ngFor="let c of groups.noDate; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'wait', groups.noDate, $event)">
                             <div class="card-top">
                               <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                             </div>
@@ -1048,7 +1048,7 @@
                       </ng-container>
 
                       <ng-container *ngIf="getStageTab(col) !== 'scheduled' && col.toLowerCase().trim() !== 'onboarding'">
-                        <div class="card is-clickable" data-testid="dd2-stage-card-waiting" *ngFor="let c of getNotScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="openSubmissions(c)">
+                        <div class="card is-clickable" data-testid="dd2-stage-card-waiting" *ngFor="let c of getNotScheduledCards(col.toLowerCase().trim()); trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'wait', getNotScheduledCards(col.toLowerCase().trim()), $event)">
                           <div class="card-top">
                             <div class="card-info"><span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name }}</div></div>
                           </div>
@@ -1081,7 +1081,7 @@
                       </div>
                     </ng-container>
                     <ng-template #legacyBody>
-                      <div class="card is-clickable" data-testid="dd2-stage-card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard" (click)="openSubmissions(c)">
+                      <div class="card is-clickable" data-testid="dd2-stage-card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'card', filteredCardsMap[i], $event)">
                           <div class="card-top">
                               <div class="card-info">
                                   <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
@@ -1315,7 +1315,7 @@
             <ng-container *ngIf="!weeklyReportLoading && weeklyReportCardId">
               <div class="v3-wk-kpis" *ngIf="v3WeekKpis as k">
                 <button data-testid="dd2-v3-wk-kpi-seen" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('seen')"><span class="v3-wk-kpi__l">Participants seen</span><span class="v3-wk-kpi__n">{{ k.seen | number }}</span></button>
-                <button data-testid="dd2-v3-wk-kpi-completed" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('completed')"><span class="v3-wk-kpi__l">Completed</span><span class="v3-wk-kpi__n v3-blue">{{ k.completed | number }}</span></button>
+                <button data-testid="dd2-v3-wk-kpi-completed" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('completed')"><span class="v3-wk-kpi__l">Completed</span><span class="v3-wk-kpi__n v3-green">{{ k.completed | number }}</span></button>
                 <button data-testid="dd2-v3-wk-kpi-cancelled" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('cancelled')"><span class="v3-wk-kpi__l">Cancelled</span><span class="v3-wk-kpi__n v3-red">{{ k.cancelled | number }}</span></button>
                 <button data-testid="dd2-v3-wk-kpi-booked" type="button" class="v3-wk-kpi" (click)="v3OpenWeek('booked')"><span class="v3-wk-kpi__l">Booked ahead</span><span class="v3-wk-kpi__n v3-blue">{{ k.bookedAhead | number }}</span></button>
               </div>
@@ -1328,8 +1328,8 @@
                   </thead>
                   <tbody>
                     <ng-container *ngFor="let d of v3WeekDays; trackBy: v3TrackKey">
-                      <tr class="v3-wday"><td colspan="6"><strong>{{ d.label }}</strong> · {{ d.summary }}</td></tr>
-                      <tr *ngFor="let a of d.rows; trackBy: v3TrackAppt">
+                      <tr class="v3-wday" [style.--dc]="v3DayColor(d)"><td colspan="6"><i class="v3-wdot"></i><strong>{{ d.label }}</strong> · {{ d.summary }}</td></tr>
+                      <tr *ngFor="let a of d.rows; trackBy: v3TrackAppt" class="v3-wr" [ngClass]="'v3-wr--' + a.statusKey" [style.--dc]="v3DayColor(d)">
                         <td class="v3-strong v3-nowrap">{{ a.start | date:'HH:mm' }}</td>
                         <td class="v3-strong">{{ a.name }}</td>
                         <td>
@@ -1355,9 +1355,9 @@
                   </thead>
                   <tbody>
                     <ng-container *ngFor="let g of v3WeekBySpecialist; trackBy: v3TrackKey">
-                      <tr *ngFor="let a of g.rows; let first = first; trackBy: v3TrackAppt" [class.v3-wgroup-start]="first">
-                        <td *ngIf="first" [attr.rowspan]="g.rows.length" class="v3-wspec">
-                          <div class="v3-strong">{{ g.name }}</div>
+                      <tr *ngFor="let a of g.rows; let first = first; trackBy: v3TrackAppt" [class.v3-wgroup-start]="first" class="v3-wr" [ngClass]="'v3-wr--' + a.statusKey">
+                        <td *ngIf="first" [attr.rowspan]="g.rows.length" class="v3-wspec" [style.--sc]="v3ProdColor(g.name)">
+                          <div class="v3-strong"><i class="v3-wdot"></i>{{ g.name }}</div>
                           <div class="v3-muted">{{ g.summary }}</div>
                         </td>
                         <td class="v3-strong">{{ a.name }}</td>
@@ -1396,7 +1396,9 @@
                 <small>Not booked</small><b>{{ t.notBooked | number }}</b><span>No upcoming session</span></button>
               <button data-testid="dd2-v3-s-kpi-stuck" type="button" class="v3-lm-k bad" [class.on]="v3SpecFilter === 'stuck'" (click)="v3SpecKpi('stuck')">
                 <small>Stuck</small><b>{{ t.stuck | number }}</b><span>No session for {{ V3_STUCK_DAYS }}+ days</span></button>
-              <div class="v3-lm-k is-info"><small>Hours used this week</small><b>{{ t.hours | number:'1.0-1' }} h</b><span>Availability given is not recorded yet</span></div>
+              <div data-testid="dd2-v3-s-kpi-util" class="v3-lm-k is-info"><small>Utilisation this week</small>
+                <b>{{ t.pct === null ? '—' : t.pct + '%' }}</b>
+                <span>{{ v3AvailState === 'loading' ? 'Loading availability…' : v3AvailState === 'error' ? 'Availability could not be loaded' : t.given ? (t.used | number:'1.0-1') + 'h used of ' + (t.given | number:'1.0-1') + 'h given' : 'No availability given this week' }}</span></div>
             </div>
 
             <div class="v3-lm-bar">
@@ -1421,12 +1423,15 @@
                     (click)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id"
                     (keydown.enter)="v3SpecOpen = v3SpecOpen === s.id ? null : s.id">
                     <td class="v3-ldg-who"><b [class.v3-red]="s.unassigned">{{ s.name }}</b>
-                      <small>{{ s.stuck ? s.stuck + ' stuck' : 'No one stuck' }}</small></td>
+                      <small *ngIf="!s.unassigned">{{ s.given ? (s.perDay | number:'1.0-1') + ' h a day' : 'No availability given' }}</small></td>
                     <td class="v3-ldg-on"><span class="v3-ldg-big">{{ s.ongoing }}</span></td>
                     <td class="v3-ldg-pm"><div class="v3-ldg-mix">
                       <span *ngFor="let p of s.products"><i class="v3-ldg-sw" [style.background]="v3ProdColor(p.name)"></i>{{ p.name }} <b>{{ p.n }}</b></span></div></td>
-                    <td class="v3-ldg-hc"><div class="v3-ldg-h"><span><b>{{ s.hoursWeek | number:'1.0-1' }} h</b> <span class="v3-ldg-mute">this week</span></span>
-                      <i [style.width.%]="(s.hoursWeek / v3MaxHours()) * 100"></i></div></td>
+                    <td class="v3-ldg-hc"><div class="v3-ldg-h" [class.low]="s.given && v3Pct(s.hoursWeek, s.given)! < 50">
+                      <span><b>{{ s.hoursWeek | number:'1.0-1' }} h</b>
+                        <ng-container *ngIf="s.given">&ngsp;<span class="v3-ldg-mute">of {{ s.given | number:'1.0-1' }} h</span>&ngsp;<em>{{ v3Pct(s.hoursWeek, s.given) }}%</em></ng-container>
+                        <span class="v3-ldg-mute" *ngIf="!s.given"> · no availability given</span></span>
+                      <i [style.width.%]="s.given ? (v3Pct(s.hoursWeek, s.given)! > 100 ? 100 : v3Pct(s.hoursWeek, s.given)) : (s.hoursWeek / v3MaxHours()) * 100"></i></div></td>
                     <td class="v3-ldg-n" data-l="Not booked" [class.bad]="s.notBooked > 0">{{ s.notBooked }}</td>
                     <td class="v3-ldg-cv"><span class="v3-ldg-chev" aria-hidden="true">›</span></td>
                   </tr>
@@ -1539,7 +1544,46 @@
       <ng-container *ngIf="c.pre">{{ c.pre }}</ng-container><span [ngClass]="'v3-c-' + (c.k || 'txt')">{{ c.t }}</span><ng-container *ngIf="c.post"> <span class="v3-sub">{{ c.post }}</span></ng-container><span class="v3-tg v3-tg--bad v3-tg--gap" *ngIf="c.tag">{{ c.tag }}</span>
       <div class="v3-sub" *ngIf="c.sub">{{ c.sub }}</div>
     </ng-template>
-  </div><!-- /.dd-app -->
+  
+  <!-- Person panel (design drawer): opened from a stage card. Read-only; Forms & VideoAsks opens the existing viewer. -->
+  <div data-testid="dd2-v3-prof-overlay" class="v3-pov" *ngIf="v3ProfModel as m" (click)="v3CloseProf()">
+    <aside data-testid="dd2-v3-prof" class="v3-prof" role="dialog" aria-modal="true" [attr.aria-label]="m.name" (click)="$event.stopPropagation()">
+      <div class="v3-prof__mh">
+        <div class="v3-prof__nav">
+          <button data-testid="dd2-v3-prof-prev" type="button" class="v3-btn v3-btn--sm" [disabled]="!v3Prof!.i" (click)="v3ProfStep(-1)" title="Previous (←)">‹</button>
+          <span class="v3-sub">{{ v3Prof!.i + 1 }} of {{ v3Prof!.items.length }}</span>
+          <button data-testid="dd2-v3-prof-next" type="button" class="v3-btn v3-btn--sm" [disabled]="v3Prof!.i >= v3Prof!.items.length - 1" (click)="v3ProfStep(1)" title="Next (→)">›</button>
+        </div>
+        <button data-testid="dd2-v3-prof-close" type="button" class="v3-prof__x" (click)="v3CloseProf()" aria-label="Close">×</button>
+      </div>
+      <div class="v3-prof__mb">
+        <div class="v3-prof__top">
+          <span class="v3-prof__av">{{ m.initials }}</span>
+          <div><h2>{{ m.name }}</h2><div class="v3-sub">{{ m.product }}</div>
+            <div class="v3-prof__tags"><span class="v3-tg" [class.v3-tg--bad]="m.red" [class.v3-tg--pri]="!m.red">{{ m.where }}</span></div></div>
+        </div>
+        <div class="v3-prof__next" [class.r]="m.next[1]"><div class="v3-eyebrow">Next step</div><b>{{ m.next[0] }}</b>
+          <div class="v3-prof__acts" *ngIf="m.next[2]">
+            <button data-testid="dd2-v3-prof-book" type="button" class="v3-btn v3-btn--sm v3-btn--primary" (click)="openBookAppointmentForCard(m.card, v3Prof!.col)">Book appointment</button></div></div>
+        <div class="v3-prof__sec"><div class="v3-eyebrow">Where they are · {{ m.product }}</div>
+          <div class="v3-track"><div class="s" *ngFor="let st of V3_STEPS; let i = index" [class.done]="i < m.step" [class.now]="i === m.step" [class.r]="i === m.step && m.red"><i></i>{{ st }}</div></div></div>
+        <div class="v3-prof__sec"><div class="v3-eyebrow">Key facts</div>
+          <div class="v3-facts">
+            <div *ngFor="let f of m.facts">{{ f[0] }}<b [class.v3-red]="f[2]">{{ f[1] }}</b></div>
+            <div class="v3-facts__wide">Implementation Specialist<b [class.v3-red]="!m.spec">{{ m.spec || (v3ApptLoading ? 'Loading…' : 'Not assigned') }}</b></div>
+          </div></div>
+        <div class="v3-prof__sec" *ngIf="m.step >= 2 && m.pp"><div class="v3-eyebrow">Video Asks &amp; forms</div>
+          <button data-testid="dd2-v3-prof-forms" type="button" class="v3-btn v3-btn--sm" (click)="openSubmissions(m.card)">Open forms &amp; VideoAsks ↗</button></div>
+        <div class="v3-prof__sec" *ngIf="m.appts.length"><div class="v3-eyebrow">Appointment history <span class="v3-sub">latest first</span></div>
+          <ul class="v3-tl"><li *ngFor="let a of m.appts" [class.miss]="a.tag === 'Missed' || a.tag === 'Cancelled'"><b>{{ a.t }}</b>
+            <span class="v3-tg" [class.v3-tg--bad]="a.tag === 'Missed' || a.tag === 'Cancelled'" [class.v3-tg--pri]="a.tag !== 'Missed' && a.tag !== 'Cancelled'">{{ a.tag }}</span>
+            <div class="v3-sub">{{ v3Fmt(a.d) }}</div></li></ul></div>
+        <div class="v3-prof__sec"><div class="v3-eyebrow">Why they show here</div><div class="v3-prof__why">{{ m.why }}</div></div>
+        <div class="v3-sub v3-prof__hint">← → next person · Esc closes</div>
+      </div>
+    </aside>
+  </div>
+</div><!-- /.dd-app -->
   <!-- VideoAsk viewer (2026-12-03): the question (image / video) next to the participant's recorded answer -->
   <div data-testid="dd2-va-overlay" class="modal-overlay dd-va-overlay" *ngIf="videoAskView" (click)="closeVideoAskView()">
     <div data-testid="dd2-va-dialog" class="modal-content dd-va" (click)="$event.stopPropagation()">
