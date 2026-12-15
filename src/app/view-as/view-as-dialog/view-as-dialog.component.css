@@ -96,3 +96,6 @@
 .vad-link code { flex: 1 1 200px; min-width: 0; font-size: 12px; background: rgba(0, 0, 0, .05); border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
 .vad-link mat-icon { margin-right: 4px; }
 .vad-note { margin: 10px 0 0; font-size: 12px; color: rgba(0, 0, 0, .55); }
+
+/* Shown when this branch's own viewer channel is empty and the live viewer is used instead. */
+.vad-note { margin: 6px 0 0; padding: 6px 10px; border-radius: 6px; background: #fff4e5; color: #8a4b00; font-size: 12px; }

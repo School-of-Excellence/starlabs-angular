@@ -12,6 +12,7 @@ import { FirebaseApp } from '@angular/fire/app';
 import { Firestore, collection, getDocs } from '@angular/fire/firestore';
 import { getFunctions, httpsCallable } from '@angular/fire/functions';
 import QRCode from 'qrcode';
+import { environment } from '../../../environments/environment';
 
 /** One person who can be viewed: a profile_data doc. Viewing needs an app login (user_ref). */
 export interface ViewAsPerson {
@@ -45,14 +46,34 @@ export const VIEWER_SITES: Record<string, string> = {
 };
 
 /**
+ * Written into the build by the deploy workflows (absent in local builds):
+ * - viewasViewerUrl: this build's own viewer. A branch channel gets the Flutter viewer channel with the same
+ *   branch name (branch-channels.yml); development / production get the live viewer site (deploy_19.yml).
+ * - viewasFallbackUrl: the live viewer site, used when this branch's viewer channel has no app in it
+ *   (a STARLABS branch with no Flutter branch of the same name). Decided 2026-12-15.
+ */
+const BUILD_VIEWER = environment as { viewasViewerUrl?: string; viewasFallbackUrl?: string };
+
+/**
  * Where the browser viewer is served. Local dev: a release build served on localhost:5310
- * (`flutter build web --release -t lib/main_viewer_web.dart`, then a static server). Hosted: [VIEWER_SITES].
+ * (`flutter build web --release -t lib/main_viewer_web.dart`, then a static server). Hosted: the URL the deploy
+ * workflow wrote into the build, else [VIEWER_SITES].
  * Null when this project has no viewer site: the dialog then offers only the QR code and link.
  */
 export function viewerUrl(projectId: string | undefined): string | null {
   if (location.hostname === 'localhost') return 'http://localhost:5310';
+  if (BUILD_VIEWER.viewasViewerUrl) return BUILD_VIEWER.viewasViewerUrl;
   return (projectId && VIEWER_SITES[projectId]) || null;
 }
+
+/** The live viewer site to fall back to when [viewerUrl] doesn't answer (null on localhost). */
+export function fallbackViewerUrl(projectId: string | undefined): string | null {
+  if (location.hostname === 'localhost') return null;
+  return BUILD_VIEWER.viewasFallbackUrl || (projectId && VIEWER_SITES[projectId]) || null;
+}
+
+/** How long the viewer gets to say "viewas-ready" before the dialog switches to the fallback viewer. */
+export const VIEWER_READY_TIMEOUT_MS = 15000;
 
 type ViewerState = 'off' | 'loading' | 'live' | 'error' | 'ended';
 
@@ -98,13 +119,19 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   @ViewChild('viewer') viewerFrame?: ElementRef<HTMLIFrameElement>;
   /** The browser viewer panel: a phone-sized frame running the real app as the participant. */
   viewerState: ViewerState = 'off';
+  /** True when the session ended because its 1 hour was up (the app ends it by itself), not by Exit. */
+  viewerExpired = false;
   viewerError = '';
   viewerSrc: SafeResourceUrl | null = null;
   /** This project's browser viewer (null: none hosted yet, so only the QR code and link are offered). */
   private viewerBase = viewerUrl(this.app.options.projectId);
+  private readonly fallbackBase = fallbackViewerUrl(this.app.options.projectId);
   readonly hasViewer = this.viewerBase !== null;
   private viewerOrigin = this.viewerBase ? new URL(this.viewerBase).origin : '';
   private tokenSent = false;
+  /** True once this branch's viewer didn't answer and the live (development) viewer is shown instead. */
+  usingFallback = false;
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
 
   devices = VIEWER_DEVICES;
   device: ViewerDevice = VIEWER_DEVICES[1];
@@ -174,6 +201,7 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     window.removeEventListener('message', this.onViewerMessage);
     if (this.clockTimer) clearInterval(this.clockTimer);
+    this.clearReadyTimer();
   }
 
   /** Outer size of the phone body at real scale. */
@@ -207,6 +235,11 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     this.clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
   }
 
+  /** Which app the fallback viewer is: the development app on starlabs-test, the released app on production. */
+  get fallbackLabel(): string {
+    return this.app.options.projectId === 'fir-sample-aae4a' ? 'released' : 'development';
+  }
+
   get statusLabel(): string {
     switch (this.viewerState) {
       case 'loading': return 'Opening…';
@@ -223,13 +256,39 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     this.tokenSent = false;
     this.viewerError = '';
     this.viewerState = 'loading';
+    this.viewerExpired = false;
     // a fresh URL each time, so "Open again" always starts a new page (the sign-in is only in its memory)
     this.viewerSrc = this.sanitizer.bypassSecurityTrustResourceUrl(`${this.viewerBase}/?v=${Date.now()}`);
+    this.startReadyTimer();
   }
 
   closeViewer(): void {
+    this.clearReadyTimer();
     this.viewerSrc = null;   // removing the frame ends the session: nothing of it is stored
     this.viewerState = 'off';
+  }
+
+  /**
+   * This branch's viewer channel is empty when the Flutter repo has no branch with the same name: nothing in it
+   * says "viewas-ready". After [VIEWER_READY_TIMEOUT_MS] the dialog switches to the live viewer (the development
+   * app on test, the released app on prod) for the rest of this dialog, and says so.
+   */
+  private startReadyTimer(): void {
+    this.clearReadyTimer();
+    if (this.usingFallback || !this.fallbackBase || this.fallbackBase === this.viewerBase) return;
+    this.readyTimer = setTimeout(() => this.zone.run(() => {
+      this.readyTimer = null;
+      if (this.viewerState !== 'loading' || this.tokenSent || !this.fallbackBase) return;
+      this.usingFallback = true;
+      this.viewerBase = this.fallbackBase;
+      this.viewerOrigin = new URL(this.fallbackBase).origin;
+      this.openViewer();
+    }), VIEWER_READY_TIMEOUT_MS);
+  }
+
+  private clearReadyTimer(): void {
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
   }
 
   /** Messages from the viewer frame only (checked by origin and window). */
@@ -238,10 +297,10 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     if (!frame || e.source !== frame || e.origin !== this.viewerOrigin || !e.data?.type) return;
     this.zone.run(() => {
       switch (e.data.type) {
-        case 'viewas-ready': this.sendToken(frame); break;
+        case 'viewas-ready': this.clearReadyTimer(); this.sendToken(frame); break;
         case 'viewas-started': this.viewerState = 'live'; break;
         case 'viewas-error': this.viewerState = 'error'; this.viewerError = String(e.data.message ?? 'The app could not open.'); break;
-        case 'viewas-exit': this.viewerState = 'ended'; break;
+        case 'viewas-exit': this.viewerState = 'ended'; this.viewerExpired = e.data.reason === 'expired'; break;
       }
     });
   };

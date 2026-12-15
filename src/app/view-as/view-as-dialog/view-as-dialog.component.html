@@ -47,6 +47,9 @@
         </button>
         <span class="vad-chip" [ngClass]="'is-' + viewerState" data-testid="vad-status"><i></i>{{ statusLabel }}</span>
       </div>
+      <p class="vad-note" *ngIf="usingFallback" data-testid="vad-fallback-note">
+        This branch has no app build of its own, so this is the {{ fallbackLabel }} app.
+      </p>
 
       <div class="vad-stage" [style.width.px]="bodyW * scale" [style.height.px]="bodyH * scale">
         <div class="vad-device" [class.is-android]="device.platform === 'android'" [style.width.px]="bodyW" [style.height.px]="bodyH" [style.transform]="'scale(' + scale + ')'">
@@ -80,8 +83,9 @@
               </div>
               <div class="vad-overlay" *ngIf="viewerState === 'ended'" data-testid="vad-viewer-ended">
                 <span class="vad-ov-icon"><mat-icon>visibility_off</mat-icon></span>
-                <b>View as ended</b>
-                <span>You are back in your own account. Anything you changed stays in {{ picked.name }}’s account.</span>
+                <b>{{ viewerExpired ? 'View as has expired' : 'View as ended' }}</b>
+                <span *ngIf="viewerExpired">A session lasts 1 hour. Open it again, or scan the QR code again, to view {{ picked.name }}’s data. Anything you changed stays in their account.</span>
+                <span *ngIf="!viewerExpired">You are back in your own account. Anything you changed stays in {{ picked.name }}’s account.</span>
                 <button mat-flat-button color="primary" type="button" (click)="openViewer()" data-testid="vad-open-again">Open again</button>
               </div>
             </div>

@@ -49,6 +49,8 @@ jobs:
             WATSON_CONFIG=$WATSON_TEST_CONFIG
             SALESCRM_CONFIG=$SALESCRM_TEST_CONFIG
             CDN_URL='https://breakthroughs-test.web.app/assets/df3'
+            # View as: development opens the live test viewer (Flutter development's app)
+            VIEWER_URL='https://starlabs-test-viewas.web.app'
             # The starlabs-test zoom-to-dropbox service is retired, and test must
             # never call the production one — the Migrate panel is off in test.
             ZOOM_API_URL=''
@@ -57,6 +59,8 @@ jobs:
             WATSON_CONFIG=$WATSON_PROD_CONFIG
             SALESCRM_CONFIG=$SALESCRM_PROD_CONFIG
             CDN_URL='https://breakthroughs.app/assets/df3'
+            # View as: production opens the live prod viewer (Flutter main's app, the store release)
+            VIEWER_URL='https://breakthroughs-viewas.web.app'
             # Production zoom-to-dropbox service (project fir-sample-aae4a) — the
             # same service Zoom's recording.completed webhook calls.
             ZOOM_API_URL='https://zoom-to-dropbox-server-kakybqnyrq-uc.a.run.app'
@@ -70,7 +74,8 @@ jobs:
             salescrm: $SALESCRM_CONFIG,
             df3CdnUrl: '$CDN_URL',
             zoomMigrationApiUrl: '$ZOOM_API_URL',
-            picovoiceAccessKey: $PICOVOICE_ACCESS_KEY
+            picovoiceAccessKey: $PICOVOICE_ACCESS_KEY,
+            viewasViewerUrl: '$VIEWER_URL'
           };
           EOF
 
@@ -82,7 +87,8 @@ jobs:
             salescrm: $SALESCRM_CONFIG,
             df3CdnUrl: '$CDN_URL',
             zoomMigrationApiUrl: '$ZOOM_API_URL',
-            picovoiceAccessKey: $PICOVOICE_ACCESS_KEY
+            picovoiceAccessKey: $PICOVOICE_ACCESS_KEY,
+            viewasViewerUrl: '$VIEWER_URL'
           };
           EOF
 
