@@ -1487,7 +1487,7 @@
     </div>
 
     <!-- ========== v3 LIST POPUP (design showList): the people behind any number ========== -->
-    <div class="v3-ov" *ngIf="v3L as l" (click)="v3CloseList()" data-testid="dd2-v3-list-overlay">
+    <div class="v3-ov" [style.top.px]="v3Top" *ngIf="v3L as l" (click)="v3CloseList()" data-testid="dd2-v3-list-overlay">
       <div class="v3-modal" role="dialog" aria-modal="true" [attr.aria-label]="l.title" (click)="$event.stopPropagation()" data-testid="dd2-v3-list-modal">
         <div class="v3-mh">
           <div class="v3-lph"><h3>{{ l.title }}</h3><span class="v3-tg">{{ l.rows.length | number }}</span></div>
@@ -1546,7 +1546,7 @@
     </ng-template>
   
   <!-- Person panel (design drawer): opened from a stage card. Read-only; Forms & VideoAsks opens the existing viewer. -->
-  <div data-testid="dd2-v3-prof-overlay" class="v3-pov" *ngIf="v3ProfModel as m" (click)="v3CloseProf()">
+  <div data-testid="dd2-v3-prof-overlay" class="v3-pov" [style.top.px]="v3Top" *ngIf="v3ProfModel as m" (click)="v3CloseProf()">
     <aside data-testid="dd2-v3-prof" class="v3-prof" role="dialog" aria-modal="true" [attr.aria-label]="m.name" (click)="$event.stopPropagation()">
       <div class="v3-prof__mh">
         <div class="v3-prof__nav">
@@ -1570,7 +1570,7 @@
         <div class="v3-prof__sec"><div class="v3-eyebrow">Key facts</div>
           <div class="v3-facts">
             <div *ngFor="let f of m.facts">{{ f[0] }}<b [class.v3-red]="f[2]">{{ f[1] }}</b></div>
-            <div class="v3-facts__wide">Implementation Specialist<b [class.v3-red]="!m.spec">{{ m.spec || (v3ApptLoading ? 'Loading…' : 'Not assigned') }}</b></div>
+            <div class="v3-facts__wide" *ngIf="m.spec || !m.plan">Implementation Specialist<b [class.v3-red]="!m.spec">{{ m.spec || (v3ApptLoading ? 'Loading…' : 'Not assigned') }}</b></div>
           </div></div>
         <div class="v3-prof__sec" *ngIf="m.step >= 2 && m.pp"><div class="v3-eyebrow">Video Asks &amp; forms</div>
           <button data-testid="dd2-v3-prof-forms" type="button" class="v3-btn v3-btn--sm" (click)="openSubmissions(m.card)">Open forms &amp; VideoAsks ↗</button></div>

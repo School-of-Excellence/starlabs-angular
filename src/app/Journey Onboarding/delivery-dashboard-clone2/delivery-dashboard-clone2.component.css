@@ -20016,6 +20016,7 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 .dd-app .v3-prof__sec { background: rgba(10, 111, 176, .075); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
 .dd-app .v3-track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .dd-app .v3-track .s { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--v3-ink2); line-height: 1.2; }
+.dd-app .v3-track .s, .dd-app .v3-track .s.done { background: none; padding: 0; border: 0; }
 .dd-app .v3-track .s i { display: block; height: 8px; border-radius: 99px; background: var(--v3-track); margin-bottom: 6px; }
 .dd-app .v3-track .s.done i { background: #5B9BD5; }
 .dd-app .v3-track .s.now i { background: var(--v3-blue-2); box-shadow: 0 0 0 3px var(--v3-blue-soft); }
@@ -20036,7 +20037,14 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 @media (max-width: 600px) {
   .dd-app .v3-prof { border-radius: 0; }
   .dd-app .v3-prof__mh { border-radius: 0; }
-  .dd-app .v3-track .s { font-size: 10px; }
+  /* Seven labels don't fit a phone: name only the current step. */
+  .dd-app .v3-track { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .dd-app .v3-track .s { font-size: 0; display: flex; flex-direction: column; align-items: center; }
+  .dd-app .v3-track .s i { align-self: stretch; }
+  .dd-app .v3-track .s.now { font-size: 11.5px; white-space: nowrap; }
   .dd-app .v3-facts { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .dd-app .v3-prof { animation: none; } }
+
+/* The popup's overlay starts below the app's top bar, so its height is a share of that space, not of the window. */
+.dd-app .v3-ov .v3-modal { max-height: 94%; }

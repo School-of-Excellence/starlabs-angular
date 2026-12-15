@@ -10080,10 +10080,17 @@ export class DeliveryDashboardClone2Component {
             if (sub && sub !== r.cells[at]?.t) r.cells[at] = { ...r.cells[at], sub };
         }
     }
+    /** The app's top bar stays above everything in the page, so popups and the person panel start below it. */
+    v3Top = 0;
+    private v3BarBottom(): number {
+        const bar = document.querySelector('mat-toolbar.toolbar');
+        return bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0;
+    }
     private v3MakeList(key: string, title: string, what: string, cols: string[], rows: V3Row[],
         o: { empty?: string; inline?: boolean; note?: boolean; sp?: string } = {}): V3List {
         this.v3MarkRepeats(rows, cols);
         const specCol = cols.indexOf('Implementation Specialist');
+        this.v3Top = this.v3BarBottom();
         return {
             key, title, what, cols, rows, specCol, hasNote: o.note ?? specCol >= 0,
             empty: o.empty || 'No one here.', q: '', sp: o.sp || '', page: 1, per: 10, inline: !!o.inline,
@@ -10505,6 +10512,7 @@ export class DeliveryDashboardClone2Component {
     v3OpenPerson(card: any, col: string, kind: 'sched' | 'wait' | 'plan' | 'card', items: any[] | null | undefined, ev?: Event) {
         if (ev && (ev.target as HTMLElement)?.closest?.('button')) return;   // the card's own buttons keep working
         const list = (items && items.length) ? [...items] : [card];
+        this.v3Top = this.v3BarBottom();
         this.v3Prof = { items: list, i: Math.max(0, list.indexOf(card)), col, kind };
         this.v3LoadProfAppts();
     }
@@ -10578,6 +10586,8 @@ export class DeliveryDashboardClone2Component {
                 return { t: this.resolveAppointmentType(a) || 'Appointment', d: st, tag };
             }).filter(a => a.d).sort((a, b) => b.d!.getTime() - a.d!.getTime());
             const lastHeld = appts.find(a => a.tag === 'Attended');
+            // Soonest session already booked. A 'wait' card waits for its own stage's booking, so another one does not count.
+            const booked = P.kind === 'card' ? [...appts].reverse().find(a => a.tag === 'Booked') : undefined;
             const subEnd = this.v3SubEnd(rec);
             const facts: [string, string, boolean][] = [];
             if (plan) {
@@ -10600,12 +10610,13 @@ export class DeliveryDashboardClone2Component {
             else if (status === 'completed' || step === 6 && P.kind !== 'sched' && P.kind !== 'wait') next = ['Delivered. Nothing to do.', false, false];
             else if (when) next = ['Appointment booked for ' + this.v3Fmt(when) + '. Nothing to do now.', false, false];
             else if (needsSpec) next = ['No Implementation Specialist on their appointments yet, so the stage cannot move.', true, true];
+            else if (booked) next = [booked.t + ' booked for ' + this.v3Fmt(booked.d) + '. Nothing to do now.', false, false];
             else next = ['Book their ' + P.col + ' appointment.', false, true];
             return {
                 card, pp, name, product, step, spec, facts, appts, next,
                 initials: String(name).split(' ').filter(Boolean).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase(),
                 where: plan ? 'Planned start · ' + P.col : 'Stage · ' + P.col,
-                red: late || needsSpec,
+                red: late || needsSpec, plan,
                 why: plan ? 'Product not started yet; planned start is ' + this.v3Fmt(tentative) + '.'
                     : 'Shown under ' + P.col + ' on the ' + (product || 'product') + ' stage board.',
             };
