@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zoom attendance upload — mockup (2026-12-15)</title>
+<style>
+  /* Mockup only — plain HTML/CSS, no scripts. The dashboard's Heritage Ledger look (white, DM Sans, navy ink),
+     the same tokens as the Enroll dialog (enroll.component.css). */
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+  :root {
+    --primary: #1a3c5e; --primary-light: #2a5a8e; --primary-tint: #eef3f9; --primary-line: #b8c7d9;
+    --ok: #146c43; --ok-tint: #e8f5ee; --ok-line: #a9d8bd;
+    --warn: #a15c07; --warn-tint: #fdf3e2; --warn-line: #f1d3a1;
+    --danger: #b42318; --danger-tint: #fef1f0; --danger-line: #f5c2bd;
+    --bg: #f4f6f9; --surface: #fff; --head: #fafbfc; --hover: #f5f8fb;
+    --border: #dde3ec; --border-light: #edf0f5; --border-strong: #c4cdd9;
+    --t1: #1a2535; --t2: #56647b; --t3: #617086;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 24px 64px; background: var(--bg); color: var(--t1);
+         font: 400 14px/1.45 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; }
+  h1.page { margin: 0 0 4px; font-size: 20px; }
+  p.lead { margin: 0 0 28px; color: var(--t2); max-width: 820px; }
+  .label { display: inline-block; margin: 28px 0 10px; font: 700 11px/1 'DM Sans', sans-serif; letter-spacing: .08em;
+           text-transform: uppercase; color: var(--t3); }
+  .ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .ic--sm { width: 15px; height: 15px; }
+
+  /* ---------- 1. the Challenge Progress Overview card, zoom row expanded ---------- */
+  .card { max-width: 860px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .card-hd { padding: 14px 18px; border-bottom: 1px solid var(--border-light); font-weight: 700; font-size: 15px; }
+  .ch { border-bottom: 1px solid var(--border-light); }
+  .ch:last-child { border-bottom: 0; }
+  .ch-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; }
+  .ch-num { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--primary-tint);
+            color: var(--primary); font-weight: 700; font-size: 13px; }
+  .ch-num--zoom { background: #eaf1fb; }
+  .ch-name { flex: 1; font-weight: 600; }
+  .ch-note { color: var(--t3); font-size: 12.5px; }
+  .ch-body { padding: 4px 18px 16px 58px; display: grid; gap: 12px; }
+  .mainst { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .eyebrow { font: 700 11px/1 'DM Sans', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: var(--t3); min-width: 120px; }
+  .iconbtn { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border-strong);
+             border-radius: 8px; background: var(--surface); color: var(--primary); cursor: pointer; }
+  .iconbtn:hover { background: var(--hover); border-color: var(--primary-line); }
+  .iconbtn[disabled] { color: var(--t3); background: var(--head); cursor: not-allowed; }
+  .tip { position: relative; display: inline-block; }
+  .tip-bubble { position: absolute; left: 44px; top: 4px; white-space: nowrap; background: #1a2535; color: #fff; font-size: 12px;
+                padding: 5px 9px; border-radius: 6px; }
+  .count { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--ok-tint);
+           color: var(--ok); border: 1px solid var(--ok-line); font-weight: 600; font-size: 12.5px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--primary-tint);
+          color: var(--primary); font-weight: 600; font-size: 12.5px; }
+
+  /* ---------- 2-4. the dialog ---------- */
+  .dlg { width: 100%; max-width: 760px; background: var(--surface); border-radius: 14px; overflow: hidden;
+         box-shadow: 0 24px 60px -12px rgba(15,30,55,.35), 0 0 0 1px rgba(15,30,55,.06); }
+  .dlg-head { display: flex; gap: 16px; align-items: flex-start; padding: 20px 20px 14px 24px; background: var(--head);
+              border-bottom: 1px solid var(--border-light); box-shadow: inset 4px 0 0 var(--primary); }
+  .dlg-head-t { flex: 1; min-width: 0; }
+  .dlg-title { margin: 0; font: 700 19px/1.25 'DM Sans', sans-serif; letter-spacing: -.01em; }
+  .dlg-sub { margin: 3px 0 0; font-size: 13px; color: var(--t2); }
+  .x { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--t2); }
+  .dlg-body { padding: 18px 24px; display: grid; gap: 16px; }
+  .dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border-light); background: var(--head); }
+  .grow { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 8px; font: 600 14px 'DM Sans', sans-serif;
+         border: 1px solid var(--border-strong); background: var(--surface); color: var(--t1); cursor: pointer; }
+  .btn--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .hint { color: var(--t2); font-size: 13px; }
+  .muted { color: var(--t3); }
+
+  .drop { border: 1.5px dashed var(--primary-line); border-radius: 12px; background: var(--primary-tint); padding: 26px; text-align: center; }
+  .drop strong { display: block; font-size: 15px; margin: 8px 0 4px; }
+  .fmt { display: grid; grid-template-columns: 44px 1fr 1fr; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+         font-size: 13px; max-width: 420px; }
+  .fmt div { padding: 6px 10px; border-bottom: 1px solid var(--border-light); border-right: 1px solid var(--border-light); }
+  .fmt .h { background: var(--head); font-weight: 700; color: var(--t2); }
+  .fmt div:nth-child(3n) { border-right: 0; }
+  .fmt div:nth-last-child(-n+3) { border-bottom: 0; }
+
+  .file { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { font-size: 12.5px; color: var(--t2); }
+  .stat--ok b { color: var(--ok); } .stat--warn b { color: var(--warn); } .stat--no b { color: var(--danger); }
+
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg span { padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--t2); border-right: 1px solid var(--border); }
+  .seg span:last-child { border-right: 0; }
+  .seg .on { background: var(--primary); color: #fff; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font: 700 11px/1 'DM Sans', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: var(--t3);
+       padding: 8px 10px; background: var(--head); border-bottom: 1px solid var(--border); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+  td .sm { display: block; font-size: 12.5px; color: var(--t2); }
+  .pct { display: inline-block; min-width: 50px; text-align: center; padding: 3px 8px; border-radius: 999px; font-weight: 700; font-size: 12.5px; border: 1px solid; }
+  .pct--100 { color: var(--ok); background: var(--ok-tint); border-color: var(--ok-line); }
+  .pct--mid { color: var(--warn); background: var(--warn-tint); border-color: var(--warn-line); }
+  .pct--0 { color: var(--danger); background: var(--danger-tint); border-color: var(--danger-line); }
+  .why { display: block; font-size: 11.5px; color: var(--t3); margin-top: 3px; }
+  .pick { width: 100%; height: 34px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--t1); }
+  .pick--set { border-color: var(--ok-line); background: var(--ok-tint); }
+  .tbl { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+
+  .lock { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--primary-tint); border: 1px solid var(--primary-line); color: var(--primary); }
+  .people { columns: 2; column-gap: 24px; margin: 0; padding: 0; list-style: none; }
+  .people li { break-inside: avoid; padding: 6px 0; border-bottom: 1px solid var(--border-light); }
+  a { color: var(--primary-light); font-weight: 600; }
+  .note { max-width: 860px; margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--primary-line); color: var(--t2); font-size: 13px; background: #fff; }
+</style>
+</head>
+<body>
+  <h1 class="page">Zoom attendance upload — mockup</h1>
+  <p class="lead">Workshop dashboard → Challenge Progress Overview → expand a zoom call. Four states below: the zoom row, choosing the sheet,
+    the match results, and the saved (locked) view. Names and emails are made up.</p>
+
+  <!-- ======================= 1. zoom row expanded ======================= -->
+  <span class="label">1 · Zoom call row, expanded (before and after an upload)</span>
+  <div class="card">
+    <div class="card-hd">Challenge Progress Overview</div>
+    <div class="ch">
+      <div class="ch-head">
+        <span class="ch-num ch-num--zoom"><svg class="ic ic--sm" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12" height="11" rx="2"/><path d="M15 10.5l6-3.5v10l-6-3.5"/></svg></span>
+        <span class="ch-name">Live Call: Week 1 Q&amp;A</span>
+        <span class="ch-note">Zoom call · no per-person status</span>
+      </div>
+      <div class="ch-body">
+        <div class="mainst">
+          <span class="eyebrow">Attendance</span>
+          <span class="tip">
+            <button class="iconbtn" aria-label="Upload attendance sheet">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+            </button>
+            <span class="tip-bubble">Upload who attended (Excel: A Name, B Email)</span>
+          </span>
+          <span class="muted">Not uploaded yet</span>
+        </div>
+      </div>
+    </div>
+    <div class="ch">
+      <div class="ch-head">
+        <span class="ch-num ch-num--zoom"><svg class="ic ic--sm" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12" height="11" rx="2"/><path d="M15 10.5l6-3.5v10l-6-3.5"/></svg></span>
+        <span class="ch-name">Live Call: Week 2 Deep Dive</span>
+        <span class="chip">Recording · 18 watched</span>
+      </div>
+      <div class="ch-body">
+        <div class="mainst">
+          <span class="eyebrow">Recording watched</span>
+          <span class="chip">18 people</span>
+        </div>
+        <div class="mainst">
+          <span class="eyebrow">Attendance</span>
+          <button class="iconbtn" aria-label="View attendance">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+          </button>
+          <span class="count"><svg class="ic ic--sm" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>42 attended</span>
+          <span class="muted">uploaded 12 Dec 2026</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note">The button appears on every zoom call, with or without a recording. Once a sheet is saved, it turns into a “view” button — no second upload.
+    A zoom call saved before ids existed shows the button disabled with “Save this workshop's Challenges once, then upload.”</div>
+
+  <!-- ======================= 2. choose the sheet ======================= -->
+  <span class="label">2 · Dialog — choose the sheet</span>
+  <div class="dlg">
+    <div class="dlg-head">
+      <div class="dlg-head-t">
+        <h2 class="dlg-title">Zoom attendance</h2>
+        <p class="dlg-sub">Live Call: Week 1 Q&amp;A · 186 enrolled</p>
+      </div>
+      <button class="x" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="dlg-body">
+      <div class="drop">
+        <svg class="ic" style="width:28px;height:28px;color:var(--primary)" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+        <strong>Choose the attendance sheet</strong>
+        <span class="hint">Excel (.xlsx, .xls) or .csv · up to 5 MB</span>
+        <div style="margin-top:14px"><button class="btn btn--primary">Choose file</button></div>
+      </div>
+      <div>
+        <div class="hint" style="margin-bottom:8px">The sheet must look like this — a header row is optional:</div>
+        <div class="fmt">
+          <div class="h"></div><div class="h">A</div><div class="h">B</div>
+          <div class="h">1</div><div>Name</div><div>Email</div>
+          <div class="h">2</div><div>Anita Rao</div><div>anita.rao@example.com</div>
+          <div class="h">3</div><div>Karthik S</div><div>karthik@example.com</div>
+        </div>
+      </div>
+      <div class="hint">Each row is matched against the people enrolled in this workshop only.</div>
+    </div>
+    <div class="dlg-foot"><span class="grow"></span><button class="btn">Cancel</button><button class="btn btn--primary" disabled>Upload</button></div>
+  </div>
+
+  <!-- ======================= 3. match results ======================= -->
+  <span class="label">3 · Dialog — match results, pick the ones below 100%</span>
+  <div class="dlg">
+    <div class="dlg-head">
+      <div class="dlg-head-t">
+        <h2 class="dlg-title">Zoom attendance</h2>
+        <p class="dlg-sub">Live Call: Week 1 Q&amp;A · 186 enrolled</p>
+      </div>
+      <button class="x" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="dlg-body">
+      <div class="file">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+        <span class="grow"><b>week1-attendance.xlsx</b> <span class="muted">· 48 rows read</span></span>
+        <button class="btn" style="height:32px">Choose another</button>
+      </div>
+      <div class="stats">
+        <div class="stat stat--ok"><b>39</b><span>matched 100%</span></div>
+        <div class="stat stat--warn"><b>6</b><span>need your pick</span></div>
+        <div class="stat stat--no"><b>3</b><span>no match</span></div>
+        <div class="stat"><b>41</b><span>will be saved</span></div>
+      </div>
+      <div class="seg"><span>All · 48</span><span class="on">Below 100% · 9</span><span>100% · 39</span></div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th style="width:32%">In the sheet</th><th style="width:12%">Match</th><th>Enrolled person</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Anitha R<span class="sm">anitha.r@gmail.com</span></td>
+              <td><span class="pct pct--mid">86%</span><span class="why">name</span></td>
+              <td><select class="pick pick--set"><option>Anita Rao · anita.rao@example.com (86%)</option></select></td>
+            </tr>
+            <tr>
+              <td>Karthik<span class="sm">—</span></td>
+              <td><span class="pct pct--mid">71%</span><span class="why">name · 2 close</span></td>
+              <td><select class="pick"><option>Pick who this is…</option><option>Karthik S · karthik@example.com (71%)</option><option>Karthikeyan M · kmohan@example.com (64%)</option><option>Not in this workshop</option></select></td>
+            </tr>
+            <tr>
+              <td>iPhone (2)<span class="sm">—</span></td>
+              <td><span class="pct pct--0">0%</span><span class="why">no match</span></td>
+              <td><select class="pick"><option>Not in this workshop</option><option>Search everyone enrolled…</option></select></td>
+            </tr>
+            <tr>
+              <td>Meena Krishnan<span class="sm">meena.k@example.com</span></td>
+              <td><span class="pct pct--100">100%</span><span class="why">email</span></td>
+              <td>Meena Krishnan<span class="sm">meena.k@example.com</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="hint">100% rows are saved as they are. A row below 100% is saved only when you pick a person — leave it on “Pick…” or “Not in this workshop” to skip it.
+        The same person picked twice is saved once.</div>
+    </div>
+    <div class="dlg-foot">
+      <span class="hint">Once uploaded, this zoom call's attendance can't be uploaded again.</span>
+      <span class="grow"></span><button class="btn">Cancel</button>
+      <button class="btn btn--primary"><svg class="ic ic--sm" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Upload 41 people</button>
+    </div>
+  </div>
+
+  <!-- ======================= 4. saved, locked ======================= -->
+  <span class="label">4 · Dialog — already uploaded (view only)</span>
+  <div class="dlg">
+    <div class="dlg-head">
+      <div class="dlg-head-t">
+        <h2 class="dlg-title">Zoom attendance</h2>
+        <p class="dlg-sub">Live Call: Week 2 Deep Dive · 186 enrolled</p>
+      </div>
+      <button class="x" aria-label="Close"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="dlg-body">
+      <div class="lock">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+        <div><b>42 people attended</b> — uploaded 12 Dec 2026, 6:40 pm by admin@example.com.<br>
+          <a href="#">Open the uploaded sheet (week2-attendance.xlsx)</a></div>
+      </div>
+      <ul class="people">
+        <li>Anita Rao <span class="muted">· anita.rao@example.com</span></li>
+        <li>Karthik S <span class="muted">· karthik@example.com</span></li>
+        <li>Meena Krishnan <span class="muted">· meena.k@example.com</span></li>
+        <li>Rahul Verma <span class="muted">· rahul.v@example.com</span></li>
+        <li class="muted">… 38 more</li>
+      </ul>
+    </div>
+    <div class="dlg-foot"><span class="grow"></span><button class="btn btn--primary">Close</button></div>
+  </div>
+</body>
+</html>
