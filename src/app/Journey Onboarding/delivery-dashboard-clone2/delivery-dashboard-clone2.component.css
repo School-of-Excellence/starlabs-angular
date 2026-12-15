@@ -1483,7 +1483,7 @@ html {
   background: #f5f5f5;
   font-weight: 600;
   color: #555;
-  position: sticky;
+  position: static;
   top: 0;
 }
 
@@ -12408,7 +12408,7 @@ table.specialist-table tr:hover td {
   border-bottom: 2px solid var(--colColor, #6366f1) !important;
   border-left: none !important;
   border-radius: 0 !important;
-  position: sticky !important;
+  position: relative !important;
   top: 0 !important;
   z-index: 2 !important;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
@@ -12725,9 +12725,9 @@ table.specialist-table tr:hover td {
   border-radius: 4px !important;
 }
 
-/* ── F. Col-header — sticky within each column's scroll ─────────────────────── */
+/* ── F. Col-header (scrolls with its column) ─────────────────────── */
 :host .board .col-header {
-  position: sticky !important;
+  position: relative !important;
   top: 0 !important;
   z-index: 2 !important;
   flex-shrink: 0 !important;
@@ -12871,7 +12871,7 @@ table.specialist-table tr:hover td {
 
 /* ============================================================================
  * STAGES SECTION — Full redesign
- * A proper kanban board: coloured column tops, clean cards, sticky headers
+ * A proper kanban board: coloured column tops, clean cards, scrolling headers
  * ============================================================================ */
 
 /* Outer card */
@@ -13102,9 +13102,9 @@ table.specialist-table tr:hover td {
   border-radius: 4px !important;
 }
 
-/* ── Column header (sticky inside the column's own scroll) ─────────────────── */
+/* ── Column header (scrolls with its column) ─────────────────── */
 :host .board .column .col-header {
-  position: sticky !important;
+  position: relative !important;
   top: 0 !important;
   z-index: 8 !important;
   flex-shrink: 0 !important;
@@ -19463,7 +19463,7 @@ span.v3-flag { padding: 0; overflow: hidden; }
 .v3-g--3 { background: #fffbeb !important; color: #92400e !important; }
 .v3-g--4 { background: #f5f3ff !important; color: #5b21b6 !important; }
 .v3-gend { border-right: 1px solid var(--v3-line); }
-.v3-pipe__prod { position: sticky; left: 0; z-index: 1; min-width: 190px; max-width: 260px; background: #fff; text-align: left !important; border-right: 1px solid var(--v3-line); }
+.v3-pipe__prod { position: static; left: 0; z-index: 1; min-width: 190px; max-width: 260px; background: #fff; text-align: left !important; border-right: 1px solid var(--v3-line); }
 th.v3-pipe__prod { background: #f8fafc; }
 tfoot .v3-pipe__prod { background: #f8fafc; }
 .v3-pipe__table tr.is-sel td { background: var(--v3-blue-soft); }
@@ -19626,7 +19626,7 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 .v3-wk-kpi__l { font-size: 12.5px; color: #475569; }
 .v3-wk-kpi__n { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .v3-wk-scroll { max-height: 620px; overflow: auto; border: 1px solid var(--v3-line); border-radius: 12px; }
-.v3-wtable th { position: sticky; top: 0; z-index: 2; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.v3-wtable th { position: static; top: 0; z-index: 2; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .v3-wtable td { vertical-align: middle; }
 .v3-wday td { background: #f1f5f9 !important; color: #475569; font-size: 12.5px; padding: 8px 10px; }
 .v3-wday strong { color: var(--v3-ink); }
@@ -19729,7 +19729,7 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 .dd-app .v3-tw { overflow: auto; border: 1px solid var(--v3-hair); border-radius: 12px; max-height: 640px; background: #fff; -webkit-overflow-scrolling: touch; }
 .dd-app .v3-tw--mb { margin-bottom: 14px; max-height: none; }
 .dd-app .v3-t, .dd-app .v3-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
-.dd-app .v3-t th, .dd-app .v3-table th { position: sticky; top: 0; z-index: 2; background: #F2F7FB; text-align: left; font-size: 13px; letter-spacing: .05em;
+.dd-app .v3-t th, .dd-app .v3-table th { position: static; top: 0; z-index: 2; background: #F2F7FB; text-align: left; font-size: 13px; letter-spacing: .05em;
   text-transform: uppercase; color: var(--v3-ink3); font-weight: 700; padding: 11px 12px; border-bottom: 1px solid var(--v3-hair); white-space: nowrap; }
 .dd-app .v3-t td, .dd-app .v3-table td { padding: 11px 12px; border-bottom: 1px solid var(--v3-hair); vertical-align: middle; }
 .dd-app .v3-t th.r, .dd-app .v3-t td.r { text-align: right; }
