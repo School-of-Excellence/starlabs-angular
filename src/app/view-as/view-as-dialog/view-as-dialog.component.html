@@ -33,7 +33,7 @@
 
   <div class="vad-picked" *ngIf="picked" data-testid="vad-picked">
     <!-- In the browser: the real app as the participant, on a phone at true device size (scaled to fit) -->
-    <div class="vad-viewer">
+    <div class="vad-viewer" *ngIf="hasViewer">
       <div class="vad-toolbar">
         <div class="vad-seg" role="group" aria-label="Phone size">
           <button type="button" *ngFor="let d of devices" [class.is-on]="d.id === device.id" (click)="setDevice(d)"

@@ -36,11 +36,22 @@ export function matchesSearch(p: ViewAsPerson, search: string): boolean {
 const MAX_SHOWN = 50;
 
 /**
- * Where the browser viewer (Flutter web build of lib/main_viewer_web.dart) is served. Local dev: the
- * `flutter run -d web-server --web-port 5310` server. Hosted: the starlabs-test viewer site.
+ * Hosted browser viewer per Firebase project: the release web build of breakthroughs-flutter
+ * lib/main_viewer_web.dart, built with THAT project's Firebase config (the sign-in pass only works there).
  */
-export function viewerUrl(): string {
-  return location.hostname === 'localhost' ? 'http://localhost:5310' : 'https://starlabs-test-viewas.web.app';
+export const VIEWER_SITES: Record<string, string> = {
+  'starlabs-test': 'https://starlabs-test-viewas.web.app',
+  'fir-sample-aae4a': 'https://breakthroughs-viewas.web.app',
+};
+
+/**
+ * Where the browser viewer is served. Local dev: a release build served on localhost:5310
+ * (`flutter build web --release -t lib/main_viewer_web.dart`, then a static server). Hosted: [VIEWER_SITES].
+ * Null when this project has no viewer site: the dialog then offers only the QR code and link.
+ */
+export function viewerUrl(projectId: string | undefined): string | null {
+  if (location.hostname === 'localhost') return 'http://localhost:5310';
+  return (projectId && VIEWER_SITES[projectId]) || null;
 }
 
 type ViewerState = 'off' | 'loading' | 'live' | 'error' | 'ended';
@@ -63,7 +74,7 @@ const BEZEL = 12, STATUS_BAR = 34, HOME_BAR = 22;
 const DIALOG_CHROME = 244;
 
 /**
- * Segment Board → "View as" (admin only, starlabs-test only for now). Pick any participant; the dialog shows a
+ * Segment Board → "View as" (admin only, test and production). Pick any participant; the dialog shows a
  * QR code and link that open the installed Breakthroughs app as that participant, and the same app in the
  * browser. The app asks the viewAsToken Cloud Function for the sign-in (it checks the admin role again).
  * Full access: changes made in that session are saved to the participant's account. (The earlier read-only
@@ -89,7 +100,10 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   viewerState: ViewerState = 'off';
   viewerError = '';
   viewerSrc: SafeResourceUrl | null = null;
-  private viewerOrigin = new URL(viewerUrl()).origin;
+  /** This project's browser viewer (null: none hosted yet, so only the QR code and link are offered). */
+  private viewerBase = viewerUrl(this.app.options.projectId);
+  readonly hasViewer = this.viewerBase !== null;
+  private viewerOrigin = this.viewerBase ? new URL(this.viewerBase).origin : '';
   private tokenSent = false;
 
   devices = VIEWER_DEVICES;
@@ -205,11 +219,12 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
 
   /** (Re)loads the frame; it says "viewas-ready" when it can take the token. */
   openViewer(): void {
+    if (!this.viewerBase) return;
     this.tokenSent = false;
     this.viewerError = '';
     this.viewerState = 'loading';
     // a fresh URL each time, so "Open again" always starts a new page (the sign-in is only in its memory)
-    this.viewerSrc = this.sanitizer.bypassSecurityTrustResourceUrl(`${viewerUrl()}/?v=${Date.now()}`);
+    this.viewerSrc = this.sanitizer.bypassSecurityTrustResourceUrl(`${this.viewerBase}/?v=${Date.now()}`);
   }
 
   closeViewer(): void {

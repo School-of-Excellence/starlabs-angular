@@ -1,0 +1,132 @@
+[
+  {
+    "id": "kEvft2jfRRVU6Fechfil",
+    "widget": "adsplaylist",
+    "displayname": "Ads Playlist"
+  },
+  {
+    "id": "LJhvQ2iXR87uWdXxLUbB",
+    "widget": "atcforms",
+    "displayname": "ATC Forms"
+  },
+  {
+    "id": "PsqfepDVKdYaYwxAtFkC",
+    "widget": "bigactivity",
+    "displayname": "B!G Activity"
+  },
+  {
+    "id": "zi8VvE99nMQfliifiqO9",
+    "widget": "bigopportunity",
+    "displayname": "B!G Opportunity"
+  },
+  {
+    "id": "wvrf2PeF1CAFPPTfAnck",
+    "widget": "communityoffer",
+    "displayname": "Community Offer"
+  },
+  {
+    "id": "qqKdSwWFvl9gVmZ5O4Af",
+    "widget": "eventcountdown",
+    "displayname": "Event Count Down"
+  },
+  {
+    "id": "cEebEjGmGOTszuVgGSo9",
+    "widget": "evolutionprep",
+    "displayname": "Evolution Prep"
+  },
+  {
+    "id": "TSFssPjJZvSJPMSht51T",
+    "widget": "evolutionprepslots",
+    "displayname": "Evolution Prep Slots"
+  },
+  {
+    "id": "6sSDw84niejQV7gjdXrI",
+    "widget": "evolutionwishlist",
+    "displayname": "Evolution Wishlist"
+  },
+  {
+    "id": "2i4r315sHnLaSh32B0B4",
+    "widget": "interimreport",
+    "displayname": "Interim Report"
+  },
+  {
+    "id": "KstGJG48ac0XwhMNMANA",
+    "widget": "journeyended",
+    "displayname": "Journey Ended"
+  },
+  {
+    "id": "vu1UkxdBflz41HyQRoYw",
+    "widget": "liveeventarena",
+    "displayname": "Live Event Arena"
+  },
+  {
+    "id": "bD6PiRejXaOcTZik8zo8",
+    "widget": "medicalspotlight",
+    "displayname": "Medical Transformation Spotlight"
+  },
+  {
+    "id": "TVrh3b2O9lhMhyBedCMe",
+    "widget": "modeplaylist",
+    "displayname": "Mode Playlist"
+  },
+  {
+    "id": "zCvQ38HgUPy53BA47pqx",
+    "widget": "modetips",
+    "displayname": "Mode tips"
+  },
+  {
+    "id": "BnQXhvoKxU3ADczKwt5e",
+    "widget": "othersthisweek",
+    "displayname": "Others, this week"
+  },
+  {
+    "id": "4CPuTBfgiQNOfpJRkosn",
+    "widget": "plannedonyourcall",
+    "displayname": "Planned on your call"
+  },
+  {
+    "id": "2O3hfajwd0PL4gHvRkf1",
+    "widget": "productstages",
+    "displayname": "Product Stages"
+  },
+  {
+    "id": "Og2Kpm4mubEdz32CS12n",
+    "widget": "queueslots",
+    "displayname": "Queue Slots"
+  },
+  {
+    "id": "CVLad1bwe5u69oauFaAI",
+    "widget": "queuestages",
+    "displayname": "Queue Stages"
+  },
+  {
+    "id": "NEb1KmS1aLAgjQ7C6RWN",
+    "widget": "recommendedforyou",
+    "displayname": "Recommended For You"
+  },
+  {
+    "id": "bmhFLvCEOloMBPAPF0mn",
+    "widget": "successmultiplier",
+    "displayname": "Success Multiplier"
+  },
+  {
+    "id": "hoUVRCTKDGGyxYdOLNT4",
+    "widget": "teamachievements",
+    "displayname": "Team Achievements"
+  },
+  {
+    "id": "tkvNEJaDT3cQtKeq3e4T",
+    "widget": "events",
+    "displayname": "Upcoming Events"
+  },
+  {
+    "id": "5EwbhibFcOUOcLZ5UTHo",
+    "widget": "workshoplivestream",
+    "displayname": "Workshop Live Stream"
+  },
+  {
+    "id": "jNMePDyKP27v4Q5TAL6n",
+    "widget": "workshop",
+    "displayname": "Workshop this month"
+  }
+]

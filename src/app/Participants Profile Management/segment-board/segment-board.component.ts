@@ -86,12 +86,11 @@ export class SegmentBoardComponent implements AfterViewInit, OnDestroy {
   };
 
   /**
-   * View as: admins only (same `admin` role flag the viewAsToken function checks), and only on starlabs-test
-   * for now (the function and the read-only rules exist there only; production is a separate plan).
+   * View as: admins only, on test and production (same `admin` role flag the viewAsToken function checks;
+   * decided for production 2026-12-15). Full access: changes made while viewing are saved.
    */
   private canViewAs(): boolean {
-    const admin = !!(this.authguard.loggedinRoles as Record<string, unknown>)?.['admin'];
-    return admin && this.firestore.app.options.projectId === 'starlabs-test';
+    return !!(this.authguard.loggedinRoles as Record<string, unknown>)?.['admin'];
   }
 
   private isDeveloper(): boolean {
