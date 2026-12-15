@@ -1555,3 +1555,11 @@ div.wdx-menu.wdx-menu--wrap.mat-mdc-select-panel{min-width:220px;max-width:min(3
   .wdx-root.wdx-panel--fixed>.wdx-handle{position:absolute;top:8px;left:50%;z-index:1;margin:0 0 0 -20px;pointer-events:none}
   .wdx-root.wdx-panel--fixed .wdx-pn-head{padding-top:24px}
 }
+
+/* Zoom attendance sheet row in an expanded zoom call (2026-12-15). */
+.wdx-root.wdx-r2 .wdx-zat{align-items:center;gap:10px;flex-wrap:wrap}
+.wdx-root.wdx-r2 .wdx-zat-count{display:inline-flex;align-items:center;gap:.3em;padding:3px 10px;border-radius:999px;border:1px solid #a9d8bd;background:#e8f5ee;color:#146c43;font:600 12.5px/1.4 inherit;cursor:pointer;transition:background .15s,border-color .15s}
+.wdx-root.wdx-r2 .wdx-zat-count:hover:not(:disabled){background:#d4eedf;border-color:#7cc49b}
+.wdx-root.wdx-r2 .wdx-zat-count:disabled{cursor:progress;opacity:.7}
+.wdx-root.wdx-r2 .wdx-zat-count b{font-weight:700}
+.wdx-root.wdx-r2 .wdx-zat-note{color:var(--t3);font-size:12.5px}
