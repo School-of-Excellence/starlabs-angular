@@ -74,6 +74,19 @@ interface BulkJobDoc {
   totalcount: number;
 }
 
+// Purchase statuses that count as the participant's active journey for Auto package mode.
+const ACTIVE_JOURNEY_STATUSES = ['initiated', 'ongoing', 'completed'];
+
+/**
+ * Whether a `participantjourneyproduct` doc counts as an active journey when Auto mode works out the
+ * participant's package. Add-on sales (`journeytype == 'addons'`) are separate purchases but not
+ * journeys: the products added here never go to add-ons, so counting them flagged participants with an
+ * add-on as "Multiple active journeys" (operator, 2026-12-09).
+ */
+export function countsAsActiveJourney(purchase: { journeystatus?: unknown; journeytype?: unknown }): boolean {
+  return ACTIVE_JOURNEY_STATUSES.includes(purchase?.journeystatus as string) && purchase?.journeytype !== 'addons';
+}
+
 /**
  * Bulk Add Products — queue front end. This dialog no longer reads/writes participant
  * product data itself; it creates `bulkProductJobs` docs (chunked by 100) and a Cloud
@@ -264,7 +277,6 @@ export class BulkAddProductsComponent implements OnInit, OnDestroy {
       const packageMap = new Map<string, string>();
       this.allpackageList.forEach((pkg) => packageMap.set(pkg['package'], pkg['docid']));
 
-      const ACTIVE = ['initiated', 'ongoing', 'completed'];
       const ids = this.participants.map((p) => p.profileid);
       const journeysByProfile = new Map<string, any[]>();
       // Only one `in` filter per query: `profileid in (<=30)`. Combining it with a second `in`
@@ -276,7 +288,7 @@ export class BulkAddProductsComponent implements OnInit, OnDestroy {
         );
         snap.docs.forEach((d) => {
           const x: any = d.data();
-          if (!ACTIVE.includes(x['journeystatus'])) return; // active-journey filter, client-side
+          if (!countsAsActiveJourney(x)) return; // active, non-add-on purchases only (client-side)
           const pid = x['profileid'];
           if (!journeysByProfile.has(pid)) journeysByProfile.set(pid, []);
           journeysByProfile.get(pid)!.push(x);
