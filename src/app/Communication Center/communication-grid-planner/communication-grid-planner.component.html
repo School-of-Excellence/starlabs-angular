@@ -265,9 +265,9 @@
 <!-- communication form -->
 <!-- Replace the existing <ng-template #communicationDialog> in communication-grid-planner.component.html with this -->
 <ng-template #communicationDialog>
-  <div class="comm-dialog">
+  <div class="cp" [class.is-wa]="communicationFormTab === 'wati'">
 
-    <!-- HEADER (design) + toolbar actions (existing) -->
+    <!-- HEADER + toolbar actions -->
     <div class="cd-head">
       <div>
         <h1>Communications</h1>
@@ -283,9 +283,25 @@
       </div>
     </div>
 
-    <!-- BODY: one block per communication row -->
-    <div class="cd-body">
-      <div class="mrow" *ngFor="let group of communicationForm?.controls ?? []; let i = index; let isLast = last;" [formGroup]="group">
+    <!-- BODY: list on the left, selected communication on the right -->
+    <div class="cd-body" *ngIf="{ row: 0 } as ui">
+
+      <nav class="rail" aria-label="Communications">
+        <button type="button" *ngFor="let g of communicationForm?.controls ?? []; let r = index"
+          [class.on]="r === (ui.row < communicationForm.controls.length ? ui.row : 0)" (click)="ui.row = r">
+          <b>{{ g.get('title')?.value || 'Untitled' }}</b>
+          <span class="tag em" *ngIf="templateId(g)">Email</span>
+          <span class="tag wa" *ngIf="g.value.watitemplate?.templateid">WhatsApp</span>
+          <span class="tag sch" *ngIf="g.value.isScheduled">Scheduled</span>
+        </button>
+        <button type="button" class="rail-add" data-testid="cgp-form-addrow" *ngIf="communicationFormMode == 'add'"
+          (click)="addCommunicationFrom(); ui.row = communicationForm.controls.length - 1">+ Add communication</button>
+      </nav>
+
+      <div class="cp-item" *ngFor="let group of communicationForm?.controls ?? []; let i = index;" [formGroup]="group"
+        [hidden]="i !== (ui.row < communicationForm.controls.length ? ui.row : 0)">
+
+        <div class="editor">
 
         <!-- TOP BAR: title / date / event / row actions -->
         <div class="top">
@@ -314,21 +330,7 @@
             </mat-select>
           </mat-form-field>
 
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Select Filter</mat-label>
-            <mat-select data-testid="cgp-form-eventref" formControlName="savedfilter">
-              <!-- <mat-option>
-                <ngx-mat-select-search formControlName="eventsearch" name="event Search" [placeholderLabel]="'Search'"
-                  [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
-              </mat-option> -->
-              <mat-option *ngFor="let filter of savedFiltersList" [value]="filter?.docid">
-                {{ filter?.label ?? 'no title' }}
-              </mat-option>
-            </mat-select>
-          </mat-form-field>
-
           <div class="acts" *ngIf="communicationFormMode == 'add'">
-            <button type="button" data-testid="cgp-form-addrow" (click)="addCommunicationFrom()" *ngIf="isLast">Add row</button>
             <button type="button" data-testid="cgp-form-remove" class="danger" (click)="removeCommunicationForm(i)">Remove</button>
           </div>
         </div>
@@ -336,24 +338,14 @@
         <ng-container *ngIf="getEmailTempFormHelper(group) as emailTempHelper">
 
           <!-- CHANNEL SWITCH -->
-          <div class="bar">
+          <div class="channels">
             <div class="sw" role="group" aria-label="Channel">
-              <button type="button" [attr.aria-pressed]="communicationFormTab === 'email'" (click)="communicationFormTab = 'email'">
-                Email
-                <!-- <span class="badge" [class.done]="true">{{ getEmailBadge(group) }}</span> -->
-              </button>
-              <button type="button" [attr.aria-pressed]="communicationFormTab === 'wati'" (click)="communicationFormTab = 'wati'">
-                WhatsApp
-                <!-- <span class="badge" [class.done]="!!group.get('watitemplate')?.value?.templateid">
-                  {{ group.get('watitemplate')?.value?.templateid ? 'Selected' : 'Not set' }}
-                </span> -->
-              </button>
+              <button type="button" [attr.aria-pressed]="communicationFormTab === 'email'" (click)="communicationFormTab = 'email'">Email</button>
+              <button type="button" [attr.aria-pressed]="communicationFormTab === 'wati'" (click)="communicationFormTab = 'wati'">WhatsApp</button>
             </div>
           </div>
 
-          <div class="split">
-
-            <!-- ================= LEFT: CONFIGURATION ================= -->
+            <!-- ================= CONFIGURATION ================= -->
             <section class="col">
               <h2>Configuration</h2>
 
@@ -369,10 +361,6 @@
                         <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
                           <mat-select data-testid="cgp-form-emailtemplate" placeholder="Select email template"
                             (selectionChange)="onEmailTemplateChange(group , $event)">
-                            <!-- <mat-option>
-                              <ngx-mat-select-search [formControl]="ctl(group, 'emailsearch')" [placeholderLabel]="'Search'"
-                                [noEntriesFoundLabel]="'No matching records found'"></ngx-mat-select-search>
-                            </mat-option> -->
                             <mat-option *ngFor="let template of getFilteredEmailTemplates(group?.get('emailsearch')?.value)" [value]="template.docid">
                               {{ template?.templatename ?? 'no title' }}
                             </mat-option>
@@ -417,7 +405,7 @@
                         </div>
                       </div>
 
-                       <!-- variables -->
+                      <!-- variables -->
                       <div class="vars" *ngIf="varNames(group).length">
                         <div class="vars-h">
                           <span>{{configuredCount(group)}} / {{varNames(group).length}} configured
@@ -430,8 +418,8 @@
                         </div>
 
                         <ng-container *ngFor="let variable of varNames(group)">
-                          <div class="row" *ngIf="varGroup(group, variable) as vg" [formGroup]="vg">
-                            <span class="chip">{{variable}}</span>
+                          <div class="cp-var" *ngIf="varGroup(group, variable) as vg" [formGroup]="vg">
+                            <span class="cp-chip">{{variable}}</span>
 
                             <div class="vin">
                               <div *ngIf="!vg.value.source" class="hint">Choose where this value comes from</div>
@@ -511,12 +499,11 @@
                       </div>
 
                     </ng-container>
-                    
                   </div>
                 </ng-container>
               </div>
 
-              <!-- WHATSAPP CONFIG (existing logic) -->
+              <!-- WHATSAPP CONFIG -->
               <div class="cfg" *ngIf="communicationFormTab === 'wati'">
                 <ng-container *ngIf="getWatiTemplateGroup(group) as watiTemplate">
                   <div class="cfg" [formGroup]="watiTemplate">
@@ -528,7 +515,6 @@
                           <mat-label>Search templates</mat-label>
                           <mat-icon matPrefix>search</mat-icon>
                           <mat-select data-testid="cgp-form-wati" (selectionChange)="onWatiTemplateChange(group, $event)">
-
                             <mat-select-trigger>
                               <span class="sel-name">
                                 {{ watiTemplate.value.watitemplateid || watiTemplateMap[watiTemplate.value.templateid]?.templatename }}
@@ -566,7 +552,7 @@
                       </div>
 
                       <ng-container *ngIf="watiTemplate.value">
-                        <!-- category + workshop title -->
+                        <!-- category -->
                         <div class="pair">
                           <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
                             <mat-label>Category</mat-label>
@@ -575,10 +561,6 @@
                               <mat-option *ngFor="let c of watiCategories" [value]="c.id">{{c.name}}</mat-option>
                             </mat-select>
                           </mat-form-field>
-                          <!-- <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
-                            <mat-label>Workshop title</mat-label>
-                            <input matInput formControlName="workshopTitle">
-                          </mat-form-field> -->
                         </div>
 
                         <!-- presets -->
@@ -600,12 +582,35 @@
                           </div>
                         </div>
 
+                        <!-- sheet upload -->
+                        <div class="f wati-sheet" *ngIf="hasWatiSheetParam(group) || watiSheet(group)">
+                          <label>Excel sheet</label>
+
+                          <label class="upload" *ngIf="!watiSheet(group) && !isWatiSheetUploading(group)">
+                            <input type="file" accept=".xlsx,.xls" (change)="onWatiSheetSelected(group, $event)" hidden>
+                            <mat-icon>cloud_upload</mat-icon> Upload Excel (needs a phone column)
+                          </label>
+                          <div class="hint" *ngIf="isWatiSheetUploading(group)">Uploading…</div>
+
+                          <ng-container *ngIf="watiSheet(group) as sheet">
+                            <div class="uploaded">
+                              <mat-icon>description</mat-icon>
+                              <span class="su-name">{{sheet.originalName}}</span>
+                              <button type="button" class="x" aria-label="Remove sheet" (click)="removeWatiSheet(group)">&times;</button>
+                            </div>
+                            <div class="hint">{{sheet.totalNumbers}} numbers · Columns: {{sheet.headers.join(', ')}}</div>
+                          </ng-container>
+
+                          <p class="err" *ngIf="watiSheetError(group)">{{watiSheetError(group)}}</p>
+                          <button type="button" class="link" (click)="downloadWatiSample(group)">Download sample sheet</button>
+                        </div>
+
                         <!-- parameters -->
                         <div class="vars" *ngIf="watiParamGroups(group).length">
                           <div class="vars-h"><span>{{watiConfiguredCount(group)}} / {{watiParamGroups(group).length}} configured</span></div>
 
-                          <div class="row" *ngFor="let p of watiParamGroups(group)" [formGroup]="p">
-                            <span class="chip">{{p.value.name}}</span>
+                          <div class="cp-var" *ngFor="let p of watiParamGroups(group)" [formGroup]="p">
+                            <span class="cp-chip">{{p.value.name}}</span>
 
                             <div class="vin">
                               <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="p.value.fillType === 'static'">
@@ -619,10 +624,15 @@
                                 </mat-select>
                               </mat-form-field>
 
-                              <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="p.value.fillType === 'excel'">
-                                <mat-label>Excel column name</mat-label>
-                                <input matInput formControlName="excelColumn">
-                              </mat-form-field>
+                              <ng-container *ngIf="p.value.fillType === 'excel'">
+                                <mat-form-field appearance="outline" subscriptSizing="dynamic" *ngIf="watiSheet(group) as sheet">
+                                  <mat-label>Sheet column</mat-label>
+                                  <mat-select formControlName="excelColumn">
+                                    <mat-option *ngFor="let h of sheet.headers" [value]="h">{{h}}</mat-option>
+                                  </mat-select>
+                                </mat-form-field>
+                                <div class="hint" *ngIf="!watiSheet(group)">Upload a sheet to choose the column</div>
+                              </ng-container>
                             </div>
 
                             <div class="seg">
@@ -632,7 +642,6 @@
                             </div>
                           </div>
                         </div>
-
                       </ng-container>
                     </ng-container>
                   </div>
@@ -640,11 +649,90 @@
               </div>
             </section>
 
-            <!-- ================= RIGHT: PREVIEW ================= -->
+        </ng-container>
+
+        <!-- ═══════ SCHEDULE ═══════ -->
+        <div class="step-card schedule-card" *ngIf="showSchedule(group)">
+          <div class="schedule-header" [class.schedule-header-active]="group.value['isScheduled']" (click)="onScheduleToggle(group)">
+            <div class="schedule-header-left">
+              <div class="schedule-icon-ring" [class.schedule-icon-ring-active]="group.value['isScheduled']"><mat-icon>schedule_send</mat-icon></div>
+              <div class="schedule-header-text"><span class="schedule-title">Schedule Message</span><span class="schedule-subtitle">Deliver at a specific date &amp; time via WATI</span></div>
+            </div>
+            <div class="toggle-pill" [class.toggle-pill-on]="group.value['isScheduled']" (click)="$event.stopPropagation(); onScheduleToggle(group)">
+              <div class="toggle-pill-knob"></div><span class="toggle-pill-label">{{group.value['isScheduled'] ? 'ON' : 'OFF'}}</span>
+            </div>
+          </div>
+
+          <div class="schedule-body-wrap" *ngIf="group.value['isScheduled']">
+
+            <!-- saved filter: only visible when schedule is on -->
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Select Filter</mat-label>
+              <mat-select data-testid="cgp-form-eventref" formControlName="savedfilter">
+                <mat-option *ngFor="let filter of savedFiltersList" [value]="filter?.docid">
+                  {{ filter?.label ?? 'no title' }}
+                </mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <div class="schedule-grid">
+              <div class="schedule-cell date-cell">
+                <div class="cell-label-row"><div class="cell-icon-circle date-icon-circle"><mat-icon>calendar_today</mat-icon></div><span class="cell-label">Date</span></div>
+                <mat-form-field appearance="outline" class="schedule-form-field">
+                  <mat-label>Choose a date</mat-label>
+                  <input matInput [matDatepicker]="schedulePicker" formControlName="scheduleDate" [matDatepickerFilter]="dateFilterSchudle" readonly (click)="schedulePicker.open()">
+                  <mat-datepicker-toggle matSuffix [for]="schedulePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #schedulePicker></mat-datepicker>
+                </mat-form-field>
+                <div class="date-quick-chips">
+                  <button type="button" class="quick-chip" (click)="setQuickDate('today', group)" [class.quick-chip-active]="isQuickDate('today',group)">Today</button>
+                  <button type="button" class="quick-chip" (click)="setQuickDate('tomorrow',group)" [class.quick-chip-active]="isQuickDate('tomorrow',group)">Tomorrow</button>
+                  <button type="button" class="quick-chip" (click)="setQuickDate('nextWeek',group)" [class.quick-chip-active]="isQuickDate('nextWeek',group)">Next Week</button>
+                </div>
+              </div>
+
+              <div class="schedule-cell time-cell">
+                <div class="cell-label-row"><div class="cell-icon-circle time-icon-circle"><mat-icon>access_time</mat-icon></div><span class="cell-label">Time</span></div>
+                <div class="time-picker-row">
+                  <mat-form-field appearance="outline" class="time-field"><mat-label>Hr</mat-label><mat-select formControlName="scheduleHour"><mat-option *ngFor="let h of hours" [value]="h">{{h}}</mat-option></mat-select></mat-form-field>
+                  <div class="time-separator"><span class="colon-dot"></span><span class="colon-dot"></span></div>
+                  <mat-form-field appearance="outline" class="time-field"><mat-label>Min</mat-label><mat-select formControlName="scheduleMinute"><mat-option *ngFor="let m of minutes" [value]="m">{{m}}</mat-option></mat-select></mat-form-field>
+                  <div class="ampm-selector">
+                    <button type="button" class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'AM'" (click)="group.value['schedulePeriod'] = 'AM'">AM</button>
+                    <button type="button" class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'PM'" (click)="group.value['schedulePeriod'] = 'PM'">PM</button>
+                  </div>
+                </div>
+                <div class="time-display" *ngIf="group.value['scheduleHour'] && group.value['scheduleMinute']">
+                  <span class="time-display-value">{{group.value['scheduleHour']}}</span><span class="time-display-colon">:</span>
+                  <span class="time-display-value">{{group.value['scheduleMinute']}}</span><span class="time-display-period">{{group.value['schedulePeriod']}}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="schedule-preview-strip" *ngIf="getScheduledDateTime(group)">
+              <div class="preview-strip-inner" [class.preview-strip-invalid]="!isScheduleValid(group)">
+                <div class="preview-strip-icon-wrap"><mat-icon>{{isScheduleValid(group) ? 'event_available' : 'event_busy'}}</mat-icon></div>
+                <div class="preview-strip-content">
+                  <div class="preview-strip-main" *ngIf="isScheduleValid(group)">{{getSchedulePreviewText(group)}}</div>
+                  <div class="preview-strip-main preview-strip-error" *ngIf="!isScheduleValid(group)">Time is in the past — pick a future time</div>
+                  <div class="preview-strip-sub" *ngIf="isScheduleValid(group)">WATI delivers at this time</div>
+                </div>
+              </div>
+            </div>
+            <div class="schedule-footer-info"><mat-icon>tips_and_updates</mat-icon><span>Submitted to WATI schedule API. Track in broadcast analytics.</span></div>
+          </div>
+        </div>
+
+        </div>
+
+        <!-- PREVIEW COLUMN -->
+        <div class="side">
+          <ng-container *ngIf="getEmailTempFormHelper(group) as emailTempHelper">
+            <!-- ================= PREVIEW ================= -->
             <section class="col">
               <div class="pvh">
                 <h2>Preview</h2>
-                <div class="sw sm" role="group" aria-label="Device" *ngIf="true">
+                <div class="sw sm" role="group" aria-label="Device">
                   <button type="button" [attr.aria-pressed]="emailTempHelper.device === 'desktop'" (click)="emailTempHelper.device = 'desktop'">Desktop</button>
                   <button type="button" [attr.aria-pressed]="emailTempHelper.device === 'mobile'" (click)="emailTempHelper.device = 'mobile'">Mobile</button>
                 </div>
@@ -691,66 +779,8 @@
               </div>
             </section>
 
-          </div>
-        </ng-container>
-
-         <!-- ═══════ SCHEDULE ═══════ -->
-  <div class="step-card schedule-card" *ngIf="showSchedule(group)">
-    <div class="schedule-header" [class.schedule-header-active]="group.value['isScheduled']" (click)="onScheduleToggle(group)">
-      <div class="schedule-header-left">
-        <div class="schedule-icon-ring" [class.schedule-icon-ring-active]="group.value['isScheduled']"><mat-icon>schedule_send</mat-icon></div>
-        <div class="schedule-header-text"><span class="schedule-title">Schedule Message</span><span class="schedule-subtitle">Deliver at a specific date &amp; time via WATI</span></div>
-      </div>
-      <div class="toggle-pill" [class.toggle-pill-on]="group.value['isScheduled']" (click)="$event.stopPropagation(); onScheduleToggle(group)">
-        <div class="toggle-pill-knob"></div><span class="toggle-pill-label">{{group.value['isScheduled'] ? 'ON' : 'OFF'}}</span>
-      </div>
-    </div>
-    <div class="schedule-body-wrap" *ngIf="group.value['isScheduled']">
-      <div class="schedule-grid">
-        <div class="schedule-cell date-cell">
-          <div class="cell-label-row"><div class="cell-icon-circle date-icon-circle"><mat-icon>calendar_today</mat-icon></div><span class="cell-label">Date</span></div>
-          <mat-form-field appearance="outline" class="schedule-form-field">
-            <mat-label>Choose a date</mat-label>
-            <input matInput [matDatepicker]="schedulePicker" formControlName="scheduleDate" [matDatepickerFilter]="dateFilterSchudle" readonly (click)="schedulePicker.open()">
-            <mat-datepicker-toggle matSuffix [for]="schedulePicker"></mat-datepicker-toggle>
-            <mat-datepicker #schedulePicker></mat-datepicker>
-          </mat-form-field>
-          <div class="date-quick-chips">
-            <button class="quick-chip" (click)="setQuickDate('today', group)" [class.quick-chip-active]="isQuickDate('today',group)">Today</button>
-            <button class="quick-chip" (click)="setQuickDate('tomorrow',group)" [class.quick-chip-active]="isQuickDate('tomorrow',group)">Tomorrow</button>
-            <button class="quick-chip" (click)="setQuickDate('nextWeek',group)" [class.quick-chip-active]="isQuickDate('nextWeek',group)">Next Week</button>
-          </div>
+          </ng-container>
         </div>
-        <div class="schedule-cell time-cell">
-          <div class="cell-label-row"><div class="cell-icon-circle time-icon-circle"><mat-icon>access_time</mat-icon></div><span class="cell-label">Time</span></div>
-          <div class="time-picker-row">
-            <mat-form-field appearance="outline" class="time-field"><mat-label>Hr</mat-label><mat-select formControlName="scheduleHour"><mat-option *ngFor="let h of hours" [value]="h">{{h}}</mat-option></mat-select></mat-form-field>
-            <div class="time-separator"><span class="colon-dot"></span><span class="colon-dot"></span></div>
-            <mat-form-field appearance="outline" class="time-field"><mat-label>Min</mat-label><mat-select formControlName="scheduleMinute"><mat-option *ngFor="let m of minutes" [value]="m">{{m}}</mat-option></mat-select></mat-form-field>
-            <div class="ampm-selector">
-              <button class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'AM'" (click)="group.value['schedulePeriod'] = 'AM'">AM</button>
-              <button class="ampm-btn" [class.ampm-btn-active]="group.value['schedulePeriod'] === 'PM'" (click)="group.value['schedulePeriod'] = 'PM'">PM</button>
-            </div>
-          </div>
-          <div class="time-display" *ngIf="group.value['scheduleHour'] && group.value['scheduleMinute']">
-            <span class="time-display-value">{{group.value['scheduleHour']}}</span><span class="time-display-colon">:</span>
-            <span class="time-display-value">{{group.value['scheduleMinute']}}</span><span class="time-display-period">{{group.value['schedulePeriod']}}</span>
-          </div>
-        </div>
-      </div>
-      <div class="schedule-preview-strip" *ngIf="getScheduledDateTime(group)">
-        <div class="preview-strip-inner" [class.preview-strip-invalid]="!isScheduleValid(group)">
-          <div class="preview-strip-icon-wrap"><mat-icon>{{isScheduleValid(group) ? 'event_available' : 'event_busy'}}</mat-icon></div>
-          <div class="preview-strip-content">
-            <div class="preview-strip-main" *ngIf="isScheduleValid(group)">{{getSchedulePreviewText(group)}}</div>
-            <div class="preview-strip-main preview-strip-error" *ngIf="!isScheduleValid(group)">Time is in the past — pick a future time</div>
-            <div class="preview-strip-sub" *ngIf="isScheduleValid(group)">WATI delivers at this time</div>
-          </div>
-        </div>
-      </div>
-      <div class="schedule-footer-info"><mat-icon>tips_and_updates</mat-icon><span>Submitted to WATI schedule API. Track in broadcast analytics.</span></div>
-    </div>
-  </div>
 
       </div>
     </div>

@@ -834,14 +834,14 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     //   visible: () => true,
     //   showFilter: false,
     // },
-    participantproductid : {
-      label: 'Participant Product ID',
-      type: 'enum',
-      defaultHtml: '—',
-      defaultColumn: false,
-      visible: () => true,
-      showFilter: false,
-    }
+    // participantproductid : {
+    //   label: 'Participant Product ID',
+    //   type: 'enum',
+    //   defaultHtml: '—',
+    //   defaultColumn: false,
+    //   visible: () => true,
+    //   showFilter: false,
+    // }
   };
 
   // ================================== State =========================
@@ -2843,7 +2843,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       };
 
       if (cohortData['cohortCategory']=='educational' && cohortData['cohortType'] === 'event') {
-        logData['reviewed'] = false
+        logData['reviewed'] = true
       }
 
       // return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);

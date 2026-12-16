@@ -2410,8 +2410,8 @@ export class ParticipantDataService {
   }
 
   async renameAudience(aud: Audience, data: any): Promise<void> {
-    if (aud.kind === 'filter') await updateDoc(doc(this.firestore, 'searchquery', aud.id), { label: data?.name?.trim() , communication : data?.communication });
-    else if (aud.kind === 'list') await updateDoc(doc(this.firestore, 'participant list', aud.id), { listname: name });
+    if (aud.kind === 'filter') await updateDoc(doc(this.firestore, 'searchquery', aud.id), { label: data?.name?.trim() , communication : data?.communication ?? false });
+    else if (aud.kind === 'list') await updateDoc(doc(this.firestore, 'participant list', aud.id), { listname: data?.name ?? '' });
   }
 
   async persistNewTag(tag: Tag): Promise<void> {
@@ -2467,7 +2467,7 @@ export class ParticipantDataService {
       docid: aud.id,
       label: aud.name,
       ...(isNew ? { createdby: this.loggedInProfileId } : {}),
-      communiation : aud?.communication ,
+      communication : aud?.communication ?? false ,
       customerstatus: f.customerstatus,
       financialstatus: f.financialstatus,
       activejourney: f.activejourney,
@@ -2518,6 +2518,7 @@ export class ParticipantDataService {
         unconsumedMatch: f.unconsumedMatch,
       },
     };
+    console.log(data)
     // an analytics end range this screen doesn't apply stays in place unless "End between" replaces it
     if (aud.legacySubscriptionEnd && s.relation !== 'endBetween') delete data['subscriptionend'];
     // mergeFields replaces each written field whole (a deep merge would keep stale keys inside pifilter,
@@ -3129,8 +3130,8 @@ export class ParticipantStore {
   saveCurrentAsAudience(data : any): Audience {
     const aud: Audience = {
       id: `aud-${Date.now()}`,
-      name: data.trim(),
-      communication : data?.communiation,
+      name: data?.name?.trim(),
+      communication : data?.communication ?? false,
       kind: 'filter',
       createdBy: 'You',
       createdDate: new Date().toISOString(),
@@ -3161,7 +3162,7 @@ export class ParticipantStore {
   renameAudience(id: string, data : any): void {
     const aud = this.audiences().find((a) => a.id === id);
     if (!aud) return;
-    this.audiences.update((list) => list.map((a) => (a.id === id ? { ...a, name: data?.name.trim() } : a)));
+    this.audiences.update((list) => list.map((a) => (a.id === id ? a.kind === 'filter' ? { ...a, name: data?.name?.trim() ?? '' , communication : data?.communication ?? false } : { ...a, name: data?.name?.trim() ?? '' , } : a)));
     this.data.renameAudience(aud, data).catch((e) => console.error('renameAudience failed', e));
   }
 
@@ -3450,6 +3451,38 @@ export interface PromptData {
       font-size: 12px;
       color: var(--pi-status-banned);
     }
+    .communication-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    cursor: pointer;
+    width: fit-content;
+    transition: all 0.2s ease;
+  }
+
+  .communication-option:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+  }
+
+  .communication-option input {
+    width: 16px;
+    height: 16px;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+
+  .communication-option label {
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+  }
   `,
   template: `
     <div class="dlg">
@@ -3478,12 +3511,13 @@ export interface PromptData {
           }
         </div>
         @if(data['type'] === 'savedfilter'){
-          <div class="dlg-field">
+          <div class="communication-option">
             <input
+              id="communication"
               [(ngModel)]="communication"
-              type = "checkbox"
+              type="checkbox"
             />
-            <label class="dlg-field">For Communication</label>
+            <label for="communication">For Communication</label>
           </div>
         }
       </div>
@@ -4697,24 +4731,31 @@ export class ManageAudiencesDialogComponent {
 
   rename(a: Audience): void {
     const noun = a.kind === 'filter' ? 'saved filter' : 'list';
+    const data : PromptData= {
+        title: noun ? `Edit ${noun}`: `Rename ${noun}`,
+        label: 'Name',
+        value: a.name,
+        confirmText: noun ? 'Edit' : "Rename",
+        icon: 'edit',
+        validate: (v: string) => (this.store.nameTaken(a.kind, v, a.id) ? `A ${noun} named “${v}” already exists.` : null),
+        type : a.kind === 'filter' ? 'savedfilter' : 'list',           
+      }
+    if (a.kind === 'filter') {
+      data['communication'] = a.communication ?? false;
+    }
+    
     this.dialog
       .open(PromptDialogComponent, {
         panelClass: 'pi-dialog',
         width: '440px',
         injector: this.injector,
-        data: {
-          title: noun ? `Edit ${noun}`: `Rename ${noun}`,
-          label: 'Name',
-          value: a.name,
-          confirmText: noun ? 'Edit' : "Rename",
-          icon: 'edit',
-          validate: (v: string) => (this.store.nameTaken(a.kind, v, a.id) ? `A ${noun} named “${v}” already exists.` : null),
-          type : 'savedfilter',
-        } as PromptData,
+        data: data as PromptData,
       })
       .afterClosed()
       .subscribe((data : any) => {
-        if (data?.name &&  data?.name !== a.name) this.store.renameAudience(a.id, data);
+        if ((data?.name &&  data?.name !== a.name || (a.kind === 'filter' && a.communication !== data?.communication) ) ) {
+          this.store.renameAudience(a.id, data);
+        };
       });
   }
 
