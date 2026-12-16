@@ -132,7 +132,7 @@
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
           <div class="v3-fcard__val">{{ kpiOngoingTotal | number }}</div>
-          <div class="v3-fcard__sub">{{ v3StartedTotal | number }} started · {{ v3DnITotal | number }} ongoing</div>
+          <div class="v3-fcard__sub">{{ v3StartedTotal | number }} pre-process · {{ v3DnITotal | number }} D&amp;I</div>
           <button data-testid="dd2-funnel-indelivery" type="button" class="v3-fcard__link" (click)="v3OpenFun('deliv', undefined, $event)">See who →</button>
         </div>
 
@@ -292,8 +292,8 @@
                     <th [matTooltip]="logicTip.purchased" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Purch.</th>
                     <th [matTooltip]="logicTip.bonus" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Bonus</th>
                     <th [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
-                    <th class="v3-w2" matTooltip="For now = status Started in STARLABS." [matTooltipShowDelay]="250">Pre-<br>process</th>
-                    <th class="v3-w2" matTooltip="For now = status Ongoing in STARLABS (Started not counted twice)." [matTooltipShowDelay]="250">D&amp;I</th>
+                    <th class="v3-w2" matTooltip="Status Started in STARLABS. No enrolment has that status yet, so this reads 0." [matTooltipShowDelay]="250">Pre-<br>process</th>
+                    <th class="v3-w2" matTooltip="Everyone with status Ongoing in STARLABS." [matTooltipShowDelay]="250">D&amp;I</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -908,7 +908,7 @@
                           <div class="stage-tabs">
                             <button data-testid="dd2-btn-093" type="button" class="stage-tab" [class.is-active]="getStageTab(col) === 'all'"
                             [matTooltip]="stageStatTip(col, 'all')" matTooltipPosition="above" [matTooltipShowDelay]="250"
-                            (click)="setStageTab(col, 'all')">All {{ (col.toLowerCase().trim() === 'onboarding' ? getScheduledOnboardingCards().length : getStageScheduledCards(col.toLowerCase().trim()).length) + notScheduledCards.length }}</button>
+                            (click)="setStageTab(col, 'all')">All {{ (col.toLowerCase().trim() === 'onboarding' ? getScheduledOnboardingCards().length : getStageScheduledCards(col.toLowerCase().trim()).length) + notScheduledCards.length + stageReachedCards(col, i).length }}</button>
                           <button data-testid="dd2-btn-094" type="button" class="stage-tab" [class.is-active]="getStageTab(col) === 'scheduled'"
                             [matTooltip]="stageStatTip(col, 'scheduled')" matTooltipPosition="above" [matTooltipShowDelay]="250"
                             (click)="setStageTab(col, 'scheduled')">Scheduled {{ col.toLowerCase().trim() === 'onboarding' ? getScheduledOnboardingCards().length : getStageScheduledCards(col.toLowerCase().trim()).length }}</button>
@@ -1076,7 +1076,23 @@
                         </div>
                       </ng-container>
 
-                      <div class="no-data-card" *ngIf="getStageScheduledCards(col.toLowerCase().trim()).length === 0 && getNotScheduledCards(col.toLowerCase().trim()).length === 0">
+                      <ng-container *ngIf="getStageTab(col) === 'all'">
+                        <ng-container *ngIf="stageReachedCards(col, i) as reached">
+                          <div class="stage-subgroup-label" *ngIf="reached.length > 0">Reached this stage ({{ reached.length }})</div>
+                          <div class="card is-clickable" data-testid="dd2-stage-card-reached" *ngFor="let c of reached; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'card', reached, $event)">
+                            <div class="card-top">
+                              <div class="card-info">
+                                <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name || (c.profileid || c.clientid) }}</div>
+                              </div>
+                            </div>
+                            <div class="detail-row" *ngIf="c.starttime">
+                              <span><span class="detail-label">{{ col }}: </span><span class="detail-val">{{ formatDateTime(c.starttime) }}</span></span>
+                            </div>
+                          </div>
+                        </ng-container>
+                      </ng-container>
+
+                      <div class="no-data-card" *ngIf="getStageScheduledCards(col.toLowerCase().trim()).length === 0 && getNotScheduledCards(col.toLowerCase().trim()).length === 0 && !(getStageTab(col) === 'all' && filteredCardsMap[i]?.length)">
                         No Data Yet
                       </div>
                     </ng-container>
@@ -1084,11 +1100,11 @@
                       <div class="card is-clickable" data-testid="dd2-stage-card" *ngFor="let c of filteredCardsMap[i]; trackBy: trackByCard" (click)="v3OpenPerson(c, col, 'card', filteredCardsMap[i], $event)">
                           <div class="card-top">
                               <div class="card-info">
-                                  <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid]?.name || (c.profileid || c.clientid) }}</div>
+                                  <span class="card-avatar" aria-hidden="true">{{ stageInitials(mapMetaData[c.profileid || c.clientid]?.name || (c.profileid || c.clientid)) }}</span><div class="card-name">{{ mapMetaData[c.profileid || c.clientid]?.name || (c.profileid || c.clientid) }}</div>
                               </div>
                           </div>
                           <div class="product-tag">
-                              <span class="status-tag" [ngClass]="c.status?.toLowerCase() || 'na'">{{ c.status || 'Initiated' }}</span>
+                              <span class="status-tag" [ngClass]="stageCardStatus(c).toLowerCase() || 'na'">{{ stageCardStatus(c) || 'Initiated' }}</span>
                               <span class="status-tag bonus" *ngIf="isBonusPackage(c)">Bonus</span>
                           </div>
                           <!-- CTD Pre / Post Video Ask: each VideoAsk with a tick when answered + its delivery status (2026-12-01) -->
@@ -1101,7 +1117,10 @@
                                   <span class="va-step__status" [attr.data-status]="r.status">{{ r.status | titlecase }}</span>
                               </div>
                           </div>
-                          <div class="detail-row" *ngIf="(!c.status || c.status?.toLowerCase() === 'initiated') && c.tentativestart">
+                          <div class="detail-row" *ngIf="c.status?.date">
+                              <span><span class="detail-label">Ticket raised: </span><span class="detail-val">{{ formatDate(c.status.date) }}</span></span>
+                          </div>
+                          <div class="detail-row" *ngIf="(!c.status || stageCardStatus(c).toLowerCase() === 'initiated') && c.tentativestart">
                               <span class="d-flex flex-column">
                                   <span>
                                       <span class="detail-label">Tentative Start: </span>
@@ -1246,23 +1265,29 @@
             <div class="v3-tw" *ngIf="v3IsActChip">
               <table class="v3-t v3-act-t v3-act-t--act">
                 <thead>
-                  <tr><th>Name</th><th>Product</th><th *ngIf="v3Chip === 'needs'">List</th><th>Why it needs action</th><th>Owner</th><th>Latest note</th></tr>
+                  <tr><th>Name</th><th>Product</th><th *ngIf="v3Chip === 'needs'">List</th><ng-container *ngIf="v3IsStuckChip; else whyHead"><th>Initiated date</th><th>Last appointment</th><th>Days stuck</th></ng-container><ng-template #whyHead><th>Why it needs action</th></ng-template><th>Implementation Specialist</th><th *ngIf="v3IsStuckChip">Subscription end date</th><th>Notes</th></tr>
                 </thead>
                 <tbody>
                   <tr data-testid="dd2-v3-a-row" *ngFor="let r of v3PagedRows; trackBy: v3TrackRow">
                     <td><b>{{ r.name }}</b><div class="v3-sub" *ngIf="r.journey">{{ r.journey }}</div></td>
                     <td>{{ r.product }}<div class="v3-sub" *ngIf="r.prodSub">{{ r.prodSub }}</div></td>
                     <td *ngIf="v3Chip === 'needs'"><span class="v3-tg" [class.v3-tg--bad]="r.actKind === 'stuck' || r.actKind === 'payment'">{{ V3_ACT_LABEL[r.actKind] || '—' }}</span></td>
-                    <td><ng-container *ngIf="r.actWhy"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: r.actWhy }"></ng-container></ng-container></td>
+                    <ng-container *ngIf="v3IsStuckChip && r.stuckCells as sc">
+                      <td><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: sc.initiated }"></ng-container></td>
+                      <td><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: sc.last }"></ng-container></td>
+                      <td><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: sc.days }"></ng-container></td>
+                    </ng-container>
+                    <td *ngIf="!v3IsStuckChip"><ng-container *ngIf="r.actWhy"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: r.actWhy }"></ng-container></ng-container></td>
                     <td><ng-container *ngIf="r.specialist">{{ r.specialist }}</ng-container>
                       <b class="v3-red" *ngIf="!r.specialist">{{ v3ApptLoading ? 'Loading…' : 'Not assigned' }}</b></td>
+                    <td *ngIf="v3IsStuckChip && r.stuckCells as sc"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: sc.subEnd }"></ng-container></td>
                     <td>
                       <div class="v3-nt" *ngIf="r.note"><b>{{ r.note.t }}</b><div class="v3-sub" *ngIf="r.note.sub">{{ r.note.sub }}</div></div>
-                      <button type="button" class="v3-addn" *ngIf="!r.note && r.actSrc" (click)="v3AddNote(r)">+ Add note</button>
+                      <button type="button" class="v3-addn" *ngIf="r.actSrc" (click)="v3AddNote(r)">+ Add note</button>
                     </td>
                   </tr>
                   <tr *ngIf="v3FilteredRows.length === 0">
-                    <td colspan="6"><div class="v3-emptybox">No one matches. Clear the search or the filters.</div></td>
+                    <td colspan="8"><div class="v3-emptybox">No one matches. Clear the search or the filters.</div></td>
                   </tr>
                 </tbody>
               </table>
@@ -1277,7 +1302,7 @@
               <button type="button" class="v3-btn v3-btn--sm" [disabled]="v3PPage >= v3PPages" (click)="v3PPage = v3PPage + 1">Next ›</button>
             </div>
             <div class="v3-sub v3-foot2" *ngIf="!v3IsActChip">Rows = Total (Eligible + Not eligible) + people initiated, in delivery or completed in the period, so the status counts above match the Product pipeline columns.</div>
-            <div class="v3-sub v3-foot2" *ngIf="v3IsActChip">Owner = Implementation Specialist on their sessions. Notes are the participant's saved notes; the latest one shows here.</div>
+            <div class="v3-sub v3-foot2" *ngIf="v3IsActChip">Implementation Specialist = whoever is on their most recent session. Notes are the participant's saved notes; the latest one shows here.</div>
           </section>
       </ng-container>
 
@@ -1516,13 +1541,13 @@
       <ng-container *ngIf="l.rows.length">
         <div class="v3-tw">
           <table class="v3-t v3-nlt">
-            <thead><tr><th *ngFor="let c of l.cols">{{ c }}</th><th *ngIf="l.hasNote">Latest note</th></tr></thead>
+            <thead><tr><th *ngFor="let c of l.cols">{{ c }}</th><th *ngIf="l.hasNote">Notes</th></tr></thead>
             <tbody>
               <tr data-testid="dd2-v3-list-row" *ngFor="let r of v3LPage(l); trackBy: v3TrackLRow">
                 <td *ngFor="let c of r.cells"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: c }"></ng-container></td>
                 <td *ngIf="l.hasNote">
                   <div class="v3-nt" *ngIf="r.note"><b>{{ r.note.t }}</b><div class="v3-sub" *ngIf="r.note.sub">{{ r.note.sub }}</div></div>
-                  <button type="button" class="v3-addn" *ngIf="!r.note && r.src" (click)="addNotes(r.src)">+ Add note</button>
+                  <button type="button" class="v3-addn" *ngIf="r.src" (click)="addNotes(r.src)">+ Add note</button>
                   <span class="v3-muted" *ngIf="!r.note && !r.src">—</span>
                 </td>
               </tr>

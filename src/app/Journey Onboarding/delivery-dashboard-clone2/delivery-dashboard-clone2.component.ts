@@ -1505,7 +1505,7 @@ export class DeliveryDashboardClone2Component {
                 if (!productId) continue;
                 if (!this.itemPassesProductFilter(item)) continue;
 
-                const status = item?.status?.toLowerCase?.() || null;
+                const status = (item?.status || '').toString().toLowerCase().trim() || null;
                 const profileId = item?.profileid;
                 const key = `${profileId}__${productId}`;
                 const cycle = cycleCountMap.get(key) || 1;
@@ -1528,9 +1528,6 @@ export class DeliveryDashboardClone2Component {
                     funnelData[productId] = { awaiting: [], initiated: [], started: [], ongoing: [], completed: [] };
                 }
 
-                if (status === 'ongoing') {
-                    funnelData[productId].ongoing.push({ ...item, cycle });
-                }
 
                 // Delivered is built below from completedRecordsRaw (every cycle, discontinued included).
 
@@ -1552,6 +1549,14 @@ export class DeliveryDashboardClone2Component {
                 }
             }
 
+            // In delivery = EVERY enrolment being delivered now, not only the participant's latest record: a second
+            // cycle (not started, or with no dates) used to win the latest-record pick and hide the one in delivery.
+            for (const item of this.allMatchedProductsRaw) {
+                const productId = item?.productref?.id;
+                if (!productId || !item?.profileid || !this.v3IsInDelivery(item) || !this.itemPassesProductFilter(item)) continue;
+                funnelData[productId] ||= { awaiting: [], initiated: [], started: [], ongoing: [], completed: [] };
+                funnelData[productId].ongoing.push({ ...item, cycle: cycleCountMap.get(`${item.profileid}__${productId}`) || 1 });
+            }
             // Overview "not started" pool (Overall / Eligible / Not Eligible / Purchased / Bonus / Add-on / This & Next
             // Month), operator 2026-11-25: one per participant per product when ANY cycle has no status — a new cycle
             // counts even while another cycle of the same product is ongoing (WiSH: Karpagambigai, Sanjeev, Sriram…).
@@ -1721,12 +1726,16 @@ export class DeliveryDashboardClone2Component {
         this.selectedProductLabel = product;
         this.stages = this.stagesConfig[product] || [];
 
+        this.ensureStageForms().finally(() => this.formsFeedLoaded = true);
         const feedsReady = () => !!this.loadingStates.appointments && this.formsFeedLoaded;
         if (!this.stageFeedsStarted) {
             this.stageFeedsStarted = true;
             this.stageInitialLoad = true;
-            await this.filterAppointmentsByType('all', null);
-            await this.FilterReportData(productId);
+            try {
+                await this.filterAppointmentsByType('all', null);
+            } catch (err) {
+                console.error('Stages: this month\'s appointments failed to load', err);   // forms and history still build
+            }
         }
         // Every pick (also a second click while the first still waits) holds the skeleton until both feeds answered.
         if (!feedsReady()) {
@@ -1749,6 +1758,11 @@ export class DeliveryDashboardClone2Component {
     /** Builds the Stages board for the selected product from the data already loaded. */
     private async buildSelectedProduct(product: string, runId: number): Promise<void> {
         const productId = this.getCardIdForProduct(product);
+        await Promise.all([
+            this.ensureStageForms(),
+            this.ensureStageSessions((this.getCardFunnel(productId)?.ongoing || []).map((r: any) => this.v3Ppid(r))),
+        ]);
+        if (runId !== this.selectRunId) return; // another product was picked meanwhile
         if (product === 'EI Starter Pack') {
             this.selectedColumns = this.columns.eiStarterPack;
             await this.filterProductData('eiStarterPack', product, productId);
@@ -1948,20 +1962,12 @@ export class DeliveryDashboardClone2Component {
 
             for (let data of ongoingData) {
                 if (productType === 'ctdAppointment' && !this.inCtdCycle(data)) continue;
-                let appointments = Array.from(allAppointments.values() || [])
-                    .filter((app: any) => app.participantproductid === data.docid);
-                await Promise.all(
-                    appointments.map(async (appointment) => {
-                        if (!appointment.appointmentTypeName) {
-                            appointment.appointmentTypeName =
-                                await this.resolveAppointmentType(appointment);
-                        }
-                    })
-                );
+                const appointments = this.stageSessionsOf(this.v3Ppid(data));
 
                 const attendedAppointments = appointments.filter(app => app.attended === true || app.status === 'submitted');
                 let mergedData = {
                     ...data,
+                    enrolmentid: this.v3Ppid(data),   // spreading the session over the record replaces docid
                     allappointments: appointments
                 };
 
@@ -2014,6 +2020,8 @@ export class DeliveryDashboardClone2Component {
                                 ...mergedData,
                                 ...onboardedAppointment
                             });
+                        } else {
+                            productData.eiCustomSolutions.totalEligible.push(mergedData);   // attended only a type that has no column here: keep them on the board
                         }
                     }
                     // ========================= EI STARTER PACK =========================
@@ -2051,6 +2059,8 @@ export class DeliveryDashboardClone2Component {
                                 ...mergedData,
                                  ...welcomeCallAppointment
                                  });
+                        } else {
+                            productData.eiStarterPack.totalEligible.push(mergedData);   // attended only a type that has no column here: keep them on the board
                         }
                     }
                     // ========================= CRITICAL SUPPORT =========================
@@ -2059,7 +2069,7 @@ export class DeliveryDashboardClone2Component {
                             app.formname?.toLowerCase() === 'critical support post form'
                         );
                         const reviewAppointment = attendedAppointments.find(app =>
-                            app.appointmentTypeName?.toLowerCase() === `critical support review`
+                            ['critical support review', 'critical support mid review'].includes(app.appointmentTypeName?.toLowerCase())
                         );
                         const implementationAppointment = attendedAppointments.find(app =>
                             app.appointmentTypeName?.toLowerCase() === 'critical support implementation'
@@ -2097,6 +2107,8 @@ export class DeliveryDashboardClone2Component {
                                 ...mergedData,
                                 ...preprocessAppointment
                             });
+                        } else {
+                            productData.criticalSupport.totalEligible.push(mergedData);   // attended only a type that has no column here: keep them on the board
                         }
                     }
                     // ========================= CTD D&I (APPOINTMENT) =========================
@@ -2137,7 +2149,7 @@ export class DeliveryDashboardClone2Component {
                 productData.ctdAppointment.readyForDiagnostics = [
                     ...productData.ctdAppointment.impactValuation, ...productData.ctdAppointment.preVideoAsk];
             }
-            Object.assign(this.productData, productData);
+            this.productData[productType] = productData[productType];   // only this product's board
             this.updateFilteredCards();
         } catch (err) {
             console.log("error filtering data", err);
@@ -2179,10 +2191,12 @@ export class DeliveryDashboardClone2Component {
 
         const sub = collectionData(ticketQuery, {
             idField: 'id'
-        }).subscribe(async (participantTickets: any) => {
-
-            this.ticketRequest = participantTickets;
-            this.refreshSelectedProduct();
+        }).subscribe({
+            next: (participantTickets: any) => {
+                this.ticketRequest = participantTickets;
+                this.refreshSelectedProduct();
+            },
+            error: (err: any) => console.error('Critical Support tickets failed to load:', err),
         });
         this.ticketRequestSubscription.add(sub);
     }
@@ -2191,74 +2205,97 @@ export class DeliveryDashboardClone2Component {
     private loadedAppointments: any[] = [];
     private loadedForms: any[] = [];
 
-    async FilterReportData(productId: string) {
-        if (this.formsSubscription) {
-            this.formsSubscription.unsubscribe();
+    /** Submitted / pending forms per chunk of enrolments; loadedForms is all of them together. */
+    private formsByChunk: any[][] = [];
+    private formsRequested = new Set<string>();
+
+    /**
+     * Live forms of every enrolment now initiated or in delivery (the only ones a stage column places by form).
+     * Safe to call often: only enrolments not asked for yet are queried, so someone who goes into delivery later,
+     * or a product picked before the enrolments arrived, still gets their forms. One failing query costs only its
+     * own people — it used to take every form on the board with it. Resolves when the new queries have answered.
+     */
+    private async ensureStageForms(): Promise<void> {
+        const ids = [...new Set((this.allMatchedProductsRaw || [])
+            .filter((r: any) => this.v3IsInDelivery(r) || this.v3StatusOf(r) === 'initiated')
+            .map((r: any) => this.v3Ppid(r)))]
+            .filter(id => id && !this.formsRequested.has(id));
+        if (!ids.length) return;
+        this.formsSubscription ??= new Subscription();
+        const answers: Promise<void>[] = [];
+        for (let i = 0; i < ids.length; i += 30) {
+            const chunk = ids.slice(i, i + 30);
+            chunk.forEach(id => this.formsRequested.add(id));
+            const at = this.formsByChunk.push([]) - 1;
+            answers.push(new Promise<void>(resolve => {
+                const feed = runInInjectionContext(this.injector, () => collectionData(query(
+                    collection(this.firestoreForms, 'formsByClient'),
+                    where('participantproductid', 'in', chunk)
+                ), { idField: 'id' }));
+                this.formsSubscription.add(feed.subscribe({
+                    next: (docs: any[]) => {
+                        this.formsByChunk[at] = docs.map(d => this.asStageForm(d));
+                        this.loadedForms = this.formsByChunk.flat();
+                        this.allAppointments = [...this.loadedAppointments, ...this.loadedForms];
+                        resolve();
+                        this.refreshSelectedProduct();   // ignored while the first load is still holding the skeleton
+                    },
+                    error: (err: any) => { console.error('Forms feed (formsByClient) failed:', err); resolve(); },
+                }));
+            }));
         }
+        await Promise.race([Promise.all(answers), new Promise(done => setTimeout(done, 20000))]);
+    }
 
-        this.formsSubscription = new Subscription();
-        const observables: Observable<any[]>[] = [];
+    private asStageForm(data: any): any {
+        return { ...data, formDocId: data?.docid, status: data?.date ? 'submitted' : 'pending', appointmentstart: data?.date || null };
+    }
 
-        for (let i = 0; i < this.allMatchedProductsRaw.length; i += 10) {
-            const chunk = this.allMatchedProductsRaw
-                .slice(i, i + 10)
-                .map(item => item.docid);
-            const q = query(
-                collection(this.firestoreForms, 'formsByClient'),
-                where('participantproductid', 'in', chunk)
-            );
-            const obs$ = runInInjectionContext(this.injector, () =>
-                collectionData(q, { idField: 'id' })
-            );
-            observables.push(obs$);
-        }
-
-        // No enrolments loaded yet → combineLatest([]) never emits; don't hold the Stages skeleton on it.
-        if (!observables.length) { this.formsFeedLoaded = true; return; }
-
-        const sub = combineLatest(observables).subscribe(async (snapshots) => {
-            const updatedForms: any[] = [];
-            for (const docs of snapshots) {
-                const formResults = await Promise.all(
-                    docs.map(async (data: any) => {
-                        let appointments = Array.from(this.allAppointments.values() || [])
-                            .filter((app: any) =>
-                                app.participantproductid === data.participantproductid
-                            );
-                        for (let appointment of appointments) {
-                            try {
-                                const appointmenttype =
-                                    await this.resolveAppointmentType(appointment);
-
-                                appointment.appointmentTypeName = appointmenttype;
-                            } catch (err) {
-                                console.log("error", err);
-                            }
-                        }
-                        appointments = [...appointments, data];
-                        return {
-                            ...data,
-                            formDocId: data.docid,
-                            status: data?.date ? 'submitted' : 'pending',
-                            appointmentstart: data?.date || null,
-                            productid: productId,
-                            allappointments: appointments || []
-                        };
-                    })
-                );
-                updatedForms.push(...formResults);
+    /** All sessions of these enrolments, whatever the month, into the shared v3 appointment cache. */
+    private async ensureStageSessions(ids: string[]): Promise<void> {
+        const missing = ids.filter(id => id && !this.v3ApptDone.has(id));
+        if (!missing.length) return;
+        try {
+            const got = await this.fetchAppointments(missing);
+            for (const id of missing) {
+                this.v3Appts.set(id, got.get(id) || []);
+                this.v3ApptDone.add(id);
             }
-            // Replace, don't append: appending re-added every form on each forms refresh (duplicates).
-            this.loadedForms = updatedForms;
-            this.allAppointments = [...this.loadedAppointments, ...updatedForms];
-            this.formsFeedLoaded = true;
-            this.refreshSelectedProduct();
-        }, (err: any) => {
-            console.error('Forms feed (formsByClient) failed:', err);
-            this.formsFeedLoaded = true; // let the Stages board render without forms instead of waiting
-        });
-        this.formsSubscription.add(sub);
-    };
+            this.v3ApptVersion++;
+            this.v3RefreshLists();
+        } catch (err) {
+            // Roles without access to appointments: the board falls back to what the month feed gave.
+            console.warn('Stages: session history not available', err);
+        }
+    }
+
+    /**
+     * One enrolment's sessions (newest first, cancelled ones left out) plus its forms. The board's own feed holds this
+     * calendar month only, so a person whose last session was last month used to drop back to Total Eligible.
+     */
+    private stageSessionsOf(ppid: string): any[] {
+        const byId = new Map<string, any>();
+        for (const a of this.v3Appts.get(ppid) || []) byId.set(a['id'], a);
+        for (const a of this.loadedAppointments) if (a?.participantproductid === ppid) byId.set(a['id'], a);   // live copy wins
+        const at = (a: any) => this.toDateOrNull(a?.['starttime'])?.getTime() ?? 0;
+        const sessions = [...byId.values()].filter(a => a['cancelled'] !== true)
+            .map(a => ({ ...a, appointmentTypeName: a['appointmentTypeName'] || this.resolveAppointmentType(a) }))
+            .sort((a, b) => at(b) - at(a));
+        return [...sessions, ...this.loadedForms.filter(f => f?.participantproductid === ppid)];
+    }
+
+    /** Status text of a stage card. A Request card is a support ticket, whose status is an object ({ status, date }). */
+    stageCardStatus(c: any): string {
+        const st = c?.status;
+        return st && typeof st === 'object' ? 'Ticket ' + (st.status || 'open').toString().toLowerCase() : (st || '').toString();
+    }
+
+    /** People whose furthest step is this column, minus those already shown above as Scheduled in it. */
+    stageReachedCards(col: string, i: number): any[] {
+        const key = col.toLowerCase().trim();
+        const shown = new Set((this.stageData?.[key]?.all || []).map((a: any) => this.getStageModalProfileId(a)));
+        return (this.filteredCardsMap[i] || []).filter((c: any) => !shown.has(c?.profileid || c?.clientid));
+    }
 
     getAppointmentsByStage(stage: string, appointments: any[]) {
         if (!appointments?.length) return [];
@@ -2398,10 +2435,14 @@ export class DeliveryDashboardClone2Component {
         const bookedProfileIds = productType === 'ctdAppointment'
             ? new Set<string>((this.stageData?.[stageKey]?.all || []).map((a: any) => this.getStageModalProfileId(a)).filter(Boolean))
             : this.getBookedProfileIdsForAppointmentType(appointmentTypeName);
+        const now = Date.now();
         return populationPool.filter((card: any) => {
             const profileId = card?.profileid || card?.clientid;
+            // Booked for a later month: not on this month's board, but not waiting to be booked either.
+            const bookedLater = !!card?.enrolmentid && (card.allappointments || []).some((a: any) => !a?.formid && !a?.attended
+                && this.ctdStageType(a?.appointmentTypeName) === appointmentTypeName && (this.toDateOrNull(a?.starttime)?.getTime() ?? 0) > now);
             const alreadyHasAppointment = profileId ? bookedProfileIds.has(profileId) : false;
-            return !alreadyHasAppointment;
+            return !alreadyHasAppointment && !bookedLater;
         });
     }
 
@@ -3137,15 +3178,14 @@ export class DeliveryDashboardClone2Component {
         const dfuProductIds = Array.from(new Set(dfuProducts.map((p) => p['id'])));
         this.dfuProductIds = dfuProductIds;
         const rejectedStatuses = new Set(['cancelled', 'shifted']);
+        const custStatus = (pid: string) => (this.mapMetaData[pid]?.['customerstatus'] || '').toString().toLowerCase().trim();
         const activeProfileIds = new Set(
-            Object.keys(this.mapMetaData).filter((pid) => {
-                const meta = this.mapMetaData[pid];
-                if (meta['customerstatus'] === 'active' || meta['customerstatus'] === 'non active') {
-                    return true;
-                }
-                return false;
-            })
+            Object.keys(this.mapMetaData).filter((pid) => ['active', 'non active'].includes(custStatus(pid)))
         );
+        // In delivery (2026-12-16): someone being delivered now is never dropped because their customer status is
+        // blank / "none" / "late". Only discontinued and banned customers stay out.
+        const isInDelivery = (data: any) => this.v3IsInDelivery(data)
+            && !!this.mapMetaData[data['profileid']] && !['discontinued', 'banned'].includes(custStatus(data['profileid']));
 
         const productChunks = [];
         for (let i = 0; i < dfuProductIds.length; i += 30) {
@@ -3174,8 +3214,8 @@ export class DeliveryDashboardClone2Component {
                         for (const data of snap) {
                             everyRecord.push(data);
                             if (
-                                activeProfileIds.has(data['profileid']) &&
-                                !rejectedStatuses.has(data['status']?.toLowerCase())
+                                (activeProfileIds.has(data['profileid']) || isInDelivery(data)) &&
+                                !rejectedStatuses.has((data['status'] || '').toString().toLowerCase().trim())
                             ) {
                                 productMap.set(data.id, data);
                             }
@@ -7904,17 +7944,17 @@ export class DeliveryDashboardClone2Component {
             'next month': 'Next Month — EI Solution products not started yet (no status, or "initiated"; eligible) whose tentative start set in journey planning falls in next calendar month. They stay in Total Eligible too. One per product.',
         },
         ctdAppointment: {
-            "total eligible": "Total Eligible — CTD D&I (Appointment) products on the selected cycle with no status or status \"initiated\" (participant mode not installation event / event / integration; minimum paid or nothing owed), plus \"ongoing\" products with no submitted CTD form, no answered CTD VideoAsk and no attended CTD appointment this calendar month. One per product.",
+            "total eligible": "Total Eligible — CTD D&I (Appointment) products on the selected cycle with no status or status \"initiated\" (participant mode not installation event / event / integration; minimum paid or nothing owed), plus \"ongoing\" products with no submitted CTD form, no answered CTD VideoAsk and no attended CTD appointment. One per product.",
             "aspiration form": "Aspiration Form — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD Aspiration Form. One per product.",
             "atc understanding validation": "ATC Understanding Validation — \"ongoing\" products on the selected cycle whose furthest step is a submitted ATC Understanding Validation form. One per product.",
             "my evolution wishlist": "My Evolution Wishlist (1st Cycle) — \"ongoing\" 1st Cycle products whose furthest step is a submitted My Evolution Wishlist form. One per product.",
             "my pocket atc": "My Pocket ATC (Next Cycle) — \"ongoing\" Next Cycle products whose furthest step is a submitted My Pocket ATC form. One per product.",
             "impact valuation activity": "Impact Valuation Activity — \"ongoing\" products on the selected cycle whose furthest step is a submitted CTD – Impact Valuation Activity form. One per product.",
             "pre video ask": "Pre Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Pre VideoAsks (the VideoAsks before CTD Diagnostics) and attended no CTD appointment yet. Reached = a Pre VideoAsk step is ready / ongoing / completed in the participant's delivery sequence, or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
-            "diagnostics": "Diagnostics — \"ongoing\" products on the selected cycle whose furthest step is an attended CTD Diagnostics appointment this calendar month. One per product. The cards below follow the All / Scheduled / Waiting tab.",
-            "implementation 1": "Implementation 1 — \"ongoing\" products on the selected cycle with one attended CTD Implementation (or CTD Implementation Appointment) this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
-            "implementation 2": "Implementation 2 — \"ongoing\" products on the selected cycle with two or more attended CTD Implementation appointments this calendar month and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
-            "review": "Review — \"ongoing\" products on the selected cycle with an attended CTD Review (or CTD Review/Validation) appointment this calendar month and no CTD Post VideoAsk answered yet. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "diagnostics": "Diagnostics — \"ongoing\" products on the selected cycle whose furthest step is an attended CTD Diagnostics appointment. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "implementation 1": "Implementation 1 — \"ongoing\" products on the selected cycle with one attended CTD Implementation (or CTD Implementation Appointment) and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "implementation 2": "Implementation 2 — \"ongoing\" products on the selected cycle with two or more attended CTD Implementation appointments and no Review. One per product. The cards below follow the All / Scheduled / Waiting tab.",
+            "review": "Review — \"ongoing\" products on the selected cycle with an attended CTD Review (or CTD Review/Validation) appointment and no CTD Post VideoAsk answered yet. One per product. The cards below follow the All / Scheduled / Waiting tab.",
             "post video ask": "Post Video Ask — \"ongoing\" products on the selected cycle that have reached the CTD Post VideoAsks (the VideoAsks after CTD Review): a Post VideoAsk step is ready / ongoing / completed in the participant's delivery sequence (it turns ready once Review is done), or one is answered. Each card shows which VideoAsks are answered (✓), not uploaded (⚠) and their delivery status. One per product.",
             "completion": "Completion — CTD D&I (Appointment) products on the selected cycle with status \"completed\", completed within the selected period. One per product.",
         },
@@ -7957,7 +7997,7 @@ export class DeliveryDashboardClone2Component {
             case 'all':
                 return isOnboarding
                     ? 'All — Scheduled + Waiting: every not-started product, onboarding call booked or not.'
-                    : `All — Scheduled + Waiting: everyone due for ${typeText} this calendar month, booked or not.`;
+                    : `All — Scheduled + Waiting + Reached: everyone due for ${typeText} this calendar month, booked or not, plus the people whose furthest step is this stage.`;
             case 'scheduled':
                 return isOnboarding
                     ? 'Scheduled — products with no status yet whose product onboarding call is booked or done. One per product.'
@@ -8154,6 +8194,7 @@ export class DeliveryDashboardClone2Component {
                     parallelproduct: parallelProduct, 
                     product: productName || 'N/A',
                     initiatedtime: initiated,
+                    participantproductid: item?.docid || null,   // without it the list could not look the specialist up
                     waitingperiod: daysSinceInitiated,
                     generalnotes: this.participantNotes(profileId),
                     subscriptionstart: item?.subscriptionstart || null,   
@@ -8195,7 +8236,8 @@ export class DeliveryDashboardClone2Component {
                     participantproductid: item?.docid || null,
                     recentappointmentdate: null,
                     actualstuckdays: null,
-                    ongoingdate: sd['ongoing'] || null,
+                    ongoingdate: sd['ongoing'] || sd['started'] || null,
+                    initiatedtime: initiated,
                     hasfutureappointment: false,
                     subscriptionstart: item?.subscriptionstart || null,
                     subscriptionend: item?.subscriptionend || null, 
@@ -8429,7 +8471,7 @@ export class DeliveryDashboardClone2Component {
             ));
         }
         const snaps = await Promise.all(requests);
-        const appointments = snaps.flatMap(snap => snap.docs.map(d => d.data()));
+        const appointments = snaps.flatMap(snap => snap.docs.map(d => ({ ...d.data(), id: d.id })));
 
         const appointmentsByProduct = new Map<string, any[]>();
         for (const appointment of appointments) {
@@ -8614,6 +8656,20 @@ export class DeliveryDashboardClone2Component {
         this.submissionsOpen = true;
         this.submissionsLoading = true;
         this.cdr.detectChanges();
+        if (!this.formsRequested.has(enrolment)) {
+            // Completed / not-started enrolments are not in the live forms feed: read theirs now.
+            try {
+                const own = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestoreForms, 'formsByClient'), where('participantproductid', '==', enrolment))));
+                if (this.submissions?.enrolment === enrolment) {
+                    this.submissions.forms = own.docs
+                        .map(d => { const f: any = this.asStageForm({ ...d.data(), id: d.id }); return { ...f, profileid: f.profileid || profileId }; })
+                        .sort((a: any, b: any) => ms(a?.date) - ms(b?.date));
+                }
+            } catch (err) {
+                console.error('Participant forms load failed:', err);
+            }
+        }
         try {
             const snap = await runInInjectionContext(this.injector, () => getDocs(query(
                 collection(this.firestore, 'participantvideoask'),
@@ -9054,6 +9110,22 @@ export class DeliveryDashboardClone2Component {
     }
 
     private v3Ppid(r: any): string { return r?.docid || r?.id || ''; }
+    private v3StatusOf(r: any): string { return (r?.status || '').toString().toLowerCase().trim(); }
+    /** Being delivered now: status "ongoing" (D&I) or "started" (Pre-process). */
+    private v3IsInDelivery(r: any): boolean { return ['ongoing', 'started'].includes(this.v3StatusOf(r)); }
+    /**
+     * Pre-process = status "started" only. It used to be "went ongoing inside the chosen period", which put every
+     * ongoing participant under Pre-process on All time. No enrolment has that status today, so it reads 0.
+     */
+    private v3IsPre(r: any): boolean { return this.v3StatusOf(r) === 'started'; }
+    private v3PreOf(f: any): any[] { return (f?.ongoing || []).filter((r: any) => this.v3IsPre(r)); }
+    /**
+     * When delivery began. Booking from the Stages board sets status "ongoing" without writing statusdate.ongoing,
+     * so those enrolments had no date: use their first attended session instead.
+     */
+    private v3OngoingDate(r: any): any {
+        return r?.statusdate?.ongoing || r?.statusdate?.started || this.v3Facts(this.v3Ppid(r)).first || null;
+    }
     private v3Days(a: Date | null, b: Date | null): number | null {
         if (!a || !b) return null;
         return Math.round((b.getTime() - a.getTime()) / 86400000);
@@ -9071,7 +9143,7 @@ export class DeliveryDashboardClone2Component {
     private get v3LiveRecords(): any[] {
         return this.v3Memo('live', [this.allMatchedProductsRaw, this.funnelData, this.productFilterControl?.value], () =>
             (this.allMatchedProductsRaw || []).filter(r =>
-                this.latestRecordKeys.has(r?.id || r?.docid) && this.itemPassesProductFilter(r)));
+                (this.latestRecordKeys.has(r?.id || r?.docid) || this.v3IsInDelivery(r)) && this.itemPassesProductFilter(r)));
     }
 
     // ----- appointments loader -----------------------------------------------------------
@@ -9081,7 +9153,7 @@ export class DeliveryDashboardClone2Component {
         const ids = new Set<string>();
         for (const r of this.v3LiveRecords) {
             const st = (r?.status || '').toString().toLowerCase().trim();
-            if (st === 'ongoing' || st === 'initiated') ids.add(this.v3Ppid(r));
+            if (st === 'ongoing' || st === 'started' || st === 'initiated') ids.add(this.v3Ppid(r));
         }
         for (const id of this.v3AllCardIds) {
             for (const r of this.getCardFunnel(id).completed) ids.add(this.v3Ppid(r));
@@ -9110,7 +9182,7 @@ export class DeliveryDashboardClone2Component {
                     // Replace (not append) each enrolment's list, so a parallel Weekly Report fetch can't double it.
                     const got = new Map<string, any[]>();
                     for (const d of snap.docs) {
-                        const a = d.data();
+                        const a: any = { ...d.data(), id: d.id };
                         const pp = a['participantproductid'];
                         if (!got.has(pp)) got.set(pp, []);
                         got.get(pp)!.push(a);
@@ -9163,13 +9235,16 @@ export class DeliveryDashboardClone2Component {
         if (all.has(ppid)) return all.get(ppid);
         const now = Date.now();
         let first: Date | null = null, last: Date | null = null, next: Date | null = null, hours = 0;
-        const impl = new Set<string>(), any = new Set<string>();
+        // Specialist = whoever is on the MOST RECENT session (booked ahead counts), not everyone who ever held one:
+        // the latest session with an Implementation host, else the latest session with any host.
+        let impl: { at: number; ids: string[] } | null = null, any: { at: number; ids: string[] } | null = null;
         for (const a of this.v3Appts.get(ppid) || []) {
             if (a['cancelled'] === true) continue;
             const s = this.toDateOrNull(a['starttime']);
             if (!s) continue;
-            this.v3HostIds(a, 'implementation').forEach(id => id && impl.add(id));
-            this.v3HostIds(a, 'any').forEach(id => id && any.add(id));
+            const implIds = this.v3HostIds(a, 'implementation').filter(Boolean), anyIds = this.v3HostIds(a, 'any').filter(Boolean);
+            if (implIds.length && (!impl || s.getTime() > impl.at)) impl = { at: s.getTime(), ids: implIds };
+            if (anyIds.length && (!any || s.getTime() > any.at)) any = { at: s.getTime(), ids: anyIds };
             if (s.getTime() > now) { if (!next || s < next) next = s; continue; }
             if (!last || s > last) last = s;
             if (a['attended']) {
@@ -9177,7 +9252,7 @@ export class DeliveryDashboardClone2Component {
                 if (!first || s < first) first = s;
             }
         }
-        const facts = { first, last, next, hours: Math.round(hours * 10) / 10, specialistIds: [...(impl.size ? impl : any)] };
+        const facts = { first, last, next, hours: Math.round(hours * 10) / 10, specialistIds: [...new Set((impl || any)?.ids || [])] };
         all.set(ppid, facts);
         return facts;
     }
@@ -9190,7 +9265,7 @@ export class DeliveryDashboardClone2Component {
 
     get v3StartedTotal(): number { return this.v3Memo('v3StartedTotal', this.v3Deps, () => this.v3StartedTotalCalc()); }
     private v3StartedTotalCalc(): number {
-        return this.v3AllCardIds.reduce((s, id) => s + (this.getCardFunnel(id).started?.length || 0), 0);
+        return this.v3AllCardIds.reduce((s, id) => s + this.v3PreOf(this.getCardFunnel(id)).length, 0);
     }
     get v3DnITotal(): number { return Math.max(0, this.kpiOngoingTotal - this.v3StartedTotal); }
 
@@ -9232,7 +9307,7 @@ export class DeliveryDashboardClone2Component {
         const pids = new Set(this.getCardProductIds(cardId));
         const live = this.v3LiveRecords.filter(r => {
             const st = (r?.status || '').toString().toLowerCase().trim();
-            return pids.has(r?.productref?.id) && (st === 'ongoing' || st === 'initiated');
+            return pids.has(r?.productref?.id) && (st === 'ongoing' || st === 'started' || st === 'initiated');
         });
         return [...live, ...this.getCardGroupedFiltered(cardId)];
     }
@@ -9263,8 +9338,7 @@ export class DeliveryDashboardClone2Component {
             source = [...(f.awaiting || []), ...(f.initiated || [])];
             this.v3ModalTitle = 'Yet to start';
         } else if (kind === 'dni') {
-            const started = new Set((f.started || []).map((r: any) => this.v3Ppid(r)));
-            source = (f.ongoing || []).filter((r: any) => !started.has(this.v3Ppid(r)));
+            source = (f.ongoing || []).filter((r: any) => !this.v3IsPre(r));
             this.v3ModalTitle = 'D&I';
         } else {
             source = this.v3CardEnding90List(cardId);
@@ -9323,10 +9397,10 @@ export class DeliveryDashboardClone2Component {
         const f = this.getCardFunnel(cardId);
         return (f.awaiting?.length || 0) + (f.initiated?.length || 0);
     }
-    v3PreProcess(cardId: string): number { return this.getCardFunnel(cardId).started?.length || 0; }
+    v3PreProcess(cardId: string): number { return this.v3PreOf(this.getCardFunnel(cardId)).length; }
     v3DnI(cardId: string): number {
         const f = this.getCardFunnel(cardId);
-        return Math.max(0, (f.ongoing?.length || 0) - (f.started?.length || 0));
+        return (f.ongoing?.length || 0) - this.v3PreOf(f).length;
     }
     v3Completed(cardId: string): number { return this.getCardFunnel(cardId).completed?.length || 0; }
     /** ⚠ when the stage columns do not add up to Eligible. */
@@ -9346,8 +9420,8 @@ export class DeliveryDashboardClone2Component {
         const n = (a: any[]) => a?.length || 0;
         const eligible = n(this.getCardGroupedFiltered(cardId));
         const yetToStart = n(f.awaiting) + n(f.initiated);
-        const preProcess = n(f.started);
-        const dni = Math.max(0, n(f.ongoing) - n(f.started));
+        const preProcess = n(this.v3PreOf(f));
+        const dni = n(f.ongoing) - preProcess;
         const completed = n(f.completed);
         const stages = yetToStart + preProcess + dni + completed;
         const subNames = this.getCardSubNames(cardId);
@@ -9535,15 +9609,13 @@ export class DeliveryDashboardClone2Component {
             for (const id of this.v3AllCardIds) {
                 const f = this.getCardFunnel(id);
                 const awaiting = new Set(f.awaiting.map((r: any) => this.v3Ppid(r)));
-                const started = new Set(f.started.map((r: any) => this.v3Ppid(r)));
                 for (const r of this.getCardGroupedFiltered(id)) {
                     push(r, id, awaiting.has(this.v3Ppid(r)) ? 'Yet to start' : 'No status', true, r.tentativestart || r.subscriptionstart);
                 }
                 for (const r of this.getCardGroupedNotEligible(id)) push(r, id, 'Not eligible', false, r.subscriptionstart);
                 for (const r of f.initiated) push(r, id, 'Initiated', true, r?.statusdate?.initiated);
                 for (const r of f.ongoing) {
-                    const isStarted = started.has(this.v3Ppid(r));
-                    push(r, id, isStarted ? 'Pre-process' : 'D&I', true, r?.statusdate?.ongoing);
+                    push(r, id, this.v3IsPre(r) ? 'Pre-process' : 'D&I', true, this.v3OngoingDate(r));
                 }
                 for (const r of f.completed) push(r, id, 'Completed', true, r?.statusdate?.completed);
             }
@@ -9646,7 +9718,7 @@ export class DeliveryDashboardClone2Component {
             const hit = byPpid.get(this.v3Ppid(e.r));
             if (hit) return { ...hit, ...act };
             const st = (e.r?.status || '').toString().toLowerCase().trim();
-            const status = st === 'ongoing' ? 'D&I' : st === 'initiated' ? 'Initiated' : 'Yet to start';
+            const status = st === 'ongoing' ? 'D&I' : st === 'started' ? 'Pre-process' : st === 'initiated' ? 'Initiated' : 'Yet to start';
             return { ...this.v3RowOf(e.r, e.cardId, status, true, e.r?.statusdate?.[st] || e.r?.subscriptionstart), ...act };
         });
     }
@@ -9715,6 +9787,11 @@ export class DeliveryDashboardClone2Component {
             'Name': r.name, 'Product': r.product, 'How they got it': r.how, 'Eligible': r.eligible ? 'Yes' : 'No',
             'Status': r.status, 'Implementation specialist': r.specialist || 'Not assigned',
             'Since': r.since ? r.since.toLocaleDateString('en-GB') : '',
+            ...(this.v3IsStuckChip && r.stuckCells ? {
+                'Initiated date': r.stuckCells.initiated.t, 'Last appointment': r.stuckCells.last.t, 'Last appointment date': r.stuckCells.last.sub || '',
+                'Days stuck': r.stuckCells.days.t, 'Subscription end date': r.stuckCells.subEnd.t,
+            } : {}),
+            ...(this.v3IsActChip ? { 'Notes': r.note?.t || '' } : {}),
         }));
         this.downloadExcel(rows, 'Delivery_Participants_' + (this.V3_CHIPS.find(c => c.key === this.v3Chip)?.label || this.v3Chip));
     }
@@ -9744,7 +9821,7 @@ export class DeliveryDashboardClone2Component {
                 for (const r of this.getCardFunnel(id).ongoing) {
                     const ppid = this.v3Ppid(r);
                     const f = this.v3Facts(ppid);
-                    const since = f.last || this.toDateOrNull(r?.statusdate?.ongoing);
+                    const since = f.last || this.toDateOrNull(this.v3OngoingDate(r));
                     const idleDays = since ? Math.max(0, Math.floor((Date.now() - since.getTime()) / 86400000)) : null;
                     out.push({
                         ppid, profileid: r.profileid, name: this.mapMetaData?.[r.profileid]?.['name'] || r.profileid,
@@ -10148,6 +10225,18 @@ export class DeliveryDashboardClone2Component {
         this.v3InlineKind = kind;
         this.v3ScrollToEl('v3-listpane');
     }
+    /** Stuck columns, shared by the flag's list and the Participants · Stuck tab so the two always agree. */
+    private v3StuckCells(p: any): { initiated: V3Cell; last: V3Cell; days: V3Cell; subEnd: V3Cell } {
+        const day = (d: any): V3Cell => ({ t: this.v3Fmt(d), k: this.toDateOrNull(d) ? '' : 'muted' });
+        return {
+            initiated: day(p?.initiatedtime),
+            last: { t: p?.appointment || '—', sub: p?.date ? this.v3Fmt(p.date) : '' },
+            days: this.v3DaysCell(this.v3NumOrNull(p?.stuckdays), 30),
+            subEnd: day(p?.subscriptionend),
+        };
+    }
+    get v3IsStuckChip(): boolean { return this.v3Chip === 'stuck' || this.v3Chip === 'notassigned'; }
+
     private v3BuildInline(kind: string, sp: string): V3List {
         const now = Date.now();
         const nameCell = (p: any): V3Cell => {
@@ -10178,11 +10267,11 @@ export class DeliveryDashboardClone2Component {
             case 'stuck': {
                 const rows = (this.originalData['stuckCases'].data || []).map((p: any) => {
                     const spec = specOf(p);
+                    const c = this.v3StuckCells(p);
                     return this.v3LRow(p.profileid, spec, [nameCell(p), { t: p.product || '—' },
-                        { t: p.appointment || '—', sub: p.date ? this.v3Fmt(p.date) : '' },
-                        this.v3DaysCell(this.v3NumOrNull(p.stuckdays), 30), this.v3SpecCell(spec)], p);
+                        c.initiated, c.last, c.days, this.v3SpecCell(spec), c.subEnd], p);
                 });
-                return this.v3MakeList('stuck', 'Stuck > ' + this.V3_STUCK_DAYS + ' days', '', ['Name', 'Product', 'Last appointment', 'Days stuck', 'Implementation Specialist'], rows, { inline: true, sp });
+                return this.v3MakeList('stuck', 'Stuck > ' + this.V3_STUCK_DAYS + ' days', '', ['Name', 'Product', 'Initiated date', 'Last appointment', 'Days stuck', 'Implementation Specialist', 'Subscription end date'], rows, { inline: true, sp });
             }
             case 'idle': {
                 const rows = (this.originalData['currentJourneyInitiated'].data || []).map((p: any) => {
@@ -10232,7 +10321,7 @@ export class DeliveryDashboardClone2Component {
         const hit = this.v3StageMap(cardId).get(this.v3Ppid(r));
         if (hit) return hit;
         const st = (r?.status || '').toString().toLowerCase().trim();
-        return st === 'ongoing' ? 'D&I' : st === 'initiated' ? 'Initiated' : st === 'completed' ? 'Completed' : 'Yet to start';
+        return st === 'ongoing' ? 'D&I' : st === 'started' ? 'Pre-process' : st === 'initiated' ? 'Initiated' : st === 'completed' ? 'Completed' : 'Yet to start';
     }
 
     v3OpenProd(cardId: string, k: string, ev?: Event) {
@@ -10278,12 +10367,11 @@ export class DeliveryDashboardClone2Component {
                 l = this.v3MakeList('prod-ns', 'Not started', name + ' · Yet to start + Initiated.', S, rows); break;
             }
             case 'pre': {
-                const rows = (f.started || []).map((r: any) => stageRow(r, 'Pre-process', r?.statusdate?.started || r?.statusdate?.ongoing));
+                const rows = this.v3PreOf(f).map((r: any) => stageRow(r, 'Pre-process', r?.statusdate?.started || this.v3OngoingDate(r)));
                 l = this.v3MakeList('prod-pre', 'Pre-process', name + ' · people in “Pre-process” right now (Started in STARLABS).', S, rows); break;
             }
             case 'dni': {
-                const started = new Set((f.started || []).map((r: any) => this.v3Ppid(r)));
-                const rows = (f.ongoing || []).filter((r: any) => !started.has(this.v3Ppid(r))).map((r: any) => stageRow(r, 'D&I', r?.statusdate?.ongoing));
+                const rows = (f.ongoing || []).filter((r: any) => !this.v3IsPre(r)).map((r: any) => stageRow(r, 'D&I', this.v3OngoingDate(r)));
                 l = this.v3MakeList('prod-dni', 'D&I', name + ' · people in “D&I” right now (Ongoing in STARLABS).', S, rows); break;
             }
             case 'done': {
@@ -10321,7 +10409,6 @@ export class DeliveryDashboardClone2Component {
         const rows: V3Row[] = [];
         for (const id of ids) {
             const f = this.getCardFunnel(id);
-            const started = new Set((f.started || []).map((r: any) => this.v3Ppid(r)));
             const recs = k === 'done' ? (f.completed || []) : (f.ongoing || []);
             for (const r of recs) {
                 const ppid = this.v3Ppid(r);
@@ -10330,17 +10417,17 @@ export class DeliveryDashboardClone2Component {
                 const prod: V3Cell = { t: this.getCardName(id) };
                 if (k === 'deliv') {
                     const last = this.v3Facts(ppid).last;
-                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: started.has(ppid) ? 'Started · Diagnostics' : 'Ongoing · Implementation' },
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3IsPre(r) ? 'Pre-process' : 'D&I' },
                         { t: last ? this.v3Fmt(last) : '—', k: last ? '' : 'muted' }, this.v3SpecCell(spec)]));
                 } else if (k === 'done') {
                     rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.completed) }, this.v3SpecCell(spec)]));
                 } else {
-                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.ongoing) }, this.v3SpecCell(spec)]));
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(this.v3OngoingDate(r)) }, this.v3SpecCell(spec)]));
                 }
             }
         }
         if (k === 'deliv') {
-            this.v3L = this.v3MakeList('fun-deliv', 'In delivery', 'First session done: Started (diagnostics) + Ongoing (implementation) · ' + scope + ' · Now',
+            this.v3L = this.v3MakeList('fun-deliv', 'In delivery', 'Everyone being delivered now: Pre-process (Started) + D&I (Ongoing) · ' + scope + ' · Now',
                 ['Name', 'Product', 'Stage', 'Last appointment', 'Implementation Specialist'], rows);
         } else if (k === 'done') {
             this.v3L = this.v3MakeList('fun-done', 'Delivered', 'Products completed in the chosen period (' + this.v3ScopeLabel + '), counted by completion date · ' + scope,
@@ -10411,7 +10498,7 @@ export class DeliveryDashboardClone2Component {
         idle: 'Product initiated, but no session has happened yet.',
         stuck: 'In delivery, but no session for more than 7 days and nothing booked ahead.',
         notassigned: 'Stuck, and no Implementation Specialist on any of their sessions.',
-        indelivery: 'First session done: Started (diagnostics) plus Ongoing (implementation).',
+        indelivery: 'Everyone being delivered now: Pre-process (status Started) plus D&I (status Ongoing).',
         care: 'DFU participants still active whose subscription ends in the next 90 days.',
         care30: 'DFU participants still active whose subscription ends in the next 30 days.',
         awaiting: 'Bought the product, but it is not initiated yet. Payment status shown per person.',
@@ -10446,7 +10533,7 @@ export class DeliveryDashboardClone2Component {
             d = 1000 - left;
             why = { pre: 'Subscription ends in ', t: left + ' days', k: left > 30 ? 'days-mid' : 'days', sub: end ? this.v3Fmt(end) : '' };
         }
-        return { journey, actKind: k, actWhy: why, actD: d, actSrc: p, note: this.v3NoteOf(p?.profileid) };
+        return { journey, actKind: k, actWhy: why, actD: d, actSrc: p, stuckCells: k === 'stuck' ? this.v3StuckCells(p) : null, note: this.v3NoteOf(p?.profileid) };
     }
     get v3JourneyOptions(): string[] {
         return this.v3Memo('journeyOpts:' + this.v3Chip, [...this.v3Deps, this.v3Chip], () =>
@@ -10572,7 +10659,7 @@ export class DeliveryDashboardClone2Component {
             const name = this.mapMetaData?.[pid]?.['name'] || pid || 'Participant';
             const productId = rec?.productref?.id;
             const product = (productId && (this.mapProductName?.[productId] || this.mapProduct?.[productId])) || this.selectedProductLabel || '';
-            const status = String(rec?.status || card?.status || '').toLowerCase();
+            const status = this.stageCardStatus(rec?.status ? rec : card).toLowerCase();
             const day = 86400000, now = Date.now();
             const when = P.kind === 'sched' ? this.toDateOrNull(card?.scheduledSlot || card?.starttime) : null;
             const tentative = this.toDateOrNull(card?.tentativestart || rec?.tentativestart);

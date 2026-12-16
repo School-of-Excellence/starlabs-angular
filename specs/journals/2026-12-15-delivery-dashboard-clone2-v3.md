@@ -19,3 +19,20 @@ with `/delivery-dashboard`). Suite: `journey/delivery-dashboard-v3.spec.ts` in s
 **Pending**
 - Assign specialist, multiselect and "+ Assign": deferred by the operator.
 - The panel's stage-card click needs a check on real data; the emulator has none of the four stage-board products.
+
+## 2026-12-16 — five reported data mismatches (clone2 only)
+
+- **Stages blank from Request on:** a Critical Support ticket's `status` is an object (`{ status, date }`); the Request card called
+  `.toLowerCase()` on it, the template threw and Angular stopped drawing every later column. Reproduced on the emulator.
+  `stageCardStatus()` now reads both shapes.
+- **Stages placement** only knew this calendar month's sessions. It now uses all sessions of the ongoing enrolments
+  (`ensureStageSessions`). Forms load in separate chunks (`ensureStageForms`), so one failure no longer loses all of them.
+- **In delivery missing people:** built from the latest record per person and product, so a newer open cycle hid the ongoing one.
+  Now every ongoing enrolment. Ongoing people with customer status blank / none / late are kept; discontinued / banned are not.
+- **Pre-process** was "went ongoing in the period". Now status `started` only (no enrolment has it, so 0). `funnel.started` is
+  unchanged because the Init→start average reads it.
+- **Ongoing date:** booking from Stages sets `ongoing` without `statusdate.ongoing`; falls back to started, then first attended session.
+- **Specialist:** host of the most recent non-cancelled session, not every host ever.
+- **Stuck:** Initiated date, Subscription end date and Notes added to the flag list and the Participants tab (shared `v3StuckCells`).
+- Tests: DD2 emulator suite 11/11 (DD2-11 new). Not checked against live data on screen.
+- Open: the ⚠ in the pipeline compares Eligible (not started only) with all stages, so it shows on almost every product.
