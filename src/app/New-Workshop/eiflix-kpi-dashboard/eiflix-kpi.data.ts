@@ -9,7 +9,7 @@
 import type { FirebaseApp } from 'firebase/app';
 import { environment } from '../../../environments/environment';
 import { runQueryUrl } from '../workshop-access/participant-directory-light';
-import { InstallDay, LoginRow, SignupRow, WatchRow, parsePlayhead, phoneOs, signupSurface, watchKind } from './eiflix-kpi.engine';
+import { InstallDay, LoginRow, PaidRow, PaymentRow, SignupRow, WatchRow, parsePlayhead, phoneOs, signupSurface, watchKind } from './eiflix-kpi.engine';
 
 export const PAGE_SIZE = 5000;
 const PAGE_TIMEOUT_MS = 90_000;
@@ -22,6 +22,11 @@ export const WATCHES: RangeSpec = {
   select: ['profileid', 'videoid', 'videoname', 'totaltimespend', 'lastwatchedtime', 'totalruntime', 'platform_name', 'logdate'],
 };
 export const LOGINS: RangeSpec = { collection: 'loginlog', field: 'date', select: ['app', 'device_os', 'profileid', 'date', 'eiflixweb'] };
+
+/** New users moved to paid, by the day they were moved (2026-12-16). */
+export const PAID: RangeSpec = { collection: 'new_user_data', field: 'movedon', select: ['movedon', 'movedtoexist', 'platform_name'] };
+/** Master Class payments, by payment day. The status is checked in code: a second filter would need an index. */
+export const PAYMENTS: RangeSpec = { collection: 'workshoppaymentlog', field: 'datetime', select: ['datetime', 'status', 'amountRupees', 'profileid'] };
 
 /** One page of `spec` with from ≤ field < to, after the cursor (the last document's field value + name). */
 export function rangeQuery(spec: RangeSpec, from: Date, to: Date, after: { value: any; name: string } | null, pageSize = PAGE_SIZE): any {
@@ -166,6 +171,21 @@ export function toAppLogin(d: RawDoc): LoginRow | null {
   return { profileid, at, os: phoneOs(d.f['device_os']) };
 }
 
+/** A new user marked as moved, with the day it happened → a paid row (the operations dashboard's "New Users to Paid"). */
+export function toPaid(d: RawDoc): PaidRow | null {
+  const at = d.f['movedon'];
+  if (d.f['movedtoexist'] !== true || !(at instanceof Date)) return null;
+  return { at, surface: signupSurface(d.f['platform_name']) };
+}
+
+/** A captured payment → a row; any other status is not a purchase. An unreadable amount counts as ₹0, as on the ops card. */
+export function toPayment(d: RawDoc): PaymentRow | null {
+  const at = d.f['datetime'];
+  if ((d.f['status'] ?? '').toString().trim().toLowerCase() !== 'captured' || !(at instanceof Date)) return null;
+  const rupees = Number(d.f['amountRupees']);
+  return { at, rupees: Number.isFinite(rupees) ? rupees : 0, profileid: (d.f['profileid'] ?? '').toString().trim() };
+}
+
 const keep = <T>(rows: Array<T | null>): T[] => rows.filter((r): r is T => r !== null);
 
 // ─────────────────────────── KPI 1: installs ───────────────────────────
@@ -227,6 +247,12 @@ export async function readWatches(ctx: ReadContext, from: Date, to: Date): Promi
 }
 export async function readAppLogins(ctx: ReadContext, from: Date, to: Date): Promise<LoginRow[]> {
   return keep((await readRange(ctx, LOGINS, from, to, 3)).map(toAppLogin));
+}
+export async function readPaid(ctx: ReadContext, from: Date, to: Date): Promise<PaidRow[]> {
+  return keep((await readRange(ctx, PAID, from, to, 1)).map(toPaid));
+}
+export async function readPayments(ctx: ReadContext, from: Date, to: Date): Promise<PaymentRow[]> {
+  return keep((await readRange(ctx, PAYMENTS, from, to, 1)).map(toPayment));
 }
 
 // ─────────────────────────── older days for a custom range (2026-12-09) ───────────────────────────

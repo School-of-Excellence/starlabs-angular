@@ -1,4 +1,4 @@
-import { LOGINS, RawDoc, WATCHES, parseRows, rangeQuery, slices, toAppLogin, toSignup, toWatch } from './eiflix-kpi.data';
+import { LOGINS, PAID, PAYMENTS, RawDoc, WATCHES, parseRows, rangeQuery, slices, toAppLogin, toPaid, toPayment, toSignup, toWatch } from './eiflix-kpi.data';
 
 const doc = (id: string, fields: Record<string, any>) => ({
   document: { name: `projects/p/databases/(default)/documents/c/${id}`, fields },
@@ -143,5 +143,44 @@ describe('EiFlix KPI reads — older days, read once', () => {
     expect(coverageState(span('2026-10-05', '2026-12-01'), [BASE, a])).toBe('ready');
     // a gap nobody reads yet (the request goes out first) counts as loading
     expect(coverageState(span('2026-09-01', '2026-10-05'), [BASE, a])).toBe('loading');
+  });
+});
+
+describe('EiFlix KPI reads — moves to paid and Master Class payments', () => {
+  const when = { timestampValue: '2026-12-01T10:00:00Z' };
+  const at = new Date('2026-12-01T10:00:00Z');
+
+  it('reads them by the day they happened, one date filter each (no extra index)', () => {
+    for (const [spec, collection, field] of [[PAID, 'new_user_data', 'movedon'], [PAYMENTS, 'workshoppaymentlog', 'datetime']] as const) {
+      const q = rangeQuery(spec, new Date(0), new Date(1), null).structuredQuery;
+      expect(q.from[0].collectionId).toBe(collection);
+      expect(q.where.compositeFilter.filters.map((f: any) => f.fieldFilter.field.fieldPath)).toEqual([field, field]);
+      // totals only: never a name, an email or a phone number
+      expect(q.select.fields.some((f: any) => /name$|email|phone|contact/.test(f.fieldPath) && f.fieldPath !== 'platform_name')).toBeFalse();
+    }
+  });
+
+  it('a move counts only when it is marked and dated', () => {
+    const [moved, notMarked, notDated, textFlag] = raw([
+      doc('a', { movedon: when, movedtoexist: { booleanValue: true }, platform_name: { stringValue: 'eiflixios' } }),
+      doc('b', { movedon: when, movedtoexist: { booleanValue: false } }),
+      doc('c', { movedtoexist: { booleanValue: true } }),
+      doc('d', { movedon: when, movedtoexist: { stringValue: 'true' } }),
+    ]).map(toPaid);
+    expect(moved).toEqual({ at, surface: 'ios' });
+    expect([notMarked, notDated, textFlag]).toEqual([null, null, null]);
+  });
+
+  it('only a captured payment is a purchase; an unreadable amount counts as 0', () => {
+    const rows = raw([
+      doc('a', { datetime: when, status: { stringValue: 'captured' }, amountRupees: { integerValue: '4999' }, profileid: { stringValue: ' p1 ' } }),
+      doc('b', { datetime: when, status: { stringValue: 'captured' }, amountRupees: { doubleValue: 999.5 } }),
+      doc('c', { datetime: when, status: { stringValue: 'captured' }, amountRupees: { stringValue: 'n/a' }, profileid: { stringValue: 'p2' } }),
+      doc('d', { datetime: when, status: { stringValue: 'failed' }, amountRupees: { integerValue: '4999' } }),
+      doc('e', { datetime: when, amountRupees: { integerValue: '4999' } }),
+      doc('f', { status: { stringValue: 'captured' }, amountRupees: { integerValue: '4999' } }),
+    ]).map(toPayment);
+    expect(rows.slice(0, 3)).toEqual([{ at, rupees: 4999, profileid: 'p1' }, { at, rupees: 999.5, profileid: '' }, { at, rupees: 0, profileid: 'p2' }]);
+    expect(rows.slice(3)).toEqual([null, null, null]);
   });
 });

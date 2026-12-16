@@ -1,6 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
 /* You can add global styles to this file, and also import other style files */
 @import '@angular/material/prebuilt-themes/indigo-pink.css';
+/* Corners of the grey box behind a stepper's step on hover / focus. They came from a Material theme that index.html loaded
+   from unpkg.com without a version (removed 2026-12-16); the bundled theme does not set them and they would become 12px. */
+html {
+  --mat-stepper-header-hover-state-layer-shape: 4px;
+  --mat-stepper-header-focus-state-layer-shape: 4px;
+}
 body{
   padding: 0;
   margin: 0;
