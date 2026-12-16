@@ -20,7 +20,7 @@ App branch: `feature/join-ready-check`. Functions side: starlabs-cloud-function 
 | Camera off → name card; screen share → large with people beside it | A black tile with a name is less useful than a card, and the default layout also gives a share the most space. |
 | Recorder, `EG_…` and `… - Ghost` hidden | They aren't people in the call (ghost = the app's background/duplicate identity). |
 | Join retries 3×; if all fail, `START_RECORDING` then `END_RECORDING` straight away | LiveKit doesn't document what happens when a page never signals. Ending cleanly is better than a recorder stuck open. A failed attempt also fires `Disconnected`, so `END_RECORDING` is only logged after a real start. |
-| Behind a switch in Firestore (`openvidu server/recording.namesOnVideo`), off by default | If the page misbehaves inside the recorder, switching off returns to the default layout without a redeploy. |
+| On by default, with an off switch in Firestore (`openvidu server/recording.namesOnVideo: false`) | Operator 2026-12-06: "let it work by default" (the first version needed the switch turned on). If the page misbehaves inside the recorder, the off switch returns to the default layout without a redeploy. Hosting with this page must be live before the functions are deployed to a project. |
 
 ## Verification (2026-12-06)
 - **Demo mode at 1280×720** in the browser pane, with no console errors:
@@ -30,9 +30,9 @@ App branch: `feature/join-ready-check`. Functions side: starlabs-cloud-function 
   - name labels 17 px, readable.
 - **Unreachable server:** 3 attempts, then `START_RECORDING`, `END_RECORDING`, in that order.
 - **Functions:** the real `livekit-server-sdk` sends `customBaseUrl` when the switch is on, and nothing (default layout) when it is off.
-- **NOT yet tested in a real recording.** That needs a deploy to starlabs-test and the switch on.
+- **Functions deployed to starlabs-test 2026-12-06** (on by default). The live test site doesn't serve this page yet, so `openvidu server/recording.pageUrl` on test points the recorder at the branch preview site (expires 2026-12-13); delete it once the live test site has the page. **NOT yet checked in a real recording.**
 
 ## Revert guide
-- **Instant:** set `openvidu server/recording.namesOnVideo` to false, or delete the doc. Recordings use the default layout again.
+- **Instant:** set `openvidu server/recording.namesOnVideo` to false. Recordings use the default layout again.
 - **Code, app:** delete `src/assets/recording/`.
 - **Code, functions:** drop the third argument from both `startRoomCompositeEgress` calls and delete `components/recordingTemplate.js` (see its journal).

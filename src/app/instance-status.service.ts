@@ -124,6 +124,12 @@ export class InstanceStatusService {
     return this.postWithAuth(`${this.baseUrl}/startOciMasterHTTP`, {});
   }
 
+  /** Ask the backend to re-check LiveKit on the running OCI master now (it rewrites the status doc;
+   *  at most once per 20 s however many pages ask). Plan 2026-12-09-oci-ready-means-livekit-answers. */
+  checkOciService(): Observable<any> {
+    return this.postWithAuth(`${this.baseUrl}/ociStatusCheck`, {});
+  }
+
   stopOciMaster(): Observable<any> {
     return this.postWithAuth(`${this.baseUrl}/stopOciMasterHTTP`, {});
   }

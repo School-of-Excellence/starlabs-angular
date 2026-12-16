@@ -7,6 +7,7 @@ import { ConnectionQuality, DisconnectReason, createLocalScreenTracks, LocalAudi
 import { CdkDrag, CdkDragEnd } from '@angular/cdk/drag-drop';
 import { doc, docData, getDoc, setDoc, updateDoc, deleteField, serverTimestamp, Firestore } from '@angular/fire/firestore';
 import { ReadyCheckComponent } from '../ready-check/ready-check.component';
+import { CALL, missingHint, statesOf } from '../ready-check/ready-check.config';
 import { CheckItem, PrecheckRecorder, ServerState } from '../ready-check/precheck-recorder';
 import { LatestVersion, fetchLatestVersion, isOlderVersion, oldVersionMessage, webVersion } from '../ready-check/web-release';
 import { CallFeedbackAnswers, earlierAnswers, feedbackEntry, shouldAskFeedback } from '../call-feedback/call-feedback';
@@ -117,6 +118,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
   private retryWake: (() => void) | null = null;
   private waitTicker: any = null;
   private lastWakeTouchAt = 0;
+  // OCI master VM is running but LiveKit on it doesn't answer yet (status doc master.service == 'down').
+  serverServiceDown = false;
+  private ociMasterRunning = false;
+  private lastServiceCheckAt = 0;
+  private static readonly SERVICE_CHECK_EVERY_MS = 30 * 1000;
   // Host action in flight per participant → "Muting…" / "Removing…" in the menu, repeat clicks
   // ignored. The functions cold-start (~5–10 s), which looked like "nothing happened".
   hostActionBusy: Record<string, 'muting' | 'removing'> = {};
@@ -493,9 +499,14 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
           const masterStatus = serverData["master"]["state"]
           const states = serverData["media"]?.["instanceStates"] || {}
           const readyNodes = (states["ready"] ?? states["healthy"]) || 0
+          // Backend now also requires LiveKit on the master to answer before counting a node ready
+          // (plan 2026-12-09-oci-ready-means-livekit-answers). Older docs have no `service`.
+          this.ociMasterRunning = this.provider === "oci" && masterStatus == "running"
+          this.serverServiceDown = this.ociMasterRunning && serverData["master"]?.["service"] === "down"
 
           if(masterStatus == "running" && readyNodes > 0){
             this.serverWaitStartedAt = 0
+            this.serverServiceDown = false
             this.stopWaitTicker()
             this.onServerReady()
             this.serverSubscription?.next()
@@ -509,6 +520,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
           }
           this.meetingRoomStatus = this.serverWaitExpired() ? "serverfailed" : "serverstarting"
           this.pushPrecheck()
+          this.askServiceCheck()
         }
       },
       error: (err) => {
@@ -544,11 +556,24 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
     this.waitTicker = setInterval(() => {
       this.waitNow = Date.now();
       // The status doc may not change for a while — flip to the error once the limit passes.
+      // The status doc only changes every 5 min on its own, so keep asking while we wait.
+      if (this.meetingRoomStatus === "serverstarting") this.askServiceCheck();
       if (this.meetingRoomStatus === "serverstarting" && this.serverWaitExpired()) {
         this.meetingRoomStatus = "serverfailed";
         this.pushPrecheck();
       }
     }, 1000);
+  }
+
+  /** Master VM is up but nothing is ready: ask the backend to re-check LiveKit now (every 30 s), so Join
+   *  appears within ~30 s of the video service answering instead of at the next 5-minute run. */
+  private askServiceCheck(): void {
+    if (!this.ociMasterRunning || this.meetingRoomStatus !== "serverstarting") return;
+    if (Date.now() - this.lastServiceCheckAt < JoinLivekitCallComponent.SERVICE_CHECK_EVERY_MS) return;
+    this.lastServiceCheckAt = Date.now();
+    this.infraService.checkOciService().subscribe({
+      error: (err) => console.warn('[server] OCI service check failed:', err?.status, err?.error?.error || err?.message),
+    });
   }
 
   private stopWaitTicker(): void {
@@ -591,12 +616,7 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
 
   /** Under the disabled Join button: exactly which ticks are still missing. */
   joinHint(): string {
-    const missing: string[] = [];
-    const st = (k: string) => this.lastChecks.checks.find(c => c.key === k)?.state;
-    if (st('camera') !== 'ok') missing.push('fix the camera');
-    if (st('mic') !== 'ok') missing.push('say something so we can hear you');
-    if (st('speaker') !== 'ok') missing.push('play the test sound and answer "Yes"');
-    return missing.length ? `To join: ${missing.join(', ')}.` : 'Getting ready…';
+    return missingHint(CALL, statesOf(this.lastChecks.checks));
   }
 
   /** Participants only (hosts never recorded) — operator 2026-11-27. */
@@ -684,10 +704,11 @@ export class JoinLivekitCallComponent implements AfterViewInit, OnDestroy {
       // Remember devices picked on the Ready check, then free them before LiveKit opens them
       // (avoids double capture).
       if (this.readyCheck) {
-        this.prejoinMicId = this.readyCheck.micPicked ? this.readyCheck.selectedMicId : '';
-        this.prejoinSpeakerId = this.readyCheck.selectedSpeakerId || '';
-        this.prejoinCameraId = this.readyCheck.selectedCameraId || '';
-        this.readyCheck.release();
+        const chosen = this.readyCheck.handoff();
+        this.prejoinMicId = chosen.mic.id;
+        this.prejoinSpeakerId = chosen.speakerId;
+        this.prejoinCameraId = chosen.camera.id;
+        this.joinPrefs = { mic: chosen.mic.on, cam: chosen.camera.on };
       }
       this.joinError = null;
     }

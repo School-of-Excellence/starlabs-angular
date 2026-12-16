@@ -14,14 +14,15 @@ export function browserLabel(info: BrowserInfo): string {
 }
 
 /** One-line status for the check row. */
-export function problemMessage(kind: DeviceKind, p: DeviceProblem): string {
+export function problemMessage(kind: DeviceKind, p: DeviceProblem, forCall = true): string {
   const n = NOUN[kind];
   switch (p) {
     case 'dismissed':    return `Not allowed yet — please allow the ${n}`;
     case 'site-blocked': return `Blocked for this website`;
     case 'os-blocked':   return `Your computer is blocking the browser from the ${n}`;
     case 'busy':         return `In use by another app (Zoom, Teams…)`;
-    case 'missing':      return kind === 'camera' ? 'No camera found — a camera is needed to join this call' : 'No microphone found';
+    case 'missing':      return kind === 'mic' ? 'No microphone found'
+      : forCall ? 'No camera found — a camera is needed to join this call' : 'No camera found';
     default:             return `Couldn't start the ${n}`;
   }
 }
