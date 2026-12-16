@@ -132,3 +132,26 @@
 .rck-muted-note { color: #fecaca; font-size: 12px; white-space: nowrap; }
 /* Camera-off message sits above the buttons and the meter, not under them. */
 .rck-video-off.rck-join-cam-off { padding-bottom: 104px; box-sizing: border-box; }
+
+/* Lighting (plan 2026-12-16-ready-check-common-component): a line inside the camera row + a note on the preview. */
+.rck-light { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.rck-light .material-icons { font-size: 18px; flex: none; }
+.rck-light-ok .material-icons { color: var(--ok); }
+.rck-light-warn { padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); border: 1px solid #fde68a; color: #92400e; }
+.rck-light-warn .material-icons { color: var(--warn); }
+.rck-light-warn .rck-light-msg { font-weight: 600; }
+.rck-light-help { margin-top: 2px; }
+.rck-light-fail { padding: 8px 10px; border-radius: 8px; background: var(--fail-bg); border: 1px solid #fecaca; color: #991b1b; }
+.rck-light-fail .material-icons { color: var(--fail); }
+.rck-light-fail .rck-light-msg { font-weight: 600; }
+.rck-light-note {
+  position: absolute; top: 12px; left: 12px; max-width: calc(100% - 24px); box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  background: rgba(180, 83, 9, 0.9); color: #fff; font-size: 12.5px; font-weight: 500;
+}
+.rck-light-note .material-icons { font-size: 16px; }
+.rck-face-note { background: rgba(185, 28, 28, 0.92); }
+
+/* No camera in this configuration: one column, and the preview shrinks to the mic level bar. */
+.rck-no-camera { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.rck-no-camera .rck-preview { aspect-ratio: auto; height: 56px; }

@@ -1,14 +1,23 @@
-import { AfterViewInit, Component, ElementRef, EventEmitter, Inject, NgZone, OnDestroy, Output, PLATFORM_ID, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, Inject, Input, NgZone, OnDestroy, Output, PLATFORM_ID, ViewChild } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { BrowserInfo, detectBrowser } from './browser-info';
 import { DeviceKind, DeviceProblem, osSettingsUrl, problemHelp, problemMessage } from './device-help';
 import { CheckItem, CheckKey, CheckState } from './precheck-recorder';
+import { CALL, ReadyCheckConfig, ReadyCheckResult, facePasses, isReady, requiredKeys, statesOf, usesCheck } from './ready-check.config';
+import { LIGHT_TEXT, SteadyLighting, lightingOf } from './lighting';
+import { FACE_TEXT, FaceBox, FaceFinder, SteadyFace } from './face-finder';
+import { NetSpeedService, SPEED_TEXT, speedLevel, speedText } from './net-speed';
 
 /**
  * Join "Ready check" (plan 2026-11-27-join-ready-check, Phases 2–4).
  * Runs from the moment /joinroom opens — also while the video server is still starting — and
  * explains every problem with its fix: browser, camera, microphone, speaker, network, computer.
  * Camera + microphone are mandatory (operator 2026-11-27); everything else only warns.
+ *
+ * Common component (plan 2026-12-16-ready-check-common-component): `config` says which devices a screen needs;
+ * the default is the call's rule set. Use it inline like the call page, or in one line from anywhere through
+ * ReadyCheckService.open(). When the person goes on, call handoff(): it returns what they chose and frees the
+ * camera / mic.
  *
  * e2e hook prefix: rck.
  */
@@ -19,6 +28,8 @@ import { CheckItem, CheckKey, CheckState } from './precheck-recorder';
   styleUrl: './ready-check.component.css'
 })
 export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
+  /** Set once, before the component shows. */
+  @Input() config: ReadyCheckConfig = CALL;
   /** Camera + mic acquired and the browser can run a call → Join may be enabled. */
   @Output() readyChange = new EventEmitter<boolean>();
   /** Every change of any check (for the specialist's "not joined yet" record). */
@@ -37,8 +48,10 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     speaker:  { key: 'speaker',  state: 'pending', code: 'untested', message: 'Play the test sound to check' },
     network:  { key: 'network',  state: 'pending', code: '', message: 'Checking…' },
     computer: { key: 'computer', state: 'pending', code: '', message: 'Checking…' },
+    light:    { key: 'light',    state: 'pending', code: '', message: 'Checking…' },
+    face:     { key: 'face',     state: 'pending', code: '', message: FACE_TEXT.looking.message },
   };
-  help: Partial<Record<'camera' | 'mic' | 'speaker' | 'browser' | 'network' | 'computer', string>> = {};
+  help: Partial<Record<'camera' | 'mic' | 'speaker' | 'browser' | 'network' | 'computer' | 'light' | 'face', string>> = {};
   cameraProblem: DeviceProblem | null = null;
   micProblem: DeviceProblem | null = null;
 
@@ -70,13 +83,21 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   private testAudio: HTMLAudioElement | null = null;
   private isBrowser: boolean;
   private destroyed = false;
+  /** Optional devices that failed: left out of the next request so the needed one still opens. */
+  private skipped = new Set<DeviceKind>();
+  private pictureTimer: any = null;
+  private finder: FaceFinder | null = null;
+  private netRun: AbortController | null = null;
   private readonly onDeviceChange = () => void this.refreshDevices();
   private readonly onOnlineChange = () => void this.checkNetwork();
 
   private static readonly SILENT_AFTER_MS = 10_000;  // no voice for this long → "can't hear you"
   private static readonly VOICE_LEVEL = 0.06;
+  private static readonly PICTURE_EVERY_MS = 1000;
+  private static readonly FACE_LOAD_MS = 20_000;     // then go on without it rather than keep people out
+  private static readonly LIGHT_WARMUP_MS = 2000;    // the camera is still adjusting its brightness
 
-  constructor(@Inject(PLATFORM_ID) platformId: object, private zone: NgZone) {
+  constructor(@Inject(PLATFORM_ID) platformId: object, private zone: NgZone, private netSpeed: NetSpeedService) {
     this.isBrowser = isPlatformBrowser(platformId);
   }
 
@@ -86,8 +107,12 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     this.canPickSpeaker = typeof (HTMLMediaElement.prototype as any).setSinkId === 'function';
     // Defer one tick: the first emissions update the parent's template (avoids ExpressionChanged).
     setTimeout(() => {
-      this.checkComputer();
-      void this.checkNetwork();
+      if (this.config.system) {
+        this.checkComputer();
+      }
+      // The face detector is a few MB: after the speed test, so it doesn't make the internet look slow.
+      const speed = this.config.system ? this.checkNetwork() : Promise.resolve();
+      if (this.uses('face')) void speed.then(() => this.loadFaceFinder());
       if (this.checkBrowser()) void this.requestDevices();
       else this.emit();
     });
@@ -98,7 +123,9 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.netRun?.abort();
     this.release();
+    this.finder?.close();
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.onDeviceChange);
     window.removeEventListener('online', this.onOnlineChange);
     window.removeEventListener('offline', this.onOnlineChange);
@@ -109,12 +136,27 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   /** "Try again" / "Enable Access": re-request camera + mic. Resolves true when both work. */
   async retry(): Promise<boolean> {
     this.retries++;
+    this.skipped.clear();
+    if (this.config.system && this.checks.network.state !== 'pending') void this.checkNetwork();
     if (!this.checkBrowser()) { this.emit(); return false; }
     return this.requestDevices();
   }
 
-  /** Free the camera / mic before the call opens them (avoids double capture). */
+  /** Going on: what the person chose, with the camera / mic freed (avoids double capture by whoever opens them next). */
+  handoff(): ReadyCheckResult {
+    const result: ReadyCheckResult = {
+      mic: { on: this.uses('mic') && this.joinMicOn, id: this.micPicked ? this.selectedMicId : '' },
+      camera: { on: this.uses('camera') && this.joinCamOn, id: this.selectedCameraId || '' },
+      speakerId: this.selectedSpeakerId || '',
+    };
+    this.netRun?.abort();   // a running speed test would compete with the call
+    this.release();
+    return result;
+  }
+
+  /** Free the camera / mic. */
   release(): void {
+    this.stopPictureChecks();
     if (this.meterTimer) { clearInterval(this.meterTimer); this.meterTimer = null; }
     try { void this.audioCtx?.close(); } catch { /* ignore */ }
     this.audioCtx = null;
@@ -130,17 +172,20 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     const md: any = navigator.mediaDevices;
     if (!window.isSecureContext) {
       this.set('browser', 'fail', 'insecure', 'This page must be opened with https://');
-      this.help.browser = 'Open the meeting link exactly as it was sent to you (it starts with https://).';
+      this.help.browser = this.config.purpose === 'call'
+        ? 'Open the meeting link exactly as it was sent to you (it starts with https://).'
+        : 'Open the link again, starting with https://.';
       return false;
     }
-    if (!md?.getUserMedia || typeof (window as any).RTCPeerConnection !== 'function') {
-      this.set('browser', 'fail', 'unsupported', "This browser can't run video calls");
+    const recording = this.config.purpose === 'recording';
+    if (!md?.getUserMedia || (!recording && typeof (window as any).RTCPeerConnection !== 'function')) {
+      this.set('browser', 'fail', 'unsupported', recording ? "This browser can't use your microphone or camera" : "This browser can't run video calls");
       this.help.browser = 'Open this link in Google Chrome, Microsoft Edge or Safari on a computer.';
       return false;
     }
     if (this.info.inApp) {
       const app = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn' }[this.info.inApp];
-      this.set('browser', 'warn', 'in-app', `Opened inside ${app} — calls may not work here`);
+      this.set('browser', 'warn', 'in-app', `Opened inside ${app} — ${recording ? 'the microphone' : 'calls'} may not work here`);
       this.help.browser = 'Copy the link and open it in Chrome, Edge or Safari (on a computer if you can).';
       return true;
     }
@@ -173,38 +218,47 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Basic connection check: online, plus round-trip time to this website. A test against the
-   * media server itself needs a call token (and LiveKit's checker joins the room as the person),
-   * so it is not run before joining.
+   * Connection check: online, round-trip time to this website, then download + upload speed. A test against
+   * the media server itself needs a call token (and LiveKit's checker joins the room as the person), so it is
+   * not run before joining.
    */
   async checkNetwork(): Promise<void> {
+    if (!this.config.system) return;
+    this.netRun?.abort();
+    const run = this.netRun = new AbortController();
     if (!navigator.onLine) {
       this.set('network', 'fail', 'offline', "You're offline");
       this.help.network = 'Check your Wi-Fi or cable connection.';
       this.emit();
       return;
     }
+    this.set('network', 'pending', 'testing', 'Checking your internet speed…');
+    this.help.network = undefined;
+    this.emit();
     const samples: number[] = [];
     for (let i = 0; i < 3; i++) {
       const t0 = performance.now();
       try {
-        await fetch(`assets/ah-black-logo-only.png?rc=${Date.now()}-${i}`, { method: 'HEAD', cache: 'no-store' });
+        await fetch(`assets/ah-black-logo-only.png?rc=${Date.now()}-${i}`, { method: 'HEAD', cache: 'no-store', signal: run.signal });
         samples.push(performance.now() - t0);
       } catch { /* counted as missing */ }
     }
-    if (this.destroyed) return;
-    const conn: any = (navigator as any).connection;
-    const slowType = conn && /(^|-)2g$/.test(conn.effectiveType || '');
-    const lowDown = conn && typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1;
     const rtt = samples.length ? samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)] : Infinity;
+    const speed = samples.length ? await this.netSpeed.measure(rtt, run.signal) : { down: null, up: null };
+    if (this.destroyed || run.signal.aborted) return;   // a newer check (or the call) took over
+    const level = speedLevel(speed);
     if (!samples.length) {
       this.set('network', 'warn', 'unreachable', "Couldn't reach our server — the connection may be blocked");
       this.help.network = 'If you are on an office or hotel network, try another Wi-Fi or a phone hotspot.';
-    } else if (slowType || lowDown || rtt > 800) {
-      this.set('network', 'warn', 'slow', 'Your connection looks slow — video may freeze');
+    } else if (level === 'slow' || level === 'very-slow') {
+      this.set('network', 'warn', level, `${SPEED_TEXT[level].message} (${speedText(speed)})`);
+      this.help.network = SPEED_TEXT[level].help;
+    } else if (rtt > 800) {
+      this.set('network', 'warn', 'delay', 'Your connection is slow to respond — video may freeze');
       this.help.network = 'Move closer to the Wi-Fi router, or pause downloads and other videos.';
     } else {
-      this.set('network', 'ok', 'ok', 'Good');
+      const good = level ?? 'good';
+      this.set('network', 'ok', good === 'okay' ? 'okay' : 'ok', level ? `${SPEED_TEXT[good].message} · ${speedText(speed)}` : SPEED_TEXT.good.message);
       this.help.network = undefined;
     }
     this.emit();
@@ -214,29 +268,40 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
 
   private async requestDevices(): Promise<boolean> {
     if (this.requesting) return this.ready;
+    const wantMic = this.uses('mic') && !this.skipped.has('mic');
+    const wantCam = this.uses('camera') && !this.skipped.has('camera');
+    if (!wantMic && !wantCam) {
+      // Speaker only, or every optional device failed: nothing to open.
+      await this.refreshDevices();
+      this.updateReady();
+      this.emit();
+      return this.ready;
+    }
     this.requesting = true;
     // Camera already tested and switched off on the preview: re-request the mic only, so the camera light
     // stays off (plan 2026-12-06-precheck-mic-cam-toggles).
-    const keepCamOff = !this.joinCamOn && this.checks.camera.state === 'ok';
+    const keepCamOff = wantMic && !this.joinCamOn && this.checks.camera.state === 'ok';
+    if (!wantMic && !this.joinCamOn) { this.joinCamOn = true; this.emitJoinPrefs(); }
     // The mic is always checked again here, and a muted mic can't be heard, so it comes back on.
     if (!this.joinMicOn) { this.joinMicOn = true; this.emitJoinPrefs(); }
     this.release();
     this.cameraProblem = this.micProblem = null;
-    if (!keepCamOff) this.set('camera', 'pending', '', 'Checking…');
-    this.set('mic', 'pending', '', 'Checking…');
+    if (wantCam && !keepCamOff) this.set('camera', 'pending', '', 'Checking…');
+    if (wantMic) this.set('mic', 'pending', '', 'Checking…');
     this.emit();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: keepCamOff ? false : this.cameraConstraint(),
-        audio: this.selectedMicId ? { deviceId: { exact: this.selectedMicId } } : true,
+        video: !wantCam || keepCamOff ? false : this.cameraConstraint(),
+        audio: !wantMic ? false : this.selectedMicId ? { deviceId: { exact: this.selectedMicId } } : true,
       });
       if (this.destroyed) { stream.getTracks().forEach(t => t.stop()); return false; }
       this.stream = stream;
       this.hasStream = true;
-      if (!keepCamOff) this.set('camera', 'ok', 'ok', 'Working');
-      this.set('mic', 'pending', 'listening', 'Say something — the bar should move');
-      this.help.camera = this.help.mic = undefined;
+      if (wantCam && !keepCamOff) this.set('camera', 'ok', 'ok', 'Working');
+      if (wantMic) this.set('mic', 'pending', 'listening', 'Say something — the bar should move');
+      if (wantCam) this.help.camera = undefined;
+      if (wantMic) this.help.mic = undefined;
       setTimeout(() => this.attachPreview());
       await this.refreshDevices();
       this.startMeter();
@@ -248,7 +313,15 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
         this.requesting = false;
         return this.requestDevices();
       }
-      await this.classify(err);
+      await this.classify(err, wantCam && !keepCamOff, wantMic);
+      // Only an optional device failed: it stays a warning, and the needed one is opened without it.
+      const drop = (['camera', 'mic'] as DeviceKind[]).filter(k => this.config[k] === 'optional' && (k === 'camera' ? this.cameraProblem : this.micProblem));
+      const blocked = (['camera', 'mic'] as DeviceKind[]).some(k => this.config[k] === 'required' && (k === 'camera' ? this.cameraProblem : this.micProblem));
+      if (drop.length && !blocked) {
+        drop.forEach(k => { this.skipped.add(k); this.checks[k] = { ...this.checks[k], state: 'warn' }; });
+        this.requesting = false;
+        return this.requestDevices();
+      }
     } finally {
       this.requesting = false;
     }
@@ -258,7 +331,7 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   }
 
   /** Turn one getUserMedia error into a per-device problem with its own message and fix. */
-  private async classify(err: any): Promise<void> {
+  private async classify(err: any, askedCam: boolean, askedMic: boolean): Promise<void> {
     const name = err?.name || '';
     const msg = String(err?.message || '');
     let cam: DeviceProblem | null = null;
@@ -287,17 +360,22 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
       if (!cam && !mic) cam = mic = 'error';
     } else if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
       // Find which device is held by another app by trying each one alone.
-      cam = (await this.tryAlone({ video: true })) ? null : 'busy';
-      mic = (await this.tryAlone({ audio: true })) ? null : 'busy';
+      cam = !askedCam || (await this.tryAlone({ video: true })) ? null : 'busy';
+      mic = !askedMic || (await this.tryAlone({ audio: true })) ? null : 'busy';
       if (!cam && !mic) cam = mic = 'busy';
     } else {
       cam = mic = 'error';
     }
 
+    // Asked for one device only: the failure is its own, whatever the browser said about the other.
+    if (askedCam !== askedMic) {
+      if (askedCam) { cam = cam ?? mic ?? 'error'; mic = null; }
+      else { mic = mic ?? cam ?? 'error'; cam = null; }
+    }
     this.cameraProblem = cam;
     this.micProblem = mic;
-    this.applyProblem('camera', cam);
-    this.applyProblem('mic', mic);
+    if (askedCam) this.applyProblem('camera', cam);
+    if (askedMic) this.applyProblem('mic', mic);
   }
 
   private applyProblem(kind: DeviceKind, p: DeviceProblem | null): void {
@@ -306,7 +384,7 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
       this.help[kind] = undefined;
       return;
     }
-    this.set(kind, 'fail', p, problemMessage(kind, p));
+    this.set(kind, 'fail', p, problemMessage(kind, p, this.config.purpose === 'call'));
     this.help[kind] = problemHelp(kind, p, this.info);
   }
 
@@ -341,6 +419,87 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     el.srcObject = new MediaStream(this.stream.getVideoTracks());
     el.muted = true;
     void el.play().catch(() => { /* muted autoplay is allowed; ignore */ });
+    this.startPictureChecks(el);
+  }
+
+  // ── Face + lighting ───────────────────────────────────────────────────────────────────────────────
+
+  /** Loaded once per page. If it can't run here the check becomes a note and blocks nobody. */
+  private async loadFaceFinder(): Promise<void> {
+    if (this.destroyed || this.finder || this.checks.face.code === 'unavailable') return;
+    const slow = this.checks.network.code === 'slow' || this.checks.network.code === 'very-slow' || this.checks.network.code === 'offline';
+    const finder = slow ? null : await FaceFinder.load(ReadyCheckComponent.FACE_LOAD_MS);
+    if (this.destroyed) { finder?.close(); return; }
+    this.zone.run(() => {
+      this.finder = finder;
+      if (finder) return;   // the next picture check uses it
+      this.set('face', 'warn', 'unavailable', FACE_TEXT.unavailable.message);
+      this.updateReady();
+      this.emit();
+    });
+  }
+
+  /** Looks at one frame a second while the preview runs: is there a face, and is it well lit? Frames never leave here. */
+  private startPictureChecks(video: HTMLVideoElement): void {
+    this.stopPictureChecks();
+    if (!this.stream?.getVideoTracks().length || (!this.uses('light') && !this.uses('face'))) return;
+    // A newly opened camera must show the face again.
+    if (this.uses('face') && this.checks.face.code !== 'unavailable') {
+      this.set('face', 'pending', '', FACE_TEXT.looking.message);
+      this.help.face = undefined;
+      this.updateReady();
+      this.emit();
+    }
+    const w = 64, h = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const steadyLight = new SteadyLighting(), steadyFace = new SteadyFace();
+    const startedAt = Date.now();
+    this.zone.runOutsideAngular(() => {
+      this.pictureTimer = setInterval(() => {
+        if (document.hidden || video.readyState < 2) return;
+        let box: FaceBox | null = null;
+        try {
+          if (this.finder) {
+            box = this.finder.find(video);
+            const seen = steadyFace.add(!!box);
+            if (seen !== null) this.zone.run(() => this.onFace(seen));
+          }
+        } catch (e) {
+          console.warn('[ready-check] face detection stopped:', e);
+          this.finder?.close();
+          this.finder = null;
+          this.zone.run(() => { this.set('face', 'warn', 'unavailable', FACE_TEXT.unavailable.message); this.help.face = undefined; this.updateReady(); this.emit(); });
+        }
+        if (!ctx || !this.uses('light') || Date.now() - startedAt < ReadyCheckComponent.LIGHT_WARMUP_MS) return;
+        try {
+          ctx.drawImage(video, 0, 0, w, h);
+          const result = steadyLight.add(lightingOf(ctx.getImageData(0, 0, w, h).data, w, h, box));
+          if (!result) return;
+          this.zone.run(() => {
+            this.set('light', result === 'good' ? 'ok' : 'warn', result === 'good' ? 'ok' : result, LIGHT_TEXT[result].message);
+            this.help.light = LIGHT_TEXT[result].help;
+            this.emit();
+          });
+        } catch { /* frame not readable yet */ }
+      }, ReadyCheckComponent.PICTURE_EVERY_MS);
+    });
+  }
+
+  private onFace(seen: boolean): void {
+    if (seen) this.set('face', 'ok', 'ok', FACE_TEXT.seen.message);
+    else this.set('face', 'fail', 'missing', FACE_TEXT.missing.message);
+    this.help.face = seen ? undefined : FACE_TEXT.missing.help;
+    this.updateReady();
+    this.emit();
+  }
+
+  /** The face result is kept: switching the camera off after being seen doesn't undo it. */
+  private stopPictureChecks(): void {
+    if (this.pictureTimer) { clearInterval(this.pictureTimer); this.pictureTimer = null; }
+    this.set('light', 'pending', '', 'Checking…');
+    this.help.light = undefined;
   }
 
   // ── Mic level meter ────────────────────────────────────────────────────────────────────────
@@ -516,24 +675,27 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     this.checks[key] = { key, state, code, message };
   }
 
-  /** Join needs ALL of: camera working, microphone heard the person, speaker test answered "Yes"
+  /** For a call, Join needs ALL of: camera working, microphone heard the person, speaker test answered "Yes"
    *  (operator 2026-11-27: Join must stay off until the mic and speaker are ticked). */
   private updateReady(): void {
-    const ok = this.hasStream && this.checks.browser.state !== 'fail'
-      && this.checks.camera.state === 'ok'
-      && this.checks.mic.state === 'ok'
-      && this.checks.speaker.state === 'ok';
+    const ok = isReady(this.config, statesOf(Object.values(this.checks)), this.hasStream);
     if (ok !== this.ready) { this.ready = ok; this.readyChange.emit(ok); }
   }
 
   private emit(): void {
-    this.checksChange.emit({ checks: Object.values(this.checks).map(c => ({ ...c })), retries: this.retries });
+    this.checksChange.emit({ checks: Object.values(this.checks).filter(c => this.uses(c.key)).map(c => ({ ...c })), retries: this.retries });
   }
 
   /** The mic / camera buttons on the preview appear once both of those checks have passed. */
   showJoinToggles(): boolean {
-    return this.hasStream && this.checks.camera.state === 'ok' && this.checks.mic.state === 'ok';
+    return this.config.joinToggles && this.hasStream && this.checks.camera.state === 'ok' && this.checks.mic.state === 'ok'
+      && this.faceOk();   // or switching the camera off would be a way around the face check
   }
+
+  faceOk(): boolean { return facePasses(this.config, statesOf(Object.values(this.checks))); }
+
+  /** Does this screen's configuration run the check? */
+  uses(key: CheckKey): boolean { return usesCheck(this.config, key); }
 
   /** Mic off = really off here too: the track is disabled (sends silence) and the level bar drops to 0. */
   toggleJoinMic(): void {
@@ -548,7 +710,7 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     this.joinCamOn = !this.joinCamOn;
     this.emitJoinPrefs();
     if (this.joinCamOn) await this.startPreviewCamera();
-    else this.stopPreviewCamera();
+    else { this.stopPreviewCamera(); this.emit(); }   // emit: an old lighting warning no longer applies
   }
 
   private emitJoinPrefs(): void {
@@ -560,6 +722,7 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
   }
 
   private stopPreviewCamera(): void {
+    this.stopPictureChecks();
     this.stream?.getVideoTracks().forEach(t => { t.stop(); this.stream!.removeTrack(t); });
     const el = this.previewEl?.nativeElement;
     if (el) el.srcObject = null;
@@ -585,9 +748,16 @@ export class ReadyCheckComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** How many of the three Join-required checks (camera, mic, speaker) are ticked. */
+  /** The checks that must be ticked before going on (for a call: camera, mic, speaker). */
+  required(): ('camera' | 'mic' | 'speaker')[] { return requiredKeys(this.config); }
+
+  /** The camera step also needs a face in the picture. */
+  stepDone(k: 'camera' | 'mic' | 'speaker'): boolean {
+    return this.checks[k].state === 'ok' && (k !== 'camera' || this.faceOk());
+  }
+
   requiredDone(): number {
-    return (['camera', 'mic', 'speaker'] as CheckKey[]).filter(k => this.checks[k].state === 'ok').length;
+    return this.required().filter(k => this.stepDone(k)).length;
   }
 
   icon(state: CheckState): string {

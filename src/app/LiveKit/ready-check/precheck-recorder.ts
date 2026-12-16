@@ -11,7 +11,7 @@ import { Firestore, doc, updateDoc, deleteField, serverTimestamp } from '@angula
 //   • closing the tab marks the entry "left" (with the time) instead of removing it, so the
 //     specialist can tell "gave up" from "stuck".
 
-export type CheckKey = 'browser' | 'camera' | 'mic' | 'speaker' | 'network' | 'computer';
+export type CheckKey = 'browser' | 'camera' | 'mic' | 'speaker' | 'network' | 'computer' | 'light' | 'face';
 export type CheckState = 'pending' | 'ok' | 'warn' | 'fail';
 export type ServerState = 'checking' | 'starting' | 'ready' | 'failed';
 
@@ -34,7 +34,7 @@ export interface PrecheckSnapshot {
 }
 
 const CHECK_LABEL: Record<CheckKey, string> = {
-  browser: 'Browser', camera: 'Camera', mic: 'Microphone', speaker: 'Speaker', network: 'Network', computer: 'Computer',
+  browser: 'Browser', camera: 'Camera', mic: 'Microphone', speaker: 'Speaker', network: 'Network', computer: 'Computer', light: 'Lighting', face: 'Face',
 };
 const SERVER_MESSAGE: Record<ServerState, string> = {
   checking: 'Checking the video server',
@@ -139,7 +139,8 @@ export class PrecheckRecorder {
     // Join needs camera + mic + speaker ticked (operator 2026-11-27), so any of them not "ok" is
     // what the participant is still on.
     const blocking = snap.checks.find(c => c.state === 'fail');
-    const notTicked = snap.checks.find(c => (c.key === 'camera' || c.key === 'mic' || c.key === 'speaker') && c.state !== 'ok');
+    const notTicked = snap.checks.find(c => (c.key === 'camera' || c.key === 'mic' || c.key === 'speaker') && c.state !== 'ok')
+      ?? snap.checks.find(c => c.key === 'face' && c.state === 'pending');
     const warning = snap.checks.find(c => c.state === 'warn');
     const state = blocking || snap.server === 'failed' ? 'stuck'
       : snap.server === 'ready' && !notTicked ? 'ready'

@@ -1,16 +1,22 @@
 <!-- Join "Ready check" — plan 2026-11-27-join-ready-check. Hook prefix: rck.
      Layout: media column (preview + mic level) | checks column (3 required steps, each with its own
      device picker under it, then compact system tiles). Two columns from 900px, one column below. -->
-<div class="rck" data-testid="rck-panel">
+<div class="rck" [class.rck-no-camera]="!uses('camera')" data-testid="rck-panel">
 
   <!-- ── Media column ─────────────────────────────────────────────────────── -->
-  <section class="rck-media">
+  <section class="rck-media" *ngIf="uses('camera') || uses('mic')">
     <div class="rck-preview">
       <video #preview class="rck-video" [class.rck-hidden]="!hasStream || !joinCamOn" playsinline muted autoplay data-testid="rck-preview"></video>
-      <div class="rck-video-off" *ngIf="!hasStream">
+      <div class="rck-video-off" *ngIf="!hasStream && uses('camera')">
         <span class="material-icons">videocam_off</span>
         <span>{{ requesting ? 'Starting your camera…' : 'Camera is off' }}</span>
       </div>
+      <div class="rck-light-note rck-face-note" *ngIf="hasStream && joinCamOn && checks.face.state === 'fail'; else lightNote" data-testid="rck-face-note">
+        <span class="material-icons">face</span>{{ checks.face.message }}
+      </div>
+      <ng-template #lightNote><div class="rck-light-note" *ngIf="checks.light.state === 'warn' && joinCamOn" data-testid="rck-light-note">
+        <span class="material-icons">light_mode</span>{{ checks.light.message }}
+      </div></ng-template>
       <!-- Camera tested but switched off for joining (plan 2026-12-06-precheck-mic-cam-toggles). -->
       <div class="rck-video-off rck-join-cam-off" *ngIf="hasStream && !joinCamOn" data-testid="rck-join-cam-off">
         <span class="material-icons">videocam_off</span>
@@ -41,17 +47,15 @@
   <section class="rck-checks">
     <div class="rck-summary" data-testid="rck-summary">
       <div class="rck-summary-text">
-        <span class="rck-summary-count">{{ requiredDone() }} of 3</span> ready to join
+        <span class="rck-summary-count">{{ requiredDone() }} of {{ required().length }}</span> {{ config.purpose === 'call' ? 'ready to join' : 'ready' }}
       </div>
       <div class="rck-steps" aria-hidden="true">
-        <span [class.on]="checks.camera.state === 'ok'"></span>
-        <span [class.on]="checks.mic.state === 'ok'"></span>
-        <span [class.on]="checks.speaker.state === 'ok'"></span>
+        <span *ngFor="let k of required()" [class.on]="stepDone(k)"></span>
       </div>
     </div>
 
     <!-- Camera -->
-    <div class="rck-row" [ngClass]="'rck-' + checks.camera.state" data-testid="rck-row-camera" [attr.data-state]="checks.camera.state">
+    <div class="rck-row" *ngIf="uses('camera')" [ngClass]="'rck-' + checks.camera.state" data-testid="rck-row-camera" [attr.data-state]="checks.camera.state">
       <span class="material-icons rck-icon">{{ checks.camera.state === 'pending' ? 'videocam' : icon(checks.camera.state) }}</span>
       <div class="rck-body">
         <div class="rck-label">Camera</div>
@@ -69,11 +73,29 @@
           </button>
           <button class="rck-btn rck-primary" (click)="retry()" [disabled]="requesting" data-testid="rck-retry-camera-btn">Try again</button>
         </div>
+        <!-- Face: a person must be in the picture before Join (operator 2026-12-16). Not shown when it can't be checked. -->
+        <div class="rck-light" *ngIf="uses('face') && hasStream && joinCamOn && checks.camera.state === 'ok' && checks.face.state !== 'warn'" [ngClass]="'rck-light-' + checks.face.state"
+             data-testid="rck-row-face" [attr.data-state]="checks.face.state">
+          <span class="material-icons">{{ checks.face.state === 'pending' ? 'face' : icon(checks.face.state) }}</span>
+          <div>
+            <div class="rck-light-msg">{{ checks.face.message }}</div>
+            <div class="rck-light-help" *ngIf="help.face">{{ help.face }}</div>
+          </div>
+        </div>
+        <!-- Lighting: part of the camera row, its own check; never blocks (plan 2026-12-16). -->
+        <div class="rck-light" *ngIf="uses('light') && hasStream && joinCamOn && checks.camera.state === 'ok'" [ngClass]="'rck-light-' + checks.light.state"
+             data-testid="rck-row-light" [attr.data-state]="checks.light.state" [attr.data-code]="checks.light.code">
+          <span class="material-icons">{{ checks.light.state === 'pending' ? 'light_mode' : icon(checks.light.state) }}</span>
+          <div>
+            <div class="rck-light-msg">{{ checks.light.state === 'pending' ? 'Checking the lighting…' : checks.light.message }}</div>
+            <div class="rck-light-help" *ngIf="help.light">{{ help.light }}</div>
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- Microphone -->
-    <div class="rck-row" [ngClass]="'rck-' + checks.mic.state" data-testid="rck-row-mic" [attr.data-state]="checks.mic.state">
+    <div class="rck-row" *ngIf="uses('mic')" [ngClass]="'rck-' + checks.mic.state" data-testid="rck-row-mic" [attr.data-state]="checks.mic.state">
       <span class="material-icons rck-icon">{{ checks.mic.state === 'pending' ? 'mic' : icon(checks.mic.state) }}</span>
       <div class="rck-body">
         <div class="rck-label">Microphone</div>
@@ -96,7 +118,7 @@
     </div>
 
     <!-- Speaker -->
-    <div class="rck-row" [ngClass]="'rck-' + checks.speaker.state" data-testid="rck-row-speaker" [attr.data-state]="checks.speaker.state">
+    <div class="rck-row" *ngIf="uses('speaker')" [ngClass]="'rck-' + checks.speaker.state" data-testid="rck-row-speaker" [attr.data-state]="checks.speaker.state">
       <span class="material-icons rck-icon">{{ checks.speaker.state === 'pending' ? 'volume_up' : icon(checks.speaker.state) }}</span>
       <div class="rck-body">
         <div class="rck-label">Speaker</div>
@@ -122,7 +144,7 @@
     </div>
 
     <!-- System: compact tiles; a tile widens and explains itself only when something is wrong -->
-    <div class="rck-system">
+    <div class="rck-system" *ngIf="uses('network') || checks.browser.state === 'fail' || checks.browser.state === 'warn'">
       <div class="rck-tile" [ngClass]="'rck-' + checks.browser.state" [class.rck-tile-wide]="!!help.browser" data-testid="rck-row-browser" [attr.data-state]="checks.browser.state">
         <span class="material-icons rck-icon">{{ icon(checks.browser.state) }}</span>
         <div class="rck-body">
@@ -137,7 +159,7 @@
         </div>
       </div>
 
-      <div class="rck-tile" [ngClass]="'rck-' + checks.network.state" [class.rck-tile-wide]="!!help.network" data-testid="rck-row-network" [attr.data-state]="checks.network.state">
+      <div class="rck-tile" *ngIf="uses('network')" [ngClass]="'rck-' + checks.network.state" [class.rck-tile-wide]="!!help.network" data-testid="rck-row-network" [attr.data-state]="checks.network.state">
         <span class="material-icons rck-icon">{{ icon(checks.network.state) }}</span>
         <div class="rck-body">
           <div class="rck-label">Network</div>
@@ -146,7 +168,7 @@
         </div>
       </div>
 
-      <div class="rck-tile" [ngClass]="'rck-' + checks.computer.state" [class.rck-tile-wide]="!!help.computer" data-testid="rck-row-computer" [attr.data-state]="checks.computer.state">
+      <div class="rck-tile" *ngIf="uses('computer')" [ngClass]="'rck-' + checks.computer.state" [class.rck-tile-wide]="!!help.computer" data-testid="rck-row-computer" [attr.data-state]="checks.computer.state">
         <span class="material-icons rck-icon">{{ icon(checks.computer.state) }}</span>
         <div class="rck-body">
           <div class="rck-label">Computer</div>

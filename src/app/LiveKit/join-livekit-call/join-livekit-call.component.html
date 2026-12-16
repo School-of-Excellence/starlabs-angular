@@ -21,7 +21,7 @@
     </header>
 
     <div class="rw-body">
-      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)" (joinPrefsChange)="joinPrefs = $event"></app-ready-check>
+      <app-ready-check (readyChange)="onDevicesReady($event)" (checksChange)="onChecksChange($event)"></app-ready-check>
     </div>
 
     <footer class="rw-foot">
@@ -36,7 +36,8 @@
       <div *ngIf="meetingRoomStatus == 'serverstarting'" class="rw-status" data-testid="lkj-server-starting">
         <div class="server-wait-spinner" aria-hidden="true"></div>
         <div class="rw-status-text">
-          <div class="rw-status-title">Starting the video server, about 10 minutes…</div>
+          <div class="rw-status-title" *ngIf="!serverServiceDown">Starting the video server, about 10 minutes…</div>
+          <div class="rw-status-title" *ngIf="serverServiceDown" data-testid="lkj-server-service-down">The video server is starting up…</div>
           <div class="rw-status-note">Keep this tab open — Join appears here when it's ready. Finish the checks meanwhile.</div>
         </div>
         <div class="rw-elapsed" data-testid="lkj-server-wait-elapsed">Waiting {{ waitElapsed(serverWaitStartedAt) }}</div>
