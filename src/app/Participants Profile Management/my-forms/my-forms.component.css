@@ -1,0 +1,146 @@
+.my-forms {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.my-forms__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.my-forms__head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.my-forms__count {
+  color: #666;
+  font-size: 14px;
+}
+
+.my-forms__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.my-forms__search {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.my-forms__range {
+  flex: 0 1 290px;
+}
+
+.my-forms__table {
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.my-forms__table[hidden] {
+  display: none;
+}
+
+.my-forms__scroll {
+  overflow-x: auto;
+}
+
+.my-forms__scroll table {
+  width: 100%;
+}
+
+.my-forms__date {
+  white-space: nowrap;
+}
+
+.my-forms__actions {
+  text-align: right;
+}
+
+.my-forms__empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: #666;
+}
+
+.my-forms__error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: #8a1c12;
+}
+
+/* Phones: each form is a card — name with the date under it, View on the right */
+@media (max-width: 640px) {
+  .my-forms {
+    padding: 16px 12px;
+  }
+
+  .my-forms__search,
+  .my-forms__range {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  /* The row, not the thead: Material creates the thead itself, so styles here cannot reach it */
+  .my-forms__scroll tr.mat-mdc-header-row {
+    display: none;
+  }
+
+  .my-forms__scroll tr.mat-mdc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 2px;
+    height: auto;
+    padding: 12px 16px;
+    border-bottom: 1px solid #e0e0e0;
+  }
+
+  .my-forms__scroll td.mat-mdc-cell {
+    grid-column: 1;
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+    color: #666;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .my-forms__scroll td.mat-column-formname {
+    grid-row: 1;
+    font-size: 15px;
+    font-weight: 600;
+    color: #222;
+  }
+
+  .my-forms__scroll td.mat-column-date {
+    grid-row: 2;
+  }
+
+  .my-forms__scroll td.mat-column-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .my-forms__actions button {
+    min-height: 44px;
+  }
+
+  .my-forms__error {
+    flex-wrap: wrap;
+  }
+}
