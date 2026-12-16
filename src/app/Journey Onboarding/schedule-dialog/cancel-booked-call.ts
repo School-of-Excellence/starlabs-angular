@@ -7,6 +7,14 @@ import { AuthguardService } from '../../authguard.service';
    Writes: guard.cancelAppointment (appointment, freed time, journey product, journey coach date), then the typed note
    on the participant's general notes, as the old "Reason for Cancel" was. Returns true when the call was cancelled. */
 export async function cancelBookedCall(guard: AuthguardService, firestore: Firestore, row: any): Promise<boolean> {
+  // The dialog opens after the appointment is read, so a double-click would open two (found testing, 2026-12-16).
+  if (busy) return false;
+  busy = true;
+  try { return await cancelOnce(guard, firestore, row); } finally { busy = false; }
+}
+let busy = false;
+
+async function cancelOnce(guard: AuthguardService, firestore: Firestore, row: any): Promise<boolean> {
   const id: string | null = row?.['appointmentid'] || null;
   const snap = id ? await getDoc(doc(firestore, 'appointments', id)).catch(e => { console.error('cancelBookedCall: read failed', e); return null; }) : null;
   if (!snap?.exists()) {
@@ -21,10 +29,8 @@ export async function cancelBookedCall(guard: AuthguardService, firestore: Fires
   const done = await guard.cancelAppointment({ ...snap.data(), bookingid: snap.id }, { mode: 'cancel' });
   if (!done) return false;
   const me = await guard.getRoles().catch(() => null);
-  const note = { note: done.note, updatedby: me?.profile_ref?.id ?? null, updated: new Date() };
   try {
-    // arrayUnion: adds to the notes already there, whatever this screen had loaded.
-    await updateDoc(doc(firestore, 'participant metadata', row['profileid']), { generalnotes: arrayUnion(note) });
+    const note = await addCancelNote(firestore, row['profileid'], done.note, me?.profile_ref?.id ?? null);
     if (Array.isArray(row['generalnotes'])) row['generalnotes'].push(note);
     guard.openSnackBar('Appointment cancelled', 'OK', 2000);
   } catch (e) {
@@ -32,4 +38,21 @@ export async function cancelBookedCall(guard: AuthguardService, firestore: Fires
     guard.openSnackBar('Appointment cancelled, but the note was not added to the general notes.', 'OK', 5000);
   }
   return true;
+}
+
+/* The appointment exists and was neither cancelled nor held. A failed read counts as open, so nothing is double-booked. */
+export async function isCallOpen(firestore: Firestore, id: string | null): Promise<boolean> {
+  if (!id) return false;
+  try {
+    const d = (await getDoc(doc(firestore, 'appointments', id))).data();
+    return !!d && d['cancelled'] !== true && d['attended'] !== true;
+  } catch (e) { console.error('isCallOpen: read failed', e); return true; }
+}
+
+/* The cancel note on the participant's general notes. The Specialist Appointment Studio uses it too (operator,
+   2026-12-16). arrayUnion: adds to the notes already there, whatever the screen had loaded. */
+export async function addCancelNote(firestore: Firestore, profileid: string, text: string, byId: string | null) {
+  const note = { note: text, updatedby: byId, updated: new Date() };
+  await updateDoc(doc(firestore, 'participant metadata', profileid), { generalnotes: arrayUnion(note) });
+  return note;
 }

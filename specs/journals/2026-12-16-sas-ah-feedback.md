@@ -33,9 +33,33 @@ with a message, because the old flow would have marked a delivered call cancelle
 ngc clean; 157 studio + cancel-session specs pass. On starlabs-test, nothing saved: both A&H calendars, legend, Past
 pickers, Availability, Mentors, the Journey Coach dashboard dialog (closed with Keep) and a completed call being refused.
 
-Not checked live: a real cancel from the three journey screens, the Onboarding Pipeline and Delivery dashboard clicks,
-saving a group on production. The Delivery dashboard reads `onboardingscheduled` on a product card, which it never
-sets, so its cancel path may never be reached (as before).
+Real cancels on starlabs-test, Test 86, booked then cancelled through the dialog:
+
+| Screen | Call | Who | Result |
+|---|---|---|---|
+| Journey Coach dashboard | Onboarding, 22 Dec 9:00 | Participant | Appointment cancelled with reason and note, slot open again, row back to "to schedule", note in general notes |
+| Onboarding Pipeline | Onboarding, 22 Dec 9:00 | Specialist | Same, and the slot stayed closed (the specialist cancelled) |
+| Journey Coach dashboard | Coaching, 17 Dec 9:00, no journey product id | Participant | Cancelled, slot open again, note added. This is the case that throws on `development` |
+
+Production preview channel: an "Only me" specialist group saved and was still there after a reload, so the
+`availability_studio_filters` rule works.
+
+Found while testing, fixed after `a2cfded0`:
+
+- A double-click on a booked call opened two cancel dialogs, because the dialog opens only after the appointment is
+  read. `cancelBookedCall` now ignores a second call while one is open.
+- Delivery dashboard: booked onboarding cards open submissions and have no cancel. Only waiting cards have Book
+  Appointment, and some still carry `onboardingscheduled` from an old call (Test 55). That old call was already
+  cancelled, so the button said "already cancelled" and the person could never be booked. It now opens the cancel
+  dialog only when the old call is still open (`isCallOpen`), otherwise booking.
+
+Added on the operator's request: cancelling a Journey Coaching or onboarding call from the studio also puts the note on
+the participant's general notes (`svc.addGeneralNote` → `addCancelNote`), as the journey screens do. Other sessions do
+not. Update Status "didn't happen" and the old appointment calendar's cancel still add none. Checked on starlabs-test
+with one coaching and one onboarding cancel for Test 86; 157 specs pass.
+
+Not checked: a real cancel from the Delivery dashboard (no waiting card there has an open old call). Nothing in this app
+clears `productonboardingscheduled`, so a product onboarding call cancelled elsewhere keeps showing as Scheduled there.
 
 ## Revert
 

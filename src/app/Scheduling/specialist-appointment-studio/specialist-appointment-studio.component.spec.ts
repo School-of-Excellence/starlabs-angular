@@ -1306,8 +1306,9 @@ describe('Design round 3', () => {
   });
 
   it('Cancel from the menu writes through the one-transaction cancel, then reschedule opens Book Session', async () => {
+    const addGeneralNote = jasmine.createSpy('note');
     const cancelSession = jasmine.createSpy('cancel').and.returnValue(Promise.resolve(true));
-    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve(null) }));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, addGeneralNote, queueTaken: () => Promise.resolve(null) }));
     await settle(fixture);
     const guard: any = TestBed.inject(AuthguardService);
     guard.updateDeliveryStatus = jasmine.createSpy('ready').and.returnValue(Promise.resolve());
@@ -1321,24 +1322,28 @@ describe('Design round 3', () => {
     expect(cancelSession).toHaveBeenCalledWith(row, req);
     expect(guard.updateDeliveryStatus).toHaveBeenCalledWith('appointments/a1', 'ready');
     expect(step).toHaveBeenCalledWith('prod', 't', 'p1', row);
+    expect(addGeneralNote).not.toHaveBeenCalled();     // only Journey Coaching / onboarding
   });
 
   it('Reschedule of a Journey Coaching session cancels it and points to the Journey Coach dashboard', async () => {
     const cancelSession = jasmine.createSpy('cancel').and.returnValue(Promise.resolve(true));
-    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, queueTaken: () => Promise.resolve(null) }));
+    const addGeneralNote = jasmine.createSpy('note').and.returnValue(Promise.resolve());
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, cancelSession, addGeneralNote, queueTaken: () => Promise.resolve(null) }));
     await settle(fixture);
     const guard: any = TestBed.inject(AuthguardService);
     guard.updateJourneyCoach = jasmine.createSpy('jc').and.returnValue(Promise.resolve());
     const row = { ...appt('a1'), raw: { journeycoach: true } };
     const step = spyOn(c, 'bookStep');
     const snack = spyOn(c.snack, 'open');
-    const open = spyOn((c as any).dialog, 'open').and.returnValue({ afterClosed: () => of({ kind: 'ah', byId: 'me', reason: '' }) });
+    const open = spyOn((c as any).dialog, 'open').and.returnValue({ afterClosed: () => of({ kind: 'ah', byId: 'me', reason: ' Moved ' }) });
     await c.cancelFlow(row, 'reschedule', () => {});
     const data = (open.calls.mostRecent().args[1] as any).data;
     expect(data.mode).toBe('cancel');
     expect(data.hint).toContain('Journey Coach dashboard');
     expect(cancelSession).toHaveBeenCalled();
     expect(step).not.toHaveBeenCalled();
+    expect(addGeneralNote).toHaveBeenCalledWith('p1', 'Moved');
+    expect(snack.calls.mostRecent().args[0]).toContain('Session cancelled. ');
     expect(snack.calls.mostRecent().args[0]).toContain('Journey Coach dashboard');
   });
 

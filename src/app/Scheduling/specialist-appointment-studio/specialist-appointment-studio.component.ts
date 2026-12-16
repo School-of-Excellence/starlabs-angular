@@ -2139,13 +2139,20 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
       return;
     }
     try { await this.afterCancel(r); } catch (e) { console.error('Specialist appointment studio: after-cancel steps failed', e); }
+    // Journey Coaching / onboarding: the note also goes on the participant's general notes, as from the journey screens.
+    let noteFailed = false;
+    if (isJourneyCall(r.raw) && r.appt.participantId) {
+      try { await this.svc.addGeneralNote(r.appt.participantId, req.reason.trim()); }
+      catch (e) { noteFailed = true; console.error('Specialist appointment studio: general note failed', e); }
+    }
+    const done = noteFailed ? 'Session cancelled, but the note was not added to the general notes.' : 'Session cancelled.';
     if (jcMove) {
-      this.snack.open('Session cancelled. ' + JC_BOOK_MSG, 'OK', { duration: 8000 });
+      this.snack.open(done + ' ' + JC_BOOK_MSG, 'OK', { duration: 8000 });
       reload();
     } else if (mode === 'reschedule') {
       this.bookStep(r.appt.productId!, r.appt.typeId!, r.appt.participantId, r);
     } else {
-      this.snack.open('Session cancelled.', undefined, { duration: 3000 });
+      this.snack.open(done, undefined, { duration: noteFailed ? 6000 : 3000 });
       reload();
     }
   }

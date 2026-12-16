@@ -1,3 +1,4 @@
+import { addCancelNote } from '../../Journey Onboarding/schedule-dialog/cancel-booked-call';
 import { Injectable } from '@angular/core';
 import {
   Firestore, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, QueryConstraint, DocumentReference,
@@ -301,6 +302,9 @@ export class SpecialistAppointmentService {
       cancelledreason: cancelReasonText(req.kind, req.noShow), cancellednote: req.reason.trim() || null,
     };
   }
+
+  /* A cancelled Journey Coaching / onboarding call's note, on the participant's general notes (operator, 2026-12-16). */
+  addGeneralNote(participantId: string, note: string) { return addCancelNote(this.firestore, participantId, note, this.profileId || null); }
 
   /* The queue a session was booked through (queue availability.appointmentref), or null. */
   async queueTaken(apptId: string): Promise<string | null> {
