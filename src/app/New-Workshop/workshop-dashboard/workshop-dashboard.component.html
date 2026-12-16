@@ -605,8 +605,26 @@
                         (click)="onZoomRecordingClick(i, challengeStat.participantsByStatus.get('completed')?.length || 0)"><b>{{ challengeStat.participantsByStatus.get('completed')?.length || 0 }}</b> Completed</button>
               </div>
 
-              <!-- Zoom attendance (Zoom Attendees button, the parked Zoom Call Action and its marking dialog) removed
-                   2026-12-01 (operator): attendance is no longer recorded. -->
+              <!-- Zoom attendance sheet (operator 2026-12-15): upload who attended this zoom call (Excel: A Name, B Email),
+                   matched to the enrolled people; saved per zoom call in the workshop's settings. Everyone sees who
+                   attended; only the shared clear list uploads, replaces and deletes.
+                   Not a cpo-chip in cpo-actions, and not named "Zoom Attendees" (hub WDC-13 checks those stay gone). -->
+              <div class="wdx-mainst wdx-zat" *ngIf="workshopData?.challenges?.[i]?.type === 'zoomcall'">
+                <span class="wdx-eyebrow">Attendance</span>
+                <button data-testid="wdash-zoom-attendance-btn" type="button" class="wdx-iconbtn wdx-iconbtn--boxed" *ngIf="zoomAttendanceButtonShown(i)"
+                        [class.wdx-is-set]="!!zoomAttendanceAt(i)" [disabled]="zoomAttendanceDisabled(i)" (click)="openZoomAttendance(i)"
+                        [attr.aria-label]="zoomAttendanceAt(i) ? 'View the attendance sheet' : 'Upload the attendance sheet'"
+                        [matTooltip]="zoomAttendanceAt(i) ? (canManageZoomAttendance ? 'See who attended, replace or delete' : 'See who attended') : 'Upload who attended (Excel: A Name, B Email)'" matTooltipClass="wdx-mtip">
+                  <svg *ngIf="!zoomAttendanceAt(i)" class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+                  <svg *ngIf="zoomAttendanceAt(i)" class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                </button>
+                <!-- Opens the side panel with these people, like a status chip (not a cpo-chip: WDC-13). -->
+                <button data-testid="wdash-zoom-attendance-count" type="button" class="wdx-zat-count" *ngIf="zoomAttendanceAt(i) as saved"
+                        [disabled]="!zoomPeopleReady" (click)="onZoomAttendedClick(i)"
+                        [attr.aria-label]="'Show the ' + saved.profileids.length + ' who attended'"
+                        [matTooltip]="zoomPeopleReady ? 'Show who attended' : 'Loading people…'" matTooltipClass="wdx-mtip"><b>{{ saved.profileids.length }}</b> attended</button>
+                <span data-testid="wdash-zoom-attendance-note" class="wdx-zat-note" *ngIf="!zoomAttendanceAt(i)">{{ zoomAttendanceNote(i) }}</span>
+              </div>
               <div class="wdx-steps" *ngIf="challengeStat.subChallengeStats?.length > 0">
                 <div class="wdx-step cpo-subrow" *ngFor="let subStat of challengeStat.subChallengeStats; let j = index">
                   <span class="wdx-step-i">{{ i + 1 }}.{{ j + 1 }}</span>
