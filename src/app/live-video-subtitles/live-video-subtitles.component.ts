@@ -43,6 +43,7 @@ import type { FaceAnalyser } from './face-analyser';
 import { loadProfilesCached } from './profiles';
 import { PlaybackDenoise } from './playback-denoise';
 import { LiveCameraComponent } from './live-camera.component';
+import { LineTextEditorComponent } from './line-text-editor.component';
 import { VideoLibraryStore } from './video-library-store';
 import {
   DraftSegment,
@@ -51,6 +52,7 @@ import {
   PersonCount,
   SpeakerRef,
   categoryLabel,
+  correctText,
   filterEvents,
   profileSpeaker,
   resolveDraftSpeakers,
@@ -191,7 +193,7 @@ interface SpeakerBox {
 @Component({
   selector: 'app-live-video-subtitles',
   standalone: true,
-  imports: [FormsModule, LiveCameraComponent, RouterLink, CategoryDialogComponent, SpeakerPickerComponent],
+  imports: [FormsModule, LiveCameraComponent, RouterLink, CategoryDialogComponent, SpeakerPickerComponent, LineTextEditorComponent],
   templateUrl: './live-video-subtitles.component.html',
   styleUrls: ['./live-video-subtitles.component.css', './video-library.css'],
 })
@@ -338,6 +340,8 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   private lastLanguage: string | null = null;
   private lastHighAccuracy = true;
   readonly pickLine = signal<SpeechSegment | null>(null);
+  /** The line whose words are being corrected. */
+  readonly editLine = signal<SpeechSegment | null>(null);
 
   language: string | null = 'en';
   highAccuracy = true;
@@ -867,7 +871,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
 
   /** Put a saved project's work back (just after reset, before transcribing). */
   private applyRestore(rec: ProjectRecord): void {
-    const caps: SpeechSegment[] = rec.captions.map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.text }));
+    const caps: SpeechSegment[] = rec.captions.map(plainCaption);
     this.captions.set(caps);
     this.done = rec.done.map(([a, b]) => [a, b] as [number, number]);
     this.doneMs.set(this.done.reduce((a, [x, y]) => a + (y - x), 0));
@@ -960,7 +964,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
       settings: { language: this.language, highAccuracy: this.highAccuracy, namesOn: this.namesOn() },
       durationMs: this.durationMs() || meta.durationMs,
       positionMs: this.positionMs(),
-      captions: this.captions().map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.text })),
+      captions: this.captions().map(plainCaption),
       done: this.done.map(([a, b]) => [a, b] as [number, number]),
       facesDone: this.namesOn() ? this.faceDone.map(([a, b]) => [a, b] as [number, number]) : [],
       speakers: this.currentSpeakers(),
@@ -1201,7 +1205,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   private okToRestart(): boolean {
     if (!this.captions().length) return true;
     return confirm(
-      'Changing this transcribes the video again from the start: the subtitles, speaker changes and categories so far are cleared. Continue?',
+      'Changing this transcribes the video again from the start: the subtitles, your text and speaker changes and the categories so far are cleared. Continue?',
     );
   }
 
@@ -1286,6 +1290,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     this.knownRefs.clear();
     this.unknownBase = 0;
     this.pickLine.set(null);
+    this.editLine.set(null);
     this.speakerCache.clear();
     this.shownUnknown.clear();
     this.doneMs.set(0);
@@ -1465,7 +1470,8 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     );
     const fresh = shapeCaptions(segments).map((s) => trimToVoice(s, voiced, job.startMs));
     this.captions.update((list) =>
-      [...list.filter((c) => c.endMs <= job.startMs || c.startMs >= job.endMs), ...fresh].sort(
+      // Lines corrected by hand are never replaced.
+      [...list.filter((c) => c.autoText != null || c.endMs <= job.startMs || c.startMs >= job.endMs), ...fresh].sort(
         (a, b) => a.startMs - b.startMs,
       ),
     );
@@ -1911,7 +1917,8 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
   /** Scroll the transcript so the line being spoken sits near the top third. */
   private followTranscript(force = false): void {
     const line = this.current();
-    if (!this.follow() || !line || (!force && line === this.followedLine)) return;
+    // Don't scroll away from a line being corrected.
+    if (!this.follow() || this.editLine() || !line || (!force && line === this.followedLine)) return;
     this.followedLine = line;
     // After this tick's render, so the highlighted row exists.
     requestAnimationFrame(() => {
@@ -2126,7 +2133,7 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
       const speaker = names && l?.key ? (byKey.get(l.key) ?? null) : null;
       const fr = frozen.get(c);
       const auto = !names ? null : fr ? fr.auto : l?.autoKey ? (autoRefs.get(l.autoKey) ?? null) : null;
-      return { startMs: c.startMs, endMs: c.endMs, text: c.text, speaker, autoSpeaker: auto, edited: names && !!l?.edited };
+      return { startMs: c.startMs, endMs: c.endMs, text: c.text, autoText: c.autoText, speaker, autoSpeaker: auto, edited: names && !!l?.edited };
     });
   }
 
@@ -2206,6 +2213,24 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
       this.lineFix.set(lineFix);
     }
     this.pickLine.set(null);
+  }
+
+  // ── Correct the words while processing ────────────────────────────────
+
+  startEdit(c: SpeechSegment): void {
+    // Paused so the line can be read and typed; the buffering pause would play again by itself.
+    this.autoPaused = false;
+    this.buffering.set(false);
+    this.videoRef?.nativeElement.pause();
+    this.editLine.set(c);
+  }
+
+  onTextSaved(c: SpeechSegment, text: string): void {
+    if (this.editLine() !== c) return;
+    // The same object, changed: its speaker and category are kept by identity.
+    Object.assign(c, correctText(c, text));
+    this.captions.update((list) => [...list]);
+    this.editLine.set(null);
   }
 
   private notice(text: string): void {
@@ -2378,6 +2403,10 @@ export class LiveVideoSubtitlesComponent implements OnDestroy {
     const url = this.videoUrl();
     if (url) URL.revokeObjectURL(url);
   }
+}
+
+function plainCaption(c: SpeechSegment): SpeechSegment {
+  return { startMs: c.startMs, endMs: c.endMs, text: c.text, ...(c.autoText != null ? { autoText: c.autoText } : {}) };
 }
 
 function plainRef(r: SpeakerRef): SpeakerRef {

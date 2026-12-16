@@ -9,6 +9,8 @@ export interface SpeechSegment {
   startMs: number;
   endMs: number;
   text: string;
+  /** The words as transcribed, once someone corrected `text` by hand. */
+  autoText?: string | null;
 }
 
 /** Captions longer than this are split (one caption ≈ one speaker turn). */

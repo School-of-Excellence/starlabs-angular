@@ -69,7 +69,10 @@ export interface SavedLine {
   speaker: SpeakerRef | null;
   /** What face matching said when the video was saved (kept after a correction). */
   autoSpeaker: SpeakerRef | null;
+  /** The speaker was changed by hand. */
   edited: boolean;
+  /** The words as transcribed, when `text` was corrected by hand (missing on older videos). */
+  autoText?: string | null;
 }
 
 export interface Segment {
@@ -152,6 +155,20 @@ export interface LineDraft {
   /** What face matching said, when the speaker was corrected while processing. */
   autoSpeaker?: SpeakerRef | null;
   edited?: boolean;
+  /** The words as transcribed, when they were corrected while processing. */
+  autoText?: string | null;
+}
+
+/** A line's words on one line: breaks and extra spaces would spoil the .srt. */
+export function cleanLineText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** `line` with corrected words; the transcribed ones are kept (and dropped again when put back). */
+export function correctText(line: { text: string; autoText?: string | null }, text: string): { text: string; autoText: string | null } {
+  const now = cleanLineText(text);
+  const auto = line.autoText ?? line.text;
+  return { text: now, autoText: now === cleanLineText(auto) ? null : auto };
 }
 
 export function lineId(index: number): string {
@@ -178,6 +195,7 @@ export function toSavedLines(drafts: LineDraft[]): SavedLine[] {
     speaker: d.speaker,
     autoSpeaker: d.autoSpeaker !== undefined ? d.autoSpeaker : d.speaker,
     edited: d.edited ?? false,
+    autoText: d.autoText ?? null,
   }));
 }
 

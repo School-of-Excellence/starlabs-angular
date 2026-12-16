@@ -185,3 +185,13 @@ participants (both multi-select, chosen from the people who speak in those lines
 - Renamed the "Speaker" filter to "Said by" (button "+ Anyone"; row tooltip "Said by: …") so it isn't confused with Main speaker.
 - Then merged: only two people filters, **Main speaker** and **Participant** (as Charan described the roles). Main speaker = says subtitle lines OR is marked main speaker on a category; its list is both sets combined. Matching subtitles: lines they say plus lines of categories they lead; Categories tab: categories they lead or speak in. Old `?speakers=` links fold into `?main=`. Rows show one "🎤" list.
 - Checked: tsc clean; unit tests 48/48 (LVL-U-23 updated); emulator: Main speaker Ravi → 3 videos, 5 subtitles; Categories tab → the Demo he leads, the Q&A he speaks in, the older Directive.
+
+## Correct the words of a subtitle (16 Dec)
+
+- Two more categories before this: Breakthrough, Check with A&H (`c4ee623e`).
+- A pencil on every line, in the project editor and on a saved video's page, opens the words for editing in place (`LineTextEditorComponent`). Enter or clicking elsewhere saves, Esc cancels, empty text can't be saved, "Restore original" puts the transcribed words back. The video pauses and the transcript stops following while a line is open.
+- The transcribed words are kept as `autoText` (on the caption in the project file, and on `lvs_videos/{id}/lines/{lineId}`); null / missing = never corrected. `edited` still means the speaker was changed. Lines show "edited" for either, with the original words in the tooltip.
+- Project editor: the caption object is changed in place, because speakers and categories hold on to lines by identity. Corrected lines are never replaced when neighbouring parts are transcribed. Changing the language or accuracy still clears everything, and its warning now says so.
+- Saved video page: `setText` writes the line, rewrites the .srt and adds "text changed" (from, to) to the history. If saving fails, the box stays open with what was typed.
+- As for speakers, "Update" from the project replaces corrections made on the saved video's page (the dialog already warns).
+- Checked: tsc clean; unit tests 49/49 (LVL-U-24); emulator browser check of both pages (24 checks: database, .srt, history, project file, reload, failed save, box height).

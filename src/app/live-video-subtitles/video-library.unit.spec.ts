@@ -5,6 +5,7 @@
 // The screens around them only call these.
 import {
   CATEGORIES,
+  correctText,
   filterEvents,
   filterVideos,
   matchingLines,
@@ -81,6 +82,21 @@ describe('video library', () => {
     expect(srt).toContain('1\n00:00:00,000 --> 00:00:02,000\nAnu: Hello everyone\n');
     expect(srt).toContain('Unknown 1: Can you hear me?');
     expect(srt).toContain('4\n00:00:06,100 --> 00:00:08,000\nGreat\n');
+  });
+
+  it('LVL-U-24 corrected words reach the .srt; the transcribed ones are kept until they are put back', () => {
+    const lines = toSavedLines(drafts());
+    expect(lines[1].autoText).toBeNull();
+    const fixed = { ...lines[1], ...correctText(lines[1], ' Can you\n hear  us? ') };
+    expect(fixed.text).toBe('Can you hear us?');
+    expect(fixed.autoText).toBe('Can you hear me?');
+    expect(savedSrt([fixed])).toContain('Unknown 1: Can you hear us?\n');
+    // A second change still remembers the first words, and putting them back clears the mark.
+    const again = { ...fixed, ...correctText(fixed, 'Can everyone hear us?') };
+    expect(again.autoText).toBe('Can you hear me?');
+    expect(correctText(again, again.autoText!)).toEqual({ text: 'Can you hear me?', autoText: null });
+    // Corrected while processing: saved with the line.
+    expect(toSavedLines([{ ...drafts()[0], text: 'Hi', autoText: 'Hello everyone' }])[0].autoText).toBe('Hello everyone');
   });
 
   it('LVL-U-4 counts people by lines, leaving out lines without a speaker', () => {

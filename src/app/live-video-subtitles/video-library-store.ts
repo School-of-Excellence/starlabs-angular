@@ -295,6 +295,29 @@ export class VideoLibraryStore {
     });
   }
 
+  /** Save the corrected words of `line` and rewrite the .srt from `allLines` (already updated by the caller). */
+  async setText(video: SavedVideo, line: SavedLine, before: string, allLines: SavedLine[]): Promise<void> {
+    return this.run(async () => {
+      const by = this.who();
+      const b = writeBatch(this.firestore);
+      b.update(doc(this.firestore, VIDEOS, video.id, 'lines', line.id), {
+        text: line.text,
+        autoText: line.autoText ?? null,
+        editedBy: by,
+        editedAt: serverTimestamp(),
+      });
+      b.update(doc(this.firestore, VIDEOS, video.id), {
+        updatedAt: serverTimestamp(),
+        updatedBy: by,
+        srtSavedAt: serverTimestamp(),
+        srtSavedBy: by,
+      });
+      await b.commit();
+      await this.writeSrt(video.srtPath, savedSrt(allLines), by);
+      await this.log(video.id, 'text changed', by, { lineIds: [line.id], lineCount: 1, from: before, to: line.text });
+    });
+  }
+
   /** Create (no id) or replace a segment; returns its id. */
   saveSegment(video: SavedVideo, seg: Omit<Segment, 'id'> & { id?: string }): Promise<string> {
     return this.run(async () => {

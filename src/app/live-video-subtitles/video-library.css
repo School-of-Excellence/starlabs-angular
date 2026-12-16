@@ -519,6 +519,82 @@ a.lvs-btn {
   min-width: 0;
 }
 
+/* Correct a line's words. */
+.lve-pencil {
+  flex: none;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 6px 4px 0 auto;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--lvs-muted);
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.lvv-line > .lve-pencil {
+  margin: 0 0 0 auto;
+}
+
+.lve-pencil:hover,
+.lve-pencil:focus-visible {
+  background: var(--lvs-hover);
+  color: inherit;
+  opacity: 1;
+}
+
+.lve-pencil svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.lve-edit-row {
+  flex: 1;
+  min-width: 0;
+  margin: 8px 10px;
+}
+
+.lvv-line .lvs-line-body {
+  flex: 1;
+}
+
+.lve-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+}
+
+.lve-edit-box {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 58px;
+  padding: 8px 10px;
+  border: 1px solid var(--lvs-accent);
+  border-radius: 8px;
+  background: var(--lvs-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.lve-edit-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .lvs-line-name-edit {
   border-radius: 4px;
   cursor: pointer;

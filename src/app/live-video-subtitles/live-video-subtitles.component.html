@@ -430,7 +430,7 @@
               <button type="button" class="lvs-btn lvs-btn-text" (click)="clearLineSelection()" data-testid="lvs-clear-selection">Clear</button>
               <button type="button" class="lvs-btn lvs-btn-small" (click)="openMark()" data-testid="lvs-mark-category">Mark category</button>
             } @else {
-              <span class="lve-hint">Tick lines to mark a category · click a name to change the speaker</span>
+              <span class="lve-hint">Tick lines to mark a category · click a name to change the speaker · ✎ to correct the words</span>
               <span class="lvs-spacer"></span>
               @if (!follow()) {
                 <button type="button" class="lvs-btn lvs-btn-small" (click)="followNow()" data-testid="lvs-follow">Jump to now</button>
@@ -452,6 +452,15 @@
                   data-testid="lvs-line-check"
                 />
               }
+              @if (editLine() === c) {
+                <app-line-text-editor
+                  class="lve-edit-row"
+                  [text]="c.text"
+                  [original]="c.autoText ?? null"
+                  (saved)="onTextSaved(c, $event)"
+                  (cancelled)="editLine.set(null)"
+                />
+              } @else {
               <button
                 type="button"
                 class="lvs-line"
@@ -477,6 +486,9 @@
                         data-testid="lvs-transcript-name"
                       >{{ n.name }} ▾</b>
                     }
+                    @if (c.autoText) {
+                      <span class="lvv-edited" [title]="'Words corrected by hand. Original: ' + c.autoText" data-testid="lvs-line-edited">edited</span>
+                    }
                     <span class="lvs-time">{{ fmt(c.startMs) }}</span>
                     @if (markOf().get(c); as mk) {
                       <span class="lvv-cat lvv-cat-small" [attr.data-category]="mk.choice.category">{{ markLabel(mk) }}</span>
@@ -485,6 +497,10 @@
                   <span class="lvs-line-text">{{ c.text }}</span>
                 </span>
               </button>
+              <button type="button" class="lve-pencil" (click)="startEdit(c)" title="Correct the words" aria-label="Correct the words" data-testid="lvs-line-edit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4" /></svg>
+              </button>
+              }
               </div>
             } @empty {
               <div class="lvs-lines-empty">

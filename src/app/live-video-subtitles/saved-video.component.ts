@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { VideoLibraryStore } from './video-library-store';
 import { CategoryChoice, CategoryDialogComponent } from './category-dialog.component';
+import { LineTextEditorComponent } from './line-text-editor.component';
 import { SpeakerChoice, SpeakerPickerComponent } from './speaker-picker.component';
 import {
   PersonCount,
@@ -12,6 +13,7 @@ import {
   Segment,
   SpeakerRef,
   categoryLabel,
+  correctText,
   fmtMs,
   initialsOf,
   linesToReassign,
@@ -33,7 +35,7 @@ import {
 @Component({
   selector: 'app-saved-video',
   standalone: true,
-  imports: [FormsModule, RouterLink, CategoryDialogComponent, SpeakerPickerComponent],
+  imports: [FormsModule, RouterLink, CategoryDialogComponent, SpeakerPickerComponent, LineTextEditorComponent],
   templateUrl: './saved-video.component.html',
   styleUrls: ['./live-video-subtitles.component.css', './video-library.css'],
 })
@@ -75,6 +77,10 @@ export class SavedVideoComponent implements OnInit, OnDestroy {
 
   // ── Speaker picker ──
   readonly pickerLine = signal<SavedLine | null>(null);
+
+  // ── Correct the words ──
+  readonly editId = signal<string | null>(null);
+  readonly editError = signal('');
 
   // ── Category dialog ──
   readonly catOpen = signal(false);
@@ -254,6 +260,47 @@ export class SavedVideoComponent implements OnInit, OnDestroy {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  // ── Correct the words ──
+
+  startEdit(l: SavedLine, ev: Event): void {
+    ev.stopPropagation();
+    if (this.busy()) return;
+    this.videoRef?.nativeElement.pause();
+    this.editError.set('');
+    this.editId.set(l.id);
+  }
+
+  cancelEdit(): void {
+    if (!this.busy()) this.editId.set(null);
+  }
+
+  async saveText(l: SavedLine, text: string): Promise<void> {
+    const video = this.video();
+    if (!video || this.busy() || this.editId() !== l.id) return;
+    const fixed: SavedLine = { ...l, ...correctText(l, text) };
+    const next = this.lines().map((x) => (x.id === l.id ? fixed : x));
+    this.busy.set(true);
+    this.editError.set('');
+    try {
+      await this.store.setText(video, fixed, l.text, next);
+      this.lines.set(next);
+      this.editId.set(null);
+      this.notice.set('Subtitle text saved.');
+    } catch (e: any) {
+      // Left open with what was typed, to try again.
+      this.editError.set(`Couldn't save the text (${e?.message ?? e}).`);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** What was changed by hand on a line ('' = nothing). */
+  editedNote(l: SavedLine): string {
+    return [l.edited ? 'Speaker changed by hand.' : '', l.autoText ? `Words corrected by hand. Original: ${l.autoText}` : '']
+      .filter(Boolean)
+      .join(' ');
   }
 
   // ── Category dialog ──

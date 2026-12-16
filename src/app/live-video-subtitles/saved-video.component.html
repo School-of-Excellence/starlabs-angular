@@ -162,16 +162,32 @@
                     {{ l.speaker?.name || 'No speaker' }}
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
                   </button>
-                  @if (l.edited) {
-                    <span class="lvv-edited" title="Changed by hand">edited</span>
+                  @if (editedNote(l); as note) {
+                    <span class="lvv-edited" [title]="note" data-testid="lvv-line-edited">edited</span>
                   }
                   <span class="lvs-time">{{ fmt(l.startMs) }}</span>
                   @if (segByLine().get(l.id); as seg) {
                     <span class="lvv-cat lvv-cat-small" [attr.data-category]="seg.category">{{ label(seg.category) }}</span>
                   }
                 </span>
-                <span class="lvs-line-text">{{ l.text }}</span>
+                @if (editId() === l.id) {
+                  <app-line-text-editor
+                    [text]="l.text"
+                    [original]="l.autoText ?? null"
+                    [busy]="busy()"
+                    [error]="editError()"
+                    (saved)="saveText(l, $event)"
+                    (cancelled)="cancelEdit()"
+                  />
+                } @else {
+                  <span class="lvs-line-text">{{ l.text }}</span>
+                }
               </span>
+              @if (editId() !== l.id) {
+                <button type="button" class="lve-pencil" (click)="startEdit(l, $event)" title="Correct the words" aria-label="Correct the words" data-testid="lvv-line-edit">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4" /></svg>
+                </button>
+              }
             </div>
           } @empty {
             <div class="lvs-lines-empty">This video has no subtitle lines.</div>
