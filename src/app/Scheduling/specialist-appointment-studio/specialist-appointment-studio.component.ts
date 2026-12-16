@@ -43,7 +43,7 @@ import {
    Plans: specs/plans/2026-09-29-centralised-appointments.md, 2026-10-01-…-round1.md, 2026-10-05-…-round2.md.
    Hook prefix: sas */
 
-export type SasTab = 'home' | 'team' | 'overview' | 'avail' | 'mentors' | 'util' | 'book' | 'settings';
+export type SasTab = 'home' | 'team' | 'overview' | 'mentors' | 'util' | 'book' | 'settings';
 interface NavItem { tab: SasTab; label: string; icon: string; }
 
 /* The left nav belongs to this screen only. "View as" lists every view the user holds a role for
@@ -53,9 +53,8 @@ export const NAV: Record<Exclude<ViewRole, null>, NavItem[]> = {
   mentor: [{ tab: 'home', label: 'Home', icon: 'home' }, { tab: 'team', label: 'My Team', icon: 'group' }],
   ah: [
     { tab: 'overview', label: 'Overview', icon: 'dashboard' },
-    // Design round 4 (operator 2026-12-11): Specialist Availability → Specialist Calendar (with its own Book session
-    // button); Utilisation → Specialists (Hours). Load is held, so Specialists shows Hours only.
-    { tab: 'avail', label: 'Specialist Calendar', icon: 'event_note' },
+    // Overview has the specialist picker; the separate Specialist Calendar tab was the same screen and is gone
+    // (operator, 2026-12-16). Utilisation → Specialists (Hours); Load is held, so it shows Hours only (2026-12-11).
     { tab: 'mentors', label: 'Mentors', icon: 'supervisor_account' },
     { tab: 'util', label: 'Specialists', icon: 'insights' },
     { tab: 'book', label: 'Book Session', icon: 'event_available' },
@@ -354,10 +353,9 @@ export class HomeTab {
   private jointTypes = new Map<string, JointType>();
   private partnerWins: AvailWindow[] = [];
 
-  /* mode: 'self' = Home (CW / Mentor), 'all' = Overview (A&H, everyone), 'one' = Specialist Calendar (A&H, one
-     specialist at a time). Overview and Specialist Calendar are the same screen; the specialist picker is the only
-     extra (operator, 2026-12-16). */
-  constructor(private h: SpecialistAppointmentStudioComponent, public mode: 'self' | 'all' | 'one') {
+  /* mode: 'self' = Home (CW / Mentor), 'all' = Overview (A&H): everyone, or the one specialist picked at the top
+     (operator, 2026-12-16: one tab; it was Overview plus Specialist Calendar). */
+  constructor(private h: SpecialistAppointmentStudioComponent, public mode: 'self' | 'all') {
     this.bar = new PeriodBar(periodOf('week', new Date()), () => this.load(), true);
     const scope = mode !== 'self' ? 'all' : h.svc.viewRole === 'mentor' ? 'mentor' : 'cw';
     this.filterBar = new FilterBar(h.svc, scope, h.svc.profileId, f => this.onFilter(f));
@@ -378,13 +376,10 @@ export class HomeTab {
     const first = (this.svc.name(this.svc.profileId) || '').split(' ')[0];
     this.greeting = `Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first && first !== '—' ? ', ' + first : ''}`;
     if (this.mode !== 'self') {
-      const all = this.mode === 'all';
-      this.subtitle = all ? 'Every specialist\'s availability, sessions and utilisation.'
-                          : 'One specialist\'s availability, sessions and utilisation.';
+      this.subtitle = 'Availability, sessions and utilisation, for every specialist or the one you pick.';
       this.specialists = await this.svc.specialists();
-      // Overview is always the whole team; one specialist at a time is Specialist Calendar (operator, 2026-12-11).
-      if (!all) this.picker = new PersonPicker(this.specialists.map(s => ({ id: s.profileId, name: s.name, sub: roleLabel(s) })), null,
-        v => { this.specialistId = v || ''; this.load(); }, 'Choose a specialist', 'Specialist', null);
+      this.picker = new PersonPicker(this.specialists.map(s => ({ id: s.profileId, name: s.name, sub: roleLabel(s) })), '',
+        v => { this.specialistId = v || ''; this.load(); }, 'All specialists', 'Specialist', 'All specialists');
     } else {
       const owned: string[] = this.svc.roles['productowner'] ?? [];
       this.subtitle = this.svc.viewRole === 'mentor'
@@ -397,19 +392,15 @@ export class HomeTab {
   /* Whose data: the logged-in profile, one picked specialist, or everyone (null). */
   get hostIds(): string[] | null {
     if (this.mode === 'self') return [this.svc.profileId];
-    if (this.mode === 'one') return this.specialistId ? [this.specialistId] : [];
-    return null;
+    return this.specialistId ? [this.specialistId] : null;
   }
   get allMode() { return this.hostIds === null; }
-  /* Specialist Availability before a specialist is picked: nothing is read. */
-  get needsPick() { return this.mode === 'one' && !this.specialistId; }
 
   /* Reloads everything for the current period and specialist. A newer call wins: an older one that
      finishes late (e.g. after a quick "next week") must not overwrite the newer period's data. */
   async load() {
     const run = ++this.loadRun;
     this.now = new Date();
-    if (this.needsPick) { this.loading = false; return; }
     this.loading = true;
     const ids = this.hostIds, p = this.period;
     const upTo = new Date(this.now); upTo.setDate(upTo.getDate() + (ids ? 60 : 30));
@@ -593,7 +584,7 @@ export class HomeTab {
   /* Month cell: the windows that get a card (time and open / unused), then one count per session status,
      e.g. "1 cancelled" in red. Everyone at once: a window summary instead of every window. */
   private monthLines(day: CalDay): { label: string; color: string; ink?: string }[] {
-    // A&H (Overview, Specialist Calendar): dots only, plus how many windows match when the legend picks Available or
+    // A&H (Overview): dots only, plus how many windows match when the legend picks Available or
     // Unused, which have no dot. Home: their own windows (time and open / unused).
     if (this.ah) {
       const n = (c: CalStatus) => (this.isCalF(c) ? day.windows.filter(x => x.shown && windowCal(x.state) === c).length : 0);
@@ -684,7 +675,6 @@ export class HomeTab {
      2026-11-24): a future period has none. A newer call wins over an older one. */
   async loadPast() {
     const run = ++this.pastRun;
-    if (this.needsPick) { this.pastLoading = false; return; }
     this.pastLoading = true;
     const host = this.hostIds ? this.hostIds[0] : null, p = this.period;
     // A session that starts in the period may end just after it, so the end-time bound runs a day longer.
@@ -2039,7 +2029,7 @@ export class SpecialistAppointmentStudioComponent implements OnInit, OnDestroy {
     this.home = this.team = this.mentors = this.util = this.settings = this.book = null;
     if (!skipLoad) {
       const start = (x: { init?: () => Promise<unknown> } | null) => x?.init?.().catch(e => console.error('Specialist appointment studio: tab failed', e));
-      if (tab === 'home' || tab === 'overview' || tab === 'avail') start(this.home = new HomeTab(this, tab === 'home' ? 'self' : tab === 'avail' ? 'one' : 'all'));
+      if (tab === 'home' || tab === 'overview') start(this.home = new HomeTab(this, tab === 'home' ? 'self' : 'all'));
       else if (tab === 'team') start(this.team = new TeamTab(this));
       else if (tab === 'mentors') start(this.mentors = new MentorsTab(this));
       else if (tab === 'util') start(this.util = new UtilTab(this));

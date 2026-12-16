@@ -256,6 +256,15 @@ export class MarkAppointmentStatusComponent implements OnInit {
     }
   }
 
+  /* Some callers pass the specialists as text, others the appointment's own hosts (profile refs), which showed as
+     "[object Object]" (2026-12-16). */
+  get hostText(): string {
+    const hosts = this.data?.["hosts"]
+    if (!Array.isArray(hosts)) return hosts ?? ""
+    const named = this.data["hostdata"]
+    return (named?.length ? named : hosts.map((h: any) => this.sas.name(h?.id ?? null))).join(", ")
+  }
+
   async updateAppointmentStatus(){
     var splitStart = this.start.split(":")
     var newStart = new Date(new Date(this.data["starttime"].toDate()).setHours(splitStart[0], splitStart[1]))

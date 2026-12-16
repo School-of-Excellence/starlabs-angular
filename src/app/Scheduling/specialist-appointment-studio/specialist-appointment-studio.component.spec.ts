@@ -60,15 +60,15 @@ describe('SpecialistAppointmentStudioComponent · shell', () => {
   it('gives each role its own nav', () => {
     expect(NAV.cw.map(n => n.tab)).toEqual(['home']);
     expect(NAV.mentor.map(n => n.tab)).toEqual(['home', 'team']);
-    expect(NAV.ah.map(n => n.tab)).toEqual(['overview', 'avail', 'mentors', 'util', 'book', 'settings']);
-    expect(NAV.ah.map(n => n.label)).toEqual(['Overview', 'Specialist Calendar', 'Mentors', 'Specialists', 'Book Session', 'Delivery Type Details']);
+    expect(NAV.ah.map(n => n.tab)).toEqual(['overview', 'mentors', 'util', 'book', 'settings']);
+    expect(NAV.ah.map(n => n.label)).toEqual(['Overview', 'Mentors', 'Specialists', 'Book Session', 'Delivery Type Details']);
   });
 
   it('opens A&H on Overview', async () => {
     const { c } = await make(fakeSvc({ roles: { scheduler: true } }), { template: '' });
     expect(c.tab).toBe('overview');
     expect(c.home?.mode).toBe('all');
-    expect(c.nav.length).toBe(6);
+    expect(c.nav.length).toBe(5);
   });
 
   it('opens a mentor with a product on Home', async () => {
@@ -108,7 +108,7 @@ describe('SpecialistAppointmentStudioComponent · shell', () => {
   it('renders every A&H tab from the one template', async () => {
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true } }));
     for (const [tab, id] of [['mentors', 'sas-mentors-title'], ['util', 'sas-util-title'], ['book', 'sas-book-title'],
-      ['settings', 'sas-settings-title'], ['overview', 'sas-home-title'], ['avail', 'sas-avail-pick']] as const) {
+      ['settings', 'sas-settings-title'], ['overview', 'sas-home-title']] as const) {
       c.go(tab);
       await settle(fixture);
       expect(fixture.nativeElement.querySelector(`[data-testid="${id}"]`)).withContext(tab).toBeTruthy();
@@ -1232,27 +1232,22 @@ describe('Design round 3', () => {
   const win = (id: string, booked = false, typeIds = ['t']): any => ({ id, profileId: 's1', start: at(0, 9), end: at(0, 12), typeIds,
     slots: [{ typeId: 't', start: at(0, 10), end: at(0, 11), booked, available: !booked }] });
 
-  it('Specialist Calendar reads nothing until a specialist is picked, then is the Overview screen for that person', async () => {
+  it('Overview shows everyone, and only one specialist once picked', async () => {
     const windows = jasmine.createSpy('windows').and.returnValue(Promise.resolve([]));
     const pastBetween = jasmine.createSpy('past').and.returnValue(Promise.resolve({ rows: [], capped: false }));
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, windows, pastBetween,
       specialists: () => Promise.resolve([{ profileId: 's1', name: 'Disha', role: 'cw', productowner: [] }]) }));
     await settle(fixture);
     expect(c.home!.mode).toBe('all');
-    expect(c.home!.picker).toBeNull();                    // Overview is always the whole team (operator 2026-12-11)
     expect(c.home!.allMode).toBeTrue();
-    windows.calls.reset(); pastBetween.calls.reset();     // A&H opens on Overview first
-    c.go('avail');
-    await settle(fixture);
-    expect(c.home!.mode).toBe('one');
-    expect(c.home!.needsPick).toBeTrue();
-    expect(windows).not.toHaveBeenCalled();
-    expect(pastBetween).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelector('[data-testid="sas-avail-pick"]')).toBeTruthy();
-    expect(c.home!.picker!.allLabel).toBeNull();          // one specialist at a time, no "All specialists"
+    expect(c.home!.picker!.value).toBe('');
+    expect(c.home!.picker!.allLabel).toBe('All specialists');
+    expect(windows.calls.mostRecent().args[0]).toBeNull();
+    expect(pastBetween.calls.mostRecent().args[0]).toBeNull();
     c.home!.picker!.pick('s1');
     await settle(fixture);
     expect(windows.calls.mostRecent().args[0]).toEqual(['s1']);
+    expect(c.home!.allMode).toBeFalse();
     const el = fixture.nativeElement;
     expect(el.querySelector('[data-testid="sas-home-calendar"]')).toBeTruthy();
     expect(el.querySelector('[data-testid="sas-home-avail"]')).toBeTruthy();
@@ -1261,6 +1256,10 @@ describe('Design round 3', () => {
     }
     expect(pastBetween.calls.mostRecent().args[0]).toBe('s1');
     expect(el.querySelector('[data-testid="sas-home-remove-availability"]')).toBeTruthy();
+    c.home!.picker!.pick('');                              // back to everyone
+    await settle(fixture);
+    expect(windows.calls.mostRecent().args[0]).toBeNull();
+    expect(c.home!.allMode).toBeTrue();
   });
 
   it('Show by: Time slots and Delivery activities list slots, Availability goes back to windows (not while filtered)', async () => {

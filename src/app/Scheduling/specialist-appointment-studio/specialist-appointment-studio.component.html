@@ -51,7 +51,7 @@
 <ng-template #homeTpl let-h>
   <div class="sas-phead">
     <div>
-      <h1 data-testid="sas-home-title">{{ h.mode === 'all' ? 'Overview' : h.mode === 'one' ? 'Specialist Calendar' : h.greeting }}</h1>
+      <h1 data-testid="sas-home-title">{{ h.ah ? 'Overview' : h.greeting }}</h1>
       <p>{{ h.subtitle }}</p>
     </div>
     <div class="sas-acts">
@@ -59,14 +59,10 @@
       <!-- Remove availability for a date range (design round 3, operator 2026-12-04) -->
       <button class="sas-btn is-secondary" data-testid="sas-home-remove-availability" (click)="h.removeAvailability()"><mat-icon>remove_circle_outline</mat-icon>Remove availability</button>
       <button class="sas-btn" data-testid="sas-home-add-availability" (click)="h.addAvailability()"><mat-icon>add</mat-icon>Add availability</button>
-      <!-- Overview and Specialist Calendar (operator 2026-12-16) -->
+      <!-- A&H only (operator 2026-12-16) -->
       @if (h.ah) { <button class="sas-btn is-secondary" data-testid="sas-avail-book" (click)="h.bookSession()"><mat-icon>event_available</mat-icon>Book session</button> }
     </div>
   </div>
-
-  @if (h.needsPick) {
-    <section class="sas-card"><div class="sas-empty" data-testid="sas-avail-pick"><b>Choose a specialist</b>Pick a specialist at the top to see their hours, calendar and sessions.</div></section>
-  } @else {
 
   <div class="sas-stack">
     <div class="sas-toolbar">
@@ -130,7 +126,7 @@
           </div>
         }
         <div class="sas-chs">
-          @if (h.allMode) { Every specialist's availability and sessions · {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Open Specialist Calendar to see one specialist. }
+          @if (h.allMode) { Every specialist's availability and sessions · {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Pick a specialist at the top to see only theirs. }
           @else { {{ fmtHours(h.openMin) }} still open to book in this {{ h.period.mode }}. Slots come from each delivery type's length. }
           Select one or more statuses to show only those.
         </div>
@@ -429,7 +425,6 @@
       }
     </section>
   </div>
-  }
 </ng-template>
 
 <!-- One calendar status filter button's inside: colour swatch, label, the period's count -->

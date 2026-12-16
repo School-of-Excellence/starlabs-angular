@@ -8,7 +8,7 @@ Plan: `specs/plans/2026-12-16-sas-ah-feedback.md`. Branch `feature/sas-design-ro
 |---|---|---|
 | Journey Coach dashboard, Onboarding Pipeline, Delivery dashboard | Clicking a booked call opens only the shared who-cancelled dialog (`schedule-dialog/cancel-booked-call.ts`). The red "Do you want to cancel Booked Slot?" step is gone from `schedule-dialog` | Two dialogs opened one after the other, and the first matched nothing else. Writes are the same; the note still goes to the participant's general notes, now with `arrayUnion` so notes added elsewhere are not overwritten |
 | `guard.cancelAppointment` | Returns `{ note }` or `null` (was true / false) | The note is typed in the shared dialog, and the general notes need it. Callers test truthiness, so they did not change |
-| Overview = Specialist Calendar | Same screen; the specialist picker is the only extra | Operator's rule. Month on Specialist Calendar now shows dots and the day list like Overview, not window times |
+| Overview and Specialist Calendar are one tab | The Specialist Calendar tab is removed; Overview has the specialist picker, "All specialists" by default | First built as two tabs showing the same screen; the operator then asked to merge them, since the picker was the only difference |
 | Calendar legend | Filters every view, several at once; "Available"; No-show is its own status (`noshow`, grey) | A&H asked for a clickable legend. No-show sat inside Cancelled, so it could not be picked. The Cancelled card still counts no-shows, so it selects both |
 | `wait` status | Only in slot views: an open joint slot nobody can pair with | Otherwise "Available" would list time nobody can book. `unused` is only in window views, because slot views never list passed slots. `calHas()` drops a picked status the new view does not have, or the calendar would go blank |
 | Availability section | `freeTime()`: bookable slots minus Queue Planner reservations and joint slots without a partner; header = sum of rows | "Only genuinely available time". The card formulas are unchanged, so Unutilised's "still open" can be higher than this total when time is reserved |
@@ -58,10 +58,18 @@ the participant's general notes (`svc.addGeneralNote` → `addCancelNote`), as t
 not. Update Status "didn't happen" and the old appointment calendar's cancel still add none. Checked on starlabs-test
 with one coaching and one onboarding cancel for Test 86; 157 specs pass.
 
+Added on the operator's request: one Overview tab for A&H (`SasTab` loses `avail`, `HomeTab` mode is `self` or `all`, the
+"pick a specialist first" state is gone). Checked on starlabs-test: five tabs, everyone by default, one specialist's
+hours once picked, everyone again after.
+
+Update Status showed "[object Object]" where the specialist goes: it prints `data.hosts`, which old callers pass as text
+and the studio passes as profile refs. `hostText` in `mark-appointment-status` now handles both. Checked on starlabs-test.
+
 Not checked: a real cancel from the Delivery dashboard (no waiting card there has an open old call). Nothing in this app
 clears `productonboardingscheduled`, so a product onboarding call cancelled elsewhere keeps showing as Scheduled there.
 
 ## Revert
 
 Journey screens: the `if (isReschedule)` block in the three callers, plus the old step in `schedule-dialog`. Studio: the
-three files in `specialist-appointment-studio/`.
+three files in `specialist-appointment-studio/`. One tab only: put `avail` back in `SasTab`, `NAV.ah` and the
+`HomeTab` map.
