@@ -364,3 +364,156 @@ describe('EiFlix KPI engine — installs for a custom range', () => {
     expect(installsDaily(DAYS, { from: '2026-11-25', through: '2026-11-27' }).map(d => d.android)).toEqual([0, 0, 8]);   // a missing day is 0
   });
 });
+
+// ─────────────────────────── the five additions from marketing's page (2026-12-16) ───────────────────────────
+import { formatChange, formatLength, installsChange, installsPrevious, installsSignupRate, isTodayOnly } from './eiflix-kpi.engine';
+
+describe('EiFlix KPI engine — installs change and sign-up rate', () => {
+  const day = (date: string, android: number | null, ios: number | null, tv: number | null = 0): InstallDay => ({ date, android, ios, tv });
+  // Fourteen whole days: 20–26 Nov (10 a day) and 27 Nov – 3 Dec (12 a day); 4 Dec has the App Store only.
+  const DAYS: InstallDay[] = [
+    ...Array.from({ length: 7 }, (_, i) => day(addDays('2026-11-20', i), 6, 4, 50)),
+    ...Array.from({ length: 7 }, (_, i) => day(addDays('2026-11-27', i), 7, 5, 99)),
+    day('2026-12-04', null, 500, null),
+  ];
+  const WEEK = { from: '2026-11-27', through: '2026-12-03' };
+
+  it('the earlier days are the same number, right before the window', () => {
+    expect(installsPrevious(WEEK)).toEqual({ from: '2026-11-20', through: '2026-11-26', days: 7 });
+    expect(installsPrevious({ from: '2026-12-03', through: '2026-12-03' })).toEqual({ from: '2026-12-02', through: '2026-12-02', days: 1 });
+    expect(installsPrevious({ from: '2026-03-01', through: '2026-03-31' })).toEqual({ from: '2026-01-29', through: '2026-02-28', days: 31 });
+  });
+
+  it('the change is Android + iPhone against those days; TV is not in it', () => {
+    const c = installsChange(DAYS, WEEK)!;
+    expect(c.days).toBe(7);
+    expect(c.pct).toBeCloseTo(20, 9);   // 84 against 70
+    expect(installsChange(DAYS, { from: '2026-11-27', through: '2026-11-27' })).toEqual({ pct: 20, days: 1 });
+    expect(installsChange(DAYS.map(d => ({ ...d, android: d.date < '2026-11-27' ? 14 : d.android })), WEEK)!.pct).toBeCloseTo(-33.333, 2);
+  });
+
+  it('no change is shown when a store misses a day on either side, or the earlier days had no installs', () => {
+    expect(installsChange(DAYS.filter(d => d.date !== '2026-11-22'), WEEK)).withContext('an earlier day has no doc').toBeNull();
+    expect(installsChange(DAYS.map(d => (d.date === '2026-11-22' ? { ...d, ios: null } : d)), WEEK)).withContext('an earlier day lacks a store').toBeNull();
+    expect(installsChange(DAYS.map(d => (d.date === '2026-11-30' ? { ...d, android: null } : d)), WEEK)).withContext('a day of the window lacks a store').toBeNull();
+    expect(installsChange(DAYS.map(d => (d.date < '2026-11-27' ? { ...d, android: 0, ios: 0 } : d)), WEEK)).withContext('nothing to compare with').toBeNull();
+    expect(installsChange(DAYS, { from: '2026-11-20', through: '2026-11-26' })).withContext('before the history').toBeNull();
+    // a real fall to zero is a change
+    expect(installsChange(DAYS.map(d => (d.date >= '2026-11-27' ? { ...d, android: 0, ios: 0 } : d)), WEEK)).toEqual({ pct: -100, days: 7 });
+  });
+
+  it('the sign-up rate counts app accounts made on the window\'s India days only', () => {
+    const at = (iso: string) => new Date(iso);
+    const signups: SignupRow[] = [
+      { id: 'first', created: at('2026-11-26T18:30:00.000Z'), surface: 'android' },   // 27 Nov 00:00 IST: in
+      { id: 'last', created: at('2026-12-03T18:29:59.999Z'), surface: 'ios' },        // 3 Dec 23:59:59.999 IST: in
+      { id: 'early', created: at('2026-11-26T18:29:59.999Z'), surface: 'android' },   // 26 Nov: out
+      { id: 'late', created: at('2026-12-03T18:30:00.000Z'), surface: 'ios' },        // 4 Dec: out
+      { id: 'web', created: at('2026-11-30T06:00:00.000Z'), surface: 'web' },         // no install
+      { id: 'tv', created: at('2026-11-30T06:00:00.000Z'), surface: 'tv' },           // TV is not in the total
+      { id: 'none', created: at('2026-11-30T06:00:00.000Z'), surface: null },         // not known to be the app
+    ];
+    expect(installsSignupRate(signups, { ...WEEK, total: 84 })).toEqual({ signups: 2, pct: (2 / 84) * 100 });
+    expect(installsSignupRate([], { ...WEEK, total: 84 })).toEqual({ signups: 0, pct: 0 });
+    expect(installsSignupRate(signups, { ...WEEK, total: 0 })).toBeNull();
+  });
+});
+
+describe('EiFlix KPI engine — average watched, video length, retention for Today', () => {
+  const today = periodRange('today', NOW);
+
+  it('the average is over every counted play, each capped at 100%', () => {
+    const watches: WatchRow[] = [
+      watch({ playhead: 100, runtime: 100 }), watch({ playhead: 20, runtime: 100 }), watch({ playhead: 0, runtime: 100 }),
+      watch({ playhead: 400, runtime: 100 }),     // past the end: 100%, not 400%
+      watch({ playhead: 99, runtime: 0 }),        // length unknown: not counted
+      watch({ playhead: 99, seconds: 0 }),        // nothing played: not counted
+    ];
+    const k = completionKpi(watches, new Map(), today);
+    expect(k.average).toBeCloseTo(55, 9);         // (100 + 20 + 0 + 100) / 4
+    expect(k.median).toBeCloseTo(60, 9);
+    expect(completionKpi([], new Map(), today).average).toBeNull();
+  });
+
+  it("a video's length is its plays' median, so one odd play can't change it; unknown stays unknown", () => {
+    const rows = topVideos([
+      watch({ videoid: 'a', runtime: 720 }), watch({ videoid: 'a', runtime: 721 }), watch({ videoid: 'a', runtime: 12 }),
+      watch({ videoid: 'a', runtime: 0 }),        // not recorded: ignored
+      watch({ videoid: 'b', runtime: 0, seconds: 5 }),
+    ], new Map(), today, 'watch');
+    expect(rows.map(v => [v.videoid, v.length])).toEqual([['a', 720], ['b', null]]);
+    expect(rows[0].plays).toBe(4);
+  });
+
+  it('Day-7 retention is n/a for today alone, however it was chosen', () => {
+    expect(isTodayOnly('today', NOW)).toBeTrue();
+    expect(isTodayOnly({ from: '2026-12-07', to: '2026-12-07' }, NOW)).toBeTrue();
+    expect(isTodayOnly('7d', NOW)).toBeFalse();
+    expect(isTodayOnly('30d', NOW)).toBeFalse();
+    expect(isTodayOnly({ from: '2026-12-06', to: '2026-12-07' }, NOW)).toBeFalse();
+    expect(isTodayOnly({ from: '2026-11-20', to: '2026-11-20' }, NOW)).toBeFalse();   // one past day: its people had their week
+  });
+
+  it('formats a length and a change', () => {
+    expect(formatLength(45)).toBe('45 sec');
+    expect(formatLength(59.6)).toBe('1 min');
+    expect(formatLength(720)).toBe('12 min');
+    expect(formatLength(3599)).toBe('1 h');
+    expect(formatLength(3900)).toBe('1 h 5 min');
+    expect(formatChange(12.06)).toEqual({ dir: 'up', text: '+12.1%' });
+    expect(formatChange(-8)).toEqual({ dir: 'down', text: '−8%' });
+    expect(formatChange(0.04)).toEqual({ dir: 'same', text: 'No change' });
+    expect(formatChange(-0.04)).toEqual({ dir: 'same', text: 'No change' });
+  });
+});
+
+import { PaidRow, PaymentRow, masterclassKpi, paidKpi } from './eiflix-kpi.engine';
+
+describe('EiFlix KPI engine — Free → Paid conversion and Master Class purchases', () => {
+  const week = periodRange({ from: '2026-11-27', to: '2026-12-03' }, NOW);
+  const at = (iso: string) => new Date(iso);
+  const signup = (id: string, iso: string): SignupRow => ({ id, created: at(iso), surface: 'web' });
+
+  it('counts people on the India day they were moved, over the sign-ups of the same days', () => {
+    const paid: PaidRow[] = [
+      { at: at('2026-11-26T18:30:00.000Z'), surface: 'web' },       // 27 Nov 00:00 IST: in
+      { at: at('2026-12-03T18:29:59.999Z'), surface: 'android' },   // 3 Dec 23:59:59.999 IST: in
+      { at: at('2026-11-30T06:00:00.000Z'), surface: null },        // no platform: in, "unknown"
+      { at: at('2026-11-26T18:29:59.999Z'), surface: 'ios' },       // 26 Nov: out
+      { at: at('2026-12-03T18:30:00.000Z'), surface: 'ios' },       // 4 Dec: out
+    ];
+    const signups = [...Array(8)].map((_, i) => signup('s' + i, '2026-12-01T06:00:00.000Z')).concat(signup('old', '2026-11-20T06:00:00.000Z'));
+    const k = paidKpi(paid, signups, week);
+    expect([k.paid, k.signups, k.pct]).toEqual([3, 8, 37.5]);
+    expect(k.by).toEqual({ web: 1, android: 1, ios: 0, tv: 0, unknown: 1 });
+  });
+
+  it('has no % without sign-ups, 0% without moves, and can pass 100% (two counts, not the same people)', () => {
+    const one: PaidRow = { at: at('2026-12-01T06:00:00.000Z'), surface: 'web' };
+    expect(paidKpi([one], [], week).pct).toBeNull();
+    expect(paidKpi([one], [], week).paid).toBe(1);
+    expect(paidKpi([], [signup('a', '2026-12-01T06:00:00.000Z')], week).pct).toBe(0);
+    expect(paidKpi([one, one], [signup('a', '2026-12-01T06:00:00.000Z')], week).pct).toBe(200);
+  });
+
+  it('adds up the payments of the period; a person who bought twice is one buyer', () => {
+    const pay = (iso: string, rupees: number, profileid: string): PaymentRow => ({ at: at(iso), rupees, profileid });
+    const rows = [
+      pay('2026-11-26T18:30:00.000Z', 4999, 'a'), pay('2026-12-01T06:00:00.000Z', 999.5, 'a'), pay('2026-12-03T18:29:59.999Z', 1500, 'b'),
+      pay('2026-12-02T06:00:00.000Z', 100, ''),       // a payment without a person: a purchase, but no buyer to name
+      pay('2026-11-26T18:29:59.999Z', 70000, 'c'), pay('2026-12-03T18:30:00.000Z', 70000, 'd'),   // out
+    ];
+    expect(masterclassKpi(rows, week)).toEqual({ purchases: 4, rupees: 7598.5, buyers: 2 });
+    expect(masterclassKpi([], week)).toEqual({ purchases: 0, rupees: 0, buyers: 0 });
+  });
+
+  it('an older range reads only its own days of both; the presets stay inside the open-time read', () => {
+    const open = new Date(8.64e15);
+    const s = readSpans({ from: '2026-09-09', to: '2026-09-15' }, NOW, open);
+    const own = { from: new Date('2026-09-08T18:30:00.000Z'), to: new Date('2026-09-15T18:30:00.000Z') };
+    expect(s.paid).toEqual(own);
+    expect(s.payments).toEqual(own);
+    expect(readSpans('30d', NOW, open).paid.from).toEqual(readWindow(NOW).watchFrom);
+    expect(readSpans('7d', NOW, open).payments.from).toEqual(readWindow(NOW).watchFrom);
+  });
+});
