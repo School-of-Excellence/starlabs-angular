@@ -1051,9 +1051,9 @@ export class AuthguardService {
      specialist, A&H team) and an optional note, then SpecialistAppointmentService.cancelSession marks it cancelled
      and releases its slots in one transaction, with the studio's rule for the time: a specialist's own cancel keeps
      that specialist's time closed, a cancel within 30 minutes of the start keeps it closed whoever cancelled.
-     Writes cancelledby (profile ref), cancelledreason (fixed text), cancellednote. Returns true when cancelled.
+     Writes cancelledby (profile ref), cancelledreason (fixed text), cancellednote. Returns the note when cancelled, else null.
      mode 'reschedule' asks "Asked for by" instead. The dialog is loaded on demand (it imports this service). */
-  async cancelAppointment(apptData, opts: { mode?: 'cancel' | 'reschedule'; hint?: string } = {}): Promise<boolean> {
+  async cancelAppointment(apptData, opts: { mode?: 'cancel' | 'reschedule'; hint?: string } = {}): Promise<{ note: string } | null> {
     const id: string = apptData.bookingid ?? apptData.docid
     const [{ CancelSessionDialogComponent }, { SpecialistAppointmentService }, { MatDialog }] = await Promise.all([
       import('./Scheduling/cancel-session/cancel-session-dialog.component'),
@@ -1063,9 +1063,12 @@ export class AuthguardService {
     const svc = this.injector.get(SpecialistAppointmentService)
     const snap = await getDoc(doc(this.appointmentsRefs, id))
     if (!snap.exists() || snap.data()['cancelled'] === true) {
+      // A journey product still showing a call that is already cancelled goes back to "to schedule", so it can be booked
+      // again (2026-12-16: a starlabs-test row was stuck like that). Not when it already points at another booking.
+      if (snap.exists() && isJourneyCallDoc(snap.data())) await this.releaseJourneyProduct(id, snap.data())
       this.openSnackBar("This session is already cancelled", "OK", 2000)
       if (apptData.isRescheduling != undefined) { apptData.isRescheduling = false }
-      return false
+      return null
     }
     const raw = snap.data()
     await svc.init()
@@ -1081,7 +1084,7 @@ export class AuthguardService {
     const req = await firstValueFrom(dialogRef.afterClosed())
     if (!req) {
       if (apptData.isRescheduling != undefined) { apptData.isRescheduling = false }
-      return false
+      return null
     }
     let done = false
     try {
@@ -1089,11 +1092,11 @@ export class AuthguardService {
     } catch (err) {
       console.error('cancelAppointment failed', err)
       alert("Couldn't cancel the session: " + ((err as any)?.message ?? err))
-      return false
+      return null
     }
     if (!done) {
       this.openSnackBar("Someone else cancelled this session meanwhile", "OK", 2500)
-      return false
+      return null
     }
 
     const merged = { ...apptData, ...raw }
@@ -1102,7 +1105,17 @@ export class AuthguardService {
     } else {
       this.updateDeliveryStatus(doc(this.appointmentsRefs, id).path, "ready")
     }
-    return true
+    return { note: req.reason.trim() }
+  }
+
+  private async releaseJourneyProduct(apptId: string, appt: any): Promise<void> {
+    const pjp = appt['participantjourneyproductid'] ?? appt['participantjourneyproduct']
+    const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
+    if (!pjpId) return
+    try {
+      const ref = doc(this.participantjourneyproductRefs, pjpId), d = (await getDoc(ref)).data()
+      if (d?.['onboardingscheduled'] && d['appointmentid'] === apptId) await updateDoc(ref, { onboardingscheduled: null, onreschedule: true })
+    } catch (err) { console.error('releaseJourneyProduct failed', err) }
   }
 
   /* A Journey Coaching / onboarding call that won't happen (cancelled, or marked "didn't happen" in Update Status):

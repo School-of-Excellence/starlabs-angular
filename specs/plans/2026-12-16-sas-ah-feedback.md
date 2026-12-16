@@ -1,0 +1,16 @@
+# A&H feedback on the Specialist Appointment Studio + JC dashboard cancel (2026-12-16) — APPROVED 2026-12-16, built
+
+Branch: feature/sas-design-round-3.
+
+| # | Ask | Today | Change | Files |
+|---|---|---|---|---|
+| 0 | JC dashboard cancel opens a different dialog | schedule-dialog's red "Do you want to cancel Booked Slot?" (Reason for Cancel) opens first, then the shared who-cancelled dialog | Skip the red step: open the shared dialog straight away. Its note also goes to the participant's general notes, as the old reason did. Keep → closes, nothing saved. Same for Onboarding Pipeline and Delivery dashboard, which use the same screen | schedule-dialog, authguard (return the note) |
+| 1 | Specialists: "Insufficient permissions" saving a filter | Rule for `availability_studio_filters` was added on starlabs-test only; the branch's prod preview uses production | Operator adds the same rule on production. App: plain message when saving is refused; groups that fail to load say so instead of looking empty | Firestore rules (operator), UtilTab |
+| 2 | Mentors: product filter, two mentors per product | One flat row per mentor, products comma-joined | Product filter; table grouped by product, every mentor of that product listed under it with "2 mentors"; "No product" group last. Mentor with several products shows under each, counted once in totals. Assigning: Profile list › Product Owner already allows the same product on two people | MentorsTab, mentorsTpl |
+| 3 | Past sessions filter | Status buttons only; product / type only through the bar at the top | Product (category) and Session (delivery type) pickers inside the card, with counts; they narrow only this list, on top of the top bar | HomeTab, homeTpl |
+| 4 | Calendar legend as filters | Clickable only on the plain Week / Month; fixed legend on Day, Time slots / Delivery activities and any filtered view; one status at a time; No-show inside Cancelled | Clickable in every view; several can be on together; "Open for booking" → "Available"; No-show its own button, Cancelled no longer includes it | sas-logic (CalStatus), HomeTab, homeTpl |
+| 5 | Availability lists booked / completed time | Every window of the period | Only windows with future bookable time; each row shows its open times and open hours; Queue Planner reservations and joint slots without a partner left out; header total = sum of rows. "Total available" card keeps its meaning and opens the calendar | sas-logic, HomeTab, homeTpl |
+| 6 | A&H: Overview and Specialist Calendar are the same screen; only the specialist picker is extra (operator, 2026-12-16) | Specialist Calendar has no top cards, participant lookup, Upcoming or Past sessions; its month click opens the day and its cells list windows; only it has Book session | One layout for both: cards, lookup, calendar, Availability, Upcoming, Past sessions, Book session, month dots + day list. Specialist Calendar adds the picker and shows that person's data; until one is picked it asks to choose. Replaces the round-4 decision to keep it short. Points 3-5 therefore apply to both | HomeTab, homeTpl |
+
+Tests: sas-logic + studio specs for 2-5, schedule-dialog cancel flow for 0. Live check on starlabs-test, no saves.
+Not changed: the six top cards' formulas, automatic cancels.

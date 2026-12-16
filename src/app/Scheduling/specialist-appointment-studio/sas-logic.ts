@@ -282,21 +282,25 @@ export function releaseSlots(lists: Record<string, RawSlot[]>, cut: { typeId: st
 }
 
 /* ---------- Calendar status filter (Muskan's review, 2026-11-23) ----------
-   The legend sits on top as one button per status, with the period's count; selecting one shows only that. */
-export type CalStatus = 'open' | 'booked' | 'live' | 'done' | 'pending' | 'cancel' | 'unused';
+   The legend sits on top as one button per status, with the period's count; selected ones are the only ones shown.
+   A&H feedback 2026-12-16: it works in every view, several at once, and No-show is its own status (it used to
+   sit inside Cancelled). 'wait' = an open joint slot nobody can pair with yet; only the slot views have it. */
+export type CalStatus = 'open' | 'wait' | 'booked' | 'live' | 'done' | 'pending' | 'noshow' | 'cancel' | 'unused';
 export const CAL_STATUSES: { key: CalStatus; label: string; color: string }[] = [
-  { key: 'open', label: 'Open for booking', color: 'var(--bt-success)' },
+  { key: 'open', label: 'Available', color: 'var(--bt-success)' },
+  { key: 'wait', label: 'Waiting for a partner', color: 'var(--bt-warning)' },
   { key: 'booked', label: 'Booked', color: 'var(--bt-primary)' },
   { key: 'live', label: 'In session', color: 'var(--bt-primary-deep)' },
   { key: 'done', label: 'Completed', color: 'var(--bt-success-deep)' },
   { key: 'pending', label: 'To close', color: 'var(--bt-warning)' },
+  { key: 'noshow', label: 'No-show', color: 'var(--bt-ink-45)' },
   { key: 'cancel', label: 'Cancelled', color: 'var(--bt-danger)' },
   { key: 'unused', label: 'Unused', color: 'var(--bt-ink-25)' },
 ];
 const APPT_CAL: Record<ApptStatus, CalStatus> = {
   Booked: 'booked', 'In session': 'live', Completed: 'done', Pending: 'pending', Cancelled: 'cancel',
 };
-export const sessionCal = (a: Appt, now: Date): CalStatus => APPT_CAL[apptStatus(a, now)];
+export const sessionCal = (a: Appt, now: Date): CalStatus => isNoShow(a) ? 'noshow' : APPT_CAL[apptStatus(a, now)];
 /* A window shown on its own reads as open while it has a bookable start time, otherwise as unused. */
 export const windowCal = (state: WindowState): CalStatus => (state === 'open' ? 'open' : 'unused');
 /* Each appointment shows once: a window gets its own card only while it still has an open start time or
@@ -604,4 +608,20 @@ export function collapseJoint(cols: DayColumn[], idx: JointIndex): DayColumn[] {
     return { ...c, entries };
   });
   return [...out.filter(c => !idx.isJoint(c.typeId)), ...out.filter(c => idx.isJoint(c.typeId))];
+}
+
+/* ---------- Time that can really be booked (Availability section, A&H feedback 2026-12-16) ----------
+   A window's bookable slots, without time a Queue Planner reservation holds and without joint slots nobody can pair
+   with. times = those slots joined where they touch or overlap; typeIds = the types they belong to. */
+export interface FreeTime { times: Interval[]; min: number; typeIds: string[]; }
+export function freeTime(w: AvailWindow, now: Date, held: Interval[], joint: JointIndex): FreeTime {
+  const slots = w.slots.filter(s => bookable(s, now) && !held.some(h => overlap(h, s))
+    && (!joint.isJoint(s.typeId) || joint.partners(s.typeId, s.start, w.profileId).length > 0));
+  const times: Interval[] = [];
+  for (const s of [...slots].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+    const last = times[times.length - 1];
+    if (last && s.start <= last.end) { if (s.end > last.end) last.end = s.end; }
+    else times.push({ start: s.start, end: s.end });
+  }
+  return { times, min: times.reduce((a, t) => a + minutesBetween(t.start, t.end), 0), typeIds: w.typeIds.filter(t => slots.some(s => s.typeId === t)) };
 }

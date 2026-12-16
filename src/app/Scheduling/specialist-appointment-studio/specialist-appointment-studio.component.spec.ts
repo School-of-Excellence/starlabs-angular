@@ -8,7 +8,7 @@ import { CancelSessionDialogComponent } from '../cancel-session/cancel-session-d
 import { AuthguardService } from '../../authguard.service';
 import { AppointmentBookingService, Bookable, TypeRoles } from '../book-appointment/appointment-booking.service';
 import {
-  SpecialistAppointmentStudioComponent, NAV, HomeTab, TeamTable, AddDialog, WindowDialog, FilterBar, PersonPicker,
+  SpecialistAppointmentStudioComponent, NAV, HomeTab, TeamTable, MentorsTab, AddDialog, WindowDialog, FilterBar, PersonPicker,
   PeriodBar, BookTab, BookSlotDialog, SettingsTab, ParticipantLookup, RemoveDialog, UtilTab,
 } from './specialist-appointment-studio.component';
 import { SpecialistAppointmentService, ApptRow, hostIdsOf } from './specialist-appointment.service';
@@ -175,6 +175,25 @@ describe('HomeTab · past sessions and Join', () => {
     expect(h.past.every(r => !r.appt.attended && !r.appt.cancelled)).toBeTrue();
   });
 
+  it('the card has its own Product and Session pickers with counts (A&H feedback 2026-12-16)', () => {
+    h.pastRows = history.map((r, i) => ({ ...r, appt: { ...r.appt, productId: i < 12 ? 'EIS' : null, typeId: i % 2 ? 'Review' : 'Kick-off' } }));
+    h.filterBar.products = [{ id: 'EIS', name: 'EIS', typeIds: [] }];
+    h.applyPast();
+    expect(h.pastProducts.map(o => h.optionLabel(o))).toEqual(['EIS (12)', 'No product (48)']);
+    h.pickPastProduct('EIS');
+    expect(h.past.length).toBe(12);
+    expect(h.pastTypes.map(o => o.n)).toEqual([6, 6]);
+    h.pickPastType('Review');
+    expect(h.past.length).toBe(6);
+    expect(h.pastCounts['']).toBe(6);
+    h.setPast('completed');
+    expect(h.past.every(r => r.appt.attended && r.appt.typeId === 'Review')).toBeTrue();
+    h.pickPastProduct('-');                                // another product starts with every session
+    expect(h.pastTypeId).toBe('');
+    h.clearPastPicks();
+    expect(h.pastCounts['']).toBe(60);
+  });
+
   it('a status button narrows the list in memory', () => {
     h.setPast('pending');
     expect(h.past.length).toBe(20);
@@ -247,16 +266,22 @@ describe('Queue Planner reservations (operator, 2026-11-27)', () => {
       slots: [{ typeId: 't', start: at(10), end: at(11), booked: false, available: true }] });
     const hold = (id: string, availabilityid: string, extra: any = {}) => ({ docid: id, availabilityid, queueid: 'q1', queueName: 'BIG Nov',
       stage: 'Diagnostics', start: at(10), end: at(11), booked: false, ...extra });
+    const part = { ...win('partHeld'), slots: [...win('x').slots, { typeId: 't', start: at(11), end: at(12), booked: false, available: true }] };
+    const held = win('held'), free = win('free'), bookedHold = win('bookedHold');
     const svc = fakeSvc({
       roles: { eis: true },
-      windows: () => Promise.resolve([win('held'), win('free'), win('bookedHold')]),
-      queueHolds: () => Promise.resolve([hold('h1', 'held'), hold('h2', 'bookedHold', { booked: true })]),
+      windows: () => Promise.resolve([held, free, bookedHold, part]),
+      queueHolds: () => Promise.resolve([hold('h1', 'held'), hold('h2', 'bookedHold', { booked: true }), hold('h3', 'partHeld')]),
     });
     const { fixture, c } = await make(svc);
     const h = c.home!;
     h.bar.emit({ mode: 'week', from: monday, to: new Date(monday.getTime() + 7 * 86400000) });
     await settle(fixture);
-    const w = (id: string) => h.availList.find(x => x.id === id)!;
+    const w = (id: string) => ({ held, free, bookedHold } as any)[id];
+    // Only time that can be booked: the fully reserved window is gone, the partly reserved one keeps its free hour.
+    expect(h.availList.map(x => x.id).sort()).toEqual(['bookedHold', 'free', 'partHeld']);
+    expect(h.free.get('partHeld')!.times).toEqual([{ start: at(11), end: at(12) }]);
+    expect(h.freeMin).toBe(180);
     expect(h.canDelete(w('held'))).toBeFalse();
     expect(h.canDelete(w('free'))).toBeTrue();
     expect(h.canDelete(w('bookedHold'))).toBeTrue();      // booked: the slot itself is booked once a participant books
@@ -356,11 +381,21 @@ describe('HomeTab · calendar for all specialists', () => {
     await settle(fixture);
     const cards = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-session"]')) as HTMLElement[];
     expect(cards.length).toBe(2);
-    expect(cards.every(e => e.classList.contains('st-cancel'))).toBeTrue();
+    // Same colours as the legend: cancelled red, no-show grey (A&H feedback 2026-12-16).
+    expect(cards.filter(e => e.classList.contains('st-cancel')).length).toBe(1);
+    expect(cards.filter(e => e.classList.contains('st-noshow')).length).toBe(1);
     const status = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-session-status"]')).map((e: any) => e.textContent.trim());
     expect(status.sort()).toEqual(['Cancelled by participant', 'Cancelled · no-show']);   // the old fixed text says who
     expect(fixture.nativeElement.querySelectorAll('[data-testid="sas-home-window"]').length).toBe(0);   // only cancelled sessions in it
-    expect(h.calCounts.cancel).toBe(2);
+    expect(h.calCounts.cancel).toBe(1);
+    expect(h.calCounts.noshow).toBe(1);
+    h.setCalF('noshow');
+    expect(h.days[0].windows.flatMap(x => x.cards).map(r => r.appt.id)).toEqual(['c2']);
+    h.setCalF('');
+    h.showCard('cancelled');                       // the card counts no-shows too
+    expect(h.calF).toEqual(['cancel', 'noshow']);
+    h.setCalF('');
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="sas-home-calf-cancel"]')?.classList.contains('is-danger')).toBeTrue();
     h.bar.emit({ mode: 'month', from: new Date(monday.getFullYear(), monday.getMonth(), 1), to: new Date(monday.getFullYear(), monday.getMonth() + 1, 1) });
     await settle(fixture);
@@ -443,6 +478,40 @@ describe('HomeTab · filters, Day view and bulk delete', () => {
     expect(open.some(o => booked.some(b => b.start.getTime() === o.start.getTime() && b.typeId === o.typeId))).toBeFalse();
     h.onFilter({ productId: null, typeIds: null, booked: 'all' });
     expect(h.slotMode).toBeFalse();
+  });
+
+  it('the legend filters every view, several statuses at once (A&H feedback 2026-12-16)', async () => {
+    expect(h.calCounts.booked).toBe(1);
+    const open = h.calCounts.open;
+    expect(open).toBe(5);
+    h.setCalF('booked');
+    expect(h.dayCols.flatMap(x => x.entries).map(e => h.entryCal(e))).toEqual(['booked']);
+    expect(h.calCounts.open).toBe(open);                   // counts stay those of the whole day
+    h.setCalF('open');
+    expect(h.dayCols.flatMap(x => x.entries).length).toBe(6);
+    h.setCalF('booked');
+    expect(h.calF).toEqual(['open']);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="sas-home-calf-open"]').textContent).toContain('Available');
+    expect(fixture.nativeElement.querySelector('[data-testid="sas-home-calf-unused"]')).toBeNull();   // slot views never list them
+    h.bar.emit(periodOf('week', day));
+    await settle(fixture);
+    h.setShowBy('time');
+    expect(h.slotDays.flatMap(d => d.cols.flatMap(x => x.entries)).every(e => !e.booked)).toBeTrue();
+    h.setCalF('');
+    h.setShowBy('avail');
+    h.setCalF('unused');
+    h.setShowBy('time');
+    expect(h.calF).toEqual([]);                            // Unused has no meaning here, so it does not blank the view
+  });
+
+  it('Availability lists the times still open, joined, and their total', () => {
+    expect(h.free.get('w1')!.times).toEqual([{ start: at(9), end: at(9, 30) }, { start: at(10), end: at(11) }]);
+    expect(h.free.get('w2')!.times).toEqual([{ start: at(14), end: at(15) }]);
+    expect(h.freeMin).toBe(150);
+    const el = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="sas-home-avail-total"]').textContent).toContain('2h 30m');
+    expect(el.querySelectorAll('[data-testid="sas-home-avail-row"]').length).toBe(2);
   });
 
   it('Select all picks only future windows with nothing booked', () => {
@@ -1163,7 +1232,7 @@ describe('Design round 3', () => {
   const win = (id: string, booked = false, typeIds = ['t']): any => ({ id, profileId: 's1', start: at(0, 9), end: at(0, 12), typeIds,
     slots: [{ typeId: 't', start: at(0, 10), end: at(0, 11), booked, available: !booked }] });
 
-  it('Specialist Availability reads nothing until a specialist is picked, then shows only the calendar', async () => {
+  it('Specialist Calendar reads nothing until a specialist is picked, then is the Overview screen for that person', async () => {
     const windows = jasmine.createSpy('windows').and.returnValue(Promise.resolve([]));
     const pastBetween = jasmine.createSpy('past').and.returnValue(Promise.resolve({ rows: [], capped: false }));
     const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, windows, pastBetween,
@@ -1187,8 +1256,10 @@ describe('Design round 3', () => {
     const el = fixture.nativeElement;
     expect(el.querySelector('[data-testid="sas-home-calendar"]')).toBeTruthy();
     expect(el.querySelector('[data-testid="sas-home-avail"]')).toBeTruthy();
-    expect(el.querySelector('[data-testid="sas-home-upcoming"]')).toBeNull();
-    expect(el.querySelector('[data-testid="sas-home-past"]')).toBeNull();
+    for (const id of ['sas-home-stats', 'sas-home-upcoming', 'sas-home-past', 'sas-avail-book']) {
+      expect(el.querySelector(`[data-testid="${id}"]`)).withContext(id).toBeTruthy();
+    }
+    expect(pastBetween.calls.mostRecent().args[0]).toBe('s1');
     expect(el.querySelector('[data-testid="sas-home-remove-availability"]')).toBeTruthy();
   });
 
@@ -1401,5 +1472,66 @@ describe('Design round 3', () => {
     expect(h.dayList?.rows[0].appt.id).toBe('a0');
     h.pickMonthDay(cell);
     expect(h.dayList).toBeNull();
+  });
+});
+
+/* ================================================================ Mentors by product */
+describe('MentorsTab · by product (A&H feedback 2026-12-16)', () => {
+  const m = (id: string, productowner: string[]) => ({ profileId: id, name: id, role: 'mentor', productowner });
+  const at = (hr: number) => { const d = new Date(); d.setHours(hr, 0, 0, 0); return d; };
+  async function tab() {
+    const { fixture, c } = await make(fakeSvc({
+      roles: { scheduler: true },
+      mentors: () => Promise.resolve([m('anita', ['EIS', 'BIG']), m('bala', ['EIS']), m('chitra', [])]),
+      atcModels: () => Promise.resolve(['BIG', 'CTD', 'EIS']),
+      teamForAtcModels: (p: string[]) => Promise.resolve({ productIds: [], memberIds: p.includes('EIS') ? ['e1'] : [] }),
+      windows: () => Promise.resolve([{ id: 'w', profileId: 'e1', start: at(9), end: at(11), typeIds: [], slots: [] }]),
+    }));
+    c.go('mentors');
+    await settle(fixture);
+    return { fixture, t: c.mentors as MentorsTab };
+  }
+
+  it('lists every mentor of a product under it, and counts each once in the totals', async () => {
+    const { fixture, t } = await tab();
+    expect(t.groups.map(g => [g.product, g.rows.map(r => r.m.profileId)])).toEqual([['BIG', ['anita']], ['EIS', ['anita', 'bala']], ['', ['chitra']]]);
+    expect(t.totalMentors).toBe(3);
+    expect(t.totalEis).toBe(1);
+    expect(t.total.availMin).toBe(120);
+    const heads = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="sas-mentors-group"]')).map((e: any) => e.textContent.trim());
+    expect(heads).toEqual(['BIG1 mentor', 'EIS2 mentors', 'No product1 mentor']);
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="sas-mentors-row"]').length).toBe(4);
+  });
+
+  it('the product filter keeps one product; one with no mentor says so; a row opens under its own product only', async () => {
+    const { fixture, t } = await tab();
+    t.toggle(t.groups[1], t.groups[1].rows[0]);
+    expect(t.open).toBe('EIS|anita');
+    t.setProduct('EIS');
+    expect(t.open).toBeNull();
+    expect(t.groups.length).toBe(1);
+    expect(t.totalMentors).toBe(2);
+    t.setProduct('CTD');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="sas-mentors-none"]').textContent).toContain('No mentor for CTD');
+  });
+});
+
+describe('Specialist groups · refused by the database', () => {
+  it('says in plain words that nothing was saved, and that the saved ones could not be read', async () => {
+    const denied = () => Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }));
+    const { fixture, c } = await make(fakeSvc({ roles: { scheduler: true }, specialistGroups: denied, saveSpecialistGroup: denied,
+      specialists: () => Promise.resolve([{ profileId: 's1', name: 'Disha', role: 'cw', productowner: [] }]) }));
+    c.go('util');
+    await settle(fixture);
+    const u = c.util as UtilTab;
+    expect(u.groupsError).toBeTrue();
+    u.setSpecialists(['s1']);
+    u.openSave();
+    u.groupForm!.name = 'EI';
+    await u.saveGroup();
+    expect(u.groupForm!.error).toContain('not allowed to save groups');
+    expect(u.groupForm!.error).not.toContain('Missing or insufficient');
+    expect(u.groupForm!.saving).toBeFalse();
   });
 });

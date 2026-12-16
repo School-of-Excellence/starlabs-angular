@@ -369,7 +369,8 @@ describe('sas-logic', () => {
     const now = T(11);
     it('puts each session in one status', () => {
       expect(sessionCal(appt({ attended: true }), now)).toBe('done');
-      expect(sessionCal(appt({ cancelled: true, cancelledReason: NO_SHOW_REASON }), now)).toBe('cancel');
+      expect(sessionCal(appt({ cancelled: true, cancelledReason: NO_SHOW_REASON }), now)).toBe('noshow');
+      expect(sessionCal(appt({ cancelled: true, cancelledReason: 'Cancelled By Client' }), now)).toBe('cancel');
       expect(sessionCal(appt(), now)).toBe('pending');
       expect(sessionCal(appt({ start: T(10, 30), end: T(11, 30) }), now)).toBe('live');
       expect(sessionCal(appt({ start: T(13), end: T(14) }), now)).toBe('booked');
@@ -389,7 +390,7 @@ describe('sas-logic', () => {
       expect(windowShown('unused', 1)).toBeFalse();   // only a cancelled session in it: the red card shows the time
     });
     it('lists every status once, in legend order', () => {
-      expect(CAL_STATUSES.map(s => s.key)).toEqual(['open', 'booked', 'live', 'done', 'pending', 'cancel', 'unused']);
+      expect(CAL_STATUSES.map(s => s.key)).toEqual(['open', 'wait', 'booked', 'live', 'done', 'pending', 'noshow', 'cancel', 'unused']);
     });
   });
 });

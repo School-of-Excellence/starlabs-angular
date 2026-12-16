@@ -64,6 +64,7 @@ import {
 } from './delivery-dashboard.engine';
 import { FormOverlayViewComponent } from '../../Participants Profile Management/form-overlay-view/form-overlay-view.component';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { cancelBookedCall } from '../schedule-dialog/cancel-booked-call';
 import { SpecialistAppointmentSlotsComponent } from '../specialist-appointment-slot/specialist-appointment-slot.component';
 
 interface TableHeader {
@@ -4800,6 +4801,12 @@ export class DeliveryDashboardCloneComponent {
         card['appointmentTypeName'] = 'DFU Onboarding';
         card['productid'] = card.productref?.id ?? null;
         card['participantsproductid'] = card.docid;  
+
+        // Already booked → only the who-cancelled dialog (operator, 2026-12-16).
+        if (card['isReschedule']) {
+            cancelBookedCall(this.guard, this.firestore, card);
+            return;
+        }
 
         const dialogRef = this.dialog.open(ScheduleDialogComponent, {
             data: card,

@@ -5,6 +5,7 @@ import { takeUntil, Subject, Subscription, take, combineLatest } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { CommonModule, DatePipe, KeyValue } from '@angular/common';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { cancelBookedCall } from '../schedule-dialog/cancel-booked-call';
 import { AppointmentDetailComponent } from '../../Scheduling/appointment-detail/appointment-detail.component';
 import { MatDialog } from '@angular/material/dialog';
 import { OverlayContainer } from '@angular/cdk/overlay';
@@ -3563,6 +3564,11 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     element['mapProfile'] = this.mapprofile;
     element['mapJourney'] = this.mapjourneyname;
     element['calltype'] = type;
+    // Already booked → only the who-cancelled dialog (operator, 2026-12-16); the row then offers Schedule again.
+    if (element['isReschedule']) {
+      cancelBookedCall(this.guard, this.firestore, element).then(() => this.cdr.markForCheck());
+      return;
+    }
     var dialogRef = this.dialog.open(ScheduleDialogComponent, {
       data: element,
       autoFocus: false,
