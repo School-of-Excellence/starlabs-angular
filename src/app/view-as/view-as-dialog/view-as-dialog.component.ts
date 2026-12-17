@@ -72,8 +72,21 @@ export function fallbackViewerUrl(projectId: string | undefined): string | null 
   return BUILD_VIEWER.viewasFallbackUrl || (projectId && VIEWER_SITES[projectId]) || null;
 }
 
-/** How long the viewer gets to say "viewas-ready" before the dialog switches to the fallback viewer. */
-export const VIEWER_READY_TIMEOUT_MS = 15000;
+/** How long the app may take to open before the dialog says it is slow (a cold sign-in alone takes about 10 s). */
+export const VIEWER_SLOW_MS = 30000;
+
+/**
+ * Is there an app on this viewer site? An empty channel answers 404 for the app's icon. Loaded as an image
+ * because a page cannot read another site's status code.
+ */
+export function siteHasApp(base: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = `${base}/icons/Icon-192.png?v=${Date.now()}`;
+  });
+}
 
 type ViewerState = 'off' | 'loading' | 'live' | 'error' | 'ended';
 
@@ -124,14 +137,18 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   viewerError = '';
   viewerSrc: SafeResourceUrl | null = null;
   /** This project's browser viewer (null: none hosted yet, so only the QR code and link are offered). */
-  private viewerBase = viewerUrl(this.app.options.projectId);
+  private readonly branchBase = viewerUrl(this.app.options.projectId);
   private readonly fallbackBase = fallbackViewerUrl(this.app.options.projectId);
-  readonly hasViewer = this.viewerBase !== null;
-  private viewerOrigin = this.viewerBase ? new URL(this.viewerBase).origin : '';
+  readonly hasViewer = this.branchBase !== null;
+  private viewerOrigin = '';
+  /** Counts frame loads, so a late answer about an earlier one is ignored. */
+  private viewerRun = 0;
   private tokenSent = false;
-  /** True once this branch's viewer didn't answer and the live (development) viewer is shown instead. */
+  /** True when this branch has no app build and the live viewer is shown instead. */
   usingFallback = false;
-  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True when the app is still opening after [VIEWER_SLOW_MS]. */
+  viewerSlow = false;
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
 
   devices = VIEWER_DEVICES;
   device: ViewerDevice = VIEWER_DEVICES[1];
@@ -201,7 +218,8 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     window.removeEventListener('message', this.onViewerMessage);
     if (this.clockTimer) clearInterval(this.clockTimer);
-    this.clearReadyTimer();
+    this.clearSlowTimer();
+    this.viewerRun++;
   }
 
   /** Outer size of the phone body at real scale. */
@@ -250,45 +268,68 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** (Re)loads the frame; it says "viewas-ready" when it can take the token. */
+  /**
+   * (Re)loads the frame; it says "viewas-ready" when it can take the token. Always starts with this branch's
+   * own viewer, so "Try again" and "Reload" never stay on the fallback.
+   */
   openViewer(): void {
-    if (!this.viewerBase) return;
+    if (!this.branchBase) return;
+    this.usingFallback = false;
+    this.startViewer(this.branchBase);
+    void this.checkBranchHasApp();
+  }
+
+  private startViewer(base: string): void {
+    this.viewerOrigin = new URL(base).origin;
+    this.viewerRun++;
     this.tokenSent = false;
     this.viewerError = '';
     this.viewerState = 'loading';
+    this.viewerSlow = false;
     this.viewerExpired = false;
     // a fresh URL each time, so "Open again" always starts a new page (the sign-in is only in its memory)
-    this.viewerSrc = this.sanitizer.bypassSecurityTrustResourceUrl(`${this.viewerBase}/?v=${Date.now()}`);
-    this.startReadyTimer();
+    this.viewerSrc = this.sanitizer.bypassSecurityTrustResourceUrl(`${base}/?v=${Date.now()}`);
+    this.startSlowTimer();
   }
 
   closeViewer(): void {
-    this.clearReadyTimer();
+    this.clearSlowTimer();
+    this.viewerRun++;
     this.viewerSrc = null;   // removing the frame ends the session: nothing of it is stored
     this.viewerState = 'off';
   }
 
   /**
-   * This branch's viewer channel is empty when the Flutter repo has no branch with the same name: nothing in it
-   * says "viewas-ready". After [VIEWER_READY_TIMEOUT_MS] the dialog switches to the live viewer (the development
-   * app on test, the released app on prod) for the rest of this dialog, and says so.
+   * This branch's viewer channel is empty when the Flutter repo has no branch with the same name. Only then does
+   * the dialog switch to the live viewer (the development app on test, the released app on prod) and say so. An
+   * app that is just slow to start is never taken for a missing one: see [startSlowTimer].
    */
-  private startReadyTimer(): void {
-    this.clearReadyTimer();
-    if (this.usingFallback || !this.fallbackBase || this.fallbackBase === this.viewerBase) return;
-    this.readyTimer = setTimeout(() => this.zone.run(() => {
-      this.readyTimer = null;
-      if (this.viewerState !== 'loading' || this.tokenSent || !this.fallbackBase) return;
+  private async checkBranchHasApp(): Promise<void> {
+    const { branchBase, fallbackBase } = this;
+    if (!branchBase || !fallbackBase || fallbackBase === branchBase) return;
+    const run = this.viewerRun;
+    if (await siteHasApp(branchBase)) return;
+    // the live viewer answering shows it is the branch's app that is missing, not the network
+    if (!(await siteHasApp(fallbackBase))) return;
+    this.zone.run(() => {
+      if (run !== this.viewerRun || this.viewerState !== 'loading' || this.tokenSent) return;
       this.usingFallback = true;
-      this.viewerBase = this.fallbackBase;
-      this.viewerOrigin = new URL(this.fallbackBase).origin;
-      this.openViewer();
-    }), VIEWER_READY_TIMEOUT_MS);
+      this.startViewer(fallbackBase);
+    });
   }
 
-  private clearReadyTimer(): void {
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = null;
+  /** Still opening after [VIEWER_SLOW_MS]: say so and offer "Try again". The app may still open by itself. */
+  private startSlowTimer(): void {
+    this.clearSlowTimer();
+    this.slowTimer = setTimeout(() => this.zone.run(() => {
+      this.slowTimer = null;
+      if (this.viewerState === 'loading') this.viewerSlow = true;
+    }), VIEWER_SLOW_MS);
+  }
+
+  private clearSlowTimer(): void {
+    if (this.slowTimer) clearTimeout(this.slowTimer);
+    this.slowTimer = null;
   }
 
   /** Messages from the viewer frame only (checked by origin and window). */
@@ -297,7 +338,7 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
     if (!frame || e.source !== frame || e.origin !== this.viewerOrigin || !e.data?.type) return;
     this.zone.run(() => {
       switch (e.data.type) {
-        case 'viewas-ready': this.clearReadyTimer(); this.sendToken(frame); break;
+        case 'viewas-ready': this.sendToken(frame); break;
         case 'viewas-started': this.viewerState = 'live'; break;
         case 'viewas-error': this.viewerState = 'error'; this.viewerError = String(e.data.message ?? 'The app could not open.'); break;
         case 'viewas-exit': this.viewerState = 'ended'; this.viewerExpired = e.data.reason === 'expired'; break;
@@ -312,13 +353,16 @@ export class ViewAsDialogComponent implements OnInit, OnDestroy {
   private async sendToken(frame: Window): Promise<void> {
     if (this.tokenSent || !this.picked) return;
     this.tokenSent = true;
+    const run = this.viewerRun;
     try {
       const { data } = await this.getToken({ profileid: this.picked.profileid });
+      if (run !== this.viewerRun) return;   // started again meanwhile: that load asks for its own token
       frame.postMessage({
         type: 'viewas-token', token: data.token, profileid: data.profileid, name: data.name || this.picked.name,
         platform: this.device.platform,
       }, this.viewerOrigin);
     } catch (err) {
+      if (run !== this.viewerRun) return;
       this.viewerState = 'error';
       this.viewerError = (err as Error)?.message || 'View as was refused.';
     }

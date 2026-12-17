@@ -42,7 +42,7 @@
         <button type="button" class="vad-tool" (click)="toggleFit()" [title]="fit ? 'Show at real size' : 'Fit to the window'" data-testid="vad-fit">
           <mat-icon>{{ fit ? 'fit_screen' : 'crop_free' }}</mat-icon><span>{{ fit ? 'Fit' : '100%' }}</span>
         </button>
-        <button type="button" class="vad-tool" (click)="openViewer()" title="Start again" data-testid="vad-reload" [disabled]="viewerState === 'loading'">
+        <button type="button" class="vad-tool" (click)="openViewer()" title="Start again" data-testid="vad-reload" [disabled]="viewerState === 'loading' && !viewerSlow">
           <mat-icon>refresh</mat-icon><span>Reload</span>
         </button>
         <span class="vad-chip" [ngClass]="'is-' + viewerState" data-testid="vad-status"><i></i>{{ statusLabel }}</span>
@@ -72,8 +72,15 @@
                       allow="autoplay; fullscreen; clipboard-write"></iframe>
               <div class="vad-overlay" *ngIf="viewerState === 'loading'">
                 <span class="vad-ov-icon is-busy"><mat-spinner diameter="30"></mat-spinner></span>
-                <b>Opening {{ picked.name }}’s app</b>
-                <span>Signing in as them…</span>
+                <ng-container *ngIf="!viewerSlow">
+                  <b>Opening {{ picked.name }}’s app</b>
+                  <span>Signing in as them…</span>
+                </ng-container>
+                <ng-container *ngIf="viewerSlow">
+                  <b>The app is taking too long to open</b>
+                  <span>It is still trying. If it doesn’t open, try again, or restart your browser.</span>
+                  <button mat-flat-button color="primary" type="button" (click)="openViewer()" data-testid="vad-slow-retry">Try again</button>
+                </ng-container>
               </div>
               <div class="vad-overlay is-error" *ngIf="viewerState === 'error'" role="alert" data-testid="vad-viewer-error">
                 <span class="vad-ov-icon"><mat-icon>error_outline</mat-icon></span>
