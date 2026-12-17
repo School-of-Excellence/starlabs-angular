@@ -87,7 +87,7 @@
     <!-- template: picked from the approved WATI templates (classify/eventwati's account) -->
     <div class="field pop-anchor" data-pop>
       <div class="label"><span>WATI template</span><span class="err" *ngIf="watiTemplateMissing(owner)">Not an approved template</span></div>
-      <button [attr.data-testid]="ids.watiTemplate" type="button" class="input pick" [class.error]="watiTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openWatiPicker(owner)">
+      <button [attr.data-testid]="ids.watiTemplate" type="button" class="input pick" [class.error]="watiTemplateMissing(owner)" (click)="openWatiPicker(owner)">
         <span class="txt mono" [class.ph]="!chosenWati(owner)">{{ chosenWati(owner) || 'Select a template…' }}</span>
         <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
       </button>
@@ -136,7 +136,7 @@
     <!-- email: picked from the active, Postmark-approved `email templates` (the Settings → Mail template list); stores the doc id -->
     <div class="field pop-anchor" data-pop>
       <div class="label"><span>Email template</span><span class="err" *ngIf="emailTemplateMissing(owner)">Not an approved template</span></div>
-      <button [attr.data-testid]="ids.emailTemplate" type="button" class="input pick" [class.error]="emailTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openEmailPicker(owner)">
+      <button [attr.data-testid]="ids.emailTemplate" type="button" class="input pick" [class.error]="emailTemplateMissing(owner)" (click)="openEmailPicker(owner)">
         <span class="txt" [class.ph]="!chosenEmail(owner)">{{ emailTemplateName(owner) || 'Select a template…' }}</span>
         <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
       </button>

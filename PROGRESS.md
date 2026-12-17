@@ -30,12 +30,14 @@
 - **Popup on a video activity** (workshop configuration): the Zoom call's popup, WhatsApp / email included, same stored keys.
   `claimWorkshopCallPopup` learned to send it. WVP-01..05, WCP-01..06 and the function's unit test pass.
 - **Button name on an offer activity** (`buttonname`, a string). The apps do not read it yet.
+- **Offer: no template needed.** "Enable send message" on with no WATI / email template no longer blocks Save (as the popups).
+  The matching hub test (`317d141`) is pushed; WVP-06 fails in CI until this change is on the branch.
 - **Failure:** one run was stopped because the Mac was nearly out of memory (whole-app type check next to everything else).
 
 ## Pending
 1. **Operator:** commit + push the app files. The hub is already pushed; until these land, CI skips the KPI and the video popup
    spec files (hub-ahead guard).
-2. **Video popup:** deploy `claimWorkshopCallPopup` (repo `cloud-function`, pushed to `nanda-development` as `c11b40d`) first;
+2. **Video popup:** deploy `claimWorkshopCallPopup` (repo `cloud-function`, `c11b40d`, merged to `development` as `ab94646`; by hand, the GitHub deploy has no service account) first;
    then the web and mobile apps, which the operator changes (call it with `activityChallengeId` = the video).
 3. **KPI dashboard in production:** the route has `authGuard` again (`a3042d03`), but whether its access entry exists there
    is unverified (gcloud login expired); without the entry the guard blocks everyone.

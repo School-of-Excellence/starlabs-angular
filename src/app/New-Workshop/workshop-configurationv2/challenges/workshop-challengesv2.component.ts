@@ -831,19 +831,12 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     const emBlank = this.blankVar(this.emailRows(owner), e.variables);
     return emBlank ? `Email variable "${emBlank}" has no value` : '';
   }
-  /** An offer with "Enable send message" on and no template on either channel: it would send nothing. */
-  noTemplateChosen(owner: AbstractControl): boolean {
-    return owner.get('type')?.value === 'offer' && owner.get('sendmessage')?.value === true
-      && !this.chosenWati(owner).trim() && !this.chosenEmail(owner).trim();
-  }
   /**
-   * Why this offer's message would not send, or '' — only while "Enable send message" is on: no
-   * template on either channel (checked on the stored names, so also while the lists can't load),
-   * or the popup's variable checks.
+   * Why this offer's message would not send, or '' — only while "Enable send message" is on: the popup's
+   * variable checks. Both templates are optional here and on the popups: WATI only, email only, both or none.
    */
   offerMessageProblem(act: AbstractControl): string {
     if (act.get('type')?.value !== 'offer' || act.get('sendmessage')?.value !== true) return '';
-    if (this.noTemplateChosen(act)) return 'No WATI or email template chosen';
     return this.channelProblem(act);
   }
   /** What flags the activity (header dot): a video's popup problem or an offer's message problem, or ''. */
