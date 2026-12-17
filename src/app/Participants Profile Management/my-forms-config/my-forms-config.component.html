@@ -1,0 +1,67 @@
+<main class="mfc" data-testid="mfc-page">
+  <header class="mfc__head">
+    <h1>My Forms settings</h1>
+    <p>Choose which of their filled forms participants can see in My Forms.</p>
+  </header>
+
+  <mat-progress-bar *ngIf="loading" mode="indeterminate" data-testid="mfc-loading"></mat-progress-bar>
+
+  <div class="mfc__error" *ngIf="errorMessage" role="alert" data-testid="mfc-error">
+    <span>{{ errorMessage }}</span>
+    <button mat-stroked-button type="button" data-testid="mfc-retry" (click)="load()">Try again</button>
+  </div>
+
+  <ng-container *ngIf="!loading && !errorMessage">
+    <p class="mfc__note" *ngIf="neverSaved" data-testid="mfc-never-saved">
+      Nothing is saved yet, so participants see no forms.
+    </p>
+
+    <mat-radio-group class="mfc__mode" aria-label="What participants see" [(ngModel)]="showAll" [disabled]="saving" data-testid="mfc-mode">
+      <mat-radio-button [value]="true" data-testid="mfc-mode-all">
+        <strong>All forms</strong>
+        <span class="mfc__hint">Everything they have filled, new forms included</span>
+      </mat-radio-button>
+      <mat-radio-button [value]="false" data-testid="mfc-mode-selected">
+        <strong>Specific forms</strong>
+        <span class="mfc__hint">Only the forms you switch on below</span>
+      </mat-radio-button>
+    </mat-radio-group>
+
+    <section *ngIf="!showAll" data-testid="mfc-list">
+      <div class="mfc__tools">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="mfc__search">
+          <mat-label>Search forms</mat-label>
+          <mat-icon matPrefix>search</mat-icon>
+          <input matInput type="text" inputmode="search" autocomplete="off" [(ngModel)]="search" (ngModelChange)="applyFilter()" data-testid="mfc-search">
+        </mat-form-field>
+        <mat-slide-toggle [(ngModel)]="selectedOnly" (ngModelChange)="applyFilter()" data-testid="mfc-selected-only">Selected only</mat-slide-toggle>
+        <span class="mfc__count" data-testid="mfc-count">{{ selected.size }} of {{ templates.length }} selected</span>
+      </div>
+
+      <ul class="mfc__rows">
+        <li *ngFor="let template of visible" data-testid="mfc-row">
+          <mat-slide-toggle labelPosition="before" class="mfc__toggle" [checked]="selected.has(template.id)" [disabled]="saving"
+            (change)="toggle(template, $event.checked)" data-testid="mfc-toggle">
+            {{ template.name }}
+          </mat-slide-toggle>
+        </li>
+        <li class="mfc__empty" *ngIf="visible.length === 0" data-testid="mfc-empty">No forms match.</li>
+      </ul>
+    </section>
+
+    <footer class="mfc__save">
+      <span class="mfc__status" data-testid="mfc-status">
+        <ng-container *ngIf="!showAll && selected.size === 0; else state">No form is selected: participants will see none.</ng-container>
+        <ng-template #state>
+          <ng-container *ngIf="dirty">Changes not saved</ng-container>
+          <ng-container *ngIf="!dirty && lastSaved">
+            Last saved{{ lastSaved.by ? ' by ' + lastSaved.by : '' }}{{ lastSaved.on ? ', ' + (lastSaved.on | date: 'd MMM y, h:mm a') : '' }}
+          </ng-container>
+        </ng-template>
+      </span>
+      <button mat-flat-button color="primary" type="button" [disabled]="saving || (!dirty && !neverSaved)" (click)="save()" data-testid="mfc-save">
+        {{ saving ? 'Saving…' : 'Save' }}
+      </button>
+    </footer>
+  </ng-container>
+</main>

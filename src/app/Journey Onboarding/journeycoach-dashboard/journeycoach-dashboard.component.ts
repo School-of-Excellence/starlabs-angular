@@ -5,6 +5,7 @@ import { takeUntil, Subject, Subscription, take, combineLatest } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { CommonModule, DatePipe, KeyValue } from '@angular/common';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { AppointmentDetailComponent } from '../../Scheduling/appointment-detail/appointment-detail.component';
 import { MatDialog } from '@angular/material/dialog';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { EmailInputComponent } from '../../Participants Profile Management/participants-analytics/email-input/email-input.component';
@@ -243,6 +244,7 @@ export class JourneycoachDashboardComponent {
   mapAppointments: any = {};
   subscriptions: any = {};
   mapCoachAppointments: any = {};
+  liveTick: any = null;
   mapOnboardingAppointments: any = {};
   private saleProductRefs: Record<string, any> = {};
   private loadingStates = {
@@ -697,6 +699,8 @@ export class JourneycoachDashboardComponent {
 
   async ngOnInit() {
     // this.mark('ngOnInit start');
+    // Re-draw every 30 s so a coaching call's "Live" pill appears at its start and goes at its end (OnPush).
+    this.liveTick = setInterval(() => this.cdr.markForCheck(), 30000);
     this.isLoading = true;
     try { this.darkMode = localStorage.getItem('jcdTheme') === 'dark'; } catch(e) {}
     this.syncOverlayTheme();
@@ -787,7 +791,32 @@ export class JourneycoachDashboardComponent {
         this.subscriptions[key].unsubscribe();
       }
     }
+    if (this.liveTick) clearInterval(this.liveTick);
   };
+
+  /* Overall Participants — the participant's coaching call is running now: started, not ended, not marked
+     completed or cancelled (same rule as the Specialist Appointment Studio's "In session"). Operator, 2026-12-10. */
+  isCoachLive(appt: any): boolean {
+    if (!appt || appt.attended || appt.cancelled) return false;
+    const now = Date.now();
+    return appt.starttime?.toDate().getTime() <= now && now < appt.endtime?.toDate().getTime();
+  }
+
+  /* Overall Participants ⋯ → View details: the appointment detail dialog the Specialist Appointment Studio opens.
+     Its Update Status (enabled once the call has started) opens Mark Appointment Status, so a call can be marked
+     completed during it. Cancel stays off here. The appointments listener redraws the row afterwards. */
+  openCoachDetail(appt: any) {
+    const d: any = { ...appt };
+    d['type'] = 'appointment';
+    d['clientname'] = this.mapprofile[appt['bookedby']?.id] ?? '';
+    d['bookingid'] = appt['docid'];
+    d['appointmenttype'] = this.mapAppointments[appt['appointment']?.id] ?? 'Journey Coaching';
+    d['appointmentid'] = appt['appointment']?.id;
+    d['hostdata'] = (appt['hosts'] ?? []).map((h: any) => this.mapprofile[h.id] || 'N/A');
+    d['hostpath'] = Array.from(new Set((appt['hosts'] ?? []).map((h: any) => h.path)));
+    d['disableCancel'] = true;
+    this.dialog.open(AppointmentDetailComponent, { data: d, disableClose: true, autoFocus: false });
+  }
 
   // Function to set current month date
   setCurrentMonth() {

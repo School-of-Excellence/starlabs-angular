@@ -296,3 +296,113 @@
     before the push: `--list` parses 13 cases, readiness MATCHED (with the KPI files passed too), and the 65
     `ekd-*` hooks on the screen equal the 65 the spec references. The CI gate will report the new hooks as
     "not landed" until the app's KPI files reach `development`.
+- **Sign-ups hover (2026-12-09, operator ask):** hovering a point on the Sign-ups curve shows "<axis label> · <count>"
+  (e.g. "Tue 8 · 1"; Today: "14:00 · 2") in a white pill above the point, with a dashed guide and the dot highlighted;
+  leaving the chart hides it. One invisible full-height strip per point (`ekd-signups-hit`, drawn last so nothing
+  swallows the pointer) — works for 92-day ranges too, where the small dots are not drawn. The peak's tag steps aside
+  only when the hover pill would cover it (`tagsOverlap`). Hover resets on a period change and when the chart leaves the
+  page during Refresh. Geometry in `areaGeometry` (`hits`, `hovers`, `tagWidth`). Unit 58/58; hub EKD-08 hovers every
+  Last-7-days point and the latest Today hour (`ekd-signups-hover`); hub file 13/13 on the emulator; readiness MATCHED.
+- **Installs for a custom range keeps its start (2026-12-09, operator ask):** 9 Sep – 9 Dec used to show 4 Sep – 4 Dec
+  (same length, slid back to the stores' latest day). Now a custom range keeps its own start and stops on the latest
+  day both stores reported → 9 Sep – 4 Dec ("…, to the latest day both reported"); a custom range wholly after that
+  day → "No store numbers yet." Presets unchanged. `installsWindow` (engine) + unit tests; the (i) text and the notes
+  got one sentence ("A custom range keeps its start day and stops on that last day."). Hub: `installsOracle` follows,
+  EKD-10 applies a 14-day range ending today (every card = oracle) and today alone (no store numbers yet).
+- **Top videos bar hover (2026-12-09, operator ask):** hovering a piece of the watch-time bar shows
+  "● <platform> · <time>" (e.g. "Website · 56 h") in a white pill above that piece (`ekd-top-tip`, CSS :hover only;
+  native `title` removed). The bar lost `overflow:hidden` (ends rounded on the first / last piece instead) and each
+  piece got a 7px taller invisible hit area (::before). Hub EKD-09 hovers every piece of the #1 row: colour class,
+  "<platform> · <time>" = the oracle, one label at a time, hidden on leave. Hub file 13/13 on the emulator.
+
+- **Peak tag e2e (2026-12-10):** EKD-14 (hovering the peak day hides its count tag; clear days leave it) and EKD-15
+  (Last 30 days, a seeded neighbour whose pill covers the peak's tag + a negative control just below). Written and
+  statically reviewed, NOT run (operator: "dont run"). Hub pushed `690c82a` with EKD-08..10.
+
+## Round 9 (2026-12-16): five additions from marketing's page — built (uncommitted; the operator commits)
+- **Operator:** gave marketing's mock page (`index.html`) and asked what is missing here. From the list: "go ahead with
+  those five, skip paid users for now". Plan addendum of the same date has the list and what was left out.
+- **Why each one is the way it is:**
+  - **Share that signed up sits on the Installs card, not on Sign-ups** (marketing's page has it under Sign-ups). The
+    stores report late, so the installs cover other days than the Sign-ups card; the two numbers are only comparable on
+    the installs window's days, and that card names them. Marketing's version divides ALL sign-ups by installs; ours
+    takes app accounts only, because about 93% of sign-ups come from the website, which has no install.
+    It compares two counts, not the same people, so it can pass 100%; it is not capped, the (i) says so.
+  - **Change needs whole days on both sides.** A day one store has not reported would look like a fall. The cloud
+    function writes an explicit 0 when Apple has no report for a settled day, so a blank really means "not reported".
+    No earlier installs at all → no line (there is no % of zero).
+  - **Neither line can delay or fail the card** (load-time rule): `extraNeeds` names the days only they use, read like
+    any older days; until those are in, the line is not there. What is read on open is unchanged. Last 30 days reads one
+    small extra span of store days (the 30 before).
+  - **Length = the median of the plays' recorded lengths**, so one odd play cannot change it. No recorded length → none.
+  - **Average watched = how far a play got** (the same capped ratio as the median), averaged over plays. It is the last
+    position, not time watched, so jumping ahead counts; the (i) says so.
+  - **n/a only when the period is today alone** (the preset, or a custom range of just today): its people signed up 7 days
+    ago and have only just reached day 7. It does not wait for any read. A custom range of the last 2–6 days still
+    shows a number that reads low for the same reason; left as it is, not asked for.
+- **Hooks (new):** `ekd-installs-change`, `ekd-installs-rate`, `ekd-top-length`; `ekd-extra` now also on Video completion.
+- **Hub:** EKD-16 (change + share against the oracle; a rise, one day, a fall, and no line over days with gaps), EKD-17
+  (held sign-ups / failed older store days never touch the card), EKD-18 (n/a, average, lengths). EKD-06 and EKD-12
+  follow the new seed days and the one extra read.
+- **Review (two independent readers) found one real bug, fixed:** the read of the earlier store days is made only for the
+  change line, but when it failed it stayed on record as "failed". A later period that needed those same days then
+  showed "could not be loaded" without ever trying (e.g. Last 30 days with a network blip, then 1–30 Nov). Now a failed
+  read that the current cards do not wait for is forgotten, so the next period reads those days itself. EKD-17 was
+  extended first and failed on the old code, then passed.
+- **The same review found weak tests, tightened:** the "n/a" check also matched the (i) text, so it could never fail (new
+  hook `ekd-none` on the ring's own text); "no change line" was checked before the read that could produce a wrong one
+  had landed; two cases would have failed just after midnight India time.
+- **Verified:** unit 66/66; types clean; hub on the emulator **EKD-01..18 18/18** (EKD-14 and 15 ran for the first time);
+  readiness green, 2,151 selectors present; looked at 1440, 1280 and 1024 wide.
+
+## Round 10 (2026-12-16): Free → Paid conversion and Master Class purchases — built (uncommitted; the operator commits)
+- **Operator:** "for paid … there is a eiflixoperationsdashboard in that we have new users to paid so that is the Free →
+  Paid Conversion and … we have Master Class Purchase also .. so include this also as a separate card". This replaces
+  "skip paid users for now" of round 9.
+- **Why each one is the way it is:**
+  - **Same rules as the operations dashboard, not new ones.** Paid = a new user marked as moved, on the day of the move;
+    Master Class = a captured payment, on the day of the payment, an unreadable amount counting as ₹0. Two screens with
+    two definitions of "paid" would be worse than no card.
+  - **Conversion = moved to paid in the period ÷ sign-ups in the same period**, marketing's own formula (61 ÷ 1,789 =
+    3.4%). Two counts, not the same people: someone who joined months ago and moved this week counts this week, so it can
+    pass 100% and has no value without sign-ups. The card always shows both counts; the (i) says it.
+  - **The operations 7D / 30D buttons count one day more** (today plus the 7 / 30 days before) than Last 7 / Last 30 days
+    here. Neither screen was changed; the (i) of both cards says so. The same dates give the same numbers.
+  - **The ₹ total keeps its paise**, as on the operations card. `formatRupees` rounds to whole rupees; not used here.
+  - **Free → Paid waits for (and fails with) Sign-ups too**, because the % needs it. Master Class depends on nothing else.
+  - **Both are read by day with one date filter**, the mark / status checked afterwards, so no extra index is needed. On
+    open: the same 30 days as watches. An older range reads only its own days.
+  - Left out: names and lists (totals only here), the Watson amount of New Users to Paid, the "N new users" count.
+- **Hooks (new):** `ekd-card-paid`, `ekd-card-masterclass`; the rest are the shared `ekd-*` ones.
+- **Hub:** EKD-19 (Free → Paid), EKD-20 (Master Class), EKD-21 (opens BOTH dashboards for the same 7 days: same people, same
+  payments, same ₹). EKD-05, 06, 12 follow. Negative controls: dated but not marked, marked but not dated, a failed
+  payment of ₹9,00,000, a captured one 35 days back.
+- **Review (two independent readers), three small findings, all fixed:** the ₹ total was rounded (the oracle rounded too,
+  so no test could see it; a payment with paise was added first and EKD-20 and 21 failed on the old code); the Master Class
+  (i) did not mention the one-day difference; on phones the (i) panels ran off the right edge (the older ring cards too;
+  now the panel spans its card, EKD-20 checks both new cards at 375 wide).
+- **Surprise: the Mac nearly ran out of memory** and a run was stopped: a whole-app type check was running next to the
+  emulator, the preview, the operator's own app and an Android build. The preview already type-checks each save, so the
+  separate check is not needed while it runs. The last runs had a guard that stops them when free memory gets low.
+- **Emulator stop:** interrupt the node process on 4400 and WAIT. The Firestore process was stopped too early, which left
+  the functions hanging for a while and `index.emulator.js` in place until it finished. Always look at the entry file last.
+- **Verified:** unit 73/73; hub on the emulator EKD-01..21 all pass on the final code (3 + 18, two runs); readiness green,
+  2,153 selectors present; looked at 1440 and 1024 wide. NOT checked: production data (gcloud login expired).
+- **Label on the split (same day, operator ask):** seeing "Website 3" on the live card, the operator asked how it came about.
+  Nothing on the card said the split is where the paid users had SIGNED UP, not where they paid. The row now starts with
+  "Where they signed up:" (`ekd-split-label`, only when somebody moved; on phones on its own line). `expectPaid` checks it.
+  EKD-05, 08, 19, 20 pass on the emulator. Seen on the new phone screenshot, NOT touched: Top videos at 375 wide squeezes the
+  video names to two letters a line.
+- **Top videos on narrow screens (same day, operator: "go ahead with the phone fix"):** the table kept a 760px minimum, so
+  its fixed columns left the name no room (two letters a line) and pushed Viewers, Plays and Completion off the screen. Up
+  to 900px wide each video is now a block: rank, picture and name; watch time and bar; "3 viewers · 3 plays · 33.3%
+  completed" ("completion —" without a figure).
+  - **900, not 640:** an upright tablet (768) broke the names the same way. Laptops (above 900) keep the table unchanged.
+  - **Same markup, CSS only.** The words after the numbers come from `data-unit` through CSS, so the numbers' own text, the
+    hooks and the laptop view are untouched. The time before the bar has one width, so the bars of all rows compare.
+  - **(i) panels:** closed, the Sign-ups, Installs and Top videos ones still stretched the page to 480 on a phone. The
+    rule of round 10 now covers every card.
+  - **NOT ours, left alone:** the app's own top bar is wider than a phone, so the window can still slide sideways (576 at 375).
+  - EKD-22 was written first and failed on the old layout (every word broken). EKD-02, 06, 08, 09, 18, 20, 22 pass; the other
+    cases were not re-run for this change. EKD-08 failed once: `src/index.html` loads a Material theme from unpkg.com with
+    no version, and that request failed. The app already bundles its own copy; a separate task was suggested.

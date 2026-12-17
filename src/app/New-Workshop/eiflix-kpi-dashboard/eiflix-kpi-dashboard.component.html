@@ -128,7 +128,7 @@
               <circle cx="60" cy="60" [attr.r]="ringR" class="kpi-ring-bg"/>
               <circle cx="60" cy="60" [attr.r]="ringR" [attr.class]="'kpi-ring-fg kpi-tone-' + tone" [attr.stroke-dasharray]="c.ring" [style.visibility]="isZeroRing(c.ring) ? 'hidden' : null" transform="rotate(-90 60 60)"/>
             </svg>
-            <div class="kpi-rnum kpi-rnum--none">—</div>
+            <div class="kpi-rnum kpi-rnum--none" data-testid="ekd-none">{{ c.none }}</div>
           </div>
           <div data-testid="ekd-card-empty" class="kpi-what kpi-what--c">{{ c.empty }}</div>
         </ng-container>
@@ -140,13 +140,37 @@
             </svg>
             <div class="kpi-rnum" data-testid="ekd-total">{{ c.total }}<small>{{ c.unit }}</small></div>
           </div>
-          <div class="kpi-what kpi-what--c" data-testid="ekd-what" *ngIf="c.line">{{ c.line.pre }}<b>{{ c.line.b }}</b>{{ c.line.post }}</div>
+          <div class="kpi-what kpi-what--c" [class.kpi-what--tight]="!!c.extra" data-testid="ekd-what" *ngIf="c.line">{{ c.line.pre }}<b>{{ c.line.b }}</b>{{ c.line.post }}</div>
+          <div class="kpi-what kpi-what--avg" data-testid="ekd-extra" *ngIf="c.extra">{{ c.extra.pre }}<b>{{ c.extra.b }}</b>{{ c.extra.post }}</div>
           <div class="kpi-unknown" data-testid="ekd-unknown" *ngIf="c.unknown">{{ c.unknown }}</div>
           <div class="kpi-chips">
             <span class="kpi-chip" data-testid="ekd-split-cell" *ngFor="let s of c.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
               <i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }}<b data-testid="ekd-split-value">{{ s.value }}</b>
             </span>
           </div>
+        </ng-container>
+      </ng-container>
+    </ng-template>
+
+    <!-- a number card's body: Free → Paid conversion, Master Class purchases (2026-12-16) -->
+    <ng-template #numberCard let-c>
+      <ng-container [ngSwitch]="c.state">
+        <ng-container *ngSwitchCase="'loading'"><ng-container *ngTemplateOutlet="loadingTpl"></ng-container></ng-container>
+        <ng-container *ngSwitchCase="'failed'"><ng-container *ngTemplateOutlet="failedTpl"></ng-container></ng-container>
+        <ng-container *ngSwitchCase="'empty'">
+          <div class="kpi-big kpi-big--md kpi-big--none">—</div>
+          <div data-testid="ekd-card-empty" class="kpi-what">{{ c.empty }}</div>
+        </ng-container>
+        <ng-container *ngSwitchDefault>
+          <div class="kpi-big kpi-big--md" [class.kpi-big--pct]="c.unit === '%'" data-testid="ekd-total">{{ c.total }}<small *ngIf="c.unit">{{ c.unit }}</small></div>
+          <div class="kpi-what" data-testid="ekd-what" *ngIf="c.line">{{ c.line.pre }}<b>{{ c.line.b }}</b>{{ c.line.post }}</div>
+          <div class="kpi-plg" *ngIf="c.cells.length">
+            <div class="kpi-plg-lab" data-testid="ekd-split-label" *ngIf="c.cellsLabel">{{ c.cellsLabel }}</div>
+            <span data-testid="ekd-split-cell" *ngFor="let s of c.cells; trackBy: trackCell" [attr.data-surface]="s.surface">
+              <i [class]="'kpi-dot kpi-c-' + s.surface"></i>{{ s.label }} <b data-testid="ekd-split-value">{{ s.value }}</b>
+            </span>
+          </div>
+          <div class="kpi-unknown" data-testid="ekd-unknown" *ngIf="c.unknown">{{ c.unknown }}</div>
         </ng-container>
       </ng-container>
     </ng-template>
@@ -182,7 +206,7 @@
         </div>
         <div *ngIf="cards.signups.state === 'loading'" class="kpi-skel kpi-skel--dark kpi-chart-skel"></div>
         <svg *ngIf="signupChart as g" data-testid="ekd-signups-chart" class="kpi-area" [attr.viewBox]="'0 0 ' + areaBox.w + ' ' + areaBox.h" role="img"
-             [attr.aria-label]="'Sign-ups over ' + rangeTitle">
+             [attr.aria-label]="'Sign-ups over ' + rangeTitle" (mouseleave)="hoverKey = null">
           <defs>
             <linearGradient id="ekd-signups-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#c8a96e" stop-opacity=".55"/>
@@ -198,12 +222,22 @@
           <circle *ngFor="let d of g.dots; trackBy: trackKey" [attr.cx]="d.x" [attr.cy]="d.y" r="3.2" class="kpi-dt"/>
           <g *ngIf="g.peak as p" data-testid="ekd-signups-peak">
             <circle [attr.cx]="p.x" [attr.cy]="p.y" r="5" class="kpi-pk"/>
-            <g [attr.transform]="'translate(' + p.tagX + ',' + p.tagY + ')'">
+            <g [attr.transform]="'translate(' + p.tagX + ',' + p.tagY + ')'" [style.visibility]="peakTagHidden(g) ? 'hidden' : null">
               <rect x="-22" y="-20" width="44" height="22" rx="11" class="kpi-tag"/>
               <text y="-5" text-anchor="middle" class="kpi-tagt">{{ p.text }}</text>
             </g>
           </g>
           <text *ngFor="let l of g.labels; trackBy: trackKey" [attr.x]="l.x" [attr.y]="areaBox.h - 6" class="kpi-ax" text-anchor="middle">{{ l.text }}</text>
+          <g *ngIf="hoverOf(g) as h" data-testid="ekd-signups-hover" class="kpi-hov">
+            <line [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="h.y" [attr.y2]="h.bottom" class="kpi-hov-gl"/>
+            <circle [attr.cx]="h.x" [attr.cy]="h.y" r="5" class="kpi-pk"/>
+            <g [attr.transform]="'translate(' + h.tagX + ',' + h.tagY + ')'">
+              <rect [attr.x]="h.tagL" y="-20" [attr.width]="h.tagW" height="22" rx="11" class="kpi-tag"/>
+              <text y="-5" text-anchor="middle" class="kpi-tagt"><tspan class="kpi-tagl">{{ h.label }} · </tspan>{{ h.value }}</text>
+            </g>
+          </g>
+          <rect *ngFor="let t of g.hits; trackBy: trackKey" data-testid="ekd-signups-hit" [attr.x]="t.x" y="0" [attr.width]="t.w" [attr.height]="t.h"
+                class="kpi-hit" (mouseenter)="hoverKey = t.key"/>
         </svg>
       </section>
 
@@ -220,7 +254,9 @@
               </ng-container>
               <ng-container *ngSwitchDefault>
                 <div class="kpi-big" data-testid="ekd-total">{{ cards.installs.total }}</div>
+                <div class="kpi-delta" data-testid="ekd-installs-change" *ngIf="cards.installs.change as ch"><b [class]="'kpi-delta--' + ch.dir">{{ ch.text }}</b> {{ ch.vs }}</div>
                 <div class="kpi-what" data-testid="ekd-what" *ngIf="cards.installs.line">{{ cards.installs.line.pre }}<b>{{ cards.installs.line.b }}</b>{{ cards.installs.line.post }}</div>
+                <div class="kpi-what" data-testid="ekd-installs-rate" *ngIf="cards.installs.rate as ra">{{ ra.pre }}<b>{{ ra.b }}</b>{{ ra.post }}</div>
               </ng-container>
             </ng-container>
           </div>
@@ -290,6 +326,32 @@
       </section>
     </div>
 
+    <!-- ═════ row 3: Free → Paid conversion + Master Class purchases (2026-12-16) ═════ -->
+    <div class="kpi-grid2">
+      <section class="kpi-card" data-testid="ekd-card-paid">
+        <div class="kpi-top">
+          <div class="kpi-top-main">
+            <div class="kpi-lab">Free → Paid conversion<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.paid, label: 'Free → Paid conversion', key: 'paid' }"></ng-container></div>
+            <ng-container *ngTemplateOutlet="numberCard; context: { $implicit: cards.paid }"></ng-container>
+          </div>
+          <div class="kpi-badge kpi-badge--green" aria-hidden="true">
+            <svg class="kpi-ic kpi-ic--lg" viewBox="0 0 24 24"><path d="M4 18.5h16M4.6 15.5 3 7.5l5 3 4-6 4 6 5-3-1.6 8Z"/></svg>
+          </div>
+        </div>
+      </section>
+      <section class="kpi-card" data-testid="ekd-card-masterclass">
+        <div class="kpi-top">
+          <div class="kpi-top-main">
+            <div class="kpi-lab">Master Class purchases<ng-container *ngTemplateOutlet="infoTip; context: { $implicit: info.masterclass, label: 'Master Class purchases', key: 'masterclass', side: 'right' }"></ng-container></div>
+            <ng-container *ngTemplateOutlet="numberCard; context: { $implicit: cards.masterclass }"></ng-container>
+          </div>
+          <div class="kpi-badge kpi-badge--gold" aria-hidden="true">
+            <svg class="kpi-ic kpi-ic--lg" viewBox="0 0 24 24"><path d="M2.5 9.5 12 5l9.5 4.5L12 14 2.5 9.5ZM6.5 11.5v4.3c0 1.3 2.5 2.7 5.5 2.7s5.5-1.4 5.5-2.7v-4.3M21.5 9.5v5"/></svg>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <!-- ═════ top videos ═════ -->
     <section class="kpi-card kpi-sheet" data-testid="ekd-top-videos">
       <div class="kpi-sh">
@@ -326,25 +388,28 @@
                 <td>
                   <div class="kpi-vid">
                     <span [class]="'kpi-thumb kpi-thumb--' + v.thumb" data-testid="ekd-top-thumb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z"/></svg></span>
-                    <span class="kpi-vname" data-testid="ekd-top-name">{{ v.name }}</span>
+                    <span class="kpi-vtext">
+                      <span class="kpi-vname" data-testid="ekd-top-name">{{ v.name }}</span>
+                      <span class="kpi-vlen" data-testid="ekd-top-length" *ngIf="v.lengthText"><span class="kpi-sr">Length: </span>{{ v.lengthText }}</span>
+                    </span>
                   </div>
                 </td>
                 <td class="kpi-wt">
                   <div class="kpi-wtop"><b data-testid="ekd-top-watch">{{ v.watch }}</b></div>
                   <div class="kpi-segbar" data-testid="ekd-top-split">
-                    <span *ngFor="let g of v.segs" [class]="'kpi-c-' + g.surface" [style.width]="g.width" [attr.title]="g.title"></span>
+                    <span *ngFor="let g of v.segs" [class]="'kpi-c-' + g.surface" [style.width]="g.width"><em class="kpi-segtip" data-testid="ekd-top-tip" aria-hidden="true"><i [class]="'kpi-dot kpi-c-' + g.surface"></i>{{ g.label }} · <b>{{ g.time }}</b></em></span>
                     <span class="kpi-sr">{{ v.split }}</span>
                   </div>
                 </td>
-                <td class="num" data-testid="ekd-top-viewers">{{ v.viewers }}</td>
-                <td class="num" data-testid="ekd-top-plays">{{ v.plays }}</td>
-                <td class="num">
+                <td class="num kpi-n" data-testid="ekd-top-viewers" [attr.data-unit]="v.viewers === 1 ? 'viewer' : 'viewers'">{{ v.viewers }}</td>
+                <td class="num kpi-n" data-testid="ekd-top-plays" [attr.data-unit]="v.plays === 1 ? 'play' : 'plays'">{{ v.plays }}</td>
+                <td class="num kpi-n">
                   <span class="kpi-cpw">
                     <svg data-testid="ekd-top-ring" viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
                       <circle cx="18" cy="18" [attr.r]="miniRingR" class="kpi-ring-bg kpi-ring-bg--mini"/>
                       <circle cx="18" cy="18" [attr.r]="miniRingR" class="kpi-ring-fg kpi-ring-fg--mini kpi-tone-green" [attr.stroke-dasharray]="v.ring" [style.visibility]="isZeroRing(v.ring) ? 'hidden' : null" transform="rotate(-90 18 18)"/>
                     </svg>
-                    <span data-testid="ekd-top-completion">{{ v.completionText }}</span>
+                    <span data-testid="ekd-top-completion" [attr.data-unit]="v.completionText === '—' ? null : 'completed'">{{ v.completionText }}</span>
                   </span>
                 </td>
               </tr>
@@ -362,10 +427,12 @@
         <li><b>Android or iPhone</b>: the app records both phones the same way, so a watcher's phone comes from their latest EiFlix app sign-in. With no app sign-in on record it shows as "phone not known".</li>
         <li><b>Active user</b>: someone who watched at least one video in the period. Library, Home and workshop videos all count.</li>
         <li><b>Watch time</b>: time actually played, not time the page was open.</li>
-        <li><b>Completion</b>: a play counts as finished when it reached 90% of the video.</li>
-        <li><b>Day-7 retention</b>: uses "watched again" for every platform, so they are measured the same way.</li>
+        <li><b>Completion</b>: a play counts as finished when it reached 90% of the video. "Average watched" is how far into the video a play got, averaged over all plays.</li>
+        <li><b>Day-7 retention</b>: uses "watched again" for every platform, so they are measured the same way. Today shows n/a, because its people have only just reached day 7.</li>
+        <li><b>Free → Paid conversion</b>: new users moved to paid in the period (they bought a journey), divided by the sign-ups of the same period. Someone who moved now may have signed up earlier.</li>
+        <li><b>Master Class purchases</b>: payments that went through, and what they add up to. Both cards count the same people and payments as the EiFlix operations dashboard.</li>
         <li><b>Today</b>: counts from midnight (India time) up to the last refresh.</li>
-        <li><b>Installs</b>: from the Play Store and App Store reports: Android new users plus iPhone first-time downloads. TV is shown on its own and is not in the total. The stores report 1 to 4 days late, so this card covers the same number of days, ending on the last day both stores have reported.</li>
+        <li><b>Installs</b>: from the Play Store and App Store reports: Android new users plus iPhone first-time downloads. TV is shown on its own and is not in the total. The stores report 1 to 4 days late, so this card covers the same number of days, ending on the last day both stores have reported. A custom range keeps its start day and stops on that last day. The change is against the same number of days just before. The share that signed up counts accounts made in the Android and iPhone apps only.</li>
       </ul>
     </details>
   </div>

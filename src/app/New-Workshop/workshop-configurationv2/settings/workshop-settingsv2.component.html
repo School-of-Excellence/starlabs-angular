@@ -591,17 +591,15 @@
           <span class="sec-hint">Communication · the enrolment e-mail</span>
         </div>
         <div class="sec-body" *ngIf="!isCollapsed('mail')" formGroupName="mailTemplate">
-          <div class="field"><div class="label"><span>Subject</span></div><div class="input textarea" style="min-height:56px;"><textarea class="txt" formControlName="subject" rows="2"></textarea></div></div>
-          <div class="grid2">
-            <div class="field"><div class="label"><span>Description</span></div><div class="input textarea"><textarea class="txt" formControlName="description" rows="3"></textarea></div>
-<div class="help">{{ h('description') }}</div></div>
-            <div class="field"><div class="label"><span>Live call text</span></div><div class="input textarea"><textarea class="txt" formControlName="liveCallText" rows="3"></textarea></div></div>
-          </div>
+          <!-- The old Subject / Description / Live call text boxes are gone (operator 2026-12-10): the enrolment email
+               is now the template chosen below, and nothing reads those three any more. Their stored values stay —
+               the mailTemplate form group still loads them and the Save Settings bar writes them back unchanged. -->
 
           <!-- Email template: which approved template is sent, and what fills each variable. Saves on its own. -->
           <div class="mt-map" data-testid="ws-mail-map">
             <div class="mt-head">
               <div class="label"><span>Email template</span><span class="counter" *ngIf="mailTemplate?.variablesRecorded">{{ mailSetCount }} of {{ mailVariables.length }} set</span></div>
+              <div class="help" data-testid="ws-mail-enrol-note">Sent to each person when they enrol. With no template chosen, no enrolment email is sent.</div>
               <div class="help">Only active, approved templates are offered. Choose what fills each of its variables.</div>
             </div>
 

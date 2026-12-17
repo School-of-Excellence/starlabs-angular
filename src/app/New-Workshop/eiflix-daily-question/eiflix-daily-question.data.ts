@@ -10,14 +10,20 @@
 // - Questions: ciquestions/{autoId}. Every list is a range or equality query on `date`, so the reserved
 //   ciquestions/_streaks doc (no date) is never even returned; parseQuestions drops it anyway, and every write, delete
 //   and count goes through assertWritableId.
-// - Answers are only COUNTED (aggregate, always on the server), never read.
+// - Answers are COUNTED (aggregate, always on the server) for the calendar, the Responses list and the date lock, and
+//   READ only for the question picked in the Responses tab (2026-12-10, eiflix-daily-question.responses.ts). Nothing
+//   here writes them.
+// - Streaks (2026-12-10): ciquestions/_streaks/responses is READ whole for the Streaks tab (readStreaks), never written.
+// - Names (answers and streaks): profile_data, then participant metadata, then new_user_data, read 30 ids per query
+//   (readPeople); "New" comes from new_user_data alone (movedtoexist not true).
 import {
-  Firestore, collection, deleteDoc, deleteField, doc, getCountFromServer, getDocFromServer, getDocsFromServer, query,
-  serverTimestamp, setDoc, updateDoc, where,
+  Firestore, collection, deleteDoc, deleteField, doc, documentId, getCountFromServer, getDocFromServer, getDocsFromServer,
+  query, serverTimestamp, setDoc, updateDoc, where,
 } from '@angular/fire/firestore';
+import { PersonInfo, combinePerson } from './eiflix-daily-question.streaks';
 import {
-  AnswerCount, DailyQuestion, QUESTIONS_COLLECTION, RESPONSES_COLLECTION, SETTINGS_COLLECTION, SETTINGS_DOC,
-  SettingsWrite, answerCountFrom, assertWritableId, parseQuestions, settingsWriteData,
+  AnswerCount, DailyQuestion, QUESTIONS_COLLECTION, RESERVED_QUESTION_ID, RESPONSES_COLLECTION, SETTINGS_COLLECTION,
+  SETTINGS_DOC, SettingsWrite, answerCountFrom, assertWritableId, parseQuestions, settingsWriteData,
 } from './eiflix-daily-question.model';
 
 /** The upper end of every "from this day on" range: drops non-date strings that sort after digits ('TBD', 'draft'). */
@@ -43,8 +49,14 @@ const toQuestions = (snap: { docs: Array<{ id: string; data: () => unknown }> })
 
 /** Questions with from ≤ date ≤ to. */
 export async function readQuestionsBetween(fs: Firestore, from: string, to: string): Promise<DailyQuestion[]> {
+  return parseQuestions(await readQuestionDocsBetween(fs, from, to));
+}
+
+/** The raw docs with from ≤ date ≤ to (the Streaks tab copies the apps' own missed-day read from them). */
+export async function readQuestionDocsBetween(fs: Firestore, from: string, to: string): Promise<Array<{ id: string; data: unknown }>> {
   const col = collection(fs, QUESTIONS_COLLECTION);
-  return toQuestions(await getDocsFromServer(query(col, where('date', '>=', from), where('date', '<=', to))));
+  const snap = await getDocsFromServer(query(col, where('date', '>=', from), where('date', '<=', to)));
+  return snap.docs.map(d => ({ id: d.id, data: d.data() }));
 }
 
 /** Questions dated from `from` on (today and the future: the schedule, for gaps and "Add question"). */
@@ -68,6 +80,55 @@ export async function countAnswers(fs: Firestore, questionId: string): Promise<A
     console.error('Daily question: could not count the answers:', err);
     return { ok: false };
   }
+}
+
+/** Every answer to one question, from the server. Throws when the read fails (no staff read rule, offline). */
+export async function readResponses(fs: Firestore, questionId: string): Promise<Array<{ id: string; data: unknown }>> {
+  const id = assertWritableId(questionId);   // never ciquestions/_streaks/responses (the streaks)
+  const snap = await getDocsFromServer(collection(fs, QUESTIONS_COLLECTION, id, RESPONSES_COLLECTION));
+  return snap.docs.map(d => ({ id: d.id, data: d.data() }));
+}
+
+/** Every streak record (ciquestions/_streaks/responses), from the server. Throws when the read fails. Read only. */
+export async function readStreaks(fs: Firestore): Promise<Array<{ id: string; data: unknown }>> {
+  const snap = await getDocsFromServer(collection(fs, QUESTIONS_COLLECTION, RESERVED_QUESTION_ID, RESPONSES_COLLECTION));
+  return snap.docs.map(d => ({ id: d.id, data: d.data() }));
+}
+
+/** Where a profile id's name and email are looked up, in this order; new_user_data also decides "New". */
+export const PERSON_SOURCES = ['profile_data', 'participant metadata', 'new_user_data'] as const;
+/** Firestore's limit for `in`. */
+const IDS_PER_QUERY = 30;
+/** Queries in flight at once. */
+const QUERIES_AT_ONCE = 8;
+
+/**
+ * Name, email and New for each profile id. An id is missing from the result when one of its reads failed (the caller
+ * does not keep it, so the next open tries again); an id found nowhere comes back with no name and no email.
+ */
+export async function readPeople(fs: Firestore, ids: string[]): Promise<Map<string, PersonInfo>> {
+  const unique = [...new Set(ids.filter(id => !!id && !id.includes('/')))];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += IDS_PER_QUERY) chunks.push(unique.slice(i, i + IDS_PER_QUERY));
+  const docs = PERSON_SOURCES.map(() => new Map<string, unknown>());
+  const failed = new Set<string>();
+  const jobs = PERSON_SOURCES.flatMap((source, si) => chunks.map(chunk => async () => {
+    try {
+      const snap = await getDocsFromServer(query(collection(fs, source), where(documentId(), 'in', chunk)));
+      for (const d of snap.docs) docs[si].set(d.id, d.data());
+    } catch (err) {
+      console.warn(`Daily question: could not read ${source}:`, err);
+      for (const id of chunk) failed.add(id);
+    }
+  }));
+  let next = 0;
+  const worker = async (): Promise<void> => { while (next < jobs.length) await jobs[next++](); };
+  await Promise.all(Array.from({ length: Math.min(QUERIES_AT_ONCE, jobs.length) }, worker));
+  const out = new Map<string, PersonInfo>();
+  for (const id of unique) {
+    if (!failed.has(id)) out.set(id, combinePerson(docs[0].get(id), docs[1].get(id), docs[2].get(id)));
+  }
+  return out;
 }
 
 /** A new question; returns its id. */
