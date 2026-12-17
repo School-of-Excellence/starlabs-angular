@@ -25,3 +25,9 @@ PI-08 and PI-21 now press Fetch. Hub journal: `specs/journals/2026-12-11-pi-fetc
 ## Revert guide (per screen)
 - **Participant Intelligence:** `git checkout <commit before this pull> -- "src/app/Participant Intelligence/participant-intelligence/participant-intelligence.component.ts" "src/app/Participant Intelligence/participant-intelligence/participant-intelligence.unit.spec.ts"`. Finer-grained undo (Fetch only, Details only, extend dialog only): the revert guides in `2026-12-08-pi-event-queue-filters.md`.
 - **Bulk add products:** restore `bulk-add-products.component.ts` from the commit before this pull and delete `bulk-add-products.unit.spec.ts`.
+
+## Production rules for Extend (checked 2026-12-11, read-only)
+Deployed ruleset `5ff9fff1…` (released 2026-12-08 11:57 UTC) on `fir-sample-aae4a`:
+- `subscription extend log`: `allow read, create: if request.auth.uid != null;` — PI's `setDoc` on a new auto-id doc is a create, so it is allowed. Update and delete are not (PI never does either).
+- `participantjourneyproduct`: `allow write, read: if request.auth.uid != null;` — the `updateDoc` is allowed.
+So the extend dialog's two writes pass in production for any signed-in user; the "permission denied" path only fires if these rules change.
