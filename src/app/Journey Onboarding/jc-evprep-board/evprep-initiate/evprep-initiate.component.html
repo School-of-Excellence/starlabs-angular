@@ -1,0 +1,83 @@
+<div class="evi-overlay" (click)="close()">
+  <div class="evi-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+
+    <ng-container *ngIf="!link">
+      <h2>Initiate evolution prep</h2>
+
+      <label for="initiate-search">Participant</label>
+      <input id="initiate-search" type="search" placeholder="Search by name or email" [(ngModel)]="search" (ngModelChange)="onSearch()" />
+
+      <p class="evi-hint" *ngIf="loading">Loading participants…</p>
+      <p class="evi-error" *ngIf="loadError">{{ loadError }}</p>
+
+      <ng-container *ngIf="!loading && !loadError">
+        <p class="evi-hint">
+          {{ total }} {{ total === 1 ? 'participant' : 'participants' }}<span *ngIf="total > shown.length"> · showing the first {{ shown.length }}, type to narrow</span>
+        </p>
+        <div class="evi-list" [class.evi-invalid]="touched && !selected">
+          <button type="button" class="evi-row" *ngFor="let p of shown" [class.evi-on]="selected === p" (click)="pick(p)">
+            <span class="evi-main">
+              <span class="evi-name">{{ p.name }}</span>
+              <span class="evi-sub">{{ p.email || 'No email' }}</span>
+            </span>
+            <span class="evi-tags">
+              <span class="evi-tag" *ngIf="p.journey">{{ p.journey }}</span>
+              <span class="evi-tag">Pipeline {{ p.pipeline }}</span>
+              <span class="evi-tag evi-running" *ngIf="p.running">Prep running</span>
+            </span>
+          </button>
+          <p class="evi-empty" *ngIf="shown.length === 0">No participants match your search.</p>
+        </div>
+      </ng-container>
+
+      <ng-container *ngIf="selected">
+        <label>Timeline</label>
+        <p class="evi-hint" *ngIf="timeline.length === 0">No onboarding or evolution prep history yet.</p>
+        <div class="evi-tl" *ngIf="timeline.length > 0" #tl>
+          <div class="evi-tl-item" *ngFor="let t of timeline">
+            <span class="evi-tl-date">{{ t.at | date: 'd MMM y' }}</span>
+            <span class="evi-tl-dot"></span>
+            <span class="evi-tl-text">{{ t.text }}</span>
+            <small *ngIf="t.note">{{ t.note }}</small>
+          </div>
+        </div>
+      </ng-container>
+
+      <label>Variation</label>
+      <p class="evi-hint" *ngIf="options.length === 0">There is no variation with stages yet. Use Add variation on the board first.</p>
+      <div class="evi-list" *ngIf="options.length > 0" [class.evi-invalid]="touched && !variationId">
+        <button type="button" class="evi-row" *ngFor="let v of options" [class.evi-on]="variationId === v.variationid" (click)="variationId = v.variationid">
+          <span class="evi-main">
+            <span class="evi-name">{{ v.variationname }}</span>
+            <span class="evi-sub">{{ v.stages.join(' › ') }}</span>
+          </span>
+          <span class="evi-tags"><span class="evi-tag">Pipeline {{ v.pipeline }}</span></span>
+        </button>
+      </div>
+      <p class="evi-hint" *ngIf="selected">{{ selected.name }} will appear on the Pipeline {{ selected.pipeline }} board.</p>
+
+      <label for="initiate-note">Note</label>
+      <textarea id="initiate-note" placeholder="Required" [(ngModel)]="note" [class.evi-invalid]="touched && !note.trim()"></textarea>
+
+      <p class="evi-error" *ngIf="touched && (!selected || !variationId || !note.trim())">Pick a participant and a variation, and add a note.</p>
+      <p class="evi-error" *ngIf="saveError">{{ saveError }}</p>
+
+      <div class="evi-actions">
+        <button type="button" (click)="close()" [disabled]="saving">Cancel</button>
+        <button type="button" class="evi-primary" (click)="initiate()" [disabled]="saving">{{ saving ? 'Initiating…' : 'Initiate' }}</button>
+      </div>
+    </ng-container>
+
+    <ng-container *ngIf="link">
+      <h2>Evolution prep initiated</h2>
+      <p class="evi-hint">{{ selected?.name }} can fill in their form with this link.</p>
+      <label for="initiate-link">Participant link</label>
+      <input #linkInput id="initiate-link" readonly [value]="link" (focus)="linkInput.select()" />
+      <div class="evi-actions">
+        <button type="button" (click)="copy(linkInput)">{{ copied ? 'Copied' : 'Copy link' }}</button>
+        <button type="button" class="evi-primary" (click)="closed.emit()">Done</button>
+      </div>
+    </ng-container>
+
+  </div>
+</div>

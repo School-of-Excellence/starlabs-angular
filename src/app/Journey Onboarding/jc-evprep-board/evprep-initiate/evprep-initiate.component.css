@@ -1,0 +1,250 @@
+.evi-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.38);
+}
+
+.evi-modal {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--evp-surface, #fff);
+  color: var(--evp-ink, #0f172a);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--evp-ink-2, #475569);
+}
+
+input,
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--evp-line, #e2e8f0);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: transparent;
+}
+
+textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+
+.evi-invalid {
+  border-color: #dc2626;
+}
+
+.evi-list {
+  max-height: 140px;
+  overflow-y: auto;
+  margin-top: 6px;
+  border: 1px solid var(--evp-line, #e2e8f0);
+  border-radius: 10px;
+}
+
+.evi-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--evp-line, #e2e8f0);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.evi-row:last-child {
+  border-bottom: 0;
+}
+
+.evi-row:hover {
+  background: rgba(37, 99, 235, 0.06);
+}
+
+.evi-row.evi-on {
+  background: rgba(37, 99, 235, 0.14);
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+
+.evi-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.evi-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evi-sub {
+  font-size: 12px;
+  color: var(--evp-ink-2, #475569);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evi-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 45%;
+}
+
+.evi-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--evp-ink-2, #475569);
+  white-space: nowrap;
+}
+
+.evi-tag.evi-running {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.evi-tl {
+  display: flex;
+  overflow-x: auto;
+  margin-top: 6px;
+  padding: 4px 0 8px;
+}
+
+.evi-tl-item {
+  position: relative;
+  flex: 0 0 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.evi-tl-item::before {
+  content: '';
+  position: absolute;
+  top: 26px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--evp-line, #e2e8f0);
+}
+
+.evi-tl-item:first-child::before { left: 50%; }
+.evi-tl-item:last-child::before { right: 50%; }
+
+.evi-tl-date {
+  height: 16px;
+  line-height: 16px;
+  font-size: 11px;
+  color: var(--evp-ink-2, #475569);
+}
+
+.evi-tl-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  margin: 6px 0 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.evi-tl-item:last-child .evi-tl-dot { background: #2563eb; }
+
+.evi-tl-text { font-weight: 600; }
+
+.evi-tl-item small {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--evp-ink-2, #475569);
+}
+
+.evi-hint {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--evp-ink-2, #475569);
+}
+
+.evi-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #dc2626;
+}
+
+.evi-empty {
+  margin: 0;
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--evp-ink-2, #475569);
+}
+
+.evi-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.evi-actions button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--evp-line, #e2e8f0);
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+
+.evi-actions button.evi-primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.evi-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

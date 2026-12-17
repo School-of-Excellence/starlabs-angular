@@ -24,18 +24,16 @@ export const EVPREP_BOARDS: EvPrepBoard[] = [
       { key: 'readyforse', label: 'Ready for SE', accent: '#16A34A' },
     ],
   },
-  // {
-  //   key: 'returning',
-  //   eyebrow: 'Ev. Preparation · Pipeline 2',
-  //   title: 'Attended 1 uP! and above',
-  //   sub: 'Returning participants preparing for their next Scope Enhancement.',
-  //   stages: [
-  //     { key: 'jcdone', label: 'JC Done', sub: 'Yet to start', accent: '#475569' },
-  //     { key: 'ael', label: 'AEL', accent: '#2563EB' },
-  //     { key: 'uplifereport', label: 'uP! life report', accent: '#7C3AED' },
-  //     { key: 'readyforse', label: 'Ready for SE', accent: '#16A34A' },
-  //   ],
-  // },
+  {
+    key: 'returning',
+    eyebrow: 'Ev. Preparation · Pipeline 2',
+    title: 'Attended 1 uP! and above',
+    sub: 'Participants who have attended at least one uP!, preparing for their next Scope Enhancement.',
+    stages: [
+      { key: 'onboarded', label: 'Onboarded', sub: 'Yet to start', accent: '#475569' },
+      { key: 'completed', label: 'Completed', accent: '#16A34A' },
+    ],
+  },
 ];
 
 export interface EvPrepNote { by: string; at: any; note: string; fromStage: string; toStage: string; }
@@ -112,6 +110,7 @@ export const EVPREP_SAMPLE: (EvPrepDoc & { name: string; email: string; journey:
 //   Added by this board: notes[] (EvPrepNote, one per move), stagesince, updatedby, updatedon.
 
 /** First and last columns of the live board; the stage columns between them come from the variations. */
+export const LIVE_YTO = 'yettoonboard';
 export const LIVE_START = 'onboarded';
 export const LIVE_DONE = 'readyforse';
 /** Operator default (2026-11-11): only participants onboarded on/after this date appear in "Yet to start",
@@ -120,17 +119,35 @@ export const EVPREP_LIVE_FROM = new Date('2026-10-01T00:00:00+05:30');
 export const ACTIVE_STATUSES = ['initiated', 'ongoing'];
 const STAGE_ACCENTS = ['#2563EB', '#7C3AED', '#D97706', '#0891B2', '#DB2777', '#65A30D'];
 
-export interface EvPrepVariation { variationid: string; variationname: string; stages: string[]; stagetypes?: string[]; }
+export interface EvPrepVariation { variationid: string; variationname: string; stages: string[]; stagetypes?: string[]; pipeline: 1 | 2; }
 export interface PrepUpdate { currentstage: string; completedstages: { stagename: string; stagetype: string; referenceid?: string; reference?: any }[]; status: 'initiated' | 'ongoing' | 'completed'; }
 
 /** Variation doc -> ordered stage names. Accepts `stage` or `stages`, as an array or a map (journey-pipeline rule). */
-export function normaliseVariation(id: string, v: any): EvPrepVariation {
+export function normaliseVariation(id: string, v: any, stageMap: Record<string, { stagename?: string; stagetype?: string }> = {}): EvPrepVariation {
+  return { ...normaliseVariationBase(id, v, stageMap), pipeline: v?.pipeline === 2 ? 2 : 1 };
+}
+
+function normaliseVariationBase(id: string, v: any, stageMap: Record<string, { stagename?: string; stagetype?: string }> = {}): Omit<EvPrepVariation, 'pipeline'> {
+  const variationid = v?.variationid || id;
+  const variationname = v?.variationname || v?.variationid || id;
+
+  const ids: string[] = Array.isArray(v?.stageid) ? v.stageid : v?.stageid ? [v.stageid] : [];
+  if (ids.length) {
+    const found = ids.map(i => stageMap[i]).filter(s => typeof s?.stagename === 'string' && s.stagename.trim() !== '');
+    return {
+      variationid,
+      variationname,
+      stages: found.map(s => s.stagename!.trim()),
+      stagetypes: found.map(s => s.stagetype || ''),
+    };
+  }
+
   const raw = v?.stage ?? v?.stages ?? [];
   const list: any[] = Array.isArray(raw) ? raw : Object.values(raw || {});
   const named = list.filter(s => typeof s === 'string' ? s.trim() !== '' : typeof s?.stagename === 'string' && s.stagename.trim() !== '');
   const stages = named.map(s => (typeof s === 'string' ? s : s.stagename));
   const stagetypes = named.map(s => s?.stagetype || '');
-  return { variationid: v?.variationid || id, variationname: v?.variationname || v?.variationid || id, stages, stagetypes };
+  return { variationid, variationname, stages, stagetypes };
 }
 
 /** Column key for a stage name. Prefixed so it can never collide with the fixed first/last columns. */
@@ -139,18 +156,24 @@ export function stageKey(name: string): string {
 }
 
 /** Live columns: Onboarded (Yet to start) | every stage name across the variations, first-seen order | Ready for SE. */
-export function liveStages(variations: EvPrepVariation[]): EvPrepStage[] {
-  const out: EvPrepStage[] = [{ key: LIVE_START, label: 'Onboarded', sub: 'Yet to start', accent: '#475569' }];
+export function liveStages(variations: EvPrepVariation[], withDone = true): EvPrepStage[] {
+  const out: EvPrepStage[] = [];
   const seen = new Set<string>();
   for (const v of variations) {
     for (const name of v.stages) {
       const k = stageKey(name);
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ key: k, label: name, accent: STAGE_ACCENTS[(out.length - 1) % STAGE_ACCENTS.length] });
+      out.push({ key: k, label: name, accent: STAGE_ACCENTS[out.length % STAGE_ACCENTS.length] });
     }
   }
-  out.push({ key: LIVE_DONE, label: 'Ready for SE', accent: '#16A34A' });
+  if (withDone) {
+    out.unshift(
+      { key: LIVE_YTO, label: 'Yet to Onboard', accent: '#94A3B8' },
+      { key: LIVE_START, label: 'Onboarded', sub: 'Yet to start', accent: '#475569' },
+    );
+    out.push({ key: LIVE_DONE, label: 'Ready for SE', accent: '#16A34A' });
+  }
   return out;
 }
 
@@ -227,3 +250,34 @@ export function chunk<T>(xs: T[], n = 30): T[][] {
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
   return out;
 }
+
+// ─── Pipeline 2 (attended at least one uP!) ──────────────────────────────────────────────────────
+/** `products` ids that count as one uP! attended (same list as the coach-health slide-over and the product funnel). */
+export const UP_LIVE_PRODUCT_IDS: readonly string[] = ['0ayiNALL1HDVvCXDHcZ4', 'N0MhGQnxP9S8TdavuRJR', 'Rq9cu2Z3FSuILXdwYtca', 'BKqbQ5slQtuYhljMOkKk'];
+
+/** Journeys that make up the Ecosystem (the segment board's `journeyGroups`: uP!, CPM, FTM/LYL, B!G). */
+export const ECOSYSTEM_JOURNEYS: readonly string[] = [
+  'uP!', 'uP! Continuity', 'uP! Lite', 'CPM', 'CPM Upgrade', 'CPM Continuity',
+  'FTM', 'FTM with SLDCI', 'FTM Continuity', 'LYL', 'B!G', 'B!G with SLDCI', 'B!G Continuity',
+];
+
+// uP! events attended = how many times a uP! product id appears in consumedproducts.
+export function upAttended(consumedproducts: unknown): number {
+  return Array.isArray(consumedproducts) ? consumedproducts.filter(id => UP_LIVE_PRODUCT_IDS.includes(id)).length : 0;
+}
+
+export function isEcosystemJourney(name: string | null | undefined): boolean {
+  return !!name && ECOSYSTEM_JOURNEYS.some(j => j.toLowerCase() === String(name).trim().toLowerCase());
+}
+
+// Pipeline 2 "Yet to start": attended >= 1 uP! and no running or finished prep.
+export function yetToStartUp<T extends { profileid: string }>(
+  people: T[], preps: { profileid?: string; status?: string }[]): T[] {
+  const busy = new Set(preps.filter(p => p.status !== 'cancelled').map(p => p.profileid));
+  return people.filter(x => !busy.has(x.profileid));
+}
+
+// Board key -> pipeline number, and back.
+export const pipelineOfBoard = (key: string): 1 | 2 => (key === 'returning' ? 2 : 1);
+export const pipelineOfUps = (ups: number): 1 | 2 => (ups > 0 ? 2 : 1);
+export const boardOfUps = (ups: number): EvPrepBoardKey => (ups > 0 ? 'returning' : 'new');

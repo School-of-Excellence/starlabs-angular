@@ -1,7 +1,6 @@
-import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
-import { Component, OnInit, inject } from '@angular/core';
-import { addDoc, collection, deleteDoc, doc, Firestore, getDocs, orderBy, query, setDoc, where } from '@angular/fire/firestore';
-import { FormArray, FormBuilder, FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { Component, Input, OnInit, inject } from '@angular/core';
+import { collection, deleteDoc, doc, Firestore, getDocs, query, setDoc, where } from '@angular/fire/firestore';
+import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -9,14 +8,11 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 
-type Stage = { stagename: string; stagetype: string; refid: string };
-
 @Component({
   selector: 'app-evolution-prep-variation',
   standalone: true,
   imports: [
     ReactiveFormsModule,
-    DragDropModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
@@ -31,15 +27,10 @@ export class EvolutionPrepVariationComponent implements OnInit {
   private firestore = inject(Firestore);
   private fb = inject(FormBuilder);
 
-  stageTypes = [
-    { value: 'ael', label: 'AEL screen' },
-    { value: 'form', label: 'Form' },
-    { value: 'videoask', label: 'VideoAsk' },
-  ];
+  @Input() pipeline: 1 | 2 | null = null;
 
   variations: any[] = [];
-  forms: any[] = [];
-  videoAsks: any[] = [];
+  stageList: any[] = [];
   loading = true;
   loadError = '';
 
@@ -49,8 +40,7 @@ export class EvolutionPrepVariationComponent implements OnInit {
   errors: string[] = [];
   deleteTarget: any = null;
 
-  stages = new FormArray<FormGroup>([]);
-  editor = this.fb.group({ variationname: '', stages: this.stages });
+  editor = this.fb.nonNullable.group({ variationname: '', stageid: [[] as string[]] });
 
   ngOnInit(): void {
     this.loadAll();
@@ -60,14 +50,17 @@ export class EvolutionPrepVariationComponent implements OnInit {
     this.loading = true;
     this.loadError = '';
     try {
-      const [v, f, a] = await Promise.all([
-        getDocs(query(collection(this.firestore, 'evolution prep variation'), orderBy('variationname'))),
-        getDocs(query(collection(this.firestore, 'delivery forms'), orderBy('formname'))),
-        getDocs(query(collection(this.firestore, 'arenavideoask'), orderBy('title'))),
+      const [v, s] = await Promise.all([
+        getDocs(collection(this.firestore, 'evolution prep variation')),
+        getDocs(collection(this.firestore, 'evolution prep stages')),
       ]);
-      this.variations = v.docs.map((d) => ({ id: d.id, ...d.data() }));
-      this.forms = f.docs.map((d) => ({ id: d.id, label: d.data()['formname'] }));
-      this.videoAsks = a.docs.map((d) => ({ id: d.id, label: d.data()['title'] }));
+      this.variations = v.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter((r: any) => !this.pipeline || (r.pipeline === 2 ? 2 : 1) === this.pipeline)
+        .sort((a: any, b: any) => String(a.variationname ?? '').localeCompare(String(b.variationname ?? '')));
+      this.stageList = s.docs
+        .map(d => d.data())
+        .sort((a, b) => String(a['stagename'] ?? '').localeCompare(String(b['stagename'] ?? '')));
     } catch (error) {
       console.error(error);
       this.loadError = 'Could not load variations. Try again.';
@@ -75,87 +68,46 @@ export class EvolutionPrepVariationComponent implements OnInit {
     this.loading = false;
   }
 
+  stageName(id: string) {
+    return this.stageList.find((s) => s['docid'] === id)?.['stagename'] ?? '';
+  }
+
   openNew() {
     this.editingId = null;
     this.errors = [];
-    this.editor.patchValue({ variationname: '' });
-    this.stages.clear();
-    this.addStage();
+    this.editor.reset({ variationname: '', stageid: [] });
     this.editorOpen = true;
   }
 
   openEdit(row: any) {
     this.editingId = row.id;
     this.errors = [];
-    this.editor.patchValue({ variationname: row.variationname });
-    this.stages.clear();
-    row.stages.forEach((s: any) => this.addStage(s));
+    this.editor.reset({ variationname: row.variationname, stageid: row.stageid ?? [] });
     this.editorOpen = true;
   }
 
-  addStage(s: any = {}) {
-    this.stages.push(
-      this.fb.nonNullable.group({
-        stagename: s.stagename ?? '',
-        stagetype: s.stagetype ?? 'form',
-        refid: s.reference?.id ?? '',
-      }),
-    );
-  }
-
-  removeStage(i: number) {
-    this.stages.removeAt(i);
-  }
-
-  drop(e: CdkDragDrop<unknown>) {
-    const group = this.stages.at(e.previousIndex);
-    this.stages.removeAt(e.previousIndex);
-    this.stages.insert(e.currentIndex, group);
-  }
-
-  onTypeChange(group: FormGroup) {
-    group.controls['refid'].setValue('');
-  }
-
   async save() {
-    const name = (this.editor.value.variationname ?? '').trim();
-    const rows = this.stages.getRawValue() as Stage[];
+    const name = this.editor.value.variationname?.trim() ?? '';
+    const stageid = this.editor.value.stageid ?? [];
 
     this.errors = [];
     if (!name) {
       this.errors.push('Enter a variation name.');
     }
-    if (rows.length === 0) {
-      this.errors.push('Add at least one stage.');
+    if (stageid.length === 0) {
+      this.errors.push('Pick at least one stage.');
     }
-    rows.forEach((s, i) => {
-      if (!s.stagename.trim()) {
-        this.errors.push(`Stage ${i + 1}: enter a stage name.`);
-      }
-      if (s.stagetype !== 'ael' && !s.refid) {
-        this.errors.push(`Stage ${i + 1}: choose a reference.`);
-      }
-    });
     if (this.errors.length > 0) {
       return;
     }
 
     this.saving = true;
     try {
-      const data = {
-        variationname: name,
-        stages: rows.map((s) => ({
-          stagename: s.stagename.trim(),
-          stagetype: s.stagetype,
-          reference: s.stagetype === 'ael' ? null : doc(this.firestore, s.stagetype === 'form' ? 'delivery forms' : 'arenavideoask', s.refid),
-        })),
-      };
-
-      if (this.editingId) {
-        await setDoc(doc(this.firestore, 'evolution prep variation', this.editingId), data);
-      } else {
-        await addDoc(collection(this.firestore, 'evolution prep variation'), data);
-      }
+      const ref = this.editingId ? doc(this.firestore, 'evolution prep variation', this.editingId)
+        : doc(collection(this.firestore, 'evolution prep variation'));
+      const old: any = this.variations.find(r => r.id === this.editingId);
+      const pipeline = this.pipeline ?? (old?.pipeline === 2 ? 2 : 1);
+      await setDoc(ref, { variationid: ref.id, variationname: name, stageid, pipeline });
       this.editorOpen = false;
       await this.loadAll();
     } catch (error) {

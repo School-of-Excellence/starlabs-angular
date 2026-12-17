@@ -529,24 +529,54 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   }
 
   // ── 5. Participant health: Active participants on Ecosystem products, by coach-set health state ──
+  ovHealthStatus: string[] = [];
+  ovHealthJourneys: string[] = [];
+  ovHealthFinance: string[] = [];
+  readonly ovHealthStatusOptions = [{ value: 'active', label: 'Active' },{ value: 'nonactive', label: 'Non-active' },{ value: 'discontinued', label: 'Discontinued' },{ value: 'nostatus', label: 'No status' }];
+  ovStatusText(): string {
+    const picked = this.ovHealthStatus;
+    return picked.length === 1 ? (this.ovHealthStatusOptions.find(o => o.value === picked[0])?.label ?? '') : `Status · ${picked.length}`;
+  }
+
+  get ovHealthJourneyOptions(): string[] {
+    const src: { journeyname?: string }[] = (this.pagedMode && this.fullIndexBuilt) ? this.fullIndex : this.allRows();
+    return this.memo('ovHealthJourneys', [src, src.length], () =>
+      [...new Set(src.map(r => this.summaryJourneyName(r)))].sort((a, b) => a.localeCompare(b)));
+  }
+  ovLabel(name: string, picked: string[]): string {
+    return picked.length === 1 ? picked[0] : `${name} · ${picked.length}`;
+  }
+  get ovHealthFilterActive(): boolean {
+    return this.ovHealthStatus.length > 0 || this.ovHealthJourneys.length > 0 || this.ovHealthFinance.length > 0;
+  }
+  resetOvHealthFilters(): void {
+    this.ovHealthStatus = [];
+    this.ovHealthJourneys = [];
+    this.ovHealthFinance = [];
+  }
+
   private ovHealthPeople(): { profileid: string; state: string | null; date: Date | null }[] {
     const out: { profileid: string; state: string | null; date: Date | null }[] = [];
+    const keep = (r: { customerstatus: string | null; journeyname?: string; financialstatus: string | null }) =>
+      (!this.ovHealthStatus.length || this.ovHealthStatus.includes(this.lifecycleOf(r.customerstatus))) &&
+      (!this.ovHealthJourneys.length || this.ovHealthJourneys.includes(this.summaryJourneyName(r))) &&
+      (!this.ovHealthFinance.length || this.ovHealthFinance.some(f => f.toLowerCase() === (r.financialstatus ?? '').toLowerCase()));
     if (this.pagedMode && this.fullIndexBuilt) {
       for (const l of this.fullIndex) {
-        if (!this.liteInScope(l) || l.productType !== 'ecosystem' || this.lifecycleOf(l.customerstatus) !== 'active') continue;
+        if (!this.liteInScope(l) || l.productType !== 'ecosystem' || !keep(l)) continue;
         const h = this.freshHealth(this.coachHealthByProfile[l.profileid]);
         out.push({ profileid: l.profileid, state: h?.state ?? null, date: h?.date ?? null });
       }
     } else {
       for (const r of this.allRows()) {
-        if (r.productType !== 'ecosystem' || this.lifecycleOf(r.customerstatus) !== 'active') continue;
+        if (r.productType !== 'ecosystem' || !keep(r)) continue;
         out.push({ profileid: r.profileid, state: r.coachHealthState?.state ?? null, date: r.coachHealthState?.date ?? null });
       }
     }
     return out;
   }
-  ovHealth(): { happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; notAssessed: number; total: number } {
-    const d = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+  ovHealth(): { happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; opportunity: number; notAssessed: number; total: number } {
+    const d = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 };
     for (const p of this.ovHealthPeople()) {
       d.total++;
       switch (p.state) {
@@ -555,13 +585,14 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         case 'UNHAPPY': d.unhappy++; break;
         case 'AT_RISK': d.atRisk++; break;
         case 'CRITICAL': d.critical++; break;
+        case 'OPPORTUNITY': d.opportunity++; break;
         default: d.notAssessed++; break;
       }
     }
     return d;
   }
-  ovHealthDrill(state: 'HAPPY' | 'NEUTRAL' | 'UNHAPPY' | 'AT_RISK' | 'CRITICAL' | null, title: string): void {
-    const known = ['HAPPY', 'NEUTRAL', 'UNHAPPY', 'AT_RISK', 'CRITICAL'];
+  ovHealthDrill(state: 'HAPPY' | 'NEUTRAL' | 'UNHAPPY' | 'AT_RISK' | 'CRITICAL' | 'OPPORTUNITY' | null, title: string): void {
+    const known = ['HAPPY', 'NEUTRAL', 'UNHAPPY', 'AT_RISK', 'CRITICAL', 'OPPORTUNITY'];
     const people = this.ovHealthPeople().filter(p => state ? p.state === state : !known.includes(p.state ?? ''));
     this.openOvDrill(title, people.map(p => ({ profileid: p.profileid, name: this.nameOf(p.profileid), created: p.date?.getTime() ?? 0 })));
   }
@@ -1200,7 +1231,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
       // base-wide needs-attention / flagged / shown-count / health — all scoped to the filtered set
       this.fullBaseNeedsAttention.set(filteredIdx.reduce((n, l) => n + (this.isNeedsAttentionLite(l) && !this.isAddressedLite(l) ? 1 : 0), 0));
       this.pagedFilteredCount.set(filteredIdx.length);
-      const h = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+      const h = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 };
       for (const l of filteredIdx) {
         h.total++;
         switch (this.freshHealth(this.coachHealthByProfile[l.profileid])?.state) {
@@ -1209,6 +1240,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
           case 'UNHAPPY': h.unhappy++; break;
           case 'AT_RISK': h.atRisk++; break;
           case 'CRITICAL': h.critical++; break;
+          case 'OPPORTUNITY': h.opportunity++; break;
           default: h.notAssessed++; break;
         }
       }
@@ -2834,6 +2866,9 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
     const entry = { state, note, date: new Date() };
     row.coachHealthState = entry;
     this.coachHealthByProfile[row.profileid] = entry;
+    if (this.pagedMode) this.recomputeSummary();
+    else this.allRows.set([...this.allRows()]);
+    void this.loadHqLogs();
   }
 
   /** Schedule-type log: there is no dedicated schedule collection today, so this writes ONLY the
@@ -3372,10 +3407,10 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
    *  reflects only KNOWN/loaded states — every row without a coach assessment is Not assessed (no
    *  fabrication). Counts per state come from the row's coachHealthState (built from
    *  coachHealthByProfile in computeRows). */
-  healthDistribution = computed<{ happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; notAssessed: number; total: number }>(() => {
+  healthDistribution = computed<{ happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; opportunity: number; notAssessed: number; total: number }>(() => {
     // All view: base-wide + filtered from the lite index against the (base-wide) coach-health map.
     if (this.pagedMode && this.fullIndexBuilt) return this.pagedHealth();
-    const d = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+    const d = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 };
     for (const r of this.filteredRows()) {
       d.total++;
       switch (r.coachHealthState?.state) {
@@ -3384,6 +3419,7 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
         case 'UNHAPPY': d.unhappy++; break;
         case 'AT_RISK': d.atRisk++; break;
         case 'CRITICAL': d.critical++; break;
+        case 'OPPORTUNITY': d.opportunity++; break;
         default: d.notAssessed++; break;   // no coach assessment yet
       }
     }
@@ -3654,8 +3690,8 @@ export class JourneyCoachHealthDashboardComponent implements OnInit {
   // Paged/All-view: the summary is computed base-wide from the lite index (accumulatePagedSummary),
   // so the filtered needs-attention / flagged / health / shown-count live in these signals (set there)
   // and are read by the corresponding computeds — keeping the All view reactive to filter changes.
-  private pagedHealth = signal<{ happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; notAssessed: number; total: number }>(
-    { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 });
+  private pagedHealth = signal<{ happy: number; neutral: number; unhappy: number; atRisk: number; critical: number; opportunity: number; notAssessed: number; total: number }>(
+    { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 });
   private pagedFilteredCount = signal(0);
   // Bumped when the lite index finishes building, so journeyMix (which reads the plain fullIndex
   // array in paged mode) recomputes to the base-wide counts instead of the page-local ones.

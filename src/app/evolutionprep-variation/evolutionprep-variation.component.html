@@ -43,8 +43,8 @@
             </div>
 
             <ol class="epv-chips">
-              @for (stage of row.stages; track $index) {
-                <li class="epv-chip">{{ stage.stagename }}</li>
+              @for (id of row.stageid ?? []; track id) {
+                <li class="epv-chip">{{ stageName(id) }}</li>
               }
             </ol>
 
@@ -68,56 +68,18 @@
             <input matInput formControlName="variationname" autocomplete="off" data-testid="epv-name-input" />
           </mat-form-field>
 
-          <h3 class="epv-stages-title">Stages, in the order participants complete them</h3>
+          <mat-form-field class="epv-name">
+            <mat-label>Stages</mat-label>
+            <mat-select formControlName="stageid" multiple data-testid="epv-stage-select">
+              @for (s of stageList; track s.docid) {
+                <mat-option [value]="s.docid">{{ s.stagename }} · {{ s.stagetype === 'form' ? 'Form' : 'VideoAsk' }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
 
-          <div formArrayName="stages" class="epv-stages" cdkDropList (cdkDropListDropped)="drop($event)">
-            @for (group of stages.controls; track group; let i = $index) {
-              <div class="epv-stage" cdkDrag [formGroupName]="i" data-testid="epv-stage-row">
-                <span class="epv-handle" cdkDragHandle aria-hidden="true"><mat-icon>drag_indicator</mat-icon></span>
-                <span class="epv-pos">{{ i + 1 }}</span>
-
-                <mat-form-field class="epv-f-name" subscriptSizing="dynamic">
-                  <mat-label>Stage name</mat-label>
-                  <input matInput formControlName="stagename" autocomplete="off" data-testid="epv-stage-name" />
-                </mat-form-field>
-
-                <mat-form-field class="epv-f-type" subscriptSizing="dynamic">
-                  <mat-label>Type</mat-label>
-                  <mat-select formControlName="stagetype" (selectionChange)="onTypeChange(group)" data-testid="epv-stage-type">
-                    @for (t of stageTypes; track t.value) {
-                      <mat-option [value]="t.value">{{ t.label }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
-
-                @if (group.controls['stagetype'].value === 'ael') {
-                  <span class="epv-f-ref epv-note">Uses the built-in AEL screen. No reference needed.</span>
-                } @else {
-                  <mat-form-field class="epv-f-ref" subscriptSizing="dynamic">
-                    <mat-label>{{ group.controls['stagetype'].value === 'videoask' ? 'VideoAsk' : 'Form' }}</mat-label>
-                    <mat-select formControlName="refid" data-testid="epv-stage-reference">
-                      @for (o of group.controls['stagetype'].value === 'form' ? forms : videoAsks; track o.id) {
-                        <mat-option [value]="o.id">
-                          {{ o.label }}
-                        </mat-option>
-                      }
-                    </mat-select>
-                  </mat-form-field>
-                }
-
-                <span class="epv-row-actions">
-                  <button mat-icon-button type="button" aria-label="Remove stage" (click)="removeStage(i)" data-testid="epv-stage-remove">
-                    <mat-icon>close</mat-icon>
-                  </button>
-                </span>
-              </div>
-            }
-          </div>
-
-          <button mat-stroked-button type="button" class="epv-add" (click)="addStage()" data-testid="epv-add-stage">
-            <mat-icon>add</mat-icon>
-            Add stage
-          </button>
+          @if (stageList.length === 0) {
+            <p class="epv-empty">No stages yet. Create them with Configure stages first.</p>
+          }
 
           @if (errors.length > 0) {
             <ul class="epv-messages epv-errors" role="alert" data-testid="epv-errors">

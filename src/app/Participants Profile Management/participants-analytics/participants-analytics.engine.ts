@@ -43,6 +43,7 @@ export const UP_LIVE_PRODUCT_IDS: readonly string[] = [
   '0ayiNALL1HDVvCXDHcZ4',
   'N0MhGQnxP9S8TdavuRJR',
   'Rq9cu2Z3FSuILXdwYtca',
+  'BKqbQ5slQtuYhljMOkKk',
 ];
 
 /** Product ids that roll into the "CPM count" column (component getCPMCount, line 3163). */

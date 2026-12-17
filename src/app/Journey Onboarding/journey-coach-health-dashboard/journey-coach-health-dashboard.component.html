@@ -156,6 +156,7 @@
                 <button type="button" class="hl-item" data-testid="jchd-hq-unhappy" [disabled]="!q.states[2].n" (click)="hqDrill('health', 'UNHAPPY', 'Health logs · Unhappy')"><i class="hl-dot state-unhappy"></i>Unhappy <b>{{ q.states[2].n }}</b></button>
                 <button type="button" class="hl-item" data-testid="jchd-hq-atrisk" [disabled]="!q.states[3].n" (click)="hqDrill('health', 'AT_RISK', 'Health logs · At-risk')"><i class="hl-dot state-at-risk"></i>At-risk <b>{{ q.states[3].n }}</b></button>
                 <button type="button" class="hl-item" data-testid="jchd-hq-critical" [disabled]="!q.states[4].n" (click)="hqDrill('health', 'CRITICAL', 'Health logs · Critical')"><i class="hl-dot state-critical"></i>Critical <b>{{ q.states[4].n }}</b></button>
+                <button type="button" class="hl-item" data-testid="jchd-hq-opportunity" [disabled]="!q.states[5].n" (click)="hqDrill('health', 'OPPORTUNITY', 'Health logs · Opportunity')"><i class="hl-dot state-opportunity"></i>Opportunity <b>{{ q.states[5].n }}</b></button>
               </span>
             </div>
           </div>
@@ -456,6 +457,7 @@
             <span class="hb-segment state-unhappy" [style.width.%]="healthPct(hd.unhappy, hd.total)" matTooltip="Unhappy: {{ hd.unhappy }}"></span>
             <span class="hb-segment state-at-risk" [style.width.%]="healthPct(hd.atRisk, hd.total)" matTooltip="At-risk: {{ hd.atRisk }}"></span>
             <span class="hb-segment state-critical" [style.width.%]="healthPct(hd.critical, hd.total)" matTooltip="Critical: {{ hd.critical }}"></span>
+            <span class="hb-segment state-opportunity" [style.width.%]="healthPct(hd.opportunity, hd.total)" matTooltip="Opportunity: {{ hd.opportunity }}"></span>
             <span class="hb-segment state-not-assessed" [style.width.%]="healthPct(hd.notAssessed, hd.total)" matTooltip="Not assessed: {{ hd.notAssessed }}"></span>
           </div>
           <!-- Each count opens the participant list behind it (2026-11-20). -->
@@ -465,6 +467,7 @@
             <button type="button" class="hl-item" data-testid="jchd-hc-unhappy" [disabled]="!hd.unhappy" (click)="healthCardDrill('UNHAPPY', 'Coach-set health · Unhappy')"><i class="hl-dot state-unhappy"></i>Unhappy <b>{{ hd.unhappy }}</b></button>
             <button type="button" class="hl-item" data-testid="jchd-hc-atrisk" [disabled]="!hd.atRisk" (click)="healthCardDrill('AT_RISK', 'Coach-set health · At-risk')"><i class="hl-dot state-at-risk"></i>At-risk <b>{{ hd.atRisk }}</b></button>
             <button type="button" class="hl-item" data-testid="jchd-hc-critical" [disabled]="!hd.critical" (click)="healthCardDrill('CRITICAL', 'Coach-set health · Critical')"><i class="hl-dot state-critical"></i>Critical <b>{{ hd.critical }}</b></button>
+            <button type="button" class="hl-item" data-testid="jchd-hc-opportunity" [disabled]="!hd.opportunity" (click)="healthCardDrill('OPPORTUNITY', 'Coach-set health · Opportunity')"><i class="hl-dot state-opportunity"></i>Opportunity <b>{{ hd.opportunity }}</b></button>
             <button type="button" class="hl-item" data-testid="jchd-hc-unassessed" matTooltip="No coach has set this participant's health in the last {{ HEALTH_TTL_DAYS }} days — either it was never set, or the last one is older than {{ HEALTH_TTL_DAYS }} days and has expired." [disabled]="!hd.notAssessed" (click)="healthCardDrill(null, 'Coach-set health · Not assessed')"><i class="hl-dot state-not-assessed"></i>Not assessed <b>{{ hd.notAssessed }}</b></button>
           </div>
         </section>
@@ -1363,9 +1366,29 @@
         <div class="ios2-head">
           <span class="ios2-app ap-pink"><mat-icon>favorite</mat-icon></span>
           <span class="ios2-title">Participant health</span>
+          <span class="ov-hfilters" data-testid="jchd-ov-health-filters">
+            <mat-select class="ov-fsel" data-testid="jchd-ov-health-f-status" [(ngModel)]="ovHealthStatus" multiple placeholder="Status"
+              [panelWidth]="null" [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark ov-fsel-panel' : 'jchd-fp-panel ov-fsel-panel'">
+              <mat-select-trigger>{{ ovStatusText() }}</mat-select-trigger>
+              <ng-container *ngFor="let o of ovHealthStatusOptions">
+                <mat-option *ngIf="o.value !== 'nostatus' || summary.noStatus" [value]="o.value">{{ o.label }}</mat-option>
+              </ng-container>
+            </mat-select>
+            <mat-select class="ov-fsel" data-testid="jchd-ov-health-f-journey" [(ngModel)]="ovHealthJourneys" multiple placeholder="Journey"
+              [panelWidth]="null" [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark ov-fsel-panel' : 'jchd-fp-panel ov-fsel-panel'">
+              <mat-select-trigger>{{ ovLabel('Journey', ovHealthJourneys) }}</mat-select-trigger>
+              <mat-option *ngFor="let j of ovHealthJourneyOptions" [value]="j">{{ j }}</mat-option>
+            </mat-select>
+            <mat-select class="ov-fsel" *ngIf="financeOptions.length" data-testid="jchd-ov-health-f-finance" [(ngModel)]="ovHealthFinance" multiple placeholder="Financial status"
+              [panelWidth]="null" [panelClass]="isDark ? 'jchd-fp-panel jchd-fp-dark ov-fsel-panel' : 'jchd-fp-panel ov-fsel-panel'">
+              <mat-select-trigger>{{ ovLabel('Financial', ovHealthFinance) }}</mat-select-trigger>
+              <mat-option *ngFor="let f of financeOptions" [value]="f">{{ f }}</mat-option>
+            </mat-select>
+            <button type="button" class="fb-clear" *ngIf="ovHealthFilterActive" (click)="resetOvHealthFilters()"><mat-icon>close</mat-icon>Reset</button>
+          </span>
           <span class="ov-scope ov-scope-coach">Viewing as</span>
         </div>
-        <p class="ov-sub">Active participants on Ecosystem products · <b data-testid="jchd-ov-health-total">{{ hd.total }}</b> ·
+        <p class="ov-sub">Ecosystem participants · <b data-testid="jchd-ov-health-total">{{ hd.total }}</b> ·
           latest coach-set health from the last {{ HEALTH_TTL_DAYS }} days (not the date range above)</p>
         <div class="health-bar" *ngIf="hd.total > 0" aria-hidden="true">
           <span class="hb-segment state-happy" [style.width.%]="healthPct(hd.happy, hd.total)"></span>
@@ -1373,6 +1396,7 @@
           <span class="hb-segment state-unhappy" [style.width.%]="healthPct(hd.unhappy, hd.total)"></span>
           <span class="hb-segment state-at-risk" [style.width.%]="healthPct(hd.atRisk, hd.total)"></span>
           <span class="hb-segment state-critical" [style.width.%]="healthPct(hd.critical, hd.total)"></span>
+          <span class="hb-segment state-opportunity" [style.width.%]="healthPct(hd.opportunity, hd.total)" matTooltip="Opportunity: {{ hd.opportunity }}"></span>
           <span class="hb-segment state-not-assessed" [style.width.%]="healthPct(hd.notAssessed, hd.total)"></span>
         </div>
         <div class="ov-legend">
@@ -1381,6 +1405,7 @@
           <button type="button" (click)="ovHealthDrill('UNHAPPY', 'Participant health · Unhappy')" data-testid="jchd-ov-health-unhappy"><span><i class="hl-dot state-unhappy"></i>Unhappy</span><b>{{ hd.unhappy }}</b></button>
           <button type="button" (click)="ovHealthDrill('AT_RISK', 'Participant health · At-risk')" data-testid="jchd-ov-health-atrisk"><span><i class="hl-dot state-at-risk"></i>At-risk</span><b>{{ hd.atRisk }}</b></button>
           <button type="button" (click)="ovHealthDrill('CRITICAL', 'Participant health · Critical')" data-testid="jchd-ov-health-critical"><span><i class="hl-dot state-critical"></i>Critical</span><b>{{ hd.critical }}</b></button>
+          <button type="button" (click)="ovHealthDrill('OPPORTUNITY', 'Participant health · Opportunity')" data-testid="jchd-ov-health-opportunity"><span><i class="hl-dot state-opportunity"></i>Opportunity</span><b>{{ hd.opportunity }}</b></button>
           <button type="button" (click)="ovHealthDrill(null, 'Participant health · Not assessed')" data-testid="jchd-ov-health-unassessed" matTooltip="No coach has set this participant's health in the last {{ HEALTH_TTL_DAYS }} days — either it was never set, or the last one is older than {{ HEALTH_TTL_DAYS }} days and has expired."><span><i class="hl-dot state-not-assessed"></i>Not assessed</span><b>{{ hd.notAssessed }}</b></button>
         </div>
       </section>

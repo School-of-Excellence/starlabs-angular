@@ -1,0 +1,69 @@
+<div class="evs-overlay" (click)="closed.emit()">
+  <aside class="evs-drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()" data-testid="evs-drawer">
+    <header class="evs-head">
+      <div>
+        <div class="evs-eyebrow">Ev. Preparation · Pipeline</div>
+        <h2 class="evs-title">Configure stages</h2>
+      </div>
+      <button type="button" class="evs-close" (click)="closed.emit()" aria-label="Close">×</button>
+    </header>
+
+    <div class="evs-body">
+      <p class="evs-state" *ngIf="loading">Loading stages…</p>
+      <p class="evs-state evs-error" *ngIf="loadError">{{ loadError }}</p>
+
+      <ng-container *ngIf="!loading && !loadError">
+        <p class="evs-note">Stages here are shared by every variation and by both pipelines.</p>
+
+        <div class="evs-row" *ngFor="let r of rows; let i = index" [class.evs-row--locked]="r.participants > 0" data-testid="evs-row">
+          <div class="evs-row-top">
+            <span class="evs-num">{{ i + 1 }}</span>
+            <input class="evs-input" type="text" placeholder="Stage name" [(ngModel)]="r.stagename" />
+            <button type="button" class="evs-icon evs-icon--danger" (click)="remove(i)" [disabled]="r.participants > 0"
+                    [title]="r.participants > 0 ? lockText(r) : 'Delete this stage'" aria-label="Delete stage">×</button>
+          </div>
+
+          <textarea class="evs-input evs-textarea" rows="2" placeholder="Description (optional)" [(ngModel)]="r.description"></textarea>
+
+          <div class="evs-row-activity">
+            <div class="evs-seg">
+              <button type="button" [class.on]="r.stagetype === 'form'" [disabled]="r.participants > 0" (click)="setType(r, 'form')">Form</button>
+              <button type="button" [class.on]="r.stagetype === 'videoask'" [disabled]="r.participants > 0" (click)="setType(r, 'videoask')">VideoAsk</button>
+            </div>
+            <select *ngIf="r.stagetype === 'form'" class="evs-input" [ngModel]="r.referenceid" (ngModelChange)="onReference(r, $event)" [disabled]="r.participants > 0">
+              <option value="">Pick a form</option>
+              <option *ngFor="let o of forms" [value]="o.id">{{ o.label }}</option>
+            </select>
+
+            <div class="evs-videoasks" *ngIf="r.stagetype === 'videoask'">
+              <div class="evs-videoask" *ngFor="let id of r.videoaskids; let n = index; trackBy: byIndex">
+                <select class="evs-input" [ngModel]="id" (ngModelChange)="onVideoAsk(r, n, $event)" [disabled]="r.participants > 0">
+                  <option value="">Pick a VideoAsk</option>
+                  <option *ngFor="let o of videoAsks" [value]="o.id">{{ o.label }}</option>
+                </select>
+                <button type="button" class="evs-icon evs-icon--danger" *ngIf="r.participants === 0 && r.videoaskids.length > 1"
+                        (click)="r.videoaskids.splice(n, 1)" aria-label="Remove this VideoAsk">×</button>
+              </div>
+              <button type="button" class="evs-add" *ngIf="r.participants === 0" (click)="r.videoaskids.push('')">+ Add another VideoAsk</button>
+            </div>
+          </div>
+
+          <div class="evs-info">{{ usedByText(r) }}</div>
+          <div class="evs-lock" *ngIf="r.participants > 0">{{ lockText(r) }}</div>
+          <div class="evs-problem" *ngIf="problem(r) as p">{{ p }}</div>
+        </div>
+
+        <button type="button" class="evs-add" (click)="addStage()" data-testid="evs-add">+ Add stage</button>
+      </ng-container>
+    </div>
+
+    <footer class="evs-foot">
+      <span class="evs-summary">{{ rows.length }} {{ rows.length === 1 ? 'stage' : 'stages' }} · {{ lockedCount }} locked</span>
+      <span class="evs-error" *ngIf="saveError">{{ saveError }}</span>
+      <button type="button" class="evs-btn" (click)="closed.emit()" [disabled]="saving">Cancel</button>
+      <button type="button" class="evs-btn evs-btn--primary" (click)="save()" [disabled]="!canSave || loading || !!loadError" data-testid="evs-save">
+        {{ saving ? 'Saving…' : 'Save stages' }}
+      </button>
+    </footer>
+  </aside>
+</div>

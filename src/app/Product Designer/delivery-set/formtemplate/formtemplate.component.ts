@@ -908,7 +908,13 @@ export class FormtemplateComponent {
     if (!ep) return;
 
     const variation = (await getDoc(doc(this.firestoreDefault, 'evolution prep variation', ep['variationid']))).data();
-    const stages = variation?.['stages'] || [];
+    const ids = variation?.['stageid'];
+    const stageIds: string[] = Array.isArray(ids) ? ids : ids ? [ids] : [];
+    let stages: any[] = variation?.['stages'] || [];
+    if (stageIds.length) {
+      const stageDocs = await Promise.all(stageIds.map(id => getDoc(doc(this.firestoreDefault, 'evolution prep stages', id))));
+      stages = stageDocs.filter(d => d.exists()).map(d => d.data());
+    }
 
     await runTransaction(this.firestoreDefault, async tx => {
       const current = (await tx.get(epRef)).data();
@@ -927,11 +933,21 @@ export class FormtemplateComponent {
       });
 
       const next = stages[i + 1];
+      const note = {
+        by: current['profileid'],
+        at: new Date(),
+        note: 'Form submitted: ' + (this.submittedClientForm['formname'] || stage.stagename),
+        fromStage: stage.stagename,
+        toStage: next ? next.stagename : 'Ready for SE',
+      };
       tx.update(epRef, {
         completedstages,
         currentstage: next ? next.stagename : stage.stagename,
         status: next ? 'ongoing' : 'completed',
         stagesince: serverTimestamp(),
+        updatedby: current['profileid'],
+        updatedon: new Date(),
+        notes: [...(current['notes'] || []), note],
       });
     });
   }

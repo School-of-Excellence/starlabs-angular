@@ -84,6 +84,7 @@ export const UP_LIVE_PRODUCT_IDS: readonly string[] = [
   '0ayiNALL1HDVvCXDHcZ4',
   'N0MhGQnxP9S8TdavuRJR',
   'Rq9cu2Z3FSuILXdwYtca',
+  'BKqbQ5slQtuYhljMOkKk',
 ];
 
 /** Dialog data for the slide-over. The panel is presentational: the DASHBOARD owns every Firestore
