@@ -1,40 +1,23 @@
 # PROGRESS
 
-## Current state (2026-12-16)
-- **`nanda-development` @ `0ffe312c`**, in sync with origin. It has the Zoom attendance upload (`dec66f76`).
-- **Uncommitted, the operator commits: two rounds on the EiFlix KPI dashboard** (`/eiflixkpidashboard`):
-  `src/app/New-Workshop/eiflix-kpi-dashboard/` (component ts/html/css, engine, data, both unit specs), the plan addenda and
-  journal rounds 9 and 10 (`specs/{plans,journals}/2026-12-07-eiflix-kpi-dashboard.md`), this file.
-- **Also uncommitted, a separate change:** `src/index.html` + `src/styles.css` (Material theme link from unpkg removed, journal
-  `2026-12-16-material-theme-link.md`).
-- **Also uncommitted, a third change:** popup on a video activity + offer button name, `workshop-configurationv2/` (challenges ts/html, `wc2-help.ts`),
-  journal `2026-12-16-video-activity-popup.md`.
-- **Hub `starlabs-e2e-tests` `main`: 6 commits, pushed 2026-12-16**: `2640e1a`, `0560217`, `0df72ac`, `2b4f453` (KPI, EKD-16..22) and
-  `362dc4a` + `a433271` (video popup + offer button name, WVP-01..05).
+## Current state (2026-12-17)
+- **`manoja-development`**: local commits not pushed. Nothing deployed from this branch.
+- Journey Coach Health has the customer-status ASV/GSV badge and tabs, the "Upgraded from" filter, the Subscription End columns and
+  filters, and the new **Monthly Movement** panel on the Onboarding tab.
 
-## Last session changes (2026-12-16)
-- **Round 9, from marketing's mock page:** Installs change and sign-up share, video lengths, average watched, "n/a" Day-7
-  retention for Today.
-- **Round 10, two new cards from the EiFlix operations dashboard:** Free → Paid conversion (New Users to Paid ÷ sign-ups of
-  the same period) and Master Class purchases (count, ₹ total, buyers). Same rules as there; EKD-21 opens both screens and
-  compares. The operations 7D / 30D buttons count one day more than Last 7 / 30 days here (said in the (i)).
-  The paid split now says "Where they signed up:" (operator ask).
-- **Top videos on phones and upright tablets:** one block per video instead of a squeezed table (up to 900px; laptops
-  unchanged); every (i) panel stays on the screen. EKD-22.
-- **Found in review and fixed before commit:** a failed extra read could block a later period's Installs card (round 9); the
-  Master Class total dropped paise, and (i) panels ran off the screen on phones (round 10).
-- **Verified:** unit 73/73; EKD-01..22 pass on the emulator (after the phone fix only the 7 cases it touches were re-run);
-  readiness green.
-- **Unversioned Material theme link removed:** it served v22 to a v19 app. Compared on 20 screens: no visual change (its one
-  effect, stepper hover corners, is kept in `styles.css`). Not checked on a production build.
-- **Popup on a video activity** (workshop configuration): the Zoom call's popup, WhatsApp / email included, same stored keys.
-  `claimWorkshopCallPopup` learned to send it. WVP-01..05, WCP-01..06 and the function's unit test pass.
-- **Button name on an offer activity** (`buttonname`, a string). The apps do not read it yet.
-- **Offer: no template needed.** "Enable send message" on with no WATI / email template no longer blocks Save (as the popups).
-  The matching hub test (`317d141`) is pushed; WVP-06 fails in CI until this change is on the branch.
-- **Failure:** one run was stopped because the Mac was nearly out of memory (whole-app type check next to everything else).
+## Last session changes (2026-12-17)
+- **Monthly Movement panel** (`src/app/Journey Onboarding/monthly-movement/`, hooks `mmv-*`): month table, Ecosystem / DFU tabs, two-range
+  comparison, participant popup. Why: journal `2026-12-17-monthly-movement-panel.md`.
+- **Failures found and fixed:** one `or()` query returned 0 sales (Firestore skips documents missing either range field); the popup was
+  trapped inside the card by its finished animation (now a native dialog).
+- **Verified:** unit 14/14, development build, panel alone on the emulator with invented people. Not on real data.
 
 ## Pending
+1. **e2e coverage before any push:** `mmv-*`, `jcd-monthly-movement`, `jcd-sv-*`, `jcd-sel-journey-multi`, `jcd-sel-upgrade-from`, `jcd-inp-sub-*`.
+2. **Operator:** rule for New / Old on Upgrades; compare one month with known figures.
+
+**Carried over from the 2026-12-16 note (`nanda-development`), unchanged:**
+
 1. **Operator:** commit + push the app files. The hub is already pushed; until these land, CI skips the KPI and the video popup
    spec files (hub-ahead guard).
 2. **Video popup:** deploy `claimWorkshopCallPopup` (repo `cloud-function`, `c11b40d`, merged to `development` as `ab94646`; by hand, the GitHub deploy has no service account) first;

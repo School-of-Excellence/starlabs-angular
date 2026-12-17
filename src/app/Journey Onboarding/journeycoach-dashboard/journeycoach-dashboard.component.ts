@@ -34,6 +34,7 @@ import { MatTableModule } from '@angular/material/table';
 import { CrossOverMetricsDialogComponent } from '../cross-over-metrics-dialog/cross-over-metrics-dialog.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
 // Pure business rules, extracted 2026-09-10 — see journeycoach.engine.ts for what and why.
+import { MonthlyMovementComponent } from '../monthly-movement/monthly-movement.component';
 import * as engine from './journeycoach.engine';
 import { scorePriority, PriorityInput } from '../journey-coach-health-dashboard/priority.engine';
 import { normalizeCoachHealth } from '../journey-coach-health-dashboard/coach-health.types';
@@ -154,7 +155,8 @@ export interface DialogContext {
     MatButtonToggleModule,
     MatTabsModule,
     MatTableModule,
-    ProfilePictureComponent
+    ProfilePictureComponent,
+    MonthlyMovementComponent
   ],
   templateUrl: './journeycoach-dashboard.component.html',
   styleUrl: './journeycoach-dashboard.component.css',

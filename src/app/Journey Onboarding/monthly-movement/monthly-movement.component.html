@@ -1,0 +1,168 @@
+<!-- Hook prefix: mmv -->
+<div class="mm-head">
+  <span class="mm-title">Monthly Movement &middot; Ecosystem vs DFU</span>
+  <span class="mm-muted" *ngIf="loading()" data-testid="mmv-loading">Loading sales…</span>
+</div>
+
+<div class="mm-tabs">
+  <button type="button" data-testid="mmv-tab-all" [class.on]="tab()==='all'" [attr.aria-pressed]="tab()==='all'" (click)="setTab('all')">All</button>
+  <button type="button" data-testid="mmv-tab-eco" [class.on]="tab()==='Ecosystem'" [attr.aria-pressed]="tab()==='Ecosystem'" (click)="setTab('Ecosystem')">Ecosystem</button>
+  <button type="button" data-testid="mmv-tab-dfu" [class.on]="tab()==='DFU'" [attr.aria-pressed]="tab()==='DFU'" (click)="setTab('DFU')">DFU</button>
+  <button type="button" data-testid="mmv-tab-compare" [class.on]="tab()==='cmp'" [attr.aria-pressed]="tab()==='cmp'" (click)="setTab('cmp')">Comparison</button>
+</div>
+
+<div class="mm-bar" (click)="$event.stopPropagation()">
+  <span class="mm-pop" *ngIf="tab()==='cmp'">
+    <button type="button" class="mm-btn" data-testid="mmv-filter-category" [class.on]="openFilter()==='category'" (click)="toggleFilter('category')">{{ filterLabel('category') }}</button>
+    <ng-container *ngIf="openFilter()==='category'" [ngTemplateOutlet]="filterTpl"></ng-container>
+  </span>
+  <span class="mm-pop">
+    <button type="button" class="mm-btn" data-testid="mmv-filter-journey" [class.on]="openFilter()==='journey'" (click)="toggleFilter('journey')">{{ filterLabel('journey') }}</button>
+    <ng-container *ngIf="openFilter()==='journey'" [ngTemplateOutlet]="filterTpl"></ng-container>
+  </span>
+  <span class="mm-pop">
+    <button type="button" class="mm-btn" data-testid="mmv-filter-metric" [class.on]="openFilter()==='metric'" (click)="toggleFilter('metric')">{{ filterLabel('metric') }}</button>
+    <ng-container *ngIf="openFilter()==='metric'" [ngTemplateOutlet]="filterTpl"></ng-container>
+  </span>
+
+  <span class="mm-pop" *ngIf="tab()!=='cmp'">
+    <button type="button" class="mm-btn mm-range" data-testid="mmv-range-main" [class.on]="picker()==='main'" (click)="openPicker('main')">{{ rangeText('main') }}</button>
+    <ng-container *ngIf="picker()==='main'" [ngTemplateOutlet]="calTpl"></ng-container>
+  </span>
+  <ng-container *ngIf="tab()==='cmp'">
+    <span class="mm-pop">
+      <b class="mm-ab">A</b>
+      <button type="button" class="mm-btn mm-range" data-testid="mmv-range-a" [class.on]="picker()==='A'" (click)="openPicker('A')">{{ rangeText('A') }}</button>
+      <button type="button" class="mm-x" data-testid="mmv-range-a-remove" *ngIf="compare().A" (click)="removeRange('A')" aria-label="Remove range A">✕</button>
+      <ng-container *ngIf="picker()==='A'" [ngTemplateOutlet]="calTpl"></ng-container>
+    </span>
+    <span class="mm-pop" *ngIf="compare().A">
+      <b class="mm-ab">B</b>
+      <button type="button" class="mm-btn mm-range" data-testid="mmv-range-b" [class.on]="picker()==='B'" (click)="openPicker('B')">{{ rangeText('B') }}</button>
+      <button type="button" class="mm-x" data-testid="mmv-range-b-remove" *ngIf="compare().B" (click)="removeRange('B')" aria-label="Remove range B">✕</button>
+      <ng-container *ngIf="picker()==='B'" [ngTemplateOutlet]="calTpl"></ng-container>
+    </span>
+  </ng-container>
+  <button type="button" class="mm-clear" data-testid="mmv-clear" *ngIf="hasFilters()" (click)="clearAll()">Clear filters</button>
+</div>
+
+<p class="mm-error" *ngIf="failed()" data-testid="mmv-error">Sales could not be loaded, so the sales rows are incomplete.
+  <button type="button" class="mm-clear" data-testid="mmv-retry" (click)="retry()">Try again</button></p>
+
+<div class="mm-scroll" [class.mm-dim]="loading()">
+  <table class="mm-table" data-testid="mmv-table" *ngIf="columns().length; else pickRange">
+    <thead>
+      <tr>
+        <th class="mm-l">Metric</th>
+        <th *ngFor="let c of columns()">{{ c.title }}<small *ngIf="c.sub">{{ c.sub }}</small></th>
+        <th *ngIf="tab()==='cmp' && columns().length===2">Change<small>B vs A</small></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let r of table()" data-testid="mmv-row">
+        <td class="mm-l">{{ r.metric }}</td>
+        <td *ngFor="let cell of r.cells; let i = index">
+          <button type="button" class="mm-n" data-testid="mmv-cell" *ngIf="cell.count; else zero" (click)="openDrill(r.metric, columns()[i])"
+            [class.mm-good]="r.metric==='New Sales' || r.metric==='Upgrades'" [class.mm-warn]="r.metric==='Downgrades'" [class.mm-bad]="r.metric==='Cancellation'">{{ cell.count }}</button>
+          <ng-template #zero><span class="mm-zero">0</span></ng-template>
+          <i class="mm-ar" *ngIf="cell.arrow" [class.mm-good]="cell.good" [class.mm-bad]="!cell.good" [title]="'Previous month: ' + cell.prev">{{ cell.arrow==='up' ? '▲' : '▼' }}</i>
+        </td>
+        <td *ngIf="r.delta !== null" data-testid="mmv-change">
+          <b *ngIf="r.delta; else noChange" [class.mm-good]="r.deltaGood" [class.mm-bad]="!r.deltaGood">{{ r.delta > 0 ? '+' : '' }}{{ r.delta }}</b>
+          <ng-template #noChange><span class="mm-muted">0</span></ng-template>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <ng-template #pickRange><p class="mm-empty">Pick range A, then range B. Click the same day twice for a single day.</p></ng-template>
+</div>
+<p class="mm-note">
+  {{ tab()==='cmp' ? 'Arrows compare with the same period one month earlier.' : 'Arrows compare with the previous month; a part month compares with the same days.' }}
+  <ng-container *ngIf="tab()!=='cmp' && columns().length===12"> Showing the latest 12 months.</ng-container>
+  Active, Non Active and Discontinued show everyone's status on the last day, from subscription dates.
+</p>
+
+<!-- Multi-select filter list -->
+<ng-template #filterTpl>
+  <div class="mm-menu" *ngIf="openFilter() as f">
+    <div class="mm-search">
+      <input type="search" data-testid="mmv-filter-search" placeholder="Search…" aria-label="Search options" [value]="filterSearch()" (input)="filterSearch.set($any($event.target).value)">
+      <button type="button" class="mm-clear" data-testid="mmv-filter-clear" *ngIf="picked()[f].length" (click)="clearOpenFilter()">Clear</button>
+    </div>
+    <div class="mm-opts">
+      <label *ngIf="visibleOptions().length"><input type="checkbox" data-testid="mmv-filter-all" [checked]="allVisiblePicked()" (change)="toggleAllVisible()"> <b>All</b></label>
+      <label *ngFor="let o of visibleOptions()"><input type="checkbox" data-testid="mmv-filter-option" [checked]="picked()[f].includes(o.id)" (change)="toggleOption(o.id)"> {{ o.label }}</label>
+      <span class="mm-muted" *ngIf="!visibleOptions().length">No match</span>
+    </div>
+  </div>
+</ng-template>
+
+<!-- Date-range calendar -->
+<ng-template #calTpl>
+  <div class="mm-menu mm-cal" data-testid="mmv-calendar">
+    <div class="mm-calhead">
+      <button type="button" class="mm-btn" data-testid="mmv-cal-prev" (click)="stepCal(-1)" aria-label="Previous month">‹</button>
+      <b>{{ calMonth() | date:'MMM yyyy' }}</b>
+      <button type="button" class="mm-btn" data-testid="mmv-cal-next" (click)="stepCal(1)" aria-label="Next month">›</button>
+    </div>
+    <div class="mm-days">
+      <span class="mm-wk" *ngFor="let w of weekdays">{{ w }}</span>
+      <span *ngFor="let b of calDays().blanks"></span>
+      <button type="button" data-testid="mmv-cal-day" *ngFor="let d of calDays().days" [disabled]="d.disabled" [class.in]="d.inside" [class.edge]="d.edge" [class.today]="d.today" (click)="pickDay(d.date)">{{ d.day }}</button>
+    </div>
+    <p class="mm-note">{{ firstPick() ? 'Now pick the end date (same day again = single day)' : 'Pick the start date, then the end date' }}</p>
+    <div class="mm-presets"><button type="button" class="mm-btn" data-testid="mmv-cal-preset" *ngFor="let p of presets" (click)="applyPreset(p)">{{ p }}</button></div>
+  </div>
+</ng-template>
+
+<!-- Participants behind a number -->
+<dialog #dlg class="mm-overlay" *ngIf="drill() as d" data-testid="mmv-drill" [attr.aria-label]="d.title" (click)="closeDrill()" (keydown.escape)="onDialogEscape($event)" (close)="closeDrill()">
+  <div class="mm-dialog" (click)="$event.stopPropagation(); openCol.set(null)">
+    <div class="mm-dhead">
+      <h3>{{ d.title }} <span class="mm-muted">({{ drillRows().length }}{{ drillRows().length < d.rows.length ? ' of ' + d.rows.length : '' }})</span></h3>
+      <span class="mm-muted" *ngIf="drillLoading()">Loading subscription dates…</span>
+      <button type="button" class="mm-clear" data-testid="mmv-drill-clear" *ngIf="hasColFilters()" (click)="clearColFilters()">Clear filters</button>
+      <button type="button" class="mm-btn" data-testid="mmv-drill-export" [disabled]="drillLoading()" (click)="exportDrill()">Export</button>
+      <button type="button" class="mm-x" data-testid="mmv-drill-close" (click)="closeDrill()" aria-label="Close">✕</button>
+    </div>
+    <div class="mm-dscroll">
+      <table class="mm-table mm-list">
+        <thead><tr>
+          <th *ngFor="let c of drillColumns(); let i = index">
+            <button type="button" class="mm-sort" data-testid="mmv-drill-sort" (click)="sortBy(i)">{{ c.header }}<span *ngIf="sort()?.col===i">{{ sort()?.dir===1 ? ' ↑' : ' ↓' }}</span></button>
+            <button type="button" class="mm-fb" data-testid="mmv-drill-filter" [class.on]="!!colFilters()[i]" (click)="toggleCol(i, $event)" [attr.aria-label]="'Filter ' + c.header">{{ colFilters()[i] ? '▼' : '▾' }}</button>
+          </th>
+        </tr></thead>
+        <tbody>
+          <tr *ngFor="let r of pageRows()" data-testid="mmv-drill-row">
+            <td *ngFor="let c of drillColumns()" [ngSwitch]="c.kind">
+              <ng-container *ngSwitchCase="'name'">
+                <button type="button" class="mm-name" data-testid="mmv-drill-profile" [disabled]="!r.profileid" (click)="openProfile(r.profileid)">{{ r.name }}</button>
+                <small>{{ r.mobile }}</small><small>{{ r.email }}</small>
+              </ng-container>
+              <span *ngSwitchCase="'pill'" class="mm-pill">{{ c.value(r) }}</span>
+              <ng-container *ngSwitchDefault>{{ c.value(r) }}</ng-container>
+            </td>
+          </tr>
+          <tr *ngIf="!drillRows().length"><td [attr.colspan]="drillColumns().length" class="mm-muted">No participants match these filters.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mm-pages" *ngIf="pages() > 1">
+      <button type="button" class="mm-btn" data-testid="mmv-drill-prev" [disabled]="page()===0" (click)="page.set(page()-1)">Previous</button>
+      <span>Page {{ page()+1 }} of {{ pages() }}</span>
+      <button type="button" class="mm-btn" data-testid="mmv-drill-next" [disabled]="page()+1>=pages()" (click)="page.set(page()+1)">Next</button>
+    </div>
+  </div>
+  <div class="mm-menu mm-colmenu" *ngIf="openCol() as o" data-testid="mmv-drill-filter-menu" [style.left.px]="o.left" [style.top.px]="o.top" (click)="$event.stopPropagation()">
+    <div class="mm-search">
+      <input type="search" data-testid="mmv-drill-filter-search" placeholder="Search…" aria-label="Search values" [value]="colSearch()" (input)="colSearch.set($any($event.target).value)">
+      <button type="button" class="mm-clear" data-testid="mmv-drill-filter-clear" *ngIf="colFilters()[o.col]" (click)="clearCol()">Clear</button>
+    </div>
+    <div class="mm-opts">
+      <label *ngIf="visibleColValues().length"><input type="checkbox" data-testid="mmv-drill-filter-all" [checked]="allColValuesOn()" (change)="toggleAllColValues()"> <b>All</b></label>
+      <label *ngFor="let v of visibleColValues()"><input type="checkbox" data-testid="mmv-drill-filter-option" [checked]="colValueOn(v)" (change)="toggleColValue(v)"> {{ v }}</label>
+      <span class="mm-muted" *ngIf="!visibleColValues().length">No match</span>
+    </div>
+  </div>
+</dialog>
