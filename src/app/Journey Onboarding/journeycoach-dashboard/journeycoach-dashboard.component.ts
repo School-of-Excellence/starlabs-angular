@@ -621,7 +621,11 @@ export class JourneycoachDashboardComponent {
   // Dialog
   isJourneyStatusDialogOpen = false;
   journeyStatusDialogTitle = '';
-  journeyStatusDialogProfiles: any[] = [];
+  journeyStatusDialogProfiles: any[] = [];   // the participants shown
+  // Opened from a journey group: its journeys, and the one picked (null = all of them)
+  journeyStatusDialogJourneys: { name: string; profiles: any[] }[] = [];
+  journeyStatusDialogJourney: string | null = null;
+  journeyStatusDialogTotal = 0;
   activeStatusTab: string = 'all';
 
   // ASV / GSV split on the Customer Status card. ASV = the participant's journey product for the
@@ -5669,16 +5673,32 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     return Object.values(this.subscriptionMatrix.monthTotals).reduce((a, b) => a + b, 0);
   }
 
-  openJourneyStatusDialog(profiles: any[], title: string): void {
+  openJourneyStatusDialog(profiles: any[], title: string, journeys: { name: string; profiles: any[] }[] = []): void {
     this.journeyStatusDialogProfiles = profiles;
+    this.journeyStatusDialogJourneys = journeys;
+    this.journeyStatusDialogJourney = null;
+    this.journeyStatusDialogTotal = profiles.length;
     this.journeyStatusDialogTitle = title;
     this.dlgQuery = '';
     this.isJourneyStatusDialogOpen = true;
   }
 
+  /** A Customer Status number: one status of one row, with the journey breakdown when the row is a group. */
+  openJourneyStatusRow(row: engine.JourneyStatusRow, status: string, label: string): void {
+    this.openJourneyStatusDialog(row.statuses[status].profiles, `${row.journeyName} · ${label}`, engine.journeyBreakdown(row, status));
+  }
+
+  /** Shows one journey of the group; null, or the same journey again, shows them all. */
+  pickDialogJourney(name: string | null): void {
+    this.journeyStatusDialogJourney = name === this.journeyStatusDialogJourney ? null : name;
+    const picked = this.journeyStatusDialogJourneys.find(j => j.name === this.journeyStatusDialogJourney);
+    this.journeyStatusDialogProfiles = picked ? picked.profiles : this.journeyStatusDialogJourneys.flatMap(j => j.profiles);
+  }
+
   closeJourneyStatusDialog(): void {
     this.isJourneyStatusDialogOpen = false;
     this.journeyStatusDialogProfiles = [];
+    this.journeyStatusDialogJourneys = [];
   }
 
   onJourneyStatusOverlayClick(e: MouseEvent): void {
@@ -5802,9 +5822,9 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     this.cdr.markForCheck();
   }
 
-  /** Journey-type + ASV/GSV filtered matrix, cached so the OnPush template doesn't re-filter every
+  /** Journey-type + ASV/GSV filtered matrix, then rolled up into journey groups; cached so the OnPush template doesn't re-filter every
    *  profile on each change-detection pass. Rebuilt only when an input changes. */
-  private get statusView(): { matrix: any[]; nullProfiles: any[] } {
+  private get statusView(): { matrix: engine.JourneyStatusRow[]; nullProfiles: any[] } {
     const key = `${this.journeyTypeFilter}|${this.saleValueFilter}|${this.assuredVersion}`;
     const c = this.statusViewCache;
     if (c && c.key === key && c.src === this.journeyStatusMatrix && c.nsrc === this.nullStatusProfiles) return c;
@@ -5817,7 +5837,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       Object.entries(j.statuses).forEach(([k, s]) => statuses[k] = { status: s.status, profiles: keep(s.profiles) });
       return { ...j, statuses, total: Object.values(statuses).reduce((a, s) => a + s.profiles.length, 0) };
     }).filter(j => j.total > 0);
-    const view = { key, matrix, nullProfiles: keep(this.nullStatusProfiles), src: this.journeyStatusMatrix, nsrc: this.nullStatusProfiles };
+    const view = { key, matrix: engine.groupJourneyStatusRows(matrix), nullProfiles: keep(this.nullStatusProfiles), src: this.journeyStatusMatrix, nsrc: this.nullStatusProfiles };
     this.statusViewCache = view;
     return view;
   }
@@ -5992,7 +6012,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   exportJourneyStatusDialogData(): void {
     const rows = [['Name', 'Profile ID', 'Status', 'ASV / GSV']];
     nameSearch(this.journeyStatusDialogProfiles, this.dlgQuery, this.dlgNameOfDoc).forEach(p => rows.push([this.mapprofile[p['profileid']] || p['profileid'], p['profileid'], p['customerstatus'] || 'No status', this.saleValueOf(p)]));
-    this.exportToXlsx(rows, `JourneyStatus_${this.journeyStatusDialogTitle}`);
+    this.exportToXlsx(rows, `JourneyStatus_${this.journeyStatusDialogTitle}${this.journeyStatusDialogJourney ? '_' + this.journeyStatusDialogJourney : ''}`);
   }
 
   exportEpDialogData(): void {

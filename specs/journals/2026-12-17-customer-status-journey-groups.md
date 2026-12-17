@@ -1,0 +1,20 @@
+# Customer Status by journey group — 2026-12-17
+
+Operator: show the Segment Board's groups in the Customer Status card, the journey name when a journey is in no group; in the participant
+list, journey counts above the list for a group, and clicking one shows its participants.
+
+## What and why
+- `JOURNEY_GROUPS` in `journeycoach.engine.ts` copies the Segment Board list (`segment-board.engine.ts`, `journeyGroups`). That file is a
+  `@ts-nocheck` prototype script and its board does not apply the list to real people, so it is not imported. Two places to edit for now.
+- **Names are matched without case, spaces or punctuation** (`!` = `i`). The recorded `journey` names differ from the list ('FTM with SLD CI',
+  'CPM upgrade'). Added by hand: 'Launch Your Legacy' / 'Launch Your Legacy L2' (= LYL, see `validated/01-journey-and-products.md`), 'EI Solutions'.
+- **Grouping is the last step**, after the Ecosystem / DFU and ASV / GSV filters, so totals are unchanged. A group whose journeys differ in type has no tag
+  and shows on both type tabs with only that type's journeys.
+- The popup's breakdown comes from the group row itself, so its counts always add up to the number clicked. Export follows the journey picked.
+
+## Checked
+Unit 101/101 (4 new). Real component and template with the loading step replaced by invented people: card, all filters, journey chips, ungrouped
+journey, no-status list, dark, phone width. Not checked: real data, the exported file. No e2e yet (`jcd-sg-journeys`, `jcd-sg-all`, `jcd-sg-journey`).
+
+## Noticed, not changed
+The popup header keeps a light background in dark mode (`.dlg-hd` has fixed colours), so its title is unreadable. Older than this change.

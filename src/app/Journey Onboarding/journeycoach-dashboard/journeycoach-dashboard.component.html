@@ -212,7 +212,7 @@
     <table class="mx" *ngIf="activeStatusTab !== 'null' && filteredJourneyStatusMatrix.length > 0">
       <thead>
         <tr>
-          <th>Journey</th>
+          <th>Group / Journey</th>
           <th *ngIf="activeStatusTab==='all' || activeStatusTab==='active'">Active</th>
           <th *ngIf="activeStatusTab==='all' || activeStatusTab==='non active'">Non-act</th>
           <th *ngIf="activeStatusTab==='all' || activeStatusTab==='discontinued'">Disc.</th>
@@ -220,17 +220,17 @@
       </thead>
       <tbody>
         <tr *ngFor="let j of filteredJourneyStatusMatrix">
-          <td>{{ j.journeyName }}<span class="tg" [class.eco]="j.journeyType==='Eco system'" [class.dfu]="j.journeyType==='DFU'">{{ j.journeyType==='Eco system' ? 'Eco' : j.journeyType==='DFU' ? 'DFU' : '' }}</span></td>
+          <td [attr.title]="j.journeys ? 'Group of ' + j.journeys.length + (j.journeys.length === 1 ? ' journey' : ' journeys') : null">{{ j.journeyName }}<span class="tg" [class.eco]="j.journeyType==='Eco system'" [class.dfu]="j.journeyType==='DFU'">{{ j.journeyType==='Eco system' ? 'Eco' : j.journeyType==='DFU' ? 'DFU' : '' }}</span></td>
           <td class="n" *ngIf="activeStatusTab==='all' || activeStatusTab==='active'">
-            <span data-testid="jcd-span-070" *ngIf="j.statuses['active']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusDialog(j.statuses['active'].profiles, j.journeyName + ' &middot; Active')">{{ j.statuses['active'].profiles.length }}</span>
+            <span data-testid="jcd-span-070" *ngIf="j.statuses['active']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusRow(j, 'active', 'Active')">{{ j.statuses['active'].profiles.length }}</span>
             <span *ngIf="!j.statuses['active']?.profiles?.length">&mdash;</span>
           </td>
           <td class="n" *ngIf="activeStatusTab==='all' || activeStatusTab==='non active'">
-            <span data-testid="jcd-span-071" *ngIf="j.statuses['non active']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusDialog(j.statuses['non active'].profiles, j.journeyName + ' &middot; Non Active')">{{ j.statuses['non active'].profiles.length }}</span>
+            <span data-testid="jcd-span-071" *ngIf="j.statuses['non active']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusRow(j, 'non active', 'Non Active')">{{ j.statuses['non active'].profiles.length }}</span>
             <span *ngIf="!j.statuses['non active']?.profiles?.length">&mdash;</span>
           </td>
           <td class="n" *ngIf="activeStatusTab==='all' || activeStatusTab==='discontinued'">
-            <span data-testid="jcd-span-072" *ngIf="j.statuses['discontinued']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusDialog(j.statuses['discontinued'].profiles, j.journeyName + ' &middot; Discontinued')">{{ j.statuses['discontinued'].profiles.length }}</span>
+            <span data-testid="jcd-span-072" *ngIf="j.statuses['discontinued']?.profiles?.length > 0" style="cursor:pointer" (click)="openJourneyStatusRow(j, 'discontinued', 'Discontinued')">{{ j.statuses['discontinued'].profiles.length }}</span>
             <span *ngIf="!j.statuses['discontinued']?.profiles?.length">&mdash;</span>
           </td>
         </tr>
@@ -911,6 +911,10 @@
           Export
         </button><button data-testid="jcd-btn-181" class="close-btn" (click)="closeJourneyStatusDialog()">✕</button></div></div>
     <div class="jcd-dlg-search" data-testid="jcd-dlg-search-wrap-status" (click)="$event.stopPropagation()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" data-testid="jcd-inp-dlg-search-status" [(ngModel)]="dlgQuery" placeholder="Search name" aria-label="Search name" autocomplete="off"></div>
+    <div class="tabs" style="margin:12px 20px 0;flex-shrink:0" *ngIf="journeyStatusDialogJourneys.length" data-testid="jcd-sg-journeys">
+      <span class="tab2" data-testid="jcd-sg-all" [class.on]="!journeyStatusDialogJourney" (click)="pickDialogJourney(null)">All &middot; {{ journeyStatusDialogTotal }}</span>
+      <span class="tab2" data-testid="jcd-sg-journey" *ngFor="let j of journeyStatusDialogJourneys" [class.on]="journeyStatusDialogJourney===j.name" (click)="pickDialogJourney(j.name)">{{ j.name }} &middot; {{ j.profiles.length }}</span>
+    </div>
     <div class="dlg-body"><div data-testid="jcd-div-182" class="participant-row" *ngFor="let p of journeyStatusDialogProfiles | nameSearch:dlgQuery:dlgNameOfDoc" (click)="navigatetoprofile(p['profileid'])"><div class="par-av nc">{{ getInitials(mapprofile[p['profileid']]||p['profileid']) }}</div><div style="flex:1;min-width:0;"><div class="par-name">{{ mapprofile[p['profileid']]||p['profileid'] }}</div><div class="par-id">{{ p['customerstatus']||'No status' }}</div></div><div class="par-right"><span class="js-badge" [ngClass]="getStatusClass(p['customerstatus'])">{{ p['customerstatus']||'null' }}</span><span class="js-badge sv-badge" data-testid="jcd-sv-badge" [class.sv-asv]="saleValueOf(p)==='ASV'" [class.sv-gsv]="saleValueOf(p)==='GSV'">{{ saleValueOf(p) }}</span><span class="par-arrow">›</span></div></div></div>
   </div>
 </div>

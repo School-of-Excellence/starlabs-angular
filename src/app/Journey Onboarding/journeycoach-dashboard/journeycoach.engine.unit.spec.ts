@@ -71,6 +71,7 @@ import {
   tabLabelFor,
   totalPagesFor,
   waitingPeriodDays,
+  JourneyStatusRow, groupJourneyStatusRows, journeyBreakdown, journeyGroupOf,
 } from './journeycoach.engine';
 
 /** A fixed "now" so no case depends on the day the suite runs. */
@@ -823,5 +824,34 @@ describe('journeycoach.engine', () => {
       expect(mapValue('k', { k: 0 })).toBe('k');
       expect(mapValue('k', { k: '' })).toBe('k');
     });
+  });
+});
+
+describe('Customer Status — journey groups', () => {
+  const row = (journeyName: string, journeyType: string, active: string[], non: string[] = []): JourneyStatusRow => ({
+    journeyName, journeyType, total: active.length + non.length,
+    statuses: { active: { status: 'active', profiles: active }, ...(non.length ? { 'non active': { status: 'non active', profiles: non } } : {}) }
+  });
+  it('finds the group however the journey name is spelled, and leaves other journeys alone', () => {
+    expect(['uP! Lite', 'CPM upgrade', 'FTM with SLD CI', 'Launch Your Legacy L2', 'BiG Continuity', 'EI Solutions', 'WiSH', 'DEEE'].map(journeyGroupOf))
+      .toEqual(['uP!', 'CPM', 'FTM / LYL', 'FTM / LYL', 'B!G', 'D&I DFU', 'D&I DFU', 'Installation Arena']);
+    expect(['uP! Test', 'CTD Live', 'W!SH Accelerator', 'FTO', ''].map(journeyGroupOf)).toEqual([null, null, null, null, null]);
+  });
+  it('rolls journeys up without losing anyone, largest first, and keeps ungrouped journeys', () => {
+    const rows = [row('CTD Live', 'DFU', ['a', 'b', 'c']), row('uP!', 'Eco system', ['d', 'e'], ['f']), row('uP! Lite', 'Eco system', ['g'])];
+    const out = groupJourneyStatusRows(rows);
+    expect(out.map(r => [r.journeyName, r.total, r.journeyType])).toEqual([['uP!', 4, 'Eco system'], ['CTD Live', 3, 'DFU']]);
+    expect(out[0].statuses['active'].profiles).toEqual(['d', 'e', 'g']);
+    expect(out[0].statuses['non active'].profiles).toEqual(['f']);
+    expect(rows[1].statuses['active'].profiles).toEqual(['d', 'e']);
+  });
+  it('drops the type tag when a group mixes types', () => {
+    expect(groupJourneyStatusRows([row('EISP', 'DFU', ['a']), row('W!SH', 'Eco system', ['b'])])[0].journeyType).toBe('');
+  });
+  it('breaks a group down by journey for one status, leaving out empty journeys', () => {
+    const [g] = groupJourneyStatusRows([row('FTM', 'Eco system', ['a'], ['x']), row('LYL', 'Eco system', ['b', 'c'])]);
+    expect(journeyBreakdown(g, 'active')).toEqual([{ name: 'LYL', profiles: ['b', 'c'] }, { name: 'FTM', profiles: ['a'] }]);
+    expect(journeyBreakdown(g, 'non active')).toEqual([{ name: 'FTM', profiles: ['x'] }]);
+    expect(journeyBreakdown(row('CTD Live', 'DFU', ['a']), 'active')).toEqual([]);
   });
 });

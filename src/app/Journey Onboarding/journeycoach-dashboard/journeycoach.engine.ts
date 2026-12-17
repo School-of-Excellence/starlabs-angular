@@ -801,3 +801,63 @@ export function mapValue(value: any, mapData?: { [key: string]: any }, mapKey?: 
   tempMap = mapValueProp ? mapData[tempMap]?.[mapValueProp] : mapData[tempMap];
   return tempMap || value.toString();
 }
+
+// =================================================================================================
+// Journey groups (Customer Status card)
+// =================================================================================================
+
+/** The Segment Board's journey groups (segment-board.engine.ts, `journeyGroups`), plus the names the `journey`
+ *  collection really uses for LYL and EI Solutions. A journey in no group stands on its own. */
+export const JOURNEY_GROUPS: { name: string; journeys: string[] }[] = [
+  { name: 'uP!', journeys: ['uP!', 'uP! Continuity', 'uP! Lite'] },
+  { name: 'CPM', journeys: ['CPM', 'CPM Upgrade', 'CPM Continuity'] },
+  { name: 'FTM / LYL', journeys: ['FTM', 'FTM with SLDCI', 'FTM Continuity', 'LYL', 'Launch Your Legacy', 'Launch Your Legacy L2'] },
+  { name: 'B!G', journeys: ['B!G', 'B!G with SLDCI', 'B!G Continuity'] },
+  { name: 'D&I DFU', journeys: ['CTD D&I', 'SMP D&I', 'EISP', 'EI Solution', 'EI Solutions', 'W!SH'] },
+  { name: 'Installation Arena', journeys: ['DEEE', 'Winning Heart', 'CTD Live Event'] }
+];
+
+/** 'FTM with SLD CI' = 'FTM with SLDCI', 'BiG' = 'B!G': case, spaces and punctuation do not matter. */
+const journeyNameKey = (name: string): string => (name ?? '').toLowerCase().replace(/!/g, 'i').replace(/[^a-z0-9]/g, '');
+const GROUP_BY_JOURNEY = new Map(JOURNEY_GROUPS.flatMap(g => g.journeys.map(j => [journeyNameKey(j), g.name] as [string, string])));
+
+/** The group a journey belongs to, or null. */
+export function journeyGroupOf(journeyName: string): string | null {
+  return GROUP_BY_JOURNEY.get(journeyNameKey(journeyName)) ?? null;
+}
+
+export interface JourneyStatusRow {
+  journeyName: string;   // the group's name on a group row
+  journeyType: string;   // '' on a group row whose journeys differ in type
+  statuses: Record<string, { status: string; profiles: any[] }>;
+  total: number;
+  journeys?: JourneyStatusRow[];   // group rows only: the journeys rolled up, largest first
+}
+
+/** Rolls the Customer Status rows up into their groups, largest first. No participant is added or lost. */
+export function groupJourneyStatusRows(rows: JourneyStatusRow[]): JourneyStatusRow[] {
+  const groups = new Map<string, JourneyStatusRow[]>(), out: JourneyStatusRow[] = [];
+  for (const row of rows) {
+    const group = journeyGroupOf(row.journeyName);
+    if (!group) out.push(row);
+    else groups.set(group, [...(groups.get(group) ?? []), row]);
+  }
+  groups.forEach((journeys, journeyName) => {
+    const statuses: JourneyStatusRow['statuses'] = {};
+    for (const j of journeys) for (const [k, s] of Object.entries(j.statuses)) {
+      statuses[k] = { status: s.status, profiles: [...(statuses[k]?.profiles ?? []), ...s.profiles] };
+    }
+    out.push({
+      journeyName, statuses, journeys: [...journeys].sort((a, b) => b.total - a.total),
+      journeyType: journeys.every(j => j.journeyType === journeys[0].journeyType) ? journeys[0].journeyType : '',
+      total: journeys.reduce((a, j) => a + j.total, 0)
+    });
+  });
+  return out.sort((a, b) => b.total - a.total);
+}
+
+/** The journeys of a group row with participants in this status, largest first; [] for a single journey. */
+export function journeyBreakdown(row: JourneyStatusRow, status: string): { name: string; profiles: any[] }[] {
+  return (row.journeys ?? []).map(j => ({ name: j.journeyName, profiles: j.statuses[status]?.profiles ?? [] }))
+    .filter(j => j.profiles.length > 0).sort((a, b) => b.profiles.length - a.profiles.length);
+}
