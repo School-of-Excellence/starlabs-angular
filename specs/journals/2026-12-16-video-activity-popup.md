@@ -38,6 +38,13 @@ fields and drops popups and offer messages. The same now goes for video popups.
 - It is the activity's own root field, not inside `offermessage`: it is the button's text, shown whether or not a message is on.
 - Both apps have to read it; until then their button keeps its fixed text.
 
+**Both templates are optional, everywhere (operator, same day)**
+- "some has only wati some has only email and some has both and some dont have anything": Zoom call popup, video popup, offer.
+- The popups already allowed it. The offer did not: "Enable send message" on with no template blocked Save ("No WATI or email
+  template chosen"). That rule and its red pickers are gone. A chosen template's blank variable still blocks: WATI rejects it.
+- The function needed no change. With nothing set up it sends nothing; a popup's tap is still claimed, an offer's is not. So a
+  template added to a popup later does not reach people who already tapped; on an offer it does.
+
 **From the review (3 readers + checkers)**
 - Fixed: a negative "Popup at" kept Save blocked after the popup was switched off, with no reason shown. `min="0"` adds an
   Angular validator whose error outlives the hidden input; now `[attr.min]`. The Zoom call's input had the same fault.
@@ -47,7 +54,7 @@ fields and drops popups and offer messages. The same now goes for video popups.
   overlaps the claim it can wipe `claimed`, and a later tap sends again. Finish that write first (the offer already does).
 
 **Tests**
-- Hub `workshop-config-video-popup.spec.ts` WVP-01..05 (its own file, so the hub-ahead guard does not hold back the Zoom popup
+- Hub `workshop-config-video-popup.spec.ts` WVP-01..06 (its own file, so the hub-ahead guard does not hold back the Zoom popup
   cases on branches without the new hooks); WCP-01..06 re-run because of the shared helpers. All pass.
 - `cloud-function/functions/test/unit/workshop-popup-claim.test.js` (that folder is gitignored, so local only): the video path,
   plus 13 Zoom call / offer scenarios run through the old and the new function with the same answers, writes and sends.
