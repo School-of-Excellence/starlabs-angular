@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { MonthlyMovementService } from './monthly-movement.service';
 import {
   MM_METRICS, MmCategory, MmFilter, MmMetric, MmRange, MmRow, mmDay, mmFormat, mmIsGood, mmLastMonths,
-  mmMonths, mmPerson, mmPrevious, mmRangeLabel, mmRows, mmSalesRows
+  MM_PEOPLE_METRICS, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
 } from './monthly-movement.engine';
 
 type Tab = 'all' | 'Ecosystem' | 'DFU' | 'cmp';
@@ -33,11 +33,14 @@ export class MonthlyMovementComponent {
   private data = inject(MonthlyMovementService);
   readonly today = mmDay(new Date());
   private readonly defaultRange = mmLastMonths(6, this.today);
+  /** Comparison opens on the last 7 days (B) against the 7 days before (A). */
+  private readonly defaultCompare: { A: MmRange | null; B: MmRange | null } =
+    { A: { from: this.daysAgo(13), to: this.daysAgo(7) }, B: { from: this.daysAgo(6), to: this.today } };
 
   // ── Panel state ──
   tab = signal<Tab>('all');
   range = signal<MmRange>(this.defaultRange);
-  compare = signal<{ A: MmRange | null; B: MmRange | null }>({ A: null, B: null });
+  compare = signal(this.defaultCompare);
   picked = signal<Record<FilterId, string[]>>({ category: [], journey: [], metric: [] });
   openFilter = signal<FilterId | null>(null);
   filterSearch = signal('');
@@ -93,9 +96,10 @@ export class MonthlyMovementComponent {
     });
   });
   hasFilters = computed(() => {
-    const p = this.picked(), c = this.compare(), r = this.range(), d = this.defaultRange;
-    return !!(p.category.length || p.journey.length || p.metric.length || c.A || c.B
-      || r.from.getTime() !== d.from.getTime() || r.to.getTime() !== d.to.getTime());
+    const p = this.picked(), c = this.compare(), d = this.defaultCompare;
+    const same = (a: MmRange | null, b: MmRange | null) => a?.from.getTime() === b?.from.getTime() && a?.to.getTime() === b?.to.getTime();
+    return !!(p.category.length || p.journey.length || p.metric.length)
+      || !same(c.A, d.A) || !same(c.B, d.B) || !same(this.range(), this.defaultRange);
   });
 
   // A real modal dialog: the host card's finished animation keeps a transform, which would trap a fixed overlay inside it.
@@ -161,7 +165,7 @@ export class MonthlyMovementComponent {
   }
   clearAll(): void {
     this.picked.set({ category: [], journey: [], metric: [] });
-    this.compare.set({ A: null, B: null });
+    this.compare.set(this.defaultCompare);
     this.range.set(this.defaultRange);
     this.closePopovers();
   }
@@ -204,13 +208,14 @@ export class MonthlyMovementComponent {
     else this.applyRange(a < d ? { from: a, to: d } : { from: d, to: a });
   }
   applyPreset(p: string): void {
-    const t = this.today, y = t.getFullYear(), m = t.getMonth(), back = (n: number) => new Date(y, m, t.getDate() - n);
+    const t = this.today, y = t.getFullYear(), m = t.getMonth();
     const ranges: Record<string, MmRange> = {
-      'Last 7 days': { from: back(6), to: t }, 'Last 30 days': { from: back(29), to: t },
+      'Last 7 days': { from: this.daysAgo(6), to: t }, 'Last 30 days': { from: this.daysAgo(29), to: t },
       'This month': mmLastMonths(1, t), 'Last month': { from: new Date(y, m - 1, 1), to: new Date(y, m, 0) }
     };
     this.applyRange(ranges[p]);
   }
+  private daysAgo(n: number): Date { return new Date(this.today.getFullYear(), this.today.getMonth(), this.today.getDate() - n); }
   private applyRange(r: MmRange): void {
     const id = this.picker(); if (!id) return;
     if (id === 'main') this.range.set(r); else this.compare.update(c => ({ ...c, [id]: r }));
@@ -226,6 +231,7 @@ export class MonthlyMovementComponent {
   readonly pageSize = 50;
   drill = signal<{ metric: MmMetric; title: string; rows: MmRow[] } | null>(null);
   drillLoading = signal(false);
+  drillFailed = signal(false);
   private drillRun = 0;
   colFilters = signal<Record<number, string[]>>({});
   sort = signal<{ col: number; dir: 1 | -1 } | null>(null);
@@ -240,17 +246,19 @@ export class MonthlyMovementComponent {
     const current = (header: string): DrillColumn => ({ header, value: r => journey(r.journeyId) });
     const name: DrillColumn = { header: 'Name', value: r => r.name, kind: 'name' };
     const previous: DrillColumn = { header: 'Previous Journey', value: r => journey(r.prevJourneyId) };
-    const tail = (finance: string): DrillColumn[] => [
+    const tail = (finance: string, when = 'Purchase Date'): DrillColumn[] => [
+      date(when, r => r.date),
       date('Subscription Start Date', r => r.start), date('Subscription End Date', r => r.end),
       { header: finance, value: r => r.finance || '—', kind: 'pill' }
     ];
     switch (m) {
       case 'Upgrades': return [name, previous, current('Current Journey'), ...tail('Finance Status')];
-      case 'Downgrades': return [name, previous, current('Current Journey'), ...tail('Finance Status'),
+      case 'Downgrades': return [name, previous, current('Current Journey'), ...tail('Finance Status', 'Downgrade Date'),
         { header: 'Current Journey Type', value: r => r.toNewPurchase ? 'New' : 'Old' }];
-      case 'Cancellation': return [name, current('Journey'), ...tail('Last Finance Status')];
+      case 'Cancellation': return [name, current('Journey'), ...tail('Last Finance Status', 'Cancellation Date')];
       case 'Non Active': return [name, current('Last Completed Journey'), ...tail('Last Finance Status')];
       case 'Discontinued': return [name, current('Last Journey'), ...tail('Last Finance Status')];
+      case 'Referral': return [name, { header: 'Referred By', value: r => r.referredBy || '—' }, current('Current Journey'), ...tail('Finance Status')];
       default: return [name, current('Current Journey'), ...tail('Finance Status')];
     }
   });
@@ -284,15 +292,30 @@ export class MonthlyMovementComponent {
     this.sort.set(null);
     const d = { metric, title: `${metric} · ${c.title} · ${cats.length ? cats.join(' + ') : 'All categories'}`, rows };
     this.drill.set(d);
-    const ids = rows.map(r => r.saleId).filter((x): x is string => !!x);
-    this.drillLoading.set(ids.length > 0);
-    if (!ids.length) return;
-    // A sale shows its own subscription dates; the person's (already filled in) when it has none.
-    let dates = new Map<string, { start: Date | null; end: Date | null }>();
-    try { dates = await this.data.subscriptionDates(ids); }
-    catch (e) { console.error('Monthly Movement: subscription dates could not be loaded', e); }
+    this.drillFailed.set(false);
+    this.drillLoading.set(true);
+    const read = async <T>(p: Promise<T>, none: T): Promise<T> => {
+      try { return await p; }
+      catch (e) {
+        console.error('Monthly Movement: list details could not be loaded', e);
+        if (run === this.drillRun) this.drillFailed.set(true);
+        return none;
+      }
+    };
+    const people = MM_PEOPLE_METRICS.includes(metric), profileIds = rows.map(r => r.profileid);
+    const names = new Map(this.people().map(p => [p.profileid, p.name]));
+    const [dates, bought, referrers] = await Promise.all([
+      read(this.data.subscriptionDates(rows.map(r => r.saleId).filter((x): x is string => !!x)), new Map()),
+      people ? read(this.data.purchases(profileIds), new Map<string, any[]>()) : new Map<string, any[]>(),
+      metric === 'Referral' ? read(this.data.referrers(profileIds, id => names.get(id)), new Map<string, string>()) : new Map<string, string>()
+    ]);
     if (run !== this.drillRun) return;
-    this.drill.set({ ...d, rows: rows.map(r => ({ ...r, ...(dates.get(r.saleId!) ?? {}) })) });
+    // A sale shows its own subscription dates; the person's (already filled in) when it has none.
+    this.drill.set({ ...d, rows: rows.map(r => ({
+      ...r, ...(dates.get(r.saleId!) ?? {}),
+      date: people ? mmPurchaseOn(bought.get(r.profileid) ?? [], c.range.to) : r.date,
+      referredBy: referrers.get(r.profileid) ?? ''
+    })) });
     this.drillLoading.set(false);
   }
   closeDrill(): void { this.drillRun++; this.drill.set(null); this.openCol.set(null); }

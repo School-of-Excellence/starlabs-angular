@@ -63,7 +63,7 @@
         <td class="mm-l">{{ r.metric }}</td>
         <td *ngFor="let cell of r.cells; let i = index">
           <button type="button" class="mm-n" data-testid="mmv-cell" *ngIf="cell.count; else zero" (click)="openDrill(r.metric, columns()[i])"
-            [class.mm-good]="r.metric==='New Sales' || r.metric==='Upgrades'" [class.mm-warn]="r.metric==='Downgrades'" [class.mm-bad]="r.metric==='Cancellation'">{{ cell.count }}</button>
+            [class.mm-good]="r.metric==='New Sales' || r.metric==='Upgrades' || r.metric==='Referral'" [class.mm-warn]="r.metric==='Downgrades'" [class.mm-bad]="r.metric==='Cancellation'">{{ cell.count }}</button>
           <ng-template #zero><span class="mm-zero">0</span></ng-template>
           <i class="mm-ar" *ngIf="cell.arrow" [class.mm-good]="cell.good" [class.mm-bad]="!cell.good" [title]="'Previous month: ' + cell.prev">{{ cell.arrow==='up' ? '▲' : '▼' }}</i>
         </td>
@@ -80,6 +80,7 @@
   {{ tab()==='cmp' ? 'Arrows compare with the same period one month earlier.' : 'Arrows compare with the previous month; a part month compares with the same days.' }}
   <ng-container *ngIf="tab()!=='cmp' && columns().length===12"> Showing the latest 12 months.</ng-container>
   Active, Non Active and Discontinued show everyone's status on the last day, from subscription dates.
+  Referral counts new sales marked as a referral in the onboarding report.
 </p>
 
 <!-- Multi-select filter list -->
@@ -120,7 +121,8 @@
   <div class="mm-dialog" (click)="$event.stopPropagation(); openCol.set(null)">
     <div class="mm-dhead">
       <h3>{{ d.title }} <span class="mm-muted">({{ drillRows().length }}{{ drillRows().length < d.rows.length ? ' of ' + d.rows.length : '' }})</span></h3>
-      <span class="mm-muted" *ngIf="drillLoading()">Loading subscription dates…</span>
+      <span class="mm-muted" *ngIf="drillLoading()">Loading details…</span>
+      <span class="mm-bad" *ngIf="drillFailed()" data-testid="mmv-drill-error">Some details could not be loaded.</span>
       <button type="button" class="mm-clear" data-testid="mmv-drill-clear" *ngIf="hasColFilters()" (click)="clearColFilters()">Clear filters</button>
       <button type="button" class="mm-btn" data-testid="mmv-drill-export" [disabled]="drillLoading()" (click)="exportDrill()">Export</button>
       <button type="button" class="mm-x" data-testid="mmv-drill-close" (click)="closeDrill()" aria-label="Close">✕</button>

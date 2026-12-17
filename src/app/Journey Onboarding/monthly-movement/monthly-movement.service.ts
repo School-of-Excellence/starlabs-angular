@@ -12,6 +12,7 @@ export class MonthlyMovementService {
   private months = new Set<string>();
   readonly sales = new Map<string, any>();
   readonly linked = new Map<string, any>();
+  private bought = new Map<string, any[]>();
 
   /** Loads the sales (and the sales they point at) of every month touched by from..to not read yet. */
   async load(from: Date, to: Date): Promise<void> {
@@ -55,6 +56,33 @@ export class MonthlyMovementService {
         end: !cur?.end || (end && end > cur.end) ? end : cur.end
       });
     }));
+    return out;
+  }
+
+  /** All sales of these people (profile id → sales), kept for the next list. */
+  async purchases(profileIds: string[]): Promise<Map<string, any[]>> {
+    const missing = [...new Set(profileIds)].filter(id => id && !this.bought.has(id));
+    await Promise.all(this.chunks(missing).map(async c => {
+      const snap = await getDocs(query(collection(this.firestore, 'salesleads'), where('profileid', 'in', c)));
+      c.forEach(id => this.bought.set(id, []));
+      snap.forEach(d => this.bought.get(d.data()['profileid'])?.push(d.data()));
+    }));
+    return this.bought;
+  }
+
+  /** Who referred these people (profile id → name). The referrer is stored only on the app user record, whose
+   *  id is the profile id; many have none. `nameOf` names participants; other referrers are app users. */
+  async referrers(profileIds: string[], nameOf: (id: string) => string | undefined): Promise<Map<string, string>> {
+    const by = new Map<string, string>();
+    (await this.newUsers(profileIds)).forEach((u, id) => { const r = mmRefId(u['refferedprofile']); if (r) by.set(id, r); });
+    const users = await this.newUsers([...by.values()].filter(id => !nameOf(id)));
+    return new Map([...by].map(([id, r]) => [id, nameOf(r) || users.get(r)?.['name'] || 'Name not found']));
+  }
+  private async newUsers(ids: string[]): Promise<Map<string, any>> {
+    const out = new Map<string, any>(), valid = [...new Set(ids)].filter(id => id && !id.includes('/'));
+    const snaps = await Promise.all(this.chunks(valid).map(c =>
+      getDocs(query(collection(this.firestore, 'new_user_data'), where(documentId(), 'in', c)))));
+    snaps.forEach(s => s.forEach(d => out.set(d.id, d.data())));
     return out;
   }
 

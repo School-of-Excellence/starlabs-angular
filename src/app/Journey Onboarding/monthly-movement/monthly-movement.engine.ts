@@ -3,12 +3,13 @@
 // Sales rows (New Sales, Upgrades, Downgrades, Cancellation) count SALES and follow the Gross Sales card:
 // approved only, new / upgrade by purchasedate, downgrade / cancelled by date. A downgrade or cancellation
 // whose original sale cannot be found is left out, as on that card.
+// Referral counts the New Sales whose onboarding report says the buyer was referred.
 // Status rows (Active, Non Active, Discontinued) count PEOPLE on the last day of the period.
 
-export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued';
+export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued' | 'Referral';
 export type MmCategory = 'Ecosystem' | 'DFU' | 'Other';
 
-export const MM_METRICS: MmMetric[] = ['New Sales', 'Upgrades', 'Downgrades', 'Cancellation', 'Active', 'Non Active', 'Discontinued'];
+export const MM_METRICS: MmMetric[] = ['New Sales', 'Upgrades', 'Downgrades', 'Cancellation', 'Active', 'Non Active', 'Discontinued', 'Referral'];
 export const MM_PEOPLE_METRICS: MmMetric[] = ['Active', 'Non Active', 'Discontinued'];
 /** A rise in these is bad news: red arrow up, green arrow down. */
 export const MM_BAD_WHEN_UP: MmMetric[] = ['Downgrades', 'Cancellation', 'Non Active', 'Discontinued'];
@@ -32,12 +33,14 @@ export interface MmRow {
   email: string;
   journeyId: string | null;      // the journey after the event
   prevJourneyId: string | null;  // the journey before it
-  date: Date | null;             // event date
+  date: Date | null;             // event date; on people, filled in when their list is opened
   saleId: string | null;         // the sale whose subscription the row is about
   start: Date | null;
   end: Date | null;
   finance: string;
   toNewPurchase: boolean | null; // downgrades only
+  referral: boolean;             // new sales only
+  referredBy: string;            // filled in when the Referral list is opened
   liveStatus: string;
 }
 
@@ -95,6 +98,20 @@ export function mmPrevious(r: MmRange): MmRange {
 
 // ── Sales ──
 
+/** The sale's referral mark: true / false on older sales, 'Yes' / 'No' on newer ones ('No' is not a referral). */
+export function mmIsReferral(v: any): boolean { return v === true || text(v).trim().toLowerCase() === 'yes'; }
+
+/** When someone bought what they had on `day`: their latest approved new or upgrade sale up to that day. */
+export function mmPurchaseOn(sales: any[], day: Date): Date | null {
+  let latest: Date | null = null;
+  for (const s of sales) {
+    const d = mmDate(s['purchasedate']);
+    if (!d || d > mmDayEnd(day) || (latest && d <= latest)) continue;
+    if (['new', 'upgrade'].includes(s['journeytype']) && text(s['status']).toLowerCase() === 'approved' && s['journey'] !== EXCLUDED_JOURNEY) latest = d;
+  }
+  return latest;
+}
+
 /** Ids of the other sales a sale points at (the one it upgraded from, downgraded from / to, or cancelled). */
 export function mmLinkedSaleIds(s: any): string[] {
   const fields: Record<string, string[]> = { upgrade: ['upgradefromdocid'], downgrade: ['downgradefromdocid', 'downgradetodocid'], cancelled: ['canceldocid'] };
@@ -138,6 +155,7 @@ export function mmSalesRows(sales: Map<string, any>, linked: Map<string, any>, p
     const p = people.get(profileid), from = (f: string) => text(s[f]) || text(original?.[f]);
     rows.push({
       key: id, metric, profileid, date, saleId, journeyId, prevJourneyId, toNewPurchase,
+      referral: metric === 'New Sales' && mmIsReferral(s['referral']), referredBy: '',
       name: p?.name || from('name') || 'Unknown participant', mobile: p?.mobile || from('phonenumber'), email: p?.email || from('email'),
       start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? ''
     });
@@ -156,7 +174,7 @@ export function mmPerson(meta: any): MmRow {
     mobile: text(meta['phonenumber']), email: text(meta['email']),
     journeyId: order.map(k => mmRefId(meta[k])).find(x => !!x) ?? null, prevJourneyId: null, date: null, saleId: null,
     start: current ? s : mmDate(meta['lastsubscriptionstart']), end: current ? e : mmDate(meta['lastsubscriptionend']),
-    finance: text(meta['financialstatus']), toNewPurchase: null, liveStatus: text(meta['customerstatus']).trim().toLowerCase()
+    finance: text(meta['financialstatus']), toNewPurchase: null, referral: false, referredBy: '', liveStatus: text(meta['customerstatus']).trim().toLowerCase()
   };
 }
 
@@ -187,7 +205,8 @@ export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; type
 export function mmRows(metric: MmMetric, r: MmRange, sales: MmRow[], people: MmRow[], f: MmFilter, today: Date): MmRow[] {
   const from = mmDay(r.from), to = mmDayEnd(r.to), isPeople = MM_PEOPLE_METRICS.includes(metric);
   return (isPeople ? people : sales).filter(x =>
-    (isPeople ? mmStatusOn(x, r.to, today) === metric : x.metric === metric && x.date! >= from && x.date! <= to)
+    (isPeople ? mmStatusOn(x, r.to, today) === metric
+      : (metric === 'Referral' ? x.referral : x.metric === metric) && x.date! >= from && x.date! <= to)
     && (!f.categories.length || f.categories.includes(mmCategory(x.journeyId, f.types)))
     && (!f.journeyIds.length || f.journeyIds.includes(x.journeyId!) || f.journeyIds.includes(x.prevJourneyId!)));
 }

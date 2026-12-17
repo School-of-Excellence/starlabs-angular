@@ -7,14 +7,15 @@
 
 ## Last session changes (2026-12-17)
 - **Monthly Movement panel** (`src/app/Journey Onboarding/monthly-movement/`, hooks `mmv-*`): month table, Ecosystem / DFU tabs, two-range
-  comparison, participant popup. Why: journal `2026-12-17-monthly-movement-panel.md`.
+  comparison, participant popup; then prototype v3: Referral row, date columns, default comparison weeks. Why: journal `2026-12-17-monthly-movement-panel.md`.
 - **Failures found and fixed:** one `or()` query returned 0 sales (Firestore skips documents missing either range field); the popup was
   trapped inside the card by its finished animation (now a native dialog).
-- **Verified:** unit 14/14, development build, panel alone on the emulator with invented people. Not on real data.
+- **Verified:** unit 16/16, development build, panel alone on the emulator with invented people. Not on real data.
 
 ## Pending
 1. **e2e coverage before any push:** `mmv-*`, `jcd-monthly-movement`, `jcd-sv-*`, `jcd-sel-journey-multi`, `jcd-sel-upgrade-from`, `jcd-inp-sub-*`.
 2. **Operator:** rule for New / Old on Upgrades; compare one month with known figures.
+3. **Operator:** the CURA popup's Referrals count includes sales marked 'No' (also in the CURA total and Love Factor). Not fixed.
 
 **Carried over from the 2026-12-16 note (`nanda-development`), unchanged:**
 

@@ -1,4 +1,4 @@
-import { MmFilter, mmIsGood, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn } from './monthly-movement.engine';
+import { MmFilter, mmIsGood, mmPurchaseOn, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn } from './monthly-movement.engine';
 
 const d = (y: number, m: number, day: number, h = 0) => new Date(y, m - 1, day, h);
 const TODAY = d(2026, 12, 17);
@@ -55,6 +55,23 @@ describe('Monthly Movement — sales', () => {
     expect([g.prevJourneyId, g.journeyId, g.toNewPurchase]).toEqual(['eco', 'dfu', true]);
     const cancelled = mmRows('Cancellation', nov, rows, [], ALL, TODAY);
     expect(cancelled.map(r => [r.key, r.journeyId, r.name, r.saleId])).toEqual([['x', 'eco', 'Asha', 'old']]);
+  });
+  it('counts as referral only new sales marked true or Yes, and keeps them in New Sales', () => {
+    const sale = (o: any) => ({ journeytype: 'new', status: 'Approved', journey: 'eco', purchasedate: d(2026, 11, 5), ...o });
+    const rows = salesRows({
+      a: sale({ referral: true }), b: sale({ referral: 'Yes' }), c: sale({ referral: 'No' }), d: sale({ referral: false }), e: sale({}),
+      f: sale({ referral: 'Yes', status: 'Rejected' }), g: sale({ referral: 'Yes', purchasedate: d(2026, 10, 5) }), h: sale({ referral: 'Yes', journeytype: 'upgrade' })
+    });
+    expect(mmRows('Referral', nov, rows, [], ALL, TODAY).map(r => r.key)).toEqual(['a', 'b']);
+    expect(mmRows('New Sales', nov, rows, [], ALL, TODAY).length).toBe(5);
+  });
+  it('takes the purchase date from the latest approved new or upgrade sale up to the day', () => {
+    const s = (journeytype: string, purchasedate: Date, status = 'Approved') => ({ journeytype, purchasedate, status, journey: 'eco' });
+    const sales = [s('upgrade', d(2026, 9, 1, 10)), s('new', d(2026, 1, 5)), s('downgrade', d(2026, 10, 1)), s('upgrade', d(2026, 11, 1), 'Rejected')];
+    expect(mmPurchaseOn(sales, d(2026, 12, 1))).toEqual(d(2026, 9, 1, 10));
+    expect(mmPurchaseOn(sales, d(2026, 9, 1))).toEqual(d(2026, 9, 1, 10));
+    expect(mmPurchaseOn(sales, d(2026, 8, 31))).toEqual(d(2026, 1, 5));
+    expect(mmPurchaseOn(sales, d(2026, 1, 1))).toBeNull();
   });
   it('filters by journey before or after, and by the category after', () => {
     const rows = salesRows({ u: { journeytype: 'upgrade', status: 'Approved', journey: 'eco', purchasedate: d(2026, 11, 5), upgradefromdocid: 'old' } }, { old: { journey: 'dfu' } });
