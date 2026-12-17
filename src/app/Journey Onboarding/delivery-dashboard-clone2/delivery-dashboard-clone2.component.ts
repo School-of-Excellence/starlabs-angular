@@ -875,7 +875,8 @@ export class DeliveryDashboardClone2Component {
     get allProductsSelected(): boolean {
         const sel = (this.productFilterControl?.value as string[]) || [];
         const all = this.availableCardLabels;
-        return all.length > 0 && sel.length === all.length;
+        // Compared by name, not by count: the default selection is set before any product has loaded.
+        return all.length > 0 && all.every(label => sel.includes(label));
     }
 
     get productFilterActive(): boolean {
@@ -886,9 +887,56 @@ export class DeliveryDashboardClone2Component {
     get productSelectTrigger(): string {
         const sel = (this.productFilterControl?.value as string[]) || [];
         const all = this.availableCardLabels;
-        if (sel.length === 0 || sel.length === all.length) return 'All products';
+        if (sel.length === 0 || this.allProductsSelected) return 'All products';
         if (sel.length === 1) return sel[0];
+        if (this.isDefaultProductFilter) return 'DFU products (' + sel.length + ')';
         return `${sel.length} products selected`;
+    }
+
+    // ===== Default products (2026-12-16): the dashboard opens on the pre-configured DFU products only =====
+    // Pre-configured = the `products` list of this screen (WiSH, A&H Light, EI Solution, EI Starter Pack, Critical
+    // Support, CTD D&I). To change what opens by default, change that list.
+    defaultProductLabels: string[] = [];
+
+    private resolveDefaultProductLabels(): string[] {
+        const norm = (s: any) => (s || '').toString().toLowerCase().trim();
+        const labels = new Set<string>();
+        for (const p of this.rawProductData as any[]) {
+            if (norm(p?.type) !== 'dfu') continue;
+            const label = this.cardLabelForProductId(p?.id);
+            if (label && this.products.some(c => this.matchesConfigured(c, p?.product) || this.matchesConfigured(c, label))) labels.add(label);
+        }
+        return [...labels].sort();
+    }
+
+    /** Does this product or card name mean the configured product? "WiSH" also stands for "WiSH Diagnostics And Implementation". */
+    private matchesConfigured(c: { label: string; value: string }, name: string): boolean {
+        const norm = (s: any) => (s || '').toString().toLowerCase().trim();
+        const n = norm(name);
+        return [norm(c.value), norm(c.label)].some(w => n === w || n.startsWith(w + ' diagnostic'));
+    }
+
+    get isDefaultProductFilter(): boolean {
+        const sel = (this.productFilterControl?.value as string[]) || [];
+        return this.defaultProductLabels.length > 0 && sel.length === this.defaultProductLabels.length
+            && this.defaultProductLabels.every(l => sel.includes(l));
+    }
+
+    /** "DFU products" card: back to the products the dashboard opens with. */
+    v3PickDefaultProducts(): void {
+        this.productFilterControl.setValue([...this.defaultProductLabels]);
+        this.v3ScrollToTabs();
+    }
+
+    /**
+     * Is this Stages product inside the product filter? The filter holds card names, which can be the short name
+     * ("Critical Support"), the full one ("WiSH Diagnostics And Implementation") or a group ("EI Custom Solutions").
+     */
+    stageProductShown(stageLabel: string): boolean {
+        if (!this.productFilterActive) return true;
+        const conf = this.products.find(p => p.label === stageLabel) || { label: stageLabel, value: stageLabel };
+        return ((this.productFilterControl.value as string[]) || []).some(card => this.matchesConfigured(conf, card)
+            || (this.mergedGroups[card] || []).some((name: string) => this.matchesConfigured(conf, name)));
     }
 
     toggleAllProducts(checked: boolean) {
@@ -1147,8 +1195,10 @@ export class DeliveryDashboardClone2Component {
         // Filter changed → flush memoized getters (visibleCardIds, allProductIdsFromRaw, etc.)
         this.invalidateMemos();
         const sel = (this.productFilterControl.value as string[]) || [];
-        let known: string | null = null;
-        if (this.productFilterActive && sel.length >= 1) {
+        // Keep the Stages product the user is looking at while it is still inside the filter.
+        let known: string | null = this.selectedProductLabel && this.stageProductShown(this.selectedProductLabel)
+            ? this.selectedProductLabel : null;
+        if (!known && this.productFilterActive && sel.length >= 1 && !this.isDefaultProductFilter) {
             for (const label of sel) {
                 const resolved = this.resolveProductLabel(label);
                 if (resolved) { known = resolved; break; }
@@ -1162,6 +1212,11 @@ export class DeliveryDashboardClone2Component {
         // applyDateFilter rebuilds gated data and (when label is set) re-runs selectProduct
         this.currentSelectedLabels = this.productFilterControl.value as string[] || [];
         await this.applyDateFilter();
+        // Weekly Report: its product left the filter → move to the first one that is still in it.
+        if (this.weeklyReportCardId && !this.visibleCardIds.includes(this.weeklyReportCardId)) {
+            this.weeklyReportCardId = this.visibleCardIds[0] || '';
+            if (this.weeklyReportCardId) this.v3OnWeeklyProduct(); else this.weeklyReportRows = [];
+        }
     }
 
     async ngOnInit() {
@@ -1234,12 +1289,17 @@ export class DeliveryDashboardClone2Component {
             // Process products
             for (const doc of productsSnap.docs) {
                 const data = doc.data();
-                this.rawProductData.push(data);
+                this.rawProductData.push({ ...data, id: data['id'] || doc.id });
                 this.mapProductName[doc.id] = data['product'] || 'Unknown Product';
                 if (data['product']) this.productList.push(data['product']);
             }
 
             this.resolveProductGroups();
+            this.defaultProductLabels = this.resolveDefaultProductLabels();
+            // Before any enrolment is loaded, so the first numbers on screen are already the default products'.
+            if (this.defaultProductLabels.length) {
+                this.productFilterControl.setValue([...this.defaultProductLabels], { emitEvent: false });
+            }
 
             // Subscribe to date range changes
             this.range.valueChanges.subscribe((val) => {
@@ -1404,6 +1464,37 @@ export class DeliveryDashboardClone2Component {
     isFinanceLockedOrDefaulted(profileId: string): boolean {
         const fin = (this.mapMetaData?.[profileId]?.['financialstatus'] || '').toString().toLowerCase().trim();
         return fin === 'locked' || fin === 'defaulted';
+    }
+
+    /**
+     * The eligibility rule as a checklist (2026-12-16). The Product pipeline splits Eligible / Not eligible on exactly
+     * these checks, so the reasons in the Not eligible table can never disagree with the count.
+     * withText = false skips the money formatting when only the verdict is needed (thousands of records).
+     */
+    eligibilityChecks(item: any, withText = true): V3Check[] {
+        const profileId = item?.profileid;
+        const meta = this.mapMetaData?.[profileId] || {};
+        const mode = (meta['participantmode'] || '').toString().trim();
+        const paid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
+        const balance = (parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0) - paid;
+        const minPayment = parseInt(item?.['minimumpayment']) || 0;
+        const payOk = balance <= 0 || paid >= minPayment;
+        const parallel = this.ongoingParallelFor(profileId, item?.productref?.id);
+        const rs = (n: number) => '₹' + n.toLocaleString('en-IN');
+        const payText = () => balance <= 0 ? 'Nothing owed'
+            : payOk ? `${rs(paid)} paid, needs ${rs(minPayment)}` : `${rs(minPayment - paid)} more needed (paid ${rs(paid)} of ${rs(minPayment)})`;
+        return [
+            { label: 'Participant mode', ok: !this.excludedModes.has(mode.toLowerCase()), detail: mode || 'Not set' },
+            { label: 'Minimum payment', ok: payOk, detail: withText ? payText() : '' },
+            { label: 'Financial status', ok: !this.isFinanceLockedOrDefaulted(profileId), detail: (meta['financialstatus'] || '').toString().trim() || 'Not set' },
+            { label: 'No other product running', ok: !parallel, detail: parallel || 'None' },
+        ];
+    }
+
+    /** "Why not eligible" cell: every criterion with ✓ / ✗. `t` is the same checklist as text, for the Excel export. */
+    private v3WhyCell(item: any): V3Cell {
+        const checks = this.eligibilityChecks(item);
+        return { t: checks.map(c => `${c.ok ? '✓' : '✗'} ${c.label}: ${c.detail}`).join('; '), checks };
     }
 
     /** Cycle number of each record (1 = first) within its participant+product, ordered by its earliest status date. */
@@ -1581,14 +1672,7 @@ export class DeliveryDashboardClone2Component {
                 const productId = item.productref.id;
                 if (!this.itemPassesProductFilter(item)) continue;
                 const profileId = item.profileid;
-                const meta = this.mapMetaData?.[profileId] || {};
-                const mode = (meta['participantmode'] || '').toString().toLowerCase().trim();
-                const totalPaid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
-                const totalBalance = (parseInt(meta['pp_totalpurchasevalue'] ?? '0') || 0) - totalPaid;
-                const minPayment = parseInt(item?.['minimumpayment']) || 0;
-                const isEligible = !this.excludedModes.has(mode) && (totalBalance <= 0 || totalPaid >= minPayment)
-                    && !this.ongoingParallelFor(profileId, productId)
-                    && !this.isFinanceLockedOrDefaulted(profileId);
+                const isEligible = this.eligibilityChecks(item, false).every(check => check.ok);
                 const tentativestart = item?.tentativestart || null;
                 const packageId = item?.packageref?.id;
 
@@ -1768,7 +1852,9 @@ export class DeliveryDashboardClone2Component {
             await this.filterProductData('eiStarterPack', product, productId);
             await this.filterStageData('eiStarterPack');
         } else if (product === 'EI Solution') {
-            this.selectedColumns = this.columns.eiCustomSolutions;
+            await this.loadEiSequences(productId);
+            if (runId !== this.selectRunId) return;
+            this.selectedColumns = this.eiSequence ? this.eiBoard().map(b => b.col) : this.columns.eiCustomSolutions;
             await this.filterProductData('eiCustomSolutions', product, productId);
             await this.filterStageData('eiCustomSolutions');
         } else if (product === 'Critical Support') {
@@ -1930,7 +2016,8 @@ export class DeliveryDashboardClone2Component {
                 const mode = (this.mapMetaData?.[data?.profileid]?.['participantmode'] || '')
                     .toString().toLowerCase().trim();
                 const modeAllowed = !this.excludedModes.has(mode); 
-                return modeAllowed && (!status || status === 'initiated');
+                return modeAllowed && (!status || status === 'initiated')
+                    && (productType !== 'eiCustomSolutions' || this.inEiSequence(data));
             });
 
             if (this.selectedProductType === 'criticalSupport') {
@@ -1962,6 +2049,7 @@ export class DeliveryDashboardClone2Component {
 
             for (let data of ongoingData) {
                 if (productType === 'ctdAppointment' && !this.inCtdCycle(data)) continue;
+                if (productType === 'eiCustomSolutions' && !this.inEiSequence(data)) continue;
                 const appointments = this.stageSessionsOf(this.v3Ppid(data));
 
                 const attendedAppointments = appointments.filter(app => app.attended === true || app.status === 'submitted');
@@ -1970,6 +2058,14 @@ export class DeliveryDashboardClone2Component {
                     enrolmentid: this.v3Ppid(data),   // spreading the session over the record replaces docid
                     allappointments: appointments
                 };
+
+                if (productType === 'eiCustomSolutions' && this.eiSequence) {
+                    // Furthest done step of the enrolment's own delivery sequence, like CTD (2026-12-16).
+                    const step = this.eiFurthestStep(attendedAppointments, data);
+                    const board = productData.eiCustomSolutions;
+                    (board[step?.key || 'totalEligible'] ||= []).push({ ...mergedData, ...(step?.app || {}), enrolmentid: mergedData.enrolmentid });
+                    continue;
+                }
 
                 if (attendedAppointments.length === 0) {
                     if (this.selectedProductType === 'criticalSupport') {
@@ -2140,7 +2236,7 @@ export class DeliveryDashboardClone2Component {
                 } else if (productType === 'criticalSupport') {
                     productData.criticalSupport.completion.push(data);
                 } else if (productType === 'eiCustomSolutions') {
-                    productData.eiCustomSolutions.celebrationCall.push(data);
+                    if (this.inEiSequence(data)) productData.eiCustomSolutions.celebrationCall.push(data);
                 } else if (productType === 'ctdAppointment') {
                     if (this.inCtdCycle(data)) productData.ctdAppointment.completion.push(data);
                 }
@@ -2149,6 +2245,7 @@ export class DeliveryDashboardClone2Component {
                 productData.ctdAppointment.readyForDiagnostics = [
                     ...productData.ctdAppointment.impactValuation, ...productData.ctdAppointment.preVideoAsk];
             }
+            if (productType === 'eiCustomSolutions') this.eiReady = this.buildEiReady(productData.eiCustomSolutions);
             this.productData[productType] = productData[productType];   // only this product's board
             this.updateFilteredCards();
         } catch (err) {
@@ -2376,6 +2473,9 @@ export class DeliveryDashboardClone2Component {
                 { key: 'implementation', appointmentType: 'EI Starter Pack Implementation' },
                 { key: 'celebration call', appointmentType: 'EI Starter Pack Celebration Call' }
             ];
+        } else if (product === 'eiCustomSolutions' && this.eiSequence) {
+            this.buildEiStageData();
+            return;
         } else if (product === 'eiCustomSolutions') {
             stageConfig = [
                 { key: 'onboarding', appointmentType: 'EI Welcome Call' },
@@ -2417,9 +2517,11 @@ export class DeliveryDashboardClone2Component {
         const populationSourceKey = this.stagePopulationSource[productType]?.[stageKey];
         const appointmentTypeName = this.stageAppointmentTypeMap[stageKey];
 
-        if (!populationSourceKey || !appointmentTypeName) return [];
+        // EI Solution on a delivery sequence: whoever finished the step before this column.
+        const eiPool = productType === 'eiCustomSolutions' && this.eiSequence && stageKey !== 'onboarding' ? (this.eiReady[stageKey] || []) : null;
+        if ((!populationSourceKey && !eiPool) || !appointmentTypeName) return [];
 
-        let populationPool = this.productData?.[productType]?.[populationSourceKey] || [];
+        let populationPool = eiPool || this.productData?.[productType]?.[populationSourceKey] || [];
 
         if (stageKey === 'onboarding') {
             return populationPool.filter((card: any) => {
@@ -2432,7 +2534,7 @@ export class DeliveryDashboardClone2Component {
 
         // CTD: booked = a scheduled (not attended, not cancelled) appointment in this very column. The generic
         // "any appointment of the type" test would hide everyone waiting for their 2nd Implementation.
-        const bookedProfileIds = productType === 'ctdAppointment'
+        const bookedProfileIds = productType === 'ctdAppointment' || eiPool
             ? new Set<string>((this.stageData?.[stageKey]?.all || []).map((a: any) => this.getStageModalProfileId(a)).filter(Boolean))
             : this.getBookedProfileIdsForAppointmentType(appointmentTypeName);
         const now = Date.now();
@@ -2470,7 +2572,8 @@ export class DeliveryDashboardClone2Component {
         const productType = this.selectedProductType;
         const appointmentCompleted = this.stageData?.[stageKey]?.completed || [];
 
-        const isTerminalStage = this.terminalStageKey[productType] === stageKey;
+        // On a delivery sequence the completed EI products have their own Completion column.
+        const isTerminalStage = this.terminalStageKey[productType] === stageKey && !(productType === 'eiCustomSolutions' && this.eiSequence);
         if (!isTerminalStage) {
             return appointmentCompleted;
         }
@@ -2659,52 +2762,58 @@ export class DeliveryDashboardClone2Component {
         this.ctdVaRowsCache.clear();
         if (!docids.length) { this.ctdVideoAskStatus = new Map(); return; }
         try {
-            const vaOfDeliverable = new Map<string, string>();
-            const pending = new Map<string, Set<string>>();
-            for (let i = 0; i < docids.length; i += 30) {
-                const chunk = docids.slice(i, i + 30);
-                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
-                    collection(this.firestore, 'deliverables'),
-                    where('participantproductid', 'in', chunk))));
-                for (const d of snap.docs) {
-                    const path = ((d.data() as any)?.['deliveryref']?.path || '').toString();
-                    if (path.startsWith('arenavideoask/')) vaOfDeliverable.set(d.id, path.split('/')[1]);
-                }
-                // The app (breakthroughs-flutter arenaVideoAsk.dart) marks the step completed and writes a placeholder
-                // participantvideoask {participantproductid, deliverableid, productref} BEFORE the background upload
-                // fills in videoaskid / file. A placeholder with no videoaskid = recorded on the phone, never uploaded.
-                const answers = await runInInjectionContext(this.injector, () => getDocs(query(
-                    collection(this.firestore, 'participantvideoask'),
-                    where('participantproductid', 'in', chunk))));
-                for (const d of answers.docs) {
-                    const a: any = d.data();
-                    if (a['videoaskid']) continue;
-                    const va = vaOfDeliverable.get(a['deliverableid']);
-                    if (!va || !a['participantproductid']) continue;
-                    if (!pending.has(a['participantproductid'])) pending.set(a['participantproductid'], new Set());
-                    pending.get(a['participantproductid'])!.add(va);
-                }
-            }
+            const { status, pending } = await this.fetchVideoAskSteps(cards, docids);
             this.ctdVideoAskPending = pending;
-            const out = new Map<string, Map<string, string>>();
-            const profiles = Array.from(new Set(cards.map((c: any) => c?.profileid).filter(Boolean))) as string[];
-            await Promise.all(profiles.map(async pid => {
-                const seq = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'participantdeliverysequence', pid)));
-                for (const prod of ((seq.data() as any)?.['products'] || [])) {
-                    if (!docids.includes(prod?.participantproductid)) continue;
-                    const steps = new Map<string, string>();
-                    for (const step of (prod?.delivery || [])) {
-                        const va = vaOfDeliverable.get(step?.sequenceref?.id);
-                        if (va) steps.set(va, (step?.status || '').toString().trim() || 'not started');
-                    }
-                    out.set(prod.participantproductid, steps);
-                }
-            }));
-            this.ctdVideoAskStatus = out;
+            this.ctdVideoAskStatus = status;
             this.ctdVaRowsCache.clear();
         } catch (err) {
             console.error('CTD VideoAsk delivery status load failed:', err);
         }
+    }
+
+    /** Delivery status, and recorded-but-never-uploaded VideoAsks, of these enrolments (shared by CTD and EI Solution). */
+    private async fetchVideoAskSteps(cards: any[], docids: string[]): Promise<{ status: Map<string, Map<string, string>>; pending: Map<string, Set<string>> }> {
+        const vaOfDeliverable = new Map<string, string>();
+        const pending = new Map<string, Set<string>>();
+        for (let i = 0; i < docids.length; i += 30) {
+            const chunk = docids.slice(i, i + 30);
+            const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                collection(this.firestore, 'deliverables'),
+                where('participantproductid', 'in', chunk))));
+            for (const d of snap.docs) {
+                const path = ((d.data() as any)?.['deliveryref']?.path || '').toString();
+                if (path.startsWith('arenavideoask/')) vaOfDeliverable.set(d.id, path.split('/')[1]);
+            }
+            // The app (breakthroughs-flutter arenaVideoAsk.dart) marks the step completed and writes a placeholder
+            // participantvideoask {participantproductid, deliverableid, productref} BEFORE the background upload
+            // fills in videoaskid / file. A placeholder with no videoaskid = recorded on the phone, never uploaded.
+            const answers = await runInInjectionContext(this.injector, () => getDocs(query(
+                collection(this.firestore, 'participantvideoask'),
+                where('participantproductid', 'in', chunk))));
+            for (const d of answers.docs) {
+                const a: any = d.data();
+                if (a['videoaskid']) continue;
+                const va = vaOfDeliverable.get(a['deliverableid']);
+                if (!va || !a['participantproductid']) continue;
+                if (!pending.has(a['participantproductid'])) pending.set(a['participantproductid'], new Set());
+                pending.get(a['participantproductid'])!.add(va);
+            }
+        }
+        const out = new Map<string, Map<string, string>>();
+        const profiles = Array.from(new Set(cards.map((c: any) => c?.profileid).filter(Boolean))) as string[];
+        await Promise.all(profiles.map(async pid => {
+            const seq = await runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, 'participantdeliverysequence', pid)));
+            for (const prod of ((seq.data() as any)?.['products'] || [])) {
+                if (!docids.includes(prod?.participantproductid)) continue;
+                const steps = new Map<string, string>();
+                for (const step of (prod?.delivery || [])) {
+                    const va = vaOfDeliverable.get(step?.sequenceref?.id);
+                    if (va) steps.set(va, (step?.status || '').toString().trim() || 'not started');
+                }
+                out.set(prod.participantproductid, steps);
+            }
+        }));
+        return { status: out, pending };
     }
 
     /**
@@ -2769,23 +2878,27 @@ export class DeliveryDashboardClone2Component {
     }
 
     /** 'pre' / 'post' for the CTD VideoAsk columns, else null. */
-    ctdVideoAskKind(col: string): 'pre' | 'post' | null {
+    ctdVideoAskKind(col: string): string | null {
+        if (this.selectedProductType === 'eiCustomSolutions') {
+            return this.eiSequence?.steps.find(s => s.kind === 'va' && s.col === col)?.key || null;
+        }
         if (this.selectedProductType !== 'ctdAppointment') return null;
         const k = (col || '').toLowerCase().trim();
         return k === 'pre video ask' ? 'pre' : k === 'post video ask' ? 'post' : null;
     }
 
     /** One row per VideoAsk of the column, in sequence order: answered (tick) + its delivery status. Cached per card. */
-    ctdVideoAskRows(card: any, kind: 'pre' | 'post'): { title: string; done: boolean; pending: boolean; status: string }[] {
+    ctdVideoAskRows(card: any, kind: string): { title: string; done: boolean; pending: boolean; status: string }[] {
         const enrolment = this.ctdEnrolmentId(card);
         const key = `${enrolment}|${kind}`;
         const hit = this.ctdVaRowsCache.get(key);
         if (hit) return hit;
-        const answered = this.ctdVideoAnswersFor(card)[kind];
-        const status = this.ctdVideoAskStatus.get(enrolment);
-        const notUploaded = this.ctdVideoAskPending.get(enrolment);
-        const rows = this.ctdVideoAskMeta[kind].map((v, i) => ({
-            title: v.title || `CTD ${kind === 'pre' ? 'Pre' : 'Post'} video ask - ${String(i + 1).padStart(2, '0')}`,
+        const isEi = this.selectedProductType === 'eiCustomSolutions';
+        const answered = isEi ? this.eiAnswersFor(card) : this.ctdVideoAnswersFor(card)[kind as 'pre' | 'post'];
+        const status = (isEi ? this.eiVideoStatus : this.ctdVideoAskStatus).get(enrolment);
+        const notUploaded = (isEi ? this.eiVideoPending : this.ctdVideoAskPending).get(enrolment);
+        const rows = this.videoAsksOf(kind).map((v, i) => ({
+            title: v.title || `${isEi ? '' : kind === 'pre' ? 'Pre ' : 'Post '}video ask - ${String(i + 1).padStart(2, '0')}`,
             done: answered.has(v.id),
             pending: !answered.has(v.id) && !!notUploaded?.has(v.id),
             status: status?.get(v.id) || 'not in sequence',
@@ -2794,11 +2907,17 @@ export class DeliveryDashboardClone2Component {
         return rows;
     }
 
-    ctdVideoAskDoneCount(card: any, kind: 'pre' | 'post'): number {
+    /** The VideoAsks a column stands for, in sequence order. */
+    videoAsksOf(kind: string): { id: string; title: string }[] {
+        if (this.selectedProductType === 'eiCustomSolutions') return this.eiSequence?.steps.find(s => s.key === kind)?.videos || [];
+        return this.ctdVideoAskMeta[kind as 'pre' | 'post'] || [];
+    }
+
+    ctdVideoAskDoneCount(card: any, kind: string): number {
         return this.ctdVideoAskRows(card, kind).filter(r => r.done).length;
     }
 
-    ctdVideoAskPendingCount(card: any, kind: 'pre' | 'post'): number {
+    ctdVideoAskPendingCount(card: any, kind: string): number {
         return this.ctdVideoAskRows(card, kind).filter(r => r.pending).length;
     }
 
@@ -2872,6 +2991,268 @@ export class DeliveryDashboardClone2Component {
         this.stageAppointmentTypeMap['implementation 1'] = 'CTD Implementation';
         this.stageAppointmentTypeMap['implementation 2'] = 'CTD Implementation';
         this.stageAppointmentTypeMap['review'] = 'CTD Review';
+    }
+
+    // ===== EI Solution: its delivery sequences, read from productToDeliverySequence (2026-12-16) =====
+    // Same idea as CTD's two cycles, but nothing is hard-coded: each delivery option of the EI products that contains an
+    // appointment is one sequence, and its steps (forms, VideoAsks, appointments) become the board's columns in order.
+    // An enrolment follows the option named in participantsproduct.deliverytype; when that is empty or unknown, the
+    // first option of its product. With no sequence set up, the board keeps its earlier fixed columns.
+    eiSequences: EiSequence[] = [];
+    private eiSequenceKey = '';
+    private eiVideoAnswers = new Map<string, Set<string>>();
+    private eiVideoStatus = new Map<string, Map<string, string>>();
+    private eiVideoPending = new Map<string, Set<string>>();
+    /** Stage column → enrolments that finished the step before it (its Waiting pool). */
+    private eiReady: Record<string, any[]> = {};
+
+    get eiSequence(): EiSequence | null {
+        return this.eiSequences.find(s => s.key === this.eiSequenceKey) || this.eiSequences[0] || null;
+    }
+
+    setEiSequence(key: string): void {
+        if (this.eiSequence?.key === key) return;
+        this.eiSequenceKey = key;
+        this.stageTabFilter = {};
+        if (this.selectedProductLabel === 'EI Solution') this.selectProduct('EI Solution');
+    }
+
+    /** Is this enrolment on the sequence the toggle shows? */
+    inEiSequence(item: any): boolean {
+        if (this.eiSequences.length < 2) return true;
+        const pid = item?.productref?.id || '';
+        const option = pid + '|' + this.normFormName(item?.deliverytype);
+        const own = this.eiSequences.find(s => s.options.has(option))
+            || this.eiSequences.find(s => s.firstOf.has(pid)) || this.eiSequences[0];
+        return own === this.eiSequence;
+    }
+
+    /** The board's columns left to right, with the productData list behind each. */
+    eiBoard(): { col: string; key: string }[] {
+        const steps = (this.eiSequence?.steps || []).filter(s => s.key !== 'onBoarding').map(s => ({ col: s.col, key: s.key }));
+        return [{ col: 'Total Eligible', key: 'totalEligible' }, { col: 'This Month', key: 'thisMonth' },
+            { col: 'Next Month', key: 'nextMonth' }, { col: 'Onboarding', key: 'onBoarding' },
+            ...steps, { col: 'Completion', key: 'celebrationCall' }];
+    }
+
+    private async loadEiSequences(cardId: string): Promise<void> {
+        const productIds = this.getCardProductIds(cardId).filter(id => id && !id.startsWith('group:'));
+        if (!productIds.length) return;
+        try {
+            if (!this.eiSequences.length) this.eiSequences = await this.readEiSequences(productIds);
+            const videoIds = [...new Set(this.eiSequences.flatMap(s => s.steps.flatMap(x => (x.videos || []).map(v => v.id))))];
+            this.ctdVaRowsCache.clear();
+            if (!videoIds.length) return;
+            const answers = new Map<string, Set<string>>();
+            for (let i = 0; i < videoIds.length; i += 30) {
+                const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'participantvideoask'), where('videoaskid', 'in', videoIds.slice(i, i + 30)))));
+                for (const d of snap.docs) {
+                    const a: any = d.data();
+                    const key = a['participantproductid'] || (a['profileid'] ? 'p:' + a['profileid'] : '');
+                    if (!key) continue;
+                    if (!answers.has(key)) answers.set(key, new Set());
+                    answers.get(key)!.add(a['videoaskid']);
+                }
+            }
+            this.eiVideoAnswers = answers;
+            const cards = this.getCardFunnel(cardId)?.ongoing || [];
+            const ids = [...new Set(cards.map((c: any) => this.v3Ppid(c)).filter(Boolean))] as string[];
+            if (ids.length) {
+                const got = await this.fetchVideoAskSteps(cards, ids);
+                this.eiVideoStatus = got.status;
+                this.eiVideoPending = got.pending;
+            }
+            this.ctdVaRowsCache.clear();
+        } catch (err) {
+            console.error('EI Solution delivery sequences failed to load:', err);
+        }
+    }
+
+    private async readEiSequences(productIds: string[]): Promise<EiSequence[]> {
+        const snap = await runInInjectionContext(this.injector, () => getDocs(query(
+            collection(this.firestore, 'productToDeliverySequence'),
+            where('product', 'in', productIds.slice(0, 30).map(id => doc(this.firestore, 'products', id))))));
+        const names = new Map<string, Promise<string>>();
+        const read = (path: string, field: string) => {
+            if (!names.has(path)) {
+                names.set(path, runInInjectionContext(this.injector, () => getDoc(doc(this.firestore, path)))
+                    .then(d => ((d.data() as any)?.[field] || '').toString().trim()).catch(() => ''));
+            }
+            return names.get(path)!;
+        };
+        const out = new Map<string, EiSequence>();
+        // In the configured product order, so the main EI product's sequences come first.
+        const docs = [...snap.docs].sort((a, b) => productIds.indexOf(a.data()['product']?.id) - productIds.indexOf(b.data()['product']?.id));
+        for (const d of docs) {
+            const pid = d.data()['product']?.id;
+            let first = true;
+            for (const opt of (d.data()['deliveryoptions'] || [])) {
+                const paths: string[] = (opt?.deliverysequence || []).map((x: any) => (x?.activity?.path || x?.activity || '').toString());
+                if (!paths.some(p => p.startsWith('appointmenttype/'))) continue;   // a test option, not a delivery
+                // Two products that share the same steps under the same name are one sequence.
+                const label = (opt?.deliverytype || '').toString().trim() || 'Standard';
+                const key = this.normFormName(label) + '|' + paths.join('>');
+                if (!out.has(key)) out.set(key, { key, label, steps: await this.eiStepsOf(paths, read), options: new Set(), firstOf: new Set() });
+                const seq = out.get(key)!;
+                seq.options.add(pid + '|' + this.normFormName(opt?.deliverytype));
+                if (first) seq.firstOf.add(pid);
+                first = false;
+            }
+        }
+        // Same name, different steps: say which product each belongs to.
+        const seqs = [...out.values()];
+        const uses = (label: string) => seqs.filter(s => s.key.startsWith(this.normFormName(label) + '|')).length;
+        const repeated = seqs.filter(s => uses(s.label) > 1);
+        repeated.forEach(s => s.label += ' · ' + this.v3ProdNameOf([...s.options][0].split('|')[0]));
+        return seqs;
+    }
+
+    /** Steps of one sequence. VideoAsks next to each other share a column; a repeated appointment or form is numbered. */
+    private async eiStepsOf(paths: string[], read: (path: string, field: string) => Promise<string>): Promise<EiStep[]> {
+        const isAppt = (p: string) => p.startsWith('appointmenttype/');
+        const firstAppt = paths.findIndex(isAppt);
+        const lastAppt = paths.map(isAppt).lastIndexOf(true);
+        const steps: EiStep[] = [];
+        for (let i = 0; i < paths.length; i++) {
+            const p = paths[i];
+            const id = p.split('/')[1];
+            const key = 's' + i;
+            if (isAppt(p)) {
+                const type = (this.mappedAppointmentTypes.find(x => x.id === id)?.appointmenttype || '').toString().trim();
+                if (!type) continue;
+                if (/welcome call|onboarding/i.test(type)) {
+                    if (!steps.some(s => s.key === 'onBoarding')) steps.push({ key: 'onBoarding', col: 'Onboarding', kind: 'appt', type, nth: 1 });
+                    continue;
+                }
+                steps.push({ key, col: type.replace(/^EI (Custom )?(Solutions? )?/i, ''), kind: 'appt', type, nth: 1 });
+            } else if (p.startsWith('delivery forms/')) {
+                const form = await read(p, 'formname');
+                if (form) steps.push({ key, col: form, kind: 'form', form, formId: id, nth: 1 });
+            } else if (p.startsWith('arenavideoask/')) {
+                const video = { id, title: await read(p, 'title') };
+                const last = steps[steps.length - 1];
+                if (last?.kind === 'va' && paths[i - 1]?.startsWith('arenavideoask/')) { last.videos!.push(video); continue; }
+                steps.push({ key, col: i < firstAppt ? 'Pre Video Ask' : i > lastAppt ? 'Post Video Ask' : 'Video Ask', kind: 'va', videos: [video], nth: 1 });
+            }
+        }
+        // This board has always had a Celebration Call column: keep it, after the last appointment, if the sequence has none.
+        if (steps.length && !steps.some(s => /celebration/i.test(s.type || ''))) {
+            const after = steps.map(s => s.kind === 'appt').lastIndexOf(true) + 1;
+            steps.splice(after, 0, { key: 'celebration', col: 'Celebration Call', kind: 'appt', type: 'EI Celebration Call', nth: 1 });
+        }
+        // Implementation, Implementation → Implementation 1, Implementation 2.
+        const total = new Map<string, number>();
+        const seen = new Map<string, number>();
+        steps.forEach(s => total.set(s.col, (total.get(s.col) || 0) + 1));
+        for (const s of steps) {
+            const base = s.col;
+            s.nth = (seen.get(base) || 0) + 1;
+            seen.set(base, s.nth);
+            if (total.get(base)! > 1) s.col = `${base} ${s.nth}`;
+        }
+        return steps;
+    }
+
+    private eiAnswersFor(item: any): Set<string> {
+        return new Set([...(this.eiVideoAnswers.get(this.ctdEnrolmentId(item)) || []), ...(this.eiVideoAnswers.get('p:' + item?.profileid) || [])]);
+    }
+
+    /** Furthest step done: attended appointment, submitted form, or a VideoAsk that is answered / ready / ongoing / completed. */
+    private eiFurthestStep(done: any[], enrolment: any): { key: string; app: any } | null {
+        const same = (a: any, b: any) => this.normFormName(a) === this.normFormName(b);
+        const answered = this.eiAnswersFor({ enrolmentid: this.v3Ppid(enrolment), profileid: enrolment?.profileid });
+        const status = this.eiVideoStatus.get(this.v3Ppid(enrolment));
+        const steps = this.eiSequence!.steps;
+        const at = (a: any) => this.toDateOrNull(a?.starttime || a?.date)?.getTime() ?? 0;
+        for (let i = steps.length - 1; i >= 0; i--) {
+            const s = steps[i];
+            if (s.kind === 'va') {
+                const reached = s.videos!.some(v => answered.has(v.id)
+                    || ['ready', 'ongoing', 'completed'].includes((status?.get(v.id) || '').toLowerCase()));
+                if (reached) return { key: s.key, app: null };
+                continue;
+            }
+            const hits = (s.kind === 'appt' ? done.filter(a => !a?.formname && same(a?.appointmentTypeName, s.type))
+                : done.filter(a => a?.formname && (a.formid === s.formId || same(a.formname, s.form)))).sort((a, b) => at(a) - at(b));
+            if (hits.length >= s.nth) return { key: s.key, app: hits[s.nth - 1] };
+        }
+        // The welcome call is not a step of every sequence, but it still means onboarded.
+        const welcome = done.find(a => same(a?.appointmentTypeName, 'EI Welcome Call'));
+        return welcome ? { key: 'onBoarding', app: welcome } : null;
+    }
+
+    /**
+     * Who waits for each appointment column: everyone standing on the step before it. Standing on VideoAsks counts only
+     * once all of them are completed, and people whose own sequence has none of those VideoAsks are taken from the step
+     * before (enrolled before the VideoAsks were added) — the CTD rule.
+     */
+    private buildEiReady(board: any): Record<string, any[]> {
+        const out: Record<string, any[]> = {};
+        const steps = this.eiSequence?.steps || [];
+        const status = (c: any, id: string) => this.eiVideoStatus.get(this.ctdEnrolmentId(c))?.get(id);
+        steps.forEach((s, i) => {
+            if (s.kind !== 'appt' || s.key === 'onBoarding') return;
+            const pool: any[] = [];
+            const skipped: EiStep[] = [];
+            const hasNone = (c: any) => skipped.every(v => v.videos!.every(x => !status(c, x.id)));
+            let j = i - 1;
+            for (; j >= 0; j--) {
+                const prev = steps[j];
+                const cards: any[] = (board[prev.key] || []).filter(hasNone);
+                if (prev.kind !== 'va') { pool.push(...cards); break; }
+                pool.push(...cards.filter(c => {
+                    const own = prev.videos!.filter(x => status(c, x.id));
+                    const answered = this.eiAnswersFor(c);
+                    return own.length ? own.every(x => status(c, x.id) === 'completed') : prev.videos!.every(x => answered.has(x.id));
+                }));
+                skipped.push(prev);
+            }
+            if (j < 0) pool.push(...(board.onBoarding || []).filter(hasNone));
+            out[s.col.toLowerCase().trim()] = pool;
+        });
+        return out;
+    }
+
+    /** Appointment columns: this month's sessions of the enrolments on the sequence; the nth session goes to the nth column. */
+    private buildEiStageData(): void {
+        const productIds = new Set(this.getCardProductIds(this.getCardIdForProduct('EI Solution')));
+        const ids = new Set((this.allMatchedProductsRaw || [])
+            .filter((r: any) => productIds.has(r?.productref?.id) && this.inEiSequence(r)).map((r: any) => this.v3Ppid(r)));
+        const at = (a: any) => this.toDateOrNull(a?.starttime)?.getTime() ?? 0;
+        const same = (a: any, b: any) => this.normFormName(a) === this.normFormName(b);
+        const histories = new Map<string, any[]>();
+        const history = (ppid: string) => {
+            if (!histories.has(ppid)) histories.set(ppid, this.stageSessionsOf(ppid).filter(a => !a?.formname).sort((a, b) => at(a) - at(b)));
+            return histories.get(ppid)!;
+        };
+        const steps = this.eiSequence!.steps.filter(s => s.kind === 'appt');
+        if (!steps.some(s => s.key === 'onBoarding')) steps.unshift({ key: 'onBoarding', col: 'Onboarding', kind: 'appt', type: 'EI Welcome Call', nth: 1 });
+        const stageData: any = {};
+        for (const s of steps) {
+            const columns = steps.filter(x => same(x.type, s.type)).length;
+            const mine = this.loadedAppointments.filter((a: any) => {
+                if (!ids.has(a?.participantproductid) || !same(a?.appointmentTypeName, s.type)) return false;
+                const n = history(a.participantproductid).filter(x => same(x?.appointmentTypeName, s.type)).findIndex(x => x.id === a.id) + 1;
+                return Math.min(Math.max(n, 1), columns) === s.nth;   // more sessions than columns: the last one holds them
+            });
+            const key = s.col.toLowerCase().trim();
+            stageData[key] = this.bucketStageAppointments(mine);
+            this.stageAppointmentTypeMap[key] = s.type!;
+        }
+        this.stageData = stageData;
+    }
+
+    private eiColTip(col: string): string {
+        const seq = this.eiSequence!;
+        const s = seq.steps.find(x => x.col === col);
+        const who = `"ongoing" EI Solution products on the "${seq.label}" sequence`;
+        if (col === 'Total Eligible') return `Total Eligible — EI Solution products on the "${seq.label}" sequence not started yet, plus ${who} with no step done yet. One per product.`;
+        if (col === 'Completion') return `Completion — EI Solution products on the "${seq.label}" sequence completed within the selected period. One per product.`;
+        if (!s) return '';
+        if (s.kind === 'va') return `${col} — ${who} whose furthest step is these VideoAsks: one is answered, or is ready / ongoing / completed in the participant's delivery sequence. Each card shows which are answered.`;
+        if (s.kind === 'form') return `${col} — ${who} whose furthest step is this submitted form. One per product.`;
+        return `${col} — ${who} whose furthest step is attended ${s.type}${s.nth > 1 ? ' no. ' + s.nth : ''}. One per product. The cards below follow the All / Scheduled / Waiting tab.`;
     }
 
     getStageModalProfileId(app: any): string {
@@ -2979,6 +3360,9 @@ export class DeliveryDashboardClone2Component {
                 8: this.productData.eiStarterPack.reports || [],
                 9: this.productData.eiStarterPack.celebrationCall || []
             };
+        }
+        else if (this.selectedProductType === 'eiCustomSolutions' && this.eiSequence) {
+            this.eiBoard().forEach((b, i) => sources[i] = this.productData.eiCustomSolutions[b.key] || []);
         }
         else if (this.selectedProductType === 'eiCustomSolutions') {
             sources = {
@@ -7977,7 +8361,8 @@ export class DeliveryDashboardClone2Component {
     };
 
     stageColTip(col: string): string {
-        return this.stageColTips[this.selectedProductType]?.[col.toLowerCase().trim()] || '';
+        return (this.selectedProductType === 'eiCustomSolutions' && this.eiSequence && this.eiColTip(col))
+            || this.stageColTips[this.selectedProductType]?.[col.toLowerCase().trim()] || '';
     }
 
     stageStatTip(col: string, kind: 'completed' | 'cancelled' | 'all' | 'scheduled' | 'waiting'): string {
@@ -7991,7 +8376,7 @@ export class DeliveryDashboardClone2Component {
         switch (kind) {
             case 'completed':
                 return `Completed — ${typeText} appointments starting this calendar month marked attended (or form submitted). One per appointment.`
-                    + (this.terminalStageKey[product] === key ? ' On this last stage, products with status "completed" are added too, once per participant.' : '');
+                    + (this.terminalStageKey[product] === key && !(product === 'eiCustomSolutions' && this.eiSequence) ? ' On this last stage, products with status "completed" are added too, once per participant.' : '');
             case 'cancelled':
                 return `Cancelled — ${typeText} appointments starting this calendar month marked cancelled. This board loads only non-cancelled appointments, so it stays 0.`;
             case 'all':
@@ -8004,6 +8389,9 @@ export class DeliveryDashboardClone2Component {
                     : `Scheduled — ${typeText} appointments starting this calendar month, not attended and not cancelled; past-due ones stay here until marked attended. One per appointment.`;
             case 'waiting': {
                 if (isOnboarding) return 'Waiting — products with no status yet and no product onboarding call booked. One per product.';
+                if (product === 'eiCustomSolutions' && this.eiSequence) {
+                    return `Waiting — products that finished the step before this one in the "${this.eiSequence.label}" sequence (all its VideoAsks completed) with no ${type} appointment booked. One per product.`;
+                }
                 const pool = this.stagePopulationSource[product]?.[key];
                 const from = (pool && this.stagePoolRule[product]?.[pool]) || (pool ? (this.stagePoolLabel[pool] || pool) : 'the previous column');
                 return `Waiting — products in ${from} with no ${typeText} appointment booked this calendar month. One per product.`;
@@ -9612,7 +10000,10 @@ export class DeliveryDashboardClone2Component {
                 for (const r of this.getCardGroupedFiltered(id)) {
                     push(r, id, awaiting.has(this.v3Ppid(r)) ? 'Yet to start' : 'No status', true, r.tentativestart || r.subscriptionstart);
                 }
-                for (const r of this.getCardGroupedNotEligible(id)) push(r, id, 'Not eligible', false, r.subscriptionstart);
+                for (const r of this.getCardGroupedNotEligible(id)) {
+                    push(r, id, 'Not eligible', false, r.subscriptionstart);
+                    rows[rows.length - 1].why = this.v3WhyCell(r);
+                }
                 for (const r of f.initiated) push(r, id, 'Initiated', true, r?.statusdate?.initiated);
                 for (const r of f.ongoing) {
                     push(r, id, this.v3IsPre(r) ? 'Pre-process' : 'D&I', true, this.v3OngoingDate(r));
@@ -9773,6 +10164,8 @@ export class DeliveryDashboardClone2Component {
         this.v3SelectTab(this.V3_TAB.participants);
         this.v3ScrollToTabs();
     }
+    /** The "Why not eligible" column shows while the Participants table is narrowed to Not eligible. */
+    get v3ShowWhy(): boolean { return this.v3PStatus === 'Not eligible'; }
     v3StatusClass(status: string): string {
         switch (status) {
             case 'No status': return 'v3-st--alert';
@@ -9787,6 +10180,7 @@ export class DeliveryDashboardClone2Component {
             'Name': r.name, 'Product': r.product, 'How they got it': r.how, 'Eligible': r.eligible ? 'Yes' : 'No',
             'Status': r.status, 'Implementation specialist': r.specialist || 'Not assigned',
             'Since': r.since ? r.since.toLocaleDateString('en-GB') : '',
+            ...(this.v3ShowWhy ? { 'Why not eligible': r.why?.t || '' } : {}),
             ...(this.v3IsStuckChip && r.stuckCells ? {
                 'Initiated date': r.stuckCells.initiated.t, 'Last appointment': r.stuckCells.last.t, 'Last appointment date': r.stuckCells.last.sub || '',
                 'Days stuck': r.stuckCells.days.t, 'Subscription end date': r.stuckCells.subEnd.t,
@@ -10355,7 +10749,12 @@ export class DeliveryDashboardClone2Component {
         let l: V3List;
         switch (k) {
             case 'tot': l = typed('All participants', 'Eligible + Not eligible.', this.getCardGroupedAll(cardId)); break;
-            case 'ne': l = typed('Not eligible', 'Bought it but cannot take it now — for example, subscription ended.', this.getCardGroupedNotEligible(cardId)); break;
+            case 'ne': {
+                const rows = this.getCardGroupedNotEligible(cardId).map((r: any) => this.v3LRowR(r, '', [
+                    { t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3HowOf(r) }, this.v3WhyCell(r)]));
+                l = this.v3MakeList('prod-ne', 'Not eligible', name + ' · Bought it but cannot start it yet. ✗ = still to be cleared. When all four are ✓, they become Eligible.',
+                    ['Name', 'Type', 'Why not eligible'], rows); break;
+            }
             case 'elig': l = typed('Eligible', 'Purchased + Bonus + Add-on: people who can take this product now.', this.getCardGroupedFiltered(cardId)); break;
             case 'pu': l = typed('Purchased', 'Bought this product.', this.getCardGroupedPurchased(cardId)); break;
             case 'bo': l = typed('Bonus', 'Got this product as a bonus.', this.getCardGroupedBonus(cardId)); break;
@@ -10713,7 +11112,13 @@ export class DeliveryDashboardClone2Component {
 
 /** One cell of a v3 list: text plus optional styling, a prefix/suffix, a small tag and a second line. */
 type V3CellKind = '' | 'name' | 'strong' | 'muted' | 'bad' | 'tag' | 'tag-ok' | 'tag-bad' | 'tag-warn' | 'tag-pri' | 'days' | 'days-mid';
-interface V3Cell { t: string; k?: V3CellKind; pre?: string; post?: string; sub?: string; tag?: string; tagK?: string; }
+interface EiStep {
+    key: string; col: string; kind: 'appt' | 'form' | 'va'; nth: number;
+    type?: string; form?: string; formId?: string; videos?: { id: string; title: string }[];
+}
+interface EiSequence { key: string; label: string; steps: EiStep[]; options: Set<string>; firstOf: Set<string>; }
+interface V3Check { label: string; ok: boolean; detail: string; }
+interface V3Cell { checks?: V3Check[]; t: string; k?: V3CellKind; pre?: string; post?: string; sub?: string; tag?: string; tagK?: string; }
 interface V3Note { t: string; sub: string; }
 interface V3Row { name: string; pid: string; spec: string; cells: V3Cell[]; note: V3Note | null; src?: any; rec?: any; }
 interface V3List {

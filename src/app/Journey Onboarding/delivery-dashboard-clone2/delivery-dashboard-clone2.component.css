@@ -20048,3 +20048,11 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 
 /* The popup's overlay starts below the app's top bar, so its height is a share of that space, not of the window. */
 .dd-app .v3-ov .v3-modal { max-height: 94%; }
+
+/* Not eligible: checklist of the eligibility rule (2026-12-16) */
+.v3-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; min-width: 230px; text-align: left; }
+.v3-checks li { display: flex; gap: 7px; align-items: baseline; font-size: 12.5px; color: #6b7280; }
+.v3-checks li b { font-weight: 500; }
+.v3-checks__m { flex: none; width: 12px; font-weight: 700; color: #059669; }
+.v3-checks li.is-bad, .v3-checks li.is-bad .v3-checks__m { color: var(--v3-red, #b42318); }
+.v3-checks li.is-bad b { font-weight: 700; }

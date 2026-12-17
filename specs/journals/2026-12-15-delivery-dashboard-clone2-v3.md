@@ -36,3 +36,16 @@ with `/delivery-dashboard`). Suite: `journey/delivery-dashboard-v3.spec.ts` in s
 - **Stuck:** Initiated date, Subscription end date and Notes added to the flag list and the Participants tab (shared `v3StuckCells`).
 - Tests: DD2 emulator suite 11/11 (DD2-11 new). Not checked against live data on screen.
 - Open: the ⚠ in the pipeline compares Eligible (not started only) with all stages, so it shows on almost every product.
+
+## 2026-12-17 — EI sequences, default products, eligibility reasons (clone2 only)
+
+- **EI Solution stages** are built from `productToDeliverySequence` (forms, VideoAsks, appointments per delivery option), not from
+  fixed column names: a sequence changed in Product Delivery changes the board. People follow `participantsproduct.deliverytype`;
+  empty or unknown goes to the first option of their product. No sequence set up = the old fixed columns. The VideoAsk loader is
+  shared with CTD (`fetchVideoAskSteps`).
+- **Default filter** = the screen's own `products` list (six DFU products). Change that list to change what opens.
+- **Why not eligible**: `eligibilityChecks()` decides Eligible / Not eligible AND gives the reasons, so they cannot drift apart.
+- **Surprise:** product cards can carry the short name ("Critical Support"), the full one ("WiSH Diagnostics And Implementation") or a
+  group ("EI Custom Solutions"). Compare through `matchesConfigured()`; a plain equality hid the Critical Support stage button.
+- Weekly Report moves to a product in the filter when its own one leaves it.
+- Tests: DD2 emulator suite 14/14 (DD2-12, 13, 14 new). The real EI sequences have not been seen on screen yet.

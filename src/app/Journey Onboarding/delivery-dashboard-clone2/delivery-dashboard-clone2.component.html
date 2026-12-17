@@ -203,6 +203,12 @@
           <span class="v3-pcard__nm">All products</span>
           <span class="v3-pcard__v" (click)="v3OpenFun('ongo', undefined, $event)">{{ kpiOngoingTotal | number }}</span>
         </button>
+        <button class="v3-pcard" type="button" data-testid="dd2-strip-default" *ngIf="defaultProductLabels.length"
+          [class.is-sel]="isDefaultProductFilter" (click)="v3PickDefaultProducts()"
+          [matTooltip]="'The products this dashboard opens with: ' + defaultProductLabels.join(', ')" [matTooltipShowDelay]="250">
+          <span class="v3-pcard__nm">DFU products</span>
+          <span class="v3-sub">{{ defaultProductLabels.length }} products</span>
+        </button>
         <button class="v3-pcard" type="button" data-testid="dd2-strip-chip"
           *ngFor="let cardId of visibleCardIds; trackBy: trackByCardId" [class.is-sel]="isStripSelected(cardId)"
           [class.is-zero]="ongoingByCard(cardId) === 0" [title]="getCardName(cardId)"
@@ -784,24 +790,24 @@
                 <div class="title">Stages</div>
                 <div class="stages-product-tabs">
                   <button data-testid="dd2-btn-085" class="stages-pchip"
-                    *ngIf="!productFilterActive || (productFilterControl.value || []).includes('EI Starter Pack')"
+                    *ngIf="stageProductShown('EI Starter Pack')"
                     [class.active]="selectedProductLabel === 'EI Starter Pack'"
                     (click)="selectProduct('EI Starter Pack')">
                     <span class="stages-pchip-dot stages-pchip-dot-starter"></span>EI Starter Pack
                   </button>
                   <button data-testid="dd2-btn-086" class="stages-pchip"
-                    *ngIf="!productFilterActive || (productFilterControl.value || []).includes('EI Solution')"
+                    *ngIf="stageProductShown('EI Solution')"
                     [class.active]="selectedProductLabel === 'EI Solution'" (click)="selectProduct('EI Solution')">
                     <span class="stages-pchip-dot stages-pchip-dot-ei"></span>EI Solution
                   </button>
                   <button data-testid="dd2-btn-087" class="stages-pchip"
-                    *ngIf="!productFilterActive || (productFilterControl.value || []).includes('Critical Support')"
+                    *ngIf="stageProductShown('Critical Support')"
                     [class.active]="selectedProductLabel === 'Critical Support'"
                     (click)="selectProduct('Critical Support')">
                     <span class="stages-pchip-dot stages-pchip-dot-critical"></span>Critical Support
                   </button>
                   <button data-testid="dd2-btn-ctd-appt" class="stages-pchip"
-                    *ngIf="!productFilterActive || (productFilterControl.value || []).includes('CTD Diagnostics & Implementation')"
+                    *ngIf="stageProductShown('CTD D&I (Appointment)')"
                     [class.active]="selectedProductLabel === 'CTD D&I (Appointment)'"
                     matTooltip="Only the CTD Diagnostics & Implementation (Appointment) product — not the CTD queue, CTD Platinum or CTD Diagnostics (Appointment)." matTooltipPosition="above" [matTooltipShowDelay]="250"
                     (click)="selectProduct('CTD D&I (Appointment)')">
@@ -815,6 +821,11 @@
                   <button data-testid="dd2-ctd-cycle-next" type="button" class="dd-seg__btn" [class.is-active]="ctdCycle === 'next'"
                     matTooltip="Next Cycle — enrolments with any other delivery option. Third form: My Pocket ATC." matTooltipPosition="above" [matTooltipShowDelay]="250"
                     (click)="setCtdCycle('next')">Next Cycle</button>
+                </div>
+                <div class="dd-seg stages-ctd-cycle" *ngIf="selectedProductLabel === 'EI Solution' && eiSequences.length > 1">
+                  <button data-testid="dd2-ei-seq" type="button" class="dd-seg__btn" *ngFor="let s of eiSequences" [class.is-active]="eiSequence === s"
+                    [matTooltip]="'People whose delivery option is ' + s.label" matTooltipPosition="above" [matTooltipShowDelay]="250"
+                    (click)="setEiSequence(s.key)">{{ s.label }}</button>
                 </div>
               </div>
               <div class="header-right">
@@ -1109,11 +1120,11 @@
                           </div>
                           <!-- CTD Pre / Post Video Ask: each VideoAsk with a tick when answered + its delivery status (2026-12-01) -->
                           <div class="va-steps" *ngIf="ctdVideoAskKind(col) as kind">
-                              <div class="va-steps__head">VideoAsks <b>{{ ctdVideoAskDoneCount(c, kind) }} / {{ ctdVideoAskMeta[kind].length }}</b>&nbsp;answered<span class="va-steps__warn" *ngIf="ctdVideoAskPendingCount(c, kind) as n"> · {{ n }} not uploaded</span></div>
+                              <div class="va-steps__head">VideoAsks <b>{{ ctdVideoAskDoneCount(c, kind) }} / {{ videoAsksOf(kind).length }}</b>&nbsp;answered<span class="va-steps__warn" *ngIf="ctdVideoAskPendingCount(c, kind) as n"> · {{ n }} not uploaded</span></div>
                               <div class="va-step" *ngFor="let r of ctdVideoAskRows(c, kind)" [class.is-done]="r.done" [class.is-pending]="r.pending"
                                   [matTooltip]="r.pending ? 'Recorded in the app and marked completed, but the video never finished uploading — no answer reached StarLabs. It may still be on the participant\'s phone.' : ''">
                                   <span class="va-step__mark">{{ r.done ? '✓' : r.pending ? '⚠' : '○' }}</span>
-                                  <span class="va-step__name">{{ r.title.replace('CTD ', '') }}</span>
+                                  <span class="va-step__name">{{ r.title.replace('CTD ', '').replace('EI ', '') }}</span>
                                   <span class="va-step__status" [attr.data-status]="r.status">{{ r.status | titlecase }}</span>
                               </div>
                           </div>
@@ -1241,6 +1252,7 @@
               <table class="v3-t v3-act-t">
                 <thead>
                   <tr><th>Name</th><th>Product</th><th>How they got it</th><th>Eligible</th><th>Status</th>
+                    <th *ngIf="v3ShowWhy">Why not eligible</th>
                     <th>Implementation Specialist</th><th>{{ v3Chip === 'completed' ? 'Completed on' : 'Since' }}</th></tr>
                 </thead>
                 <tbody>
@@ -1250,12 +1262,13 @@
                     <td>{{ r.eligible ? r.how : '—' }}</td>
                     <td><ng-container *ngIf="r.eligible">Yes</ng-container><span class="v3-tg v3-tg--bad" *ngIf="!r.eligible">No</span></td>
                     <td><b class="v3-red" *ngIf="r.status === 'No status'">No status</b><ng-container *ngIf="r.status !== 'No status'">{{ r.status }}</ng-container></td>
+                    <td *ngIf="v3ShowWhy"><ng-container *ngIf="r.why"><ng-container *ngTemplateOutlet="v3CellTpl; context: { $implicit: r.why }"></ng-container></ng-container></td>
                     <td><ng-container *ngIf="r.specialist">{{ r.specialist }}</ng-container>
                       <b class="v3-red" *ngIf="!r.specialist">{{ v3ApptLoading ? 'Loading…' : 'Not assigned' }}</b></td>
                     <td class="v3-nowrap">{{ r.since ? v3Fmt(r.since) : '—' }}</td>
                   </tr>
                   <tr *ngIf="v3FilteredRows.length === 0">
-                    <td colspan="7"><div class="v3-emptybox">{{ v3Chip === 'nostatus' && !v3ChipCount('nostatus') ? 'Everyone eligible is in a stage.' : 'No one matches. Clear the filters.' }}</div></td>
+                    <td [attr.colspan]="v3ShowWhy ? 8 : 7"><div class="v3-emptybox">{{ v3Chip === 'nostatus' && !v3ChipCount('nostatus') ? 'Everyone eligible is in a stage.' : 'No one matches. Clear the filters.' }}</div></td>
                   </tr>
                 </tbody>
               </table>
@@ -1566,8 +1579,13 @@
     </ng-template>
 
     <ng-template #v3CellTpl let-c>
+      <ul class="v3-checks" data-testid="dd2-v3-why" *ngIf="c.checks">
+        <li *ngFor="let k of c.checks" [class.is-bad]="!k.ok"><span class="v3-checks__m">{{ k.ok ? '✓' : '✗' }}</span><span><b>{{ k.label }}</b>: {{ k.detail }}</span></li>
+      </ul>
+      <ng-container *ngIf="!c.checks">
       <ng-container *ngIf="c.pre">{{ c.pre }}</ng-container><span [ngClass]="'v3-c-' + (c.k || 'txt')">{{ c.t }}</span><ng-container *ngIf="c.post"> <span class="v3-sub">{{ c.post }}</span></ng-container><span class="v3-tg v3-tg--bad v3-tg--gap" *ngIf="c.tag">{{ c.tag }}</span>
       <div class="v3-sub" *ngIf="c.sub">{{ c.sub }}</div>
+      </ng-container>
     </ng-template>
   
   <!-- Person panel (design drawer): opened from a stage card. Read-only; Forms & VideoAsks opens the existing viewer. -->
