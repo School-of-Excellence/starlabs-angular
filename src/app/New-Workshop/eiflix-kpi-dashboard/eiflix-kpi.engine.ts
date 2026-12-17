@@ -106,13 +106,16 @@ export function readNeeds(period: Period, now: Date): { signups: Date; watches: 
  * the period; first video's 24 h lies inside that); app logins: up to now, because a watcher's phone is their LATEST app
  * sign-in. `openEnd` stands for "up to now and beyond".
  */
-export function readSpans(period: Period, now: Date, openEnd: Date): Record<'signups' | 'watches' | 'logins', { from: Date; to: Date }> {
+export function readSpans(period: Period, now: Date, openEnd: Date): Record<'signups' | 'watches' | 'logins' | 'paid' | 'payments', { from: Date; to: Date }> {
   const need = readNeeds(period, now);
   const end = periodRange(period, now).end.getTime() + 1;
   return {
     signups: { from: need.signups, to: new Date(end) },
     watches: { from: need.watches, to: new Date(end + 7 * DAY) },
     logins: { from: need.logins, to: openEnd },
+    // moves to paid and Master Class payments: the period's own days (the open-time read covers the presets')
+    paid: { from: need.watches, to: new Date(end) },
+    payments: { from: need.watches, to: new Date(end) },
   };
 }
 
@@ -284,7 +287,8 @@ export function avgWatchKpi(watches: readonly WatchRow[], phones: ReadonlyMap<st
 
 export const FINISHED_AT = 0.9;
 
-export interface CompletionKpi extends RateKpi { median: number | null; }
+/** `average` / `median`: how far into the video a play got, in % (2026-12-16: the average, as marketing's page shows it). */
+export interface CompletionKpi extends RateKpi { median: number | null; average: number | null; }
 
 /** A play = a session that played something of a video with a known length. Finished = reached 90% of it. */
 export function completionKpi(watches: readonly WatchRow[], phones: ReadonlyMap<string, 'android' | 'ios'>, r: Range): CompletionKpi {
@@ -301,7 +305,7 @@ export function completionKpi(watches: readonly WatchRow[], phones: ReadonlyMap<
     if (done) { num++; b.num++; }
   }
   const m = median(ratios);
-  return { ...rate(counts, num, den), median: m === null ? null : m * 100 };
+  return { ...rate(counts, num, den), median: m === null ? null : m * 100, average: pct(ratios.reduce((a, x) => a + x, 0), den) };
 }
 
 // ─────────────────────────── KPI 6 — top videos ───────────────────────────
@@ -314,6 +318,7 @@ export interface VideoRow {
   viewers: number;
   plays: number;
   completion: number | null;   // % of plays (with a known length) that reached 90%
+  length: number | null;       // the video's length in seconds (the plays' median, so one odd play can't change it)
 }
 export const TOP_LIMIT = 10;
 /** Ranked by completion, a video needs this many plays — one play at 100% is not a top video. */
@@ -323,19 +328,19 @@ export function topVideos(
   watches: readonly WatchRow[], phones: ReadonlyMap<string, 'android' | 'ios'>, r: Range,
   rankBy: 'watch' | 'completion', limit = TOP_LIMIT,
 ): VideoRow[] {
-  const groups = new Map<string, { name: string; nameAt: number; seconds: number; by: ByBucket<number>; viewers: Set<string>; plays: number; measured: number; finished: number }>();
+  const groups = new Map<string, { name: string; nameAt: number; seconds: number; by: ByBucket<number>; viewers: Set<string>; plays: number; lengths: number[]; finished: number }>();
   for (const w of watches) {
     if (w.seconds <= 0 || !within(w.at, r)) continue;
     const key = w.videoid || (w.videoname ? 'name:' + w.videoname : '');
     if (!key) continue;
     let g = groups.get(key);
-    if (!g) { g = { name: '', nameAt: -1, seconds: 0, by: byBucket(() => 0), viewers: new Set(), plays: 0, measured: 0, finished: 0 }; groups.set(key, g); }
+    if (!g) { g = { name: '', nameAt: -1, seconds: 0, by: byBucket(() => 0), viewers: new Set(), plays: 0, lengths: [], finished: 0 }; groups.set(key, g); }
     if (w.videoname && w.at.getTime() > g.nameAt) { g.name = w.videoname; g.nameAt = w.at.getTime(); }
     g.seconds += w.seconds;
     g.by[sessionBucket(w, phones)] += w.seconds;
     if (w.profileid) g.viewers.add(w.profileid);
     g.plays++;
-    if (w.runtime > 0) { g.measured++; if (w.playhead / w.runtime >= FINISHED_AT) g.finished++; }
+    if (w.runtime > 0) { g.lengths.push(w.runtime); if (w.playhead / w.runtime >= FINISHED_AT) g.finished++; }
   }
   const rows: VideoRow[] = [];
   groups.forEach((g, key) => rows.push({
@@ -345,7 +350,8 @@ export function topVideos(
     bySeconds: g.by,
     viewers: g.viewers.size,
     plays: g.plays,
-    completion: pct(g.finished, g.measured),
+    completion: pct(g.finished, g.lengths.length),
+    length: median(g.lengths),
   }));
   if (rankBy === 'completion') {
     return rows
@@ -376,6 +382,50 @@ export function retentionKpi(signups: readonly SignupRow[], watches: readonly Wa
     if (back) { num++; b.num++; }
   }
   return { ...rate(counts, num, den), cohort };
+}
+
+/**
+ * The period is today alone (the preset, or a custom range of just today). Its retention cohort signed up 7 days ago and
+ * has only just reached day 7, so the card says "n/a" instead of a misleading near-0% (operator 2026-12-16).
+ */
+export function isTodayOnly(period: Period, now: Date): boolean {
+  return periodDays(period, now).from === istDay(now);
+}
+
+// ─────────────────────────── Free → Paid conversion, Master Class purchases ───────────────────────────
+//
+// Both come from the EiFlix operations dashboard (operator 2026-12-16): its "New Users to Paid" card (new users marked as
+// moved to an existing profile, placed on the day they were moved) and its "Master Class Purchase" card (captured payments,
+// placed on the payment day). Same rows, same rules, so the same days always give the same numbers on both screens.
+
+/** A new user who moved to paid: when, and where they had signed up. */
+export interface PaidRow { at: Date; surface: Surface | null; }
+/** `pct` = moved to paid in the period ÷ signed up in the period, as marketing's page counts it. Two counts, not the same people. */
+export interface PaidKpi { paid: number; signups: number; pct: number | null; by: ByBucket<number>; }
+
+export function paidKpi(paid: readonly PaidRow[], signups: readonly SignupRow[], r: Range): PaidKpi {
+  const by = byBucket(() => 0);
+  let n = 0;
+  for (const p of paid) {
+    if (!within(p.at, r)) continue;
+    n++;
+    by[p.surface ?? 'unknown']++;
+  }
+  const joined = signupsKpi(signups, r).total;
+  return { paid: n, signups: joined, pct: pct(n, joined), by };
+}
+
+/** One captured Master Class payment. */
+export interface PaymentRow { at: Date; rupees: number; profileid: string; }
+export interface MasterclassKpi { purchases: number; rupees: number; buyers: number; }
+
+export function masterclassKpi(payments: readonly PaymentRow[], r: Range): MasterclassKpi {
+  const inside = payments.filter(p => within(p.at, r));
+  return {
+    purchases: inside.length,
+    rupees: inside.reduce((a, p) => a + p.rupees, 0),
+    buyers: new Set(inside.filter(p => p.profileid).map(p => p.profileid)).size,
+  };
 }
 
 // ─────────────────────────── KPI 1: installs (store reports) ───────────────────────────
@@ -451,6 +501,52 @@ export function installsKpi(days: readonly InstallDay[], period: Period, now: Da
   return k;
 }
 
+// The two lines under the Installs number (operator 2026-12-16, from marketing's page): the change against the days
+// before, and how many of the installs became accounts.
+
+export interface InstallsSpan { from: string; through: string; }
+
+/** The same number of days, right before the installs window. */
+export function installsPrevious(w: InstallsSpan): InstallsSpan & { days: number } {
+  const days = daysBetween(w.from, w.through) + 1;
+  return { from: addDays(w.from, -days), through: addDays(w.from, -1), days };
+}
+
+/** Android + iPhone over the span, or null when any of its days lacks a store (half a day is not a fair comparison). */
+function wholeTotal(byDate: ReadonlyMap<string, InstallDay>, w: InstallsSpan): number | null {
+  let total = 0;
+  for (let d = w.from, i = 0; d <= w.through && i < 400; d = addDays(d, 1), i++) {
+    const x = byDate.get(d);
+    if (!x || x.android === null || x.ios === null) return null;
+    total += x.android + x.ios;
+  }
+  return total;
+}
+
+/**
+ * The window's installs against the same number of days before it, in %. Null when a store has not reported one of those
+ * days (in either span), or when the earlier days had no installs (there is no % of zero).
+ */
+export function installsChange(days: readonly InstallDay[], w: InstallsSpan): { pct: number; days: number } | null {
+  const byDate = new Map(days.map(d => [d.date, d] as const));
+  const prev = installsPrevious(w);
+  const now = wholeTotal(byDate, w), before = wholeTotal(byDate, prev);
+  if (now === null || !before) return null;
+  return { pct: ((now - before) / before) * 100, days: prev.days };
+}
+
+/**
+ * Accounts created in the Android and iPhone apps on the installs window's days ÷ those installs. Website and TV sign-ups
+ * are left out: the website has no install and TV is not in the total. Two counts, not the same people, so it can pass
+ * 100%. Null without installs.
+ */
+export function installsSignupRate(signups: readonly SignupRow[], k: InstallsSpan & { total: number }): { signups: number; pct: number } | null {
+  if (k.total <= 0) return null;
+  const start = istDayStart(k.from).getTime(), end = istDayStart(addDays(k.through, 1)).getTime();
+  const n = signups.filter(s => (s.surface === 'android' || s.surface === 'ios') && s.created.getTime() >= start && s.created.getTime() < end).length;
+  return { signups: n, pct: (n / k.total) * 100 };
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "3 Dec" · "27 Nov – 3 Dec" · "29 Dec 2026 – 4 Jan 2027" (the year only when it changes). */
@@ -496,4 +592,18 @@ export function formatMinutes(seconds: number | null): string {
 export function formatHours(seconds: number): string {
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
   return `${formatCount(seconds / 3600)} h`;
+}
+
+/** A video's length: "45 sec" · "12 min" · "1 h 5 min". */
+export function formatLength(seconds: number): string {
+  if (seconds < 59.5) return `${Math.round(seconds)} sec`;
+  const min = Math.round(seconds / 60), h = Math.floor(min / 60), m = min % 60;
+  return !h ? `${min} min` : m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** A change in %: its direction as shown (a change that rounds to 0 is 'same') and the text, "+12.1%" · "−8%". */
+export function formatChange(p: number): { dir: 'up' | 'down' | 'same'; text: string } {
+  const r = Math.round(p * 10) / 10;
+  if (!r) return { dir: 'same', text: 'No change' };
+  return { dir: r > 0 ? 'up' : 'down', text: `${r > 0 ? '+' : '−'}${formatPct(Math.abs(r))}` };
 }

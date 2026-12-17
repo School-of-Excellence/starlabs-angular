@@ -79,15 +79,15 @@
   </div>
 </ng-template>
 
-<!-- ═══════════════ WhatsApp + email blocks: a zoom call set's popup and an offer's "Enable send message" ═══════════════
-     owner = the set (its `popup`) or the offer activity (its `offermessage`); ids = channelTestIds.popup / .offer.
+<!-- ═══════════════ WhatsApp + email blocks: a zoom call's or a video's popup, and an offer's "Enable send message" ═══════════════
+     owner = the set or video activity (its `popup`) or the offer activity (its `offermessage`); ids = channelTestIds.popup / .video / .offer.
      Values bind with [formControl]: formControlName can't reach the form from a template declared out here. -->
 <ng-template #msgChannels let-owner="owner" let-ids="ids">
   <div class="grid2">
     <!-- template: picked from the approved WATI templates (classify/eventwati's account) -->
     <div class="field pop-anchor" data-pop>
       <div class="label"><span>WATI template</span><span class="err" *ngIf="watiTemplateMissing(owner)">Not an approved template</span></div>
-      <button [attr.data-testid]="ids.watiTemplate" type="button" class="input pick" [class.error]="watiTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openWatiPicker(owner)">
+      <button [attr.data-testid]="ids.watiTemplate" type="button" class="input pick" [class.error]="watiTemplateMissing(owner)" (click)="openWatiPicker(owner)">
         <span class="txt mono" [class.ph]="!chosenWati(owner)">{{ chosenWati(owner) || 'Select a template…' }}</span>
         <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
       </button>
@@ -136,7 +136,7 @@
     <!-- email: picked from the active, Postmark-approved `email templates` (the Settings → Mail template list); stores the doc id -->
     <div class="field pop-anchor" data-pop>
       <div class="label"><span>Email template</span><span class="err" *ngIf="emailTemplateMissing(owner)">Not an approved template</span></div>
-      <button [attr.data-testid]="ids.emailTemplate" type="button" class="input pick" [class.error]="emailTemplateMissing(owner) || noTemplateChosen(owner)" (click)="openEmailPicker(owner)">
+      <button [attr.data-testid]="ids.emailTemplate" type="button" class="input pick" [class.error]="emailTemplateMissing(owner)" (click)="openEmailPicker(owner)">
         <span class="txt" [class.ph]="!chosenEmail(owner)">{{ emailTemplateName(owner) || 'Select a template…' }}</span>
         <span class="caret"><ng-container [ngTemplateOutlet]="icChevDown"></ng-container></span>
       </button>
@@ -382,7 +382,7 @@
                       <span class="badge" [ngClass]="typeClass(act.get('type')?.value)" *ngIf="act.get('type')?.value">{{ typeLabel(act.get('type')?.value) }}</span>
                       <span class="badge b-err" *ngIf="!act.get('type')?.value">No type</span>
                       <span class="badge b-evolution" *ngIf="act.get('type')?.value === 'videoask' && act.get('finalevolution')?.value && act.get('finalevolutiontype')?.value">{{ act.get('finalevolutiontype')?.value === 'before' ? 'Before' : 'After' }}</span>
-                      <span class="dot-err" *ngIf="offerMessageProblem(act)" [title]="offerMessageProblem(act)"></span>
+                      <span class="dot-err" *ngIf="activityProblem(act)" [title]="activityProblem(act)"></span>
                       <span class="grow"></span>
                       <span class="meta" *ngIf="!isActOpen(act) && actMeta(act)"><span>{{ actMeta(act) }}</span></span>
                       <button data-testid="wc1-event-27" type="button" class="icon-btn" (click)="$event.stopPropagation(); removeSubChallenge(set, j)" title="Delete activity"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
@@ -437,6 +437,41 @@
                               <ng-container [ngTemplateOutlet]="imagePicker" [ngTemplateOutletContext]="{ control: act.get('thumbnail'), pid: 'th:' + actId(act), items: filteredThumbs, placeholder: 'Choose a thumbnail…', kind: 'thumb' }"></ng-container>
                             </div>
                           </div>
+                          <!-- popup: the zoom call popup's showpopup / showpopupat / popup, on the activity -->
+                          <div class="sub-title">Popup</div>
+                          <div class="grid3">
+                            <div class="field">
+                              <div class="label"><span>Status</span></div>
+                              <div class="input tog"><span class="tog-label light">Show popup</span><button data-testid="wc1-video-popup-show" type="button" class="toggle" [class.on]="act.get('showpopup')?.value === true" (click)="togglePopup(act)" aria-label="Show popup"></button></div>
+                            </div>
+                            <ng-container *ngIf="act.get('showpopup')?.value === true">
+                              <div class="field">
+                                <div class="label"><span>Popup at (seconds)</span></div>
+                                <div class="input" [class.error]="popupAtMissing(act)"><input data-testid="wc1-video-popup-at" class="txt" type="number" [attr.min]="0" step="1" formControlName="showpopupat" placeholder="Seconds"><span class="clock" *ngIf="popupClock(act.get('showpopupat')?.value)">{{ popupClock(act.get('showpopupat')?.value) }}</span></div>
+                              </div>
+                              <div class="field" formGroupName="popup">
+                                <div class="label"><span>Button name</span></div>
+                                <div class="input"><input data-testid="wc1-video-popup-button" class="txt" formControlName="buttonname" placeholder="Enter button name"></div>
+                              </div>
+                            </ng-container>
+                          </div>
+                          <ng-container *ngIf="act.get('showpopup')?.value === true" formGroupName="popup">
+                            <div class="grid2">
+                              <div class="field">
+                                <div class="label"><span>Title</span></div>
+                                <div class="input"><input data-testid="wc1-video-popup-title" class="txt" formControlName="title" placeholder="Enter title"></div>
+                              </div>
+                              <div class="field">
+                                <div class="label"><span>Link</span></div>
+                                <div class="input"><input data-testid="wc1-video-popup-link" class="txt mono" formControlName="link" placeholder="https://"></div>
+                              </div>
+                            </div>
+                            <div class="field">
+                              <div class="label"><span>Description</span></div>
+                              <div class="input textarea"><textarea data-testid="wc1-video-popup-description" class="txt" rows="3" formControlName="description" placeholder="Enter description"></textarea></div>
+                            </div>
+                            <ng-container [ngTemplateOutlet]="msgChannels" [ngTemplateOutletContext]="{ owner: act, ids: channelTestIds.video }"></ng-container>
+                          </ng-container>
                         </ng-container>
 
                         <!-- audio -->
@@ -614,11 +649,13 @@
 
                         <!-- offer -->
                         <ng-container *ngSwitchCase="'offer'">
-                          <div class="grid3">
+                          <div class="grid2">
                             <div class="field"><div class="label"><span>Reward head</span></div><div class="input"><input class="txt" formControlName="rewardhead" placeholder="Reward head"></div>
 <div class="help">{{ h('challenges[].challenges[].rewardhead') }}</div></div>
                             <div class="field"><div class="label"><span>Reward description</span></div><div class="input"><input class="txt" formControlName="rewarddescription" placeholder="Reward description"></div>
 <div class="help">{{ h('challenges[].challenges[].rewarddescription') }}</div></div>
+                            <div class="field"><div class="label"><span>Button name</span></div><div class="input"><input data-testid="wc1-offer-button" class="txt" formControlName="buttonname" placeholder="Enter button name"></div>
+<div class="help">{{ h('challenges[].challenges[].buttonname') }}</div></div>
                             <div class="field"><div class="label"><span>Reward link</span></div><div class="input"><input class="txt mono" formControlName="rewardlink" placeholder="https://…"></div>
 <div class="help">{{ h('challenges[].challenges[].rewardlink') }}</div></div>
                           </div>
@@ -744,7 +781,8 @@
                 </div>
               </div>
 
-              <!-- recording popup: showpopup / showpopupat on the set, the rest in the popup map -->
+              <!-- recording popup: showpopup / showpopupat on the set, the rest in the popup map.
+                   [attr.min], not min: min adds a validator that keeps Save blocked after the popup is switched off -->
               <div class="sub-title">Popup</div>
               <div class="grid3">
                 <div class="field">
@@ -754,7 +792,7 @@
                 <ng-container *ngIf="set.get('showpopup')?.value === true">
                   <div class="field">
                     <div class="label"><span>Popup at (seconds)</span></div>
-                    <div class="input" [class.error]="popupAtMissing(set)"><input data-testid="wc1-popup-at" class="txt" type="number" min="0" step="1" formControlName="showpopupat" placeholder="Seconds"><span class="clock" *ngIf="popupClock(set.get('showpopupat')?.value)">{{ popupClock(set.get('showpopupat')?.value) }}</span></div>
+                    <div class="input" [class.error]="popupAtMissing(set)"><input data-testid="wc1-popup-at" class="txt" type="number" [attr.min]="0" step="1" formControlName="showpopupat" placeholder="Seconds"><span class="clock" *ngIf="popupClock(set.get('showpopupat')?.value)">{{ popupClock(set.get('showpopupat')?.value) }}</span></div>
                   </div>
                   <div class="field" formGroupName="popup">
                     <div class="label"><span>Button name</span></div>

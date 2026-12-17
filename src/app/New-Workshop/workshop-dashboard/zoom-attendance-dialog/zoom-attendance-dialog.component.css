@@ -1,0 +1,155 @@
+/* Zoom attendance — the dashboard's Heritage Ledger look (white / light, DM Sans, navy ink), as the Enroll dialog. Every
+   class is zat-; no Bootstrap or Material class names. Typography is pinned on :host and on headings, tables and lists,
+   because Bootstrap 5 and the Material prebuilt themes style bare elements globally. */
+
+/* ---------- the dialog panel itself (CDK overlay, outside this component) ---------- */
+::ng-deep .cdk-overlay-pane.zat-panel { --mdc-dialog-container-shape: 14px; }
+::ng-deep .zat-panel .mat-mdc-dialog-container,
+::ng-deep .zat-panel .mat-mdc-dialog-inner-container { padding: 0 !important; }
+::ng-deep .zat-panel .mat-mdc-dialog-surface {
+  border-radius: 14px !important;
+  padding: 0;
+  background: #fff;
+  box-shadow: 0 24px 60px -12px rgba(15, 30, 55, .35), 0 0 0 1px rgba(15, 30, 55, .06) !important;
+}
+
+:host {
+  --primary: #1a3c5e; --primary-light: #2a5a8e; --primary-tint: #eef3f9; --primary-line: #b8c7d9;
+  --ok: #146c43; --ok-tint: #e8f5ee; --ok-line: #a9d8bd;
+  --warn: #a15c07; --warn-tint: #fdf3e2; --warn-line: #f1d3a1;
+  --danger: #b42318; --danger-tint: #fef1f0; --danger-line: #f5c2bd;
+  --surface: #fff; --head: #fafbfc; --hover: #f5f8fb;
+  --border: #dde3ec; --border-light: #edf0f5; --border-strong: #c4cdd9;
+  --t1: #1a2535; --t2: #56647b; --t3: #617086;
+  display: flex; flex-direction: column; min-height: 0; max-height: min(88vh, 820px);
+  font: 400 14px/1.45 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: normal; color: var(--t1); text-align: left;
+  font-variant-numeric: lining-nums tabular-nums;
+  background: var(--surface);
+}
+:host *, :host *::before, :host *::after { box-sizing: border-box; }
+:host :focus-visible { outline: 2px solid var(--primary-light); outline-offset: 2px; }
+/* src/styles.css sets label { white-space: pre-wrap } app-wide. */
+.zat, .zat-body { white-space: normal; }
+
+.zat { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
+.zat-x, .zat-btn, .zat-seg button, .zat-pick {
+  font: inherit; letter-spacing: inherit; text-transform: none; margin: 0; -webkit-appearance: none; appearance: none;
+}
+.zat-x, .zat-btn, .zat-seg button { cursor: pointer; }
+.zat-x:disabled, .zat-btn:disabled, .zat-pick:disabled { cursor: not-allowed; }
+
+.zat-ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.zat-ic--lg { width: 28px; height: 28px; color: var(--primary); }
+.zat-file { display: none; }
+
+/* ---------- header / footer ---------- */
+.zat-head {
+  flex: none; display: flex; align-items: flex-start; gap: 16px; padding: 20px 20px 14px 24px;
+  border-bottom: 1px solid var(--border-light); background: var(--head); box-shadow: inset 4px 0 0 var(--primary);
+}
+.zat-head-t { flex: 1 1 auto; min-width: 0; }
+.zat-title { margin: 0; font: 700 19px/1.25 'DM Sans', system-ui, sans-serif; letter-spacing: -.01em; color: var(--t1); }
+.zat-sub { margin: 3px 0 0; font-size: 13px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zat-x { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--t2); }
+.zat-x:hover:not(:disabled) { background: var(--hover); border-color: var(--border); color: var(--t1); }
+
+/* Rows sized to their content (max-content): an auto row may shrink an overflow-clipped child (the results table) to fit
+   the dialog and cut its rows off, instead of letting this body scroll (operator 2026-12-15: 27 rows, only 5 shown). */
+.zat-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 18px 24px; display: grid; grid-auto-rows: max-content; gap: 16px; align-content: start; }
+.zat-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border-light); background: var(--head); }
+.zat-grow { flex: 1 1 auto; min-width: 0; }
+
+.zat-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 8px;
+  font-weight: 600; border: 1px solid var(--border-strong); background: var(--surface); color: var(--t1); white-space: nowrap;
+}
+.zat-btn:hover:not(:disabled) { background: var(--hover); }
+.zat-btn--primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.zat-btn--primary:hover:not(:disabled) { background: var(--primary-light); }
+.zat-btn:disabled { opacity: .5; }
+.zat-btn--sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.zat-btn--danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.zat-btn--danger:hover:not(:disabled) { background: #912018; }
+.zat-btn--ghost-danger { color: var(--danger); border-color: var(--danger-line); }
+.zat-btn--ghost-danger:hover:not(:disabled) { background: var(--danger-tint); }
+/* Replacing (above the sheet choice) and the delete question (in the footer). */
+.zat-note { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--warn-tint); border: 1px solid var(--warn-line); color: var(--warn); font-size: 13.5px; }
+.zat-ask { color: var(--danger); font-size: 13.5px; font-weight: 500; }
+
+.zat-hint { margin: 0; font-size: 13px; color: var(--t2); }
+.zat-gap { margin-bottom: 8px; }
+.zat-muted { color: var(--t3); }
+.zat-block { display: block; margin-top: 3px; }
+.zat-state { margin: 0; display: flex; align-items: center; gap: 10px; color: var(--t2); }
+.zat-state--bad, .zat-error { color: var(--danger); }
+.zat-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--danger-tint); border: 1px solid var(--danger-line); font-size: 13.5px; }
+
+.zat-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--primary-line); border-top-color: var(--primary); animation: zat-spin .8s linear infinite; flex: none; }
+.zat-spin--light { border-color: rgba(255, 255, 255, .45); border-top-color: #fff; }
+@keyframes zat-spin { to { transform: rotate(360deg); } }
+
+/* ---------- choose ---------- */
+.zat-drop { display: grid; justify-items: center; gap: 6px; border: 1.5px dashed var(--primary-line); border-radius: 12px; background: var(--primary-tint); padding: 24px; text-align: center; }
+.zat-drop-t { font-size: 15px; font-weight: 700; margin-top: 4px; }
+.zat-drop .zat-btn { margin-top: 10px; }
+.zat-fmt { display: grid; grid-template-columns: 44px 1fr 1fr; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 13px; max-width: 420px; }
+.zat-fmt > div { padding: 6px 10px; border-bottom: 1px solid var(--border-light); border-right: 1px solid var(--border-light); }
+.zat-fmt > div:nth-child(3n) { border-right: 0; }
+.zat-fmt > div:nth-last-child(-n+3) { border-bottom: 0; }
+.zat-fmt-h { background: var(--head); font-weight: 700; color: var(--t2); }
+
+/* ---------- results ---------- */
+.zat-filebar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.zat-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.zat-stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.zat-stat b { display: block; font-size: 20px; line-height: 1.2; }
+.zat-stat span { font-size: 12.5px; color: var(--t2); }
+.zat-stat--full b { color: var(--ok); }
+.zat-stat--mid b { color: var(--warn); }
+.zat-stat--none b { color: var(--danger); }
+
+.zat-seg { display: inline-flex; justify-self: start; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.zat-seg button { padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--t2); background: var(--surface); border: 0; border-right: 1px solid var(--border); }
+.zat-seg button:last-child { border-right: 0; }
+.zat-seg button.zat-on { background: var(--primary); color: #fff; }
+
+/* clip, not hidden: rounds the corners without making the table a scroll box (which let it shrink, and would stop the
+   headings sticking while the dialog body scrolls). */
+.zat-tbl { border: 1px solid var(--border); border-radius: 10px; overflow: clip; }
+.zat-tbl table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.4; margin: 0; }
+.zat-tbl th {
+  text-align: left; font: 700 11px/1 'DM Sans', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: var(--t3);
+  padding: 9px 10px; background: var(--head); border-bottom: 1px solid var(--border);
+  position: sticky; top: -18px; z-index: 1; box-shadow: inset 0 -1px 0 var(--border);
+}
+.zat-tbl td { padding: 9px 10px; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+.zat-tbl tr:last-child td { border-bottom: 0; }
+.zat-c-sheet { width: 34%; }
+.zat-c-pct { width: 13%; }
+.zat-cell-n { font-weight: 500; overflow-wrap: anywhere; }
+.zat-sm { display: block; font-size: 12.5px; color: var(--t2); overflow-wrap: anywhere; }
+.zat-pct { display: inline-block; min-width: 50px; text-align: center; padding: 3px 8px; border-radius: 999px; font-weight: 700; font-size: 12.5px; border: 1px solid; }
+.zat-pct--full { color: var(--ok); background: var(--ok-tint); border-color: var(--ok-line); }
+.zat-pct--mid { color: var(--warn); background: var(--warn-tint); border-color: var(--warn-line); }
+.zat-pct--none { color: var(--danger); background: var(--danger-tint); border-color: var(--danger-line); }
+.zat-why { display: block; font-size: 11.5px; color: var(--t3); margin-top: 3px; }
+.zat-pick {
+  width: 100%; height: 34px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 30px 0 10px; font-size: 13.5px;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2356647b' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 16px;
+  color: var(--t1);
+}
+.zat-pick--set { border-color: var(--ok-line); background-color: var(--ok-tint); }
+.zat-empty { text-align: center; color: var(--t3); }
+
+/* ---------- saved ---------- */
+.zat-lock { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--primary-tint); border: 1px solid var(--primary-line); color: var(--primary); }
+.zat-link { display: inline-block; margin-top: 6px; color: var(--primary-light); font-weight: 600; text-decoration: underline; }
+.zat-people { columns: 2; column-gap: 24px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.4; }
+.zat-people li { break-inside: avoid; padding: 6px 0; border-bottom: 1px solid var(--border-light); }
+
+@media (max-width: 640px) {
+  .zat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zat-people { columns: 1; }
+  .zat-foot > .zat-hint { display: none; }
+}

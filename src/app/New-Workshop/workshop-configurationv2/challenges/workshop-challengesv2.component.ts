@@ -113,10 +113,10 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
   selectedEvolutionTypes: { [key: string]: string } = {};
   evolutionMappingActivities: string[] = [];
 
-  // zoom call popup / offer "Enable send message": the approved WATI templates, loaded once when one needs them
+  // zoom call / video popup, offer "Enable send message": the approved WATI templates, loaded once when one needs them
   watiTemplates: WatiTemplateOption[] = [];
   watiLoad: 'idle' | 'loading' | 'done' | 'error' = 'idle';
-  /** Per owner (ownerKey: a set's popup or an offer's message): the last value typed for each WATI variable, kept while the editor is open. */
+  /** Per owner (ownerKey: a set or an activity): the last value typed for each WATI variable, kept while the editor is open. */
   private watiValueMemory: Record<string, Record<string, string>> = {};
   // …and the active, Postmark-approved email templates (`email templates`), the same list as Settings → Mail template
   emailTemplates: MailTemplateOption[] = [];
@@ -128,6 +128,12 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
    * scanner reads literal strings only. The popup keeps the ids it had before the blocks were shared.
    */
   readonly channelTestIds = {
+    video: {
+      watiTemplate: 'wc1-video-popup-watitemplate', watiRetry: 'wc1-video-popup-wati-retry', watiPick: 'wc1-video-popup-wati-pick',
+      watiClear: 'wc1-video-popup-wati-clear', watiValue: 'wc1-video-popup-wati-value', watiRemove: 'wc1-video-popup-wati-remove',
+      emailTemplate: 'wc1-video-popup-emailtemplate', emailRetry: 'wc1-video-popup-email-retry', emailPick: 'wc1-video-popup-email-pick',
+      emailClear: 'wc1-video-popup-email-clear', emailValue: 'wc1-video-popup-email-value', emailRemove: 'wc1-video-popup-email-remove',
+    },
     popup: {
       watiTemplate: 'wc1-popup-watitemplate', watiRetry: 'wc1-popup-wati-retry', watiPick: 'wc1-popup-wati-pick',
       watiClear: 'wc1-popup-wati-clear', watiValue: 'wc1-popup-wati-value', watiRemove: 'wc1-popup-wati-remove',
@@ -373,6 +379,7 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
       finalevolution: [null],
       finalevolutiontype: [''],
       rewardlink: [''],
+      buttonname: [''],
       notehead: [''],
       notedescription: [''],
       notedescriptionrich: [''],
@@ -384,7 +391,10 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
       finalbeforeafter: [false],
       allowedit: [false],
       sendmessage: [false],
-      offermessage: this.channelGroup()
+      offermessage: this.channelGroup(),
+      showpopup: [false],
+      showpopupat: [null],
+      popup: this.popupGroup()
     });
   }
 
@@ -479,7 +489,10 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     challengeGroup.get('quizref')?.setValue([]);
     challengeGroup.get('allowedit')?.setValue(false);   // boolean, so false rather than null
     challengeGroup.get('sendmessage')?.setValue(false);
-    this.clearOfferMessage(challengeGroup);   // a FormGroup can't take null: emptied by hand
+    challengeGroup.get('buttonname')?.setValue('');   // always a string
+    challengeGroup.get('showpopup')?.setValue(false);
+    challengeGroup.get('showpopupat')?.setValue(null);
+    this.clearMessages(challengeGroup);   // a FormGroup can't take null: emptied by hand
     this.rebuildActivityIds();   // keeps the evolution counter honest after a mapped VideoAsk changes type
   }
 
@@ -552,6 +565,7 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
           finalevolution: [c.finalevolution || null],
           finalevolutiontype: [c.finalevolutiontype || ''],
           rewardlink: [c.rewardlink || ''],
+          buttonname: [c.buttonname || ''],
           notehead: [c.notehead || ''],
           notedescription: [c.notedescription || ''],
           notedescriptionrich: [c.notedescriptionrich || ''],
@@ -564,7 +578,11 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
           allowedit: [c.allowedit === true],
           // offer "Enable send message"; `claimed` is the server's mark on the participant's copy, never a field here
           sendmessage: [c.sendmessage === true],
-          offermessage: this.channelGroup(c.offermessage)
+          offermessage: this.channelGroup(c.offermessage),
+          // video popup: the zoom call popup's three keys
+          showpopup: [c.showpopup === true],
+          showpopupat: [this.popupSeconds(c.showpopupat)],
+          popup: this.popupGroup(c.popup)
         }));
       });
       challengesArray.push(curriculumGroup);
@@ -592,7 +610,7 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     return value;
   }
 
-  // ─────────── zoom call recording popup (showpopup / showpopupat / popup) ───────────
+  // ─────────── popup (showpopup / showpopupat / popup): a zoom call's recording, or a video activity ───────────
   /** The `popup` map as a form group: its texts, then the WhatsApp / email channel (channelControls). */
   private popupGroup(popup?: any): FormGroup {
     const p = popup && typeof popup === 'object' ? popup : {};
@@ -609,7 +627,7 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     return this.fb.group(this.channelControls(message));
   }
   /**
-   * The WhatsApp / email channel a set's `popup` and an offer's `offermessage` share: `watimessage` (WATI
+   * The WhatsApp / email channel a `popup` and an offer's `offermessage` share: `watimessage` (WATI
    * slot → value) and `emailmessage` (email template variable → value) become editable rows.
    * `emailtemplate` is the `email templates` doc id.
    */
@@ -628,20 +646,20 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
   private varRow(key = '', value: any = ''): FormGroup {
     return this.fb.group({ key: [key], value: [value == null ? '' : String(value)] });
   }
-  /** Seconds into the recording, or null when not a usable number. */
+  /** Seconds into the recording / video, or null when not a usable number. */
   private popupSeconds(v: any): number | null {
     const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
     return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
   }
 
-  // ── the channel's owner: a zoom call set (its `popup`) or an offer activity (its `offermessage`) ──
-  /** The owner's channel group: a set's `popup`, or an activity's `offermessage`. */
+  // ── the channel's owner: a zoom call set or a video activity (its `popup`), or an offer activity (its `offermessage`) ──
+  /** The owner's channel group. Every activity form has both groups, so its type decides; a set has only `popup`. */
   private channel(owner: AbstractControl): AbstractControl | null {
-    return owner.get('popup') ?? owner.get('offermessage');
+    return owner.get(owner.get('type')?.value === 'video' ? 'popup' : 'offermessage') ?? owner.get('popup');
   }
-  /** Popover and remembered-values key: a set's challengeid (as before); an activity's is prefixed so the two never share. */
+  /** Popover and remembered-values key: a set's challengeid; an activity's is prefixed so the two never share. */
   ownerKey(owner: AbstractControl): string {
-    return owner.get('popup') ? this.setId(owner) : 'offer:' + this.actId(owner);
+    return owner.get('offermessage') ? 'act:' + this.actId(owner) : this.setId(owner);
   }
   /** The chosen WATI template's name, or ''. */
   chosenWati(owner: AbstractControl): string { return String(this.channel(owner)?.get('watitemplate')?.value ?? ''); }
@@ -651,38 +669,39 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
   emailRows(owner: AbstractControl): FormArray { return (this.channel(owner)?.get('emailmessage') ?? null) as FormArray; }
   /** For [formControl] in the shared blocks (formControlName can't reach the form from #msgChannels). */
   ctl(c: AbstractControl | null): FormControl { return c as FormControl; }
-  /** Show popup (set) or Enable send message (offer) is on. */
+  /** Show popup (set or video) or Enable send message (offer) is on. */
   private channelOn(owner: AbstractControl): boolean {
     return owner.get('showpopup')?.value === true || owner.get('sendmessage')?.value === true;
   }
-  /** Every owner: all sets, and the offer activities in them. */
+  /** Every owner: all sets, and the video and offer activities in them. */
   private channelOwners(): AbstractControl[] {
     const out: AbstractControl[] = [];
     this.challengesArray.controls.forEach(set => {
       out.push(set);
-      this.getChallengeArray(set)?.controls.forEach(a => { if (a.get('type')?.value === 'offer') out.push(a); });
+      this.getChallengeArray(set)?.controls.forEach(a => { if (['video', 'offer'].includes(a.get('type')?.value)) out.push(a); });
     });
     return out;
   }
 
   /** Show popup toggle; turning it on loads the templates for the pickers. */
-  togglePopup(set: AbstractControl): void {
-    this.toggleBool(set.get('showpopup'));
-    if (set.get('showpopup')?.value === true) { this.ensureWatiTemplates(); this.ensureEmailTemplates(); }
+  togglePopup(owner: AbstractControl): void {
+    this.toggleBool(owner.get('showpopup'));
+    if (owner.get('showpopup')?.value === true) { this.ensureWatiTemplates(); this.ensureEmailTemplates(); }
   }
   /** An offer's "Enable send message" toggle; turning it on loads the templates for the pickers, as Show popup does. */
   toggleSendMessage(act: AbstractControl): void {
     this.toggleBool(act.get('sendmessage'));
     if (act.get('sendmessage')?.value === true) { this.ensureWatiTemplates(); this.ensureEmailTemplates(); }
   }
-  /** Type change: empties the offer's `offermessage` and forgets the values typed for it. */
-  private clearOfferMessage(act: AbstractControl): void {
-    const m = act.get('offermessage');
-    if (!m) return;
-    m.get('watitemplate')?.setValue('');
-    m.get('emailtemplate')?.setValue('');
-    (m.get('watimessage') as FormArray)?.clear();
-    (m.get('emailmessage') as FormArray)?.clear();
+  /** Type change: empties the activity's `popup` and `offermessage` and forgets the values typed for them. */
+  private clearMessages(act: AbstractControl): void {
+    ['title', 'description', 'buttonname', 'link'].forEach(k => act.get('popup')?.get(k)?.setValue(''));
+    [act.get('popup'), act.get('offermessage')].forEach(m => {
+      m?.get('watitemplate')?.setValue('');
+      m?.get('emailtemplate')?.setValue('');
+      (m?.get('watimessage') as FormArray)?.clear();
+      (m?.get('emailmessage') as FormArray)?.clear();
+    });
     delete this.watiValueMemory[this.ownerKey(act)];
     delete this.emailValueMemory[this.ownerKey(act)];
   }
@@ -785,14 +804,14 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     return set.get('showpopup')?.value === true && this.popupSeconds(set.get('showpopupat')?.value) === null;
   }
   /**
-   * Why this set's popup would not work, or '' — only while Show popup is on: no "Popup at"
-   * second, or its WhatsApp / email would not send (channelProblem).
+   * Why this popup (a zoom call set's or a video activity's) would not work, or '' — only while Show
+   * popup is on: no "Popup at" second, or its WhatsApp / email would not send (channelProblem).
    */
-  popupProblem(set: AbstractControl): string {
-    // only a zoom call has a popup (the section is hidden for other types; the function ignores them)
-    if (set.get('type')?.value !== 'zoomcall' || set.get('showpopup')?.value !== true) return '';
-    if (this.popupAtMissing(set)) return '"Popup at" is empty';
-    return this.channelProblem(set);
+  popupProblem(owner: AbstractControl): string {
+    // the section is hidden for every other type, and the function ignores them
+    if (!['zoomcall', 'video'].includes(owner.get('type')?.value) || owner.get('showpopup')?.value !== true) return '';
+    if (this.popupAtMissing(owner)) return '"Popup at" is empty';
+    return this.channelProblem(owner);
   }
   /**
    * Why the owner's WhatsApp / email would not send, or '': a variable of a chosen template with no
@@ -812,37 +831,32 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     const emBlank = this.blankVar(this.emailRows(owner), e.variables);
     return emBlank ? `Email variable "${emBlank}" has no value` : '';
   }
-  /** An offer with "Enable send message" on and no template on either channel: it would send nothing. */
-  noTemplateChosen(owner: AbstractControl): boolean {
-    return owner.get('type')?.value === 'offer' && owner.get('sendmessage')?.value === true
-      && !this.chosenWati(owner).trim() && !this.chosenEmail(owner).trim();
-  }
   /**
-   * Why this offer's message would not send, or '' — only while "Enable send message" is on: no
-   * template on either channel (checked on the stored names, so also while the lists can't load),
-   * or the popup's variable checks.
+   * Why this offer's message would not send, or '' — only while "Enable send message" is on: the popup's
+   * variable checks. Both templates are optional here and on the popups: WATI only, email only, both or none.
    */
   offerMessageProblem(act: AbstractControl): string {
     if (act.get('type')?.value !== 'offer' || act.get('sendmessage')?.value !== true) return '';
-    if (this.noTemplateChosen(act)) return 'No WATI or email template chosen';
     return this.channelProblem(act);
   }
-  /** The set's first offer whose message would not send, or null. A zoom call set shows no activities. */
-  offerProblemIn(set: AbstractControl): { index: number; problem: string } | null {
-    if (set.get('type')?.value === 'zoomcall') return null;
+  /** What flags the activity (header dot): a video's popup problem or an offer's message problem, or ''. */
+  activityProblem(act: AbstractControl): string { return this.popupProblem(act) || this.offerMessageProblem(act); }
+  /** The set's first activity with a problem, as "activity 2 popup: …", or ''. A zoom call set shows no activities. */
+  private activityProblemIn(set: AbstractControl): string {
+    if (set.get('type')?.value === 'zoomcall') return '';
     const acts = this.getChallengeArray(set)?.controls ?? [];
     for (let j = 0; j < acts.length; j++) {
-      const problem = this.offerMessageProblem(acts[j]);
-      if (problem) return { index: j, problem };
+      const problem = this.activityProblem(acts[j]);
+      if (problem) return `activity ${j + 1} ${acts[j].get('type')?.value === 'video' ? 'popup' : 'message'}: ${problem}`;
     }
-    return null;
+    return '';
   }
-  /** What flags the set (rail + header dot): its popup's problem, else its first offer's, or ''. */
+  /** What flags the set (rail + header dot): its popup's problem, else its first activity's, or ''. */
   setProblem(set: AbstractControl): string {
     const p = this.popupProblem(set);
     if (p) return 'Popup: ' + p;
-    const o = this.offerProblemIn(set);
-    return o ? `Activity ${o.index + 1} message: ${o.problem}` : '';
+    const a = this.activityProblemIn(set);
+    return a && a[0].toUpperCase() + a.slice(1);
   }
   /** The first of [names] with no value in [rows], or ''. */
   private blankVar(rows: FormArray | null, names: string[]): string {
@@ -850,14 +864,14 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     rows?.controls.forEach(r => value.set(String(r.get('key')?.value ?? '').trim(), String(r.get('value')?.value ?? '')));
     return names.find(p => !(value.get(p) ?? '').trim()) ?? '';
   }
-  /** The first set whose popup (or one of whose offers' message) would not work, for the save bar. */
+  /** The first set whose popup (or one of whose activities' popup / message) would not work, for the save bar. */
   get popupBlockedReason(): string {
     const sets = this.challengesArray.controls;
     for (let i = 0; i < sets.length; i++) {
       const p = this.popupProblem(sets[i]);
       if (p) return `Set ${i + 1} popup: ${p}`;
-      const o = this.offerProblemIn(sets[i]);
-      if (o) return `Set ${i + 1} activity ${o.index + 1} message: ${o.problem}`;
+      const a = this.activityProblemIn(sets[i]);
+      if (a) return `Set ${i + 1} ${a}`;
     }
     return '';
   }
@@ -1041,7 +1055,7 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
   }
   /**
    * Back to the stored shape: `watimessage` / `emailmessage` rows → maps. Rows with no variable
-   * name or no value are left out (no empty variable is sent). A set that never used the popup
+   * name or no value are left out (no empty variable is sent). A set or video that never used the popup
    * gets none of the three keys, so saving a curriculum does not add empty popups to every set.
    */
   private popupForSave(set: any): any {
@@ -1065,6 +1079,12 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     if (at !== null) out.showpopupat = at;
     return out;
   }
+  /** An activity's popup, as the zoom call's: only a video that uses it keeps the three keys, any other type gets none. */
+  private videoPopupForSave(act: any): any {
+    if (act.type === 'video') return this.popupForSave(act);
+    const { showpopup, showpopupat, popup, ...rest } = act;
+    return rest;
+  }
   /**
    * `watimessage` / `emailmessage` rows → a map; rows with no variable name or no value are left out. A
    * `__x__` name is reserved by Firestore (the whole save would be refused), so it is never written.
@@ -1079,14 +1099,16 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     return out;
   }
   /**
-   * An activity back to the stored shape: `sendmessage` + `offermessage` only on an offer that uses them
+   * An activity back to the stored shape: `buttonname` (always a string) only on an offer, and `sendmessage` +
+   * `offermessage` only on an offer that uses them
    * (toggle on, a template, or a value), so saving does not add empty messages to every activity; off keeps
-   * the data with `sendmessage: false`. Any other type gets neither key. `claimed` (once per person) is the
+   * the data with `sendmessage: false`. Any other type gets none of the three. `claimed` (once per person) is the
    * server's mark on the participant's own copy: it is never a form field, so it is never written here.
    */
   private offerMessageForSave(act: any): any {
-    const { sendmessage, offermessage, ...rest } = act;
+    const { sendmessage, offermessage, buttonname, ...rest } = act;
     if (rest.type !== 'offer') return rest;
+    const offer = { ...rest, buttonname: String(buttonname ?? '') };
     const m = offermessage || {};
     const watimessage = this.varMap(m.watimessage);
     const emailmessage = this.varMap(m.emailmessage);
@@ -1094,15 +1116,15 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     const emailtemplate = String(m.emailtemplate ?? '').trim();
     const used = sendmessage === true || watitemplate !== '' || emailtemplate !== ''
       || Object.keys(watimessage).length > 0 || Object.keys(emailmessage).length > 0;
-    if (!used) return rest;
-    return { ...rest, sendmessage: sendmessage === true, offermessage: { watitemplate, watimessage, emailtemplate, emailmessage } };
+    if (!used) return offer;
+    return { ...offer, sendmessage: sendmessage === true, offermessage: { watitemplate, watimessage, emailtemplate, emailmessage } };
   }
   /** The curriculum exactly as Save writes it. */
   challengesForSave(): any[] {
     return this.challengesPageForm.value.challenges.map((challenge: any) => {
       const cleaned = this.popupForSave({ ...challenge });
       if (!cleaned.status) delete cleaned.status;
-      if (Array.isArray(cleaned.challenges)) cleaned.challenges = cleaned.challenges.map((a: any) => this.offerMessageForSave(a));
+      if (Array.isArray(cleaned.challenges)) cleaned.challenges = cleaned.challenges.map((a: any) => this.videoPopupForSave(this.offerMessageForSave(a)));
       return cleaned;
     });
   }
@@ -1288,11 +1310,12 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     if (sub.get('type')?.value === type) { this.closePopover(); return; }
     this.closePopover();
     const hadTypeData = ['contentref', 'thumbnail', 'assignmenttype', 'reviewassignemnt', 'previewvideo', 'uploadedresource',
-      'uploadedresourcetitle', 'rewardhead', 'rewarddescription', 'rewardlink', 'evolutionmappingtitle', 'evolutionmappingdescription',
+      'uploadedresourcetitle', 'rewardhead', 'rewarddescription', 'rewardlink', 'buttonname', 'evolutionmappingtitle', 'evolutionmappingdescription',
       'finalevolution', 'notehead', 'notedescription', 'assignmenttopic', 'assignmentdescription', 'submissionformat', 'uploadtype',
       'zoomlinkchallenge', 'meetdate', 'allowedit', 'sendmessage', 'offermessage.watitemplate', 'offermessage.watimessage',
-      'offermessage.emailtemplate', 'offermessage.emailmessage'].some(k => { const v = sub.get(k)?.value; return Array.isArray(v) ? v.length > 0 : !!v; })
-      || (sub.get('quizref')?.value || []).length > 0;
+      'offermessage.emailtemplate', 'offermessage.emailmessage', 'showpopup', 'popup.title', 'popup.description',
+      'popup.buttonname', 'popup.link', 'popup.watitemplate', 'popup.watimessage', 'popup.emailtemplate', 'popup.emailmessage'].some(k => { const v = sub.get(k)?.value; return Array.isArray(v) ? v.length > 0 : !!v; })
+      || (sub.get('quizref')?.value || []).length > 0 || this.popupSeconds(sub.get('showpopupat')?.value) !== null;
     if (hadTypeData) {
       const ok = await this.confirm({
         title: `Change type to ${this.typeLabels[type]}?`,

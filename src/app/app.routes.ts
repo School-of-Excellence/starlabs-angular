@@ -114,6 +114,8 @@ export const routes: Routes = [
   {path: 'queuevenue', loadComponent: () => import('./queue system/queue-venue/queue-venue.component').then(m => m.QueueVenueComponent), canActivate:[authGuard]},
   {path: 'dynamicstudio', loadComponent: () => import('./queue system/dynamic-studio-v2/dynamic-studio-v2.component').then(m => m.DynamicStudioV2Component), canActivate:[authGuard]},
   {path: 'view-participants-form', loadComponent: () => import('./Participants Profile Management/view-participants-form/view-participants-form.component').then(m => m.ViewParticipantsFormComponent), canActivate:[authGuard]},
+  {path: 'my-forms', loadComponent: () => import('./Participants Profile Management/my-forms/my-forms.component').then(m => m.MyFormsComponent), canActivate:[authGuard]},
+  {path: 'my-forms-config', loadComponent: () => import('./Participants Profile Management/my-forms-config/my-forms-config.component').then(m => m.MyFormsConfigComponent), canActivate:[authGuard]},
   {path: 'videodashboard', loadComponent: () => import('./content/episodes-dashboard/episodes-dashboard.component').then(m => m.EpisodesDashboardComponent), canActivate:[authGuard]},
   {path: 'videodashboard/upload', loadComponent: () => import('./content/episodes-dashboard/upload-studio/upload-studio.component').then(m => m.UploadStudioComponent), canActivate:[authGuard], canDeactivate:[pendingUploadsGuard]},
   {path: 'contentanalytics', loadComponent: () => import('./content/content-analytics/content-analytics.component').then(m => m.ContentAnalyticsComponent), canActivate:[authGuard]},

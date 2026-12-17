@@ -336,3 +336,16 @@
   margin-right: 4px;
   color: white;
 }
+
+/* Phones: photo only. With the name, the bar was wider than the screen: it pushed the settings button off the
+   edge and stretched every page, so centred dialogs sat to the right. */
+@media (max-width: 480px) {
+  .user-pill {
+    padding: 4px;
+  }
+
+  .profile-name,
+  .toolbar-divider {
+    display: none;
+  }
+}

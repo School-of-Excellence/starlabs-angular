@@ -1,7 +1,7 @@
 import { DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 import { CommonModule, DatePipe, Location } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
-import { collection, deleteDoc, doc, Firestore, getDoc, getDocs, orderBy, query, setDoc, updateDoc, where } from '@angular/fire/firestore';
+import { collection, doc, Firestore, getDoc, getDocs, orderBy, query, updateDoc, where, writeBatch } from '@angular/fire/firestore';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthguardService } from '../../authguard.service';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -355,7 +355,20 @@ export class ParticipantDeliverySequenceComponent {
         this.mapDeliveryDoc[deliverable.ref.path] = deliverable.data()
       }
     })
+    this.dropMissingDeliverables()
     this.loading = false
+  }
+
+  /** The list can name a deliverable that was deleted. Such an entry can't be shown or saved, so it is
+      left out here and the next save removes it from the stored list. */
+  private dropMissingDeliverables() {
+    for (const product of this.participantProducts) {
+      product["delivery"] = product["delivery"].filter(e => {
+        const found = this.mapDeliveryDoc[e["sequenceref"]?.path] != null
+        if (!found) console.warn("Delivery left out, its record is missing:", e["sequenceref"]?.path, "product", product["docid"])
+        return found
+      })
+    }
   }
 
   productSequenceDrop(event) {
@@ -464,30 +477,30 @@ export class ParticipantDeliverySequenceComponent {
     // this.mapDeliveryDoc[this.participantProducts[this.selectedProductIndex].delivery[this.selectDeliveryIndex].sequenceref.path]["type"] = "appointment"
   }
 
+  /** Everything is saved in one batch: the deletes used to go out first, so a save that failed later left
+      the stored list naming deleted records, and every save after that crashed on them (2026-12-16). */
   async submitJourney() {
-    console.log(this.participantProducts)
+    if (this.loading) return
     this.loading = true
     this.scrollUp()
+    try {
+      await this.saveJourney()
+    } catch (error) {
+      console.error("Delivery plan not saved", error)
+      this.loading = false
+      alert("The delivery plan was not saved. Nothing was changed. Please try again.")
+      return
+    }
+    this.loading = false
+    this.location.back()
+  }
 
-    console.log("Delete Deliverables......")
+  private async saveJourney() {
+    const batch = writeBatch(this.firestore)
     var deleteDeliverable = Object.keys(this.mapDeliveryDoc).filter(e => this.mapDeliveryDoc[e]["delete"] == true)
     var products = this.participantProducts
-    var writesrequired = products.length + (deleteDeliverable.length)
-    products.forEach(e => writesrequired = writesrequired + e["delivery"].length)
-    var totalwrites = 0
+    for (const key of deleteDeliverable) batch.delete(doc(this.firestore, key))
 
-    for (let i = 0; i < deleteDeliverable.length; i++) {
-      const key = deleteDeliverable[i]
-      console.log(key, this.mapDeliveryDoc[key])
-      deleteDoc(doc(this.firestore, key)).then(() => {
-        totalwrites += 1
-        if (totalwrites == writesrequired) {
-          this.clearData()
-        }
-      })
-    }
-
-    console.log("Structure Products")
     for (let i = 0; i < products.length; i++) {
       const productitem = products[i];
       productitem["statusdate"] = productitem["statusdate"] ?? {}
@@ -507,21 +520,15 @@ export class ParticipantDeliverySequenceComponent {
       productitem.sequenceorder = i
       // Update Participant Products
       if (productitem["docid"] != null && productitem["docid"] != undefined) {
-        updateDoc(doc(this.firestore, 'participantsproduct', productitem["docid"]), {
+        batch.update(doc(this.firestore, 'participantsproduct', productitem["docid"]), {
           status: productitem.status,
           statusdate: dateStamp,
           subscriptionstart: productitem.subscriptionstart,
           subscriptionend: productitem.subscriptionend,
           tentativestart: productitem.tentativestart,
           sequenceorder: productitem.sequenceorder
-        }).then(() => {
-          totalwrites += 1
-          if (totalwrites == writesrequired) {
-            this.clearData()
-          }
         })
       }
-      console.log("Calculating Delivery Status...")
       var delivery = productitem.delivery
       for (let j = 0; j < delivery.length; j++) {
         const deliveryitem = delivery[j];
@@ -546,7 +553,6 @@ export class ParticipantDeliverySequenceComponent {
       }
     }
 
-    console.log("Add & Update Deliverables")
     for (let i = 0; i < products.length; i++) {
       const deliveryList = products[i]["delivery"];
       for (let j = 0; j < deliveryList.length; j++) {
@@ -554,18 +560,10 @@ export class ParticipantDeliverySequenceComponent {
         var deliverable = this.mapDeliveryDoc[delivery["sequenceref"].path];
         deliverable["status"] = delivery["status"];
         deliverable["type"] = delivery["type"];
-        // console.log(delivery, deliverable)
-        setDoc(doc(this.firestore, delivery["sequenceref"].path), deliverable, { merge: true }).then(() => {
-          totalwrites += 1
-          if (totalwrites == writesrequired) {
-            this.clearData()
-          }
-        })
+        batch.set(doc(this.firestore, delivery["sequenceref"].path), deliverable, { merge: true })
       }
     }
-  }
 
-  async clearData() {
     var deliverySequence = []
     for (let i = 0; i < this.participantProducts.length; i++) {
       const product = this.participantProducts[i];
@@ -575,13 +573,11 @@ export class ParticipantDeliverySequenceComponent {
         delivery: product["delivery"]
       })
     }
-    await setDoc(doc(this.firestore, "participantdeliverysequence", this.selectedProfileid), {
+    batch.set(doc(this.firestore, "participantdeliverysequence", this.selectedProfileid), {
       products: deliverySequence,
       profileid: this.selectedProfileid,
     }, { merge: true })
-    this.loading = false
-    this.location.back()
-    // this.router.navigateByUrl("/participant profiles")
+    await batch.commit()
   }
 
   onDataStatusChange() {
