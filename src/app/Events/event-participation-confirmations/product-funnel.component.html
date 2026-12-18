@@ -21,6 +21,16 @@
       <mat-icon class="edit-event-icon">edit</mat-icon>
       Edit event
     </button>
+    <button data-testid="pf-insights-toggle" type="button"
+        class="ins-btn"
+        [class.on]="sidePanelView"
+        [attr.aria-expanded]="sidePanelView"
+        aria-haspopup="dialog"
+        aria-label="Open event insights"
+        title="Event insights"
+        (click)="toggleSidePanel()">
+      <mat-icon class="ins-btn-icon">tune</mat-icon>
+    </button>
   </div>
 
   <!-- ============ Load states ============ -->
@@ -1205,6 +1215,165 @@
           Add checklist
         </button>
       </div>
+    </div>
+  </div>
+</ng-template>
+
+
+<!-- ===== Event insights side panel ===== -->
+<div data-testid="pf-insights-scrim" class="ins-scrim" [class.on]="sidePanelView" (click)="sidePanelView = false"></div>
+
+<aside class="ins-panel" [class.on]="sidePanelView" role="dialog" aria-modal="true" aria-labelledby="insTitle" *ngIf="sidePanelView && sidePanelData">
+
+  <div class="ins-head">
+    <div class="ins-head-txt">
+      <b id="insTitle" class="ins-title">Event insights</b>
+      <small class="ins-sub">{{ arena?.title }}</small>
+    </div>
+    <button data-testid="pf-insights-close" type="button" class="ins-close" aria-label="Close panel" (click)="toggleSidePanel()">×</button>
+  </div>
+
+  <div class="ins-body">
+
+    <!-- ===== CARD: Sales conversions (placeholder values) ===== -->
+    <section class="ins-card">
+      <input type="checkbox" class="ins-toggle" id="ins-card-1" checked>
+
+      <label class="ins-card-h" for="ins-card-1">
+        <span class="ins-bar" style="background:#1f5bd8"></span>
+        <span class="ins-card-txt">
+          <b class="ins-card-title">Sales conversions</b>
+          <small class="ins-card-sub">{{getConvertedSales}} of {{getPotentialSalesConvertion}} potential</small>
+        </span>
+        <span class="ins-rate">{{getConvertionRate(getConvertedSales , getPotentialSalesConvertion)}} %</span>                    
+        <mat-icon class="ins-arrow">expand_more</mat-icon>
+      </label>
+
+      <div class="ins-card-body">
+        <div>
+          <div class="ins-list">
+
+            <div class="ins-met">
+              <button data-testid="pf-insights-addon" type="button" class="ins-num" style="color:#e07a1f" (click)="toggleSelectedCtaType('addon')">{{ sidePanelData?.['salesconversion']?.['addon']?.['converted'] }}</button>
+              <span class="ins-lbl">Addon</span>
+              <span class="ins-pct">{{getConvertionRate(sidePanelData['salesconversion']?.['addon']?.['converted'] , sidePanelData['salesconversion']?.['addon']?.['total'])}}%</span>                           
+              <span class="ins-track"><i style="background:#e07a1f" [style.width]="`${getConvertionRate(sidePanelData['salesconversion']?.['addon']?.['converted'] , sidePanelData['salesconversion']?.['addon']?.['total'])}%`"></i></span>
+            </div>
+
+            <div class="ins-met">
+              <button data-testid="pf-insights-upgrade" type="button" class="ins-num" style="color:#1f5bd8" (click)="toggleSelectedCtaType('upgrade')">{{sidePanelData?.['salesconversion']?.['upgrade']?.['converted']}}</button>       
+              <span class="ins-lbl">Upgrade</span>
+              <span class="ins-pct">{{getConvertionRate(sidePanelData['salesconversion']?.['upgrade']?.['converted'] , sidePanelData['salesconversion']?.['upgrade']?.['total'])}}%</span>                           
+              <span class="ins-track"><i style="background:#1f5bd8" [style.width]="`${getConvertionRate(sidePanelData['salesconversion']?.['upgrade']?.['converted'] , sidePanelData['salesconversion']?.['upgrade']?.['total'])}%`"></i></span>
+            </div>
+
+            <div class="ins-met">
+              <button data-testid="pf-insights-continuity" type="button"  class="ins-num" style="color:#7a4fc2" (click)="toggleSelectedCtaType('continuity')">{{sidePanelData?.['salesconversion']?.['continuity']?.['converted']}}</button>       
+              <span class="ins-lbl">Continuity</span>
+              <span class="ins-pct">{{getConvertionRate(sidePanelData['salesconversion']?.['continuity']?.['converted'] , sidePanelData['salesconversion']?.['continuity']?.['total'])}}%</span>                         
+              <span class="ins-track"><i style="background:#7a4fc2" [style.width]="`${getConvertionRate(sidePanelData['salesconversion']?.['continuity']?.['converted'] , sidePanelData['salesconversion']?.['continuity']?.['total'])}%`"></i></span>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- ===== END CARD ===== -->
+
+  </div>
+</aside>
+
+<ng-template #updateStatusTpl let-popup>
+  <div class="us" *ngIf="updateStatusPopupData">
+
+    <!-- header -->
+    <div class="us-head">
+      <h2 class="us-title">{{ popup.title }}</h2>
+      <button data-testid="pf-us-close" type="button" class="us-x" aria-label="Close" mat-dialog-close>×</button>
+    </div>
+
+    <!-- autocomplete searches + counts -->
+    <div class="us-tools">
+
+      <div class="us-ac">
+        <input data-testid="pf-us-search" #pInput class="us-input" type="text" placeholder="Search participants" aria-label="Search participants"
+               [value]="participantMetadata[popup.participantSearch]?.name"
+               [matAutocomplete]="pAuto"
+               (input)="onUpdateStatusType('participantSearch', pInput.value)">
+        <button data-testid="pf-us-search-clear" type="button" class="us-clr" aria-label="Clear participant search"
+                *ngIf="pInput.value"
+                (mousedown)="$event.preventDefault()"
+                (click)="clearUpdateStatusSearch('participantSearch', pInput)">×</button>
+        <mat-autocomplete #pAuto="matAutocomplete" class="us-panel"
+                          (optionSelected)="pickUpdateStatusSearch('participantSearch', $event.option.value)"
+                          (closed)="restoreUpdateStatusSearch('participantSearch', pInput)">
+          <mat-option *ngFor="let pid of getParticipantsOption(pInput.value); trackBy: trackByLabel" [value]="participantMetadata[pid]?.name">
+            <span class="us-opt"><span>{{ participantMetadata[pid]?.name }}</span></span>
+          </mat-option>
+          <mat-option *ngIf="!getParticipantsOption(pInput.value).length" disabled>No matches</mat-option>
+        </mat-autocomplete>
+      </div>
+
+      <span class="us-count">
+        Participants <b>{{ getParticipantsOption().length }}</b>
+      </span>
+    </div>
+
+    <div class="us-legend">Tick to update · <span class="us-dash">—</span> not in this arena · greyed box = cannot proceed</div>
+
+    <!-- participants × arenas -->
+    <div class="us-table-wrap">
+      <table class="us-table">
+        <thead>
+          <tr>
+            <th class="us-first">Participants</th>
+            <th *ngFor="let col of popup?.columns; trackBy: trackByColId">
+              <div class="us-col-h">
+                <mat-checkbox data-testid="pf-us-col-all"
+                              [indeterminate]="!isAllCheckBoxSelectedForColumn(col['docid']) && isCheckBoxSelectedForColumn(col['docid'])"
+                              [checked]="isAllCheckBoxSelectedForColumn(col['docid'])"
+                              [disabled]="arena['docid'] === col['docid']"
+                              (change)="toggleUpdateStatusColumn(col['docid'], $event.checked)">
+                </mat-checkbox>
+                <span>{{ col['title'] }}<small class="us-sub"></small></span>
+                <mat-form-field appearance="outline" class="sx-seq" subscriptSizing="dynamic" *ngIf="popup?.type === 'approved'">
+                  <mat-label>Delivery sequence</mat-label>
+                  <mat-select data-testid="pf-bar-delivery-set" [(ngModel)]="popup['arenaSelectedDelivery'][col['docid']]" required [disabled]="arena['docid'] === col['docid']">
+                    <mat-option *ngFor="let set of popup['arenaDeliveryMap'][col['docid']] ?? []" [value]="set['deliverytype']">{{ set['deliverytype'] }}</mat-option>
+                    <mat-option *ngIf="!(popup['arenaDeliveryMap'][col['docid']] ?? []).length" disabled>No sequence configured for this product</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let pid of getParticipantsListForPopUp(); trackBy: trackByPid">
+            <td class="us-first">{{ participantMetadata[pid]?.name ?? pid }}</td>
+
+            <td *ngFor="let col of popup?.columns; trackBy: trackByColId">
+              <ng-container *ngIf="updateStatusPopupData?.participantActionMap[pid]?.[col['docid']] as cell; else notInArena">
+                <mat-checkbox data-testid="pf-us-cell" [checked]="cell?.canProceed"
+                              [disabled]="arena['docid'] === col['docid']"
+                              [(ngModel)]="cell.canProceed"
+                              ></mat-checkbox>
+              </ng-container>
+              <ng-template #notInArena><span class="us-dash">—</span></ng-template>
+            </td>
+          </tr>
+
+          <tr *ngIf="!getParticipantsListForPopUp().length || !getParticipantsListForPopUp().length">
+            <td class="us-empty" [attr.colspan]="getParticipantsListForPopUp().length + 1">No matches</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- footer -->
+    <div class="us-foot">
+      <button data-testid="pf-us-cancel" type="button" class="us-btn" mat-dialog-close (click)="closeUpdateStatusPopup(false)">Cancel</button>
+      <button data-testid="pf-us-proceed" type="button" class="us-btn us-pri" (click)="closeUpdateStatusPopup(updateStatusPopupData)" [disabled]="!validateUpdateStatusPopUp(updateStatusPopupData)">Proceed</button>
     </div>
   </div>
 </ng-template>
