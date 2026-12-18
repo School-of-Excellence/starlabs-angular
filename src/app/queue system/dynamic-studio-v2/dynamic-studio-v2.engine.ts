@@ -701,3 +701,67 @@ export function studioModeToggleVisible(privileged: boolean, invitedCount: numbe
 export function canEnterViewMode(privileged: boolean, invitedCount: number): boolean {
   return privileged || invitedCount > 0;
 }
+
+/** One ATC draft (`temporary_ATC`, firestore-atc) offered by "View ATC". */
+export interface SessionAtcDraft {
+  id: string;
+  authors: string[];
+  updatedMs: number | null;
+  linkedToSession: boolean;
+}
+
+/**
+ * The ATC drafts being filled for a studio session, best match first. A draft saved from inside the
+ * session carries its `liveassignmentid`; one started by a specialist who isn't in `pairing` (e.g. a
+ * bonus specialist) only carries the participant's `profileid`. Session-linked drafts win; if there
+ * are none, the participant's open drafts that aren't linked to a DIFFERENT session. Deleted drafts
+ * never show. Newest first within each group.
+ */
+export function pickAtcDrafts(
+  drafts: { id: string; data: any }[] | null | undefined,
+  liveAssignmentId: string | null | undefined,
+  participantId: string | null | undefined,
+): SessionAtcDraft[] {
+  const open = (drafts ?? []).filter(d => d?.id && d.data && d.data['delete'] !== true);
+  const toDraft = (d: { id: string; data: any }, linked: boolean): SessionAtcDraft => ({
+    id: d.id,
+    authors: d.data['authorprofileid'] ?? [],
+    updatedMs: toMillis(d.data['lastupdated']),
+    linkedToSession: linked,
+  });
+  const newestFirst = (a: SessionAtcDraft, b: SessionAtcDraft) => (b.updatedMs ?? 0) - (a.updatedMs ?? 0);
+  const linked = liveAssignmentId
+    ? open.filter(d => d.data['liveassignmentid'] === liveAssignmentId).map(d => toDraft(d, true)).sort(newestFirst)
+    : [];
+  if (linked.length) return linked;
+  if (!participantId) return [];
+  return open
+    .filter(d => d.data['profileid'] === participantId && !d.data['liveassignmentid'])
+    .map(d => toDraft(d, false))
+    .sort(newestFirst);
+}
+
+/** Which buttons a "View other studios" row shows. */
+export interface ViewRowActions {
+  viewAtc: boolean;
+  joinCall: boolean;
+  enterStudio: boolean;
+}
+
+/**
+ * Mentor / admin / developer: View ATC + Join call + Enter studio on every live studio they are not
+ * the participant of (Join call / Enter studio add them to the bonus activity first, once).
+ * Everyone else only sees the studios they're invited to (already in the bonus activity): Join call
+ * + Enter studio, no View ATC. Your own paired studio shows its "Your studio" chip instead.
+ */
+export function viewRowActions(row: Pick<ViewStudioRow, 'joinState'>, privileged: boolean): ViewRowActions {
+  const none = { viewAtc: false, joinCall: false, enterStudio: false };
+  if (!row || row.joinState === 'participant' || row.joinState === 'own') return none;
+  if (privileged) return { viewAtc: true, joinCall: true, enterStudio: true };
+  return row.joinState === 'joined' ? { viewAtc: false, joinCall: true, enterStudio: true } : none;
+}
+
+/** Whether you may open a live studio's call / screen from view mode without adding yourself. */
+export function canJoinWithoutAdding(row: Pick<ViewStudioRow, 'joinState'>): boolean {
+  return row?.joinState === 'joined';
+}

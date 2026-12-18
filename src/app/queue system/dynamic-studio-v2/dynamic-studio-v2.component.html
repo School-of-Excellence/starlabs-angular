@@ -1,12 +1,29 @@
 <div class="mainscreen mb-2">
 
+  <!-- View ATC: several ATC drafts open for one session → pick which to watch -->
+  <ng-container *ngIf="atcDraftPicker">
+    <div class="ds-atc-picker-backdrop" (click)="atcDraftPicker = null"></div>
+    <div class="ds-atc-picker" role="dialog" data-testid="studio-atc-picker">
+      <div class="ds-atc-picker__head">
+        <mat-icon>description</mat-icon>
+        <span>Which ATC do you want to watch?</span>
+        <button type="button" class="ds-atc-picker__close" (click)="atcDraftPicker = null" aria-label="Close">&#10005;</button>
+      </div>
+      <button type="button" class="ds-atc-picker__item" *ngFor="let d of atcDraftPicker; trackBy: trackById"
+              (click)="openLivePrescription(d.id)" data-testid="studio-atc-picker-item">
+        <mat-icon>open_in_new</mat-icon> {{ atcDraftLabel(d) }}
+      </button>
+    </div>
+  </ng-container>
+
+
   <!-- ============ LOBBY: studios directly (mockup) — no studio selected ============ -->
   <ng-container *ngIf="liveAssignment == null && !selectedStudio['docid']">
     <div class="ds-lobby-head">
       <h1 class="ds-lobby-title" data-testid="studio-arena-title">{{ mapProfile[profileid] ? (mapProfile[profileid] + "'s Studio") : 'My Studio' }}</h1>
       <div class="ds-lobby-sub">{{ studioMode !== 'view' ? 'Run your 1-on-1 sessions with participants from your queues'
           : canViewOtherStudios ? 'Every live studio in the queue you pick. Join one as a specialist for an activity.'
-          : 'Live studios you have been invited to. Open the call to join.' }}</div>
+          : 'Live studios you have been invited to. Join the call or enter the studio.' }}</div>
     </div>
 
     <!-- Mode toggle — mentor / admin / developer only -->
@@ -90,15 +107,20 @@
               </span>
             </div>
           </div>
-          <div class="ds-view__actions">
+          <div class="ds-view__actions" *ngIf="rowActions(row) as act">
             <span class="ds-view__chip" *ngIf="row.joinState === 'own'" data-testid="dsview-own-chip">Your studio</span>
             <span class="ds-view__chip ds-view__chip--muted" *ngIf="row.joinState === 'participant'" data-testid="dsview-participant-chip">You're the participant</span>
-            <button mat-stroked-button *ngIf="row.joinState === 'joined'" (click)="openStudioCall(row.liveAssignment)" data-testid="dsview-open-call-btn">
-              <mat-icon>videocam</mat-icon> Open call
+            <button mat-stroked-button *ngIf="act.viewAtc" [disabled]="viewingAtcFor === row.docid"
+                    (click)="viewSessionAtc(row.liveAssignment)" data-testid="dsview-view-atc-btn">
+              <mat-icon>description</mat-icon> {{ viewingAtcFor === row.docid ? 'Opening…' : 'View ATC' }}
             </button>
-            <button mat-flat-button class="ds-view__join" *ngIf="row.joinState === 'none'" [disabled]="!!joiningStudioId"
-                    (click)="selfJoinStudio(row)" data-testid="dsview-join-btn">
-              <mat-icon>login</mat-icon> {{ joiningStudioId === row.docid ? 'Joining…' : 'Join' }}
+            <button mat-stroked-button *ngIf="act.joinCall" [disabled]="!!joiningStudioId || !!enteringStudioId"
+                    (click)="joinStudioCall(row)" data-testid="dsview-join-call-btn">
+              <mat-icon>videocam</mat-icon> {{ joiningStudioId === row.docid && !enteringStudioId ? 'Joining…' : 'Join call' }}
+            </button>
+            <button mat-flat-button class="ds-view__join" *ngIf="act.enterStudio" [disabled]="!!joiningStudioId || !!enteringStudioId"
+                    (click)="enterObservedStudio(row)" data-testid="dsview-enter-studio-btn">
+              <mat-icon>login</mat-icon> {{ enteringStudioId === row.docid ? 'Entering…' : 'Enter studio' }}
             </button>
           </div>
      </ng-template>
@@ -133,7 +155,7 @@
   </ng-container>
 
   <!-- ============ LIST: a studio is selected — check-in + waiting ============ -->
-  <ng-container *ngIf="liveAssignment == null && selectedStudio['docid']">
+  <ng-container *ngIf="liveAssignment == null && selectedStudio['docid'] && !observedStudioId">
     <button class="ds-back-link" (click)="backToStudios()" data-testid="studio-back-link">
       <mat-icon>arrow_back</mat-icon> Back to all studios
     </button>
@@ -235,7 +257,7 @@
   </div>
 
   <!-- Stage Waiting list -->
-  <div *ngIf="liveAssignment == null && selectedStudio['checkin']">
+  <div *ngIf="liveAssignment == null && selectedStudio['checkin'] && !observedStudioId">
     <div class="row">
       <div *ngFor="let stage of stageTokenList; let stageindex = index; trackBy: trackByStageName" class="col-sm" data-testid="studio-stage-col" [attr.data-stage]="stage.stagename">
         <div class="mat-elevation-z2">
@@ -446,6 +468,26 @@
         </button>
       </div>
       <div class="ds-topbar2__right">
+        <span class="ds-watching" *ngIf="isObserving" data-testid="studio-watching-chip">
+          <mat-icon class="ic">visibility</mat-icon> Watching
+        </span>
+        <button type="button" class="btn btn-ghost btn-sm" *ngIf="canViewOtherStudios"
+                [disabled]="viewingAtcFor === liveAssignment['docid']"
+                (click)="viewSessionAtc(liveAssignment)" data-testid="studio-view-atc-btn">
+          <mat-icon class="ic">description</mat-icon>
+          {{ viewingAtcFor === liveAssignment['docid'] ? 'Opening…' : 'View ATC' }}
+        </button>
+        <ng-container *ngIf="isObserving">
+          <button type="button" class="btn btn-primary btn-sm" (click)="openStudioCall(liveAssignment)" data-testid="studio-watch-join-call-btn">
+            <mat-icon class="ic">videocam</mat-icon>
+            Join call
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="leaveObservedStudio()" data-testid="studio-watch-leave-btn">
+            <mat-icon class="ic">logout</mat-icon>
+            Leave studio
+          </button>
+        </ng-container>
+        <ng-container *ngIf="!isObserving">
         <button type="button" class="btn btn-ghost btn-sm" (click)="inviteMore(false)" data-testid="studio-invite-more-btn">
           <mat-icon class="ic">person_add</mat-icon>
           Invite More
@@ -480,6 +522,7 @@
             </div>
           </ng-container>
         </div>
+        </ng-container>
       </div>
     </header>
 
@@ -705,7 +748,24 @@
           </ng-container>
 
           <!-- ========================= STEP 4: Zoom Session ========================= -->
-          <ng-container *ngIf="activeStepId === 'getstarted'">
+          <ng-container *ngIf="activeStepId === 'getstarted' && isObserving">
+            <div class="zoom-stack">
+              <div class="choice choice--primary" data-testid="studio-watch-call-card">
+                <div class="choice-head">
+                  <div class="choice-ic blue"><mat-icon class="ic">visibility</mat-icon></div>
+                  <div class="choice-headtext">
+                    <div class="choice-title">You're watching this session</div>
+                    <div class="choice-desc">Join the call as a guest. The paired specialists start and run the meeting.</div>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-primary btn-block btn-lg start-meeting-btn" (click)="openStudioCall(liveAssignment)">
+                  <mat-icon class="ic">videocam</mat-icon>
+                  <span class="start-meeting-btn__label">Join call</span>
+                </button>
+              </div>
+            </div>
+          </ng-container>
+          <ng-container *ngIf="activeStepId === 'getstarted' && !isObserving">
             <div class="zoom-stack">
               <!-- In-house Meeting (primary, full width) -->
               <div class="choice choice--primary" *ngIf="selectedStudio['openvidu']">
@@ -988,7 +1048,7 @@
       </button>
       <!-- On the last step, the "Next" arrow becomes the Move-Next-Stage action
            (opens the same centered "Choose next stage" menu as the header). -->
-      <div class="ds-footer-next" *ngIf="activeStepIndex === visibleSteps.length - 1">
+      <div class="ds-footer-next" *ngIf="activeStepIndex === visibleSteps.length - 1 && !isObserving">
         <button type="button" class="btn btn-primary"
                 (click)="toggleNextStageMenu('footer')"
                 [class.is-open]="nextStageMenuOpen === 'footer'"
@@ -1380,6 +1440,7 @@
                               type="button"
                               class="proc-actionable__btn"
                               [class.proc-actionable__btn--done]="procedure.status == 'completed'"
+                              [disabled]="isObserving"
                               (click)="markProcedure(a, i, j); $event.stopPropagation()" data-testid="studio-mark-procedure-btn">
                               <mat-icon class="ic">{{ procedure.status == 'completed' ? 'check_circle' : 'radio_button_unchecked' }}</mat-icon>
                               {{ procedure.status == 'completed' ? 'Completed' : 'Mark as Completed' }}

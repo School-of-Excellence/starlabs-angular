@@ -70,6 +70,11 @@ import {
   studioCallTarget,
   viewJoinState,
   viewStudioRows,
+  SessionAtcDraft,
+  ViewRowActions,
+  pickAtcDrafts,
+  viewRowActions,
+  canJoinWithoutAdding,
 } from './dynamic-studio-v2.engine';
 
 
@@ -130,6 +135,15 @@ export class DynamicStudioV2Component {
   switchingStudioMode = false
   joiningStudioId: string | null = null
   private viewLiveAssignmentSub: Subscription | null = null
+  // "Enter studio" (mentor/admin/developer): the studio they're watching. getStudio() lists it as
+  // if it were theirs so the normal live panel renders it; isObserving hides every control that
+  // changes the session. Kept in the URL (?observe=) so a reload stays inside.
+  observedStudioId: string | null = null
+  enteringStudioId: string | null = null
+  // "View ATC": the session whose ATC drafts are being looked up, and the drafts to pick from
+  // when more than one is open.
+  viewingAtcFor: string | null = null
+  atcDraftPicker: SessionAtcDraft[] | null = null
   ongoingQueue = {}
   selectedQueue = {}
   queueStudioCounts: { [queueid: string]: number } = {}
@@ -901,6 +915,13 @@ export class DynamicStudioV2Component {
       this.prevHistoryMounted = false
     }
 
+    // Watching a studio ("Enter studio"): no prescribing or AEL validation — those change the session.
+    if (this.isObserving) {
+      for (let i = steps.length - 1; i >= 0; i--) {
+        if (steps[i].id === 'prescribe-atc' || steps[i].id === 'ael-validation') steps.splice(i, 1)
+      }
+    }
+
     // Re-sync active step whenever the step list changes
     const signature = steps.map(s => s.id).join('|')
     if (signature !== this.lastStepSignature) {
@@ -1138,6 +1159,7 @@ export class DynamicStudioV2Component {
     private storage: Storage
   ) {
     const overrideProfileId = this.route.snapshot.queryParamMap.get('profileid')
+    const observeStudioId = this.route.snapshot.queryParamMap.get('observe')
     // Honor a deep-linked step (e.g. ?step=prescribe-atc from the Zoom in-call bubble).
     this.pendingDeepLinkStep = this.route.snapshot.queryParamMap.get('step') || ''
     var loading = this.dialog.open(LoadingProgressComponent, {
@@ -1222,7 +1244,19 @@ export class DynamicStudioV2Component {
             // they're checked in to their own studio (e.g. from another device): participants can
             // be invited there, so open the regular screen rather than silently leaving it unwatched.
             const checkedInSomewhere = (this.allStudios ?? []).some(s => s.checkin)
-            if (startMode === 'view' && !queueWithLive && !checkedInSomewhere) {
+            // Reloaded inside a studio entered with "Enter studio": go back in if they're still
+            // in that live session (and have no live session of their own); else drop ?observe.
+            const observed = observeStudioId && !queueWithLive
+              ? await this.findObservableSession(observeStudioId) : null
+            if (observeStudioId && !observed) this.syncObserveUrl(null)
+            if (observed) {
+              this.observedStudioId = observeStudioId
+              this.ongoingQueue = observed.queue
+              this.selectedQueue = observed.queue
+              this.viewQueueId = observed.queue['docid']
+              this.studioMode = 'specialist'
+              await this.onQueueSelect()
+            } else if (startMode === 'view' && !queueWithLive && !checkedInSomewhere) {
               this.studioMode = 'view'
               this.getOutsideStudio()
               this.selectViewQueue(this.ongoingQueue?.['docid'] ?? null)
@@ -1645,6 +1679,7 @@ export class DynamicStudioV2Component {
    * schedule/hold logic — leaving is always allowed.
    */
   async backToStudios(){
+    if (this.observedStudioId) { this.leaveObservedStudio(); return }
     const studio = this.selectedStudio
     if (studio?.['checkin'] && studio?.['docid']){
       // Leaving the studio checks you out — confirm first so it isn't a silent
@@ -1896,16 +1931,18 @@ export class DynamicStudioV2Component {
   }
 
   /**
-   * Self-join a live studio as a bonus specialist: pick an activity, then write it to the live
+   * Add yourself to a live studio as a bonus specialist: pick an activity, then write it to the live
    * assignment exactly like Invite More (bonusactivity + bonusactivityparticipant kept in step,
-   * inside a transaction so a specialist's Invite More at the same moment isn't overwritten), add
-   * the user to the participant token's people_involved, and open the call. If they're already in
-   * the session, just open the call.
+   * inside a transaction so a specialist's Invite More at the same moment isn't overwritten), and
+   * add yourself to the participant token's people_involved. Already in the session → no pop-up.
+   * Returns the live assignment (with docid) to open, or null when cancelled / ended / failed.
    */
-  async selfJoinStudio(row: ViewStudioRow){
-    if (!this.canViewOtherStudios || !row?.docid || this.joiningStudioId) return
-    if (row.joinState === 'participant') return
-    if (row.joinState !== 'none') { await this.openStudioCall(row.liveAssignment); return }
+  private async addSelfAsBonus(row: ViewStudioRow): Promise<any | null> {
+    if (!row?.docid || this.joiningStudioId) return null
+    if (row.joinState === 'participant') return null
+    if (row.joinState !== 'none') return { ...row.liveAssignment, docid: row.docid }
+    // Adding yourself to a studio you weren't invited to: mentor / admin / developer only.
+    if (!this.canViewOtherStudios) return null
 
     const participantName = this.mapProfile?.[row.participantId] || 'Participant'
     const dialogRef = await this.openEnterStudioAssign({
@@ -1913,7 +1950,7 @@ export class DynamicStudioV2Component {
         mode: 'self',
         title: 'Join this studio',
         subtitle: row.stage ? `${participantName} · ${row.stage}` : participantName,
-        cta: 'Join call',
+        cta: 'Continue',
         currentprofileid: this.profileid,
         mapprofile: this.mapProfile,
         mapactivity: this.mapActivity,
@@ -1925,7 +1962,7 @@ export class DynamicStudioV2Component {
     })
     const result = await firstValueFrom(dialogRef.afterClosed())
     const activityId = result?.['bonusactivity']?.[this.profileid]
-    if (!activityId) return
+    if (!activityId) return null
 
     this.joiningStudioId = row.docid
     try {
@@ -1944,7 +1981,7 @@ export class DynamicStudioV2Component {
       if (!joined) {
         this.snackBar.open('This studio has already ended.', 'OK',
           { duration: 4000, horizontalPosition: 'center', verticalPosition: 'top' })
-        return
+        return null
       }
       // Same people_involved bookkeeping Invite More does on the participant's token.
       try {
@@ -1956,11 +1993,12 @@ export class DynamicStudioV2Component {
       } catch (err) {
         console.warn('people_involved update failed', err)
       }
-      await this.openStudioCall(joined)
+      return joined
     } catch (err: any) {
       console.error('Self-join failed', err)
       this.snackBar.open('Could not join: ' + (err?.message || err), 'Dismiss',
         { duration: 7000, horizontalPosition: 'center', verticalPosition: 'top' })
+      return null
     } finally {
       this.joiningStudioId = null
     }
@@ -1995,6 +2033,167 @@ export class DynamicStudioV2Component {
         { duration: 15000, horizontalPosition: 'center', verticalPosition: 'top' })
         .onAction().subscribe(() => window.open(url, '_blank'))
     }
+  }
+
+  /** Watching a studio entered with "Enter studio" (not one of your own). */
+  get isObserving(): boolean {
+    return !!this.observedStudioId && this.selectedStudio?.['docid'] === this.observedStudioId
+  }
+
+  /** Which buttons a View other studios row shows (View ATC / Join call / Enter studio / Open call). */
+  rowActions(row: ViewStudioRow): ViewRowActions {
+    return viewRowActions(row, this.canViewOtherStudios)
+  }
+
+  /** "Join call": add yourself as a bonus specialist (first time only), then open the call. */
+  async joinStudioCall(row: ViewStudioRow){
+    const la = await this.addSelfAsBonus(row)
+    if (la) await this.openStudioCall(la)
+  }
+
+  /**
+   * "Enter studio": add yourself as a bonus specialist (first time only), then open that studio's
+   * live screen watch-only — same screen the paired specialists see, without the controls that
+   * change the session (check-in, bring, invite more, send back, move stage, prescribe, AEL).
+   */
+  async enterObservedStudio(row: ViewStudioRow){
+    if (this.enteringStudioId) return
+    if (!this.canViewOtherStudios && !canJoinWithoutAdding(row)) return
+    this.enteringStudioId = row?.docid ?? null
+    try {
+      const la = await this.addSelfAsBonus(row)
+      if (!la) return
+      const studioId = la['studioid']
+      const queue = (this.ongoingQueueList ?? []).find(q => q['docid'] === la['queueid'])
+      if (!studioId || !queue) {
+        this.snackBar.open('This studio can\'t be opened here.', 'OK',
+          { duration: 4000, horizontalPosition: 'center', verticalPosition: 'top' })
+        return
+      }
+      this.stopViewStudios()
+      this.observedStudioId = studioId
+      this.viewQueueId = queue['docid']
+      this.selectedStudio = {}
+      this.liveAssignment = null
+      this.stageTokenList = []
+      this.activeStepId = ''
+      this.userNavigated = false
+      this.studioMode = 'specialist'
+      this.ongoingQueue = queue
+      this.selectedQueue = queue
+      this.syncObserveUrl(studioId)
+      await this.onQueueSelect()
+    } finally {
+      this.enteringStudioId = null
+    }
+  }
+
+  /** Leave the studio you're watching and go back to the live studios list. */
+  leaveObservedStudio(message?: string){
+    if (!this.observedStudioId) return
+    this.observedStudioId = null
+    this.resetSubscription()
+    this.selectedStudio = {}
+    this.liveAssignment = null
+    this.stageTokenList = []
+    this.activeStepId = ''
+    // One navigation for both params: two back-to-back merges race, and the later one would
+    // put ?observe= back (then a reload re-enters the studio).
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { observe: null, step: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    })
+    this.studioMode = 'view'
+    this.getOutsideStudio()
+    if (this.canViewOtherStudios) this.selectViewQueue(this.viewQueueId ?? this.ongoingQueue?.['docid'] ?? null)
+    if (message) {
+      this.snackBar.open(message, 'OK', { duration: 5000, horizontalPosition: 'center', verticalPosition: 'top' })
+    }
+  }
+
+  private syncObserveUrl(studioId: string | null){
+    if ((this.route.snapshot.queryParamMap.get('observe') ?? null) === studioId) return
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { observe: studioId },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    })
+  }
+
+  /** On reload with ?observe=: the live session of that studio, if you're still in it. */
+  private async findObservableSession(studioId: string): Promise<{ la: any, queue: any } | null> {
+    try {
+      const snap = await getDocs(query(collection(this.firestore, 'live assignment'),
+        where('studioid', '==', studioId), where('status', '==', 'live'), limit(1)))
+      if (snap.empty) return null
+      const la = { ...snap.docs[0].data(), docid: snap.docs[0].id }
+      if (viewJoinState(la, this.profileid) !== 'joined') return null
+      const queue = (this.ongoingQueueList ?? []).find(q => q['docid'] === la['queueid'])
+      return queue ? { la, queue } : null
+    } catch (err) {
+      console.warn('Could not reopen the watched studio', err)
+      return null
+    }
+  }
+
+  /**
+   * "View ATC": open the ATC being filled for this session in Live Prescription (new tab). Reads
+   * `temporary_ATC` drafts only — never writes ATC data. The tab is opened straight away (while the
+   * click still counts) and pointed at the draft once it's found, so the browser doesn't block it.
+   */
+  async viewSessionAtc(liveAssignment: any){
+    if (!this.canViewOtherStudios || !liveAssignment || this.viewingAtcFor) return
+    const laId = liveAssignment['docid'] || liveAssignment['id']
+    const participantId = liveAssignment['participantid'] ?? liveAssignment['token']?.['profile_id'] ?? null
+    if (!laId) return
+    const win = window.open('', '_blank')
+    this.viewingAtcFor = laId
+    try {
+      const atcDb = getFirestore('firestore-atc')
+      const reads = [getDocs(query(collection(atcDb, 'temporary_ATC'),
+        where('liveassignmentid', '==', laId), where('delete', '==', false)))]
+      if (participantId) {
+        reads.push(getDocs(query(collection(atcDb, 'temporary_ATC'),
+          where('profileid', '==', participantId), where('delete', '==', false))))
+      }
+      const found = new Map<string, { id: string, data: any }>()
+      ;(await Promise.all(reads)).forEach(snap => snap.docs.forEach(d => found.set(d.id, { id: d.id, data: d.data() })))
+      const drafts = pickAtcDrafts([...found.values()], laId, participantId)
+      if (drafts.length === 0) {
+        win?.close()
+        this.snackBar.open('No ATC is being filled for this session yet.', 'OK',
+          { duration: 5000, horizontalPosition: 'center', verticalPosition: 'top' })
+      } else if (drafts.length === 1) {
+        this.openLivePrescription(drafts[0].id, win)
+      } else {
+        win?.close()
+        this.atcDraftPicker = drafts
+      }
+    } catch (err: any) {
+      win?.close()
+      console.error('View ATC failed', err)
+      this.snackBar.open('Could not load the ATC: ' + (err?.message || err), 'Dismiss',
+        { duration: 7000, horizontalPosition: 'center', verticalPosition: 'top' })
+    } finally {
+      this.viewingAtcFor = null
+    }
+  }
+
+  openLivePrescription(draftId: string, win?: Window | null){
+    const url = this.router.serializeUrl(this.router.createUrlTree(['/liveprescription', draftId]))
+    if (win && !win.closed) win.location.href = url
+    else window.open(url, '_blank')
+    this.atcDraftPicker = null
+  }
+
+  /** "by A, B · 2:41 pm" for the ATC draft picker. */
+  atcDraftLabel(draft: SessionAtcDraft): string {
+    const names = draft.authors.map(id => this.mapProfile?.[id]).filter(Boolean)
+    const time = draft.updatedMs ? new Date(draft.updatedMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
+    return [names.length ? 'by ' + names.join(', ') : 'ATC draft', time && 'saved ' + time].filter(Boolean).join(' · ')
   }
 
   getOutsideStudio(){
@@ -2077,7 +2276,7 @@ export class DynamicStudioV2Component {
       }, {})
       this.availableStudioList = studio.filter(e => e["checkin"] && [null, undefined, false].includes(e['delete']))
       this.allStudioList = studio
-      this.studioList = studio.filter(e => e["participants"].includes(this.profileid) && [null, undefined, false].includes(e['delete']))
+      this.studioList = studio.filter(e => (e["participants"].includes(this.profileid) || e["docid"] === this.observedStudioId) && [null, undefined, false].includes(e['delete']))
       console.log(this.studioList, 'this.studioList');
       
       this.liveStudio = this.studioList.filter(e => e["status"] == "live")
@@ -2097,15 +2296,26 @@ export class DynamicStudioV2Component {
           this.liveAssignment = null
           this.stageTokenList = []
         }
-        // Check if Studio Grouping Invitation is Sent
-        var involvedStudio = this.studioList.map(e => e["docid"])
+        // Open the studio entered with "Enter studio" once it's listed.
+        if (this.observedStudioId && !this.selectedStudio?.["docid"]) {
+          const observedStudio = this.studioList.find(e => e["docid"] === this.observedStudioId)
+          if (observedStudio) {
+            this.userNavigated = true
+            this.onStudioSelect(observedStudio)
+          }
+        }
+        // Check if Studio Grouping Invitation is Sent (never for a studio you're only watching)
+        var involvedStudio = this.studioList.map(e => e["docid"]).filter(id => id !== this.observedStudioId)
         // The outer "queue studio pairing" subscription re-fires on every
         // check-in/out, so unsubscribe the previous listener before creating a
         // new one — otherwise a fresh listener leaked on every emission (the
         // handle was never stored, so the old `== null` guard never tripped and
         // duplicate listeners kept re-opening the invitation dialog).
         this.studioGroupingInvitationSubscription?.unsubscribe()
-        this.studioGroupingInvitationSubscription = collectionData(query(collection(this.firestore,"studioinvitation"), where("type", "==", "stagegrouping"),where("status", "==", "pending"),where("invitedstudio", "array-contains-any", involvedStudio)), {idField: 'id'}).pipe(takeUntil(this.subscriptionHandle)).subscribe(async studioInvitation=>{
+        this.studioGroupingInvitationSubscription = null
+        // Only watching a studio (no studio of your own here) → nothing to listen for; an empty
+        // array-contains-any would throw and stop the live-assignment listener below.
+        if (involvedStudio.length) this.studioGroupingInvitationSubscription = collectionData(query(collection(this.firestore,"studioinvitation"), where("type", "==", "stagegrouping"),where("status", "==", "pending"),where("invitedstudio", "array-contains-any", involvedStudio)), {idField: 'id'}).pipe(takeUntil(this.subscriptionHandle)).subscribe(async studioInvitation=>{
             for (let i = 0; i < studioInvitation.length; i++) {
               const invitation = studioInvitation[i];
               var matchedstudio = invitation["invitedstudio"].find(studio => involvedStudio.includes(studio))
@@ -2161,6 +2371,12 @@ export class DynamicStudioV2Component {
                 this.mapStudioLiveAssignment[e] = null
               }
             })
+
+            // The session you were watching ended → back to the list of live studios.
+            if (this.observedStudioId && studioID.includes(this.observedStudioId) && !activeStudio.includes(this.observedStudioId)) {
+              this.leaveObservedStudio('The session you were watching has ended.')
+              return
+            }
 
             // Auto-enter the live studio when the specialist lands on the
             // page. If they already have a studio in this queue with an
@@ -2523,7 +2739,8 @@ export class DynamicStudioV2Component {
     else{
       loading?.close()
       loading = null
-      alert("No eligible stages found for this Studio!")
+      // Waiting-list stages only matter to the studio's own specialists, not someone watching it.
+      if (!this.isObserving) alert("No eligible stages found for this Studio!")
     }
   }
 

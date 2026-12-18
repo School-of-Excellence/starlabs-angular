@@ -60,6 +60,8 @@ import {
   topBarStatus,
   widgetFetchSignature,
   canEnterViewMode,
+  pickAtcDrafts,
+  viewRowActions,
   canViewOtherStudios,
   mergeSelfBonus,
   studioModeToggleVisible,
@@ -756,6 +758,42 @@ describe('dynamic-studio-v2.engine', () => {
         .toEqual({ kind: 'zoom', url: 'https://zoom.us/j/1' });
       expect(studioCallTarget({ docid: 'la1', zoomdata: { join_url: 'Link Broken' } }, false)).toBeNull();
       expect(studioCallTarget({ docid: 'la1' }, false)).toBeNull();
+    });
+  });
+  describe('DSU-14 view ATC + row buttons', () => {
+    const d = (id: string, data: any) => ({ id, data });
+    it('prefers drafts linked to the session, newest first, never deleted ones', () => {
+      const out = pickAtcDrafts([
+        d('a', { liveassignmentid: 'la1', profileid: 'p1', lastupdated: new Date(1000), authorprofileid: ['s1'] }),
+        d('b', { liveassignmentid: 'la1', profileid: 'p1', lastupdated: new Date(3000) }),
+        d('c', { liveassignmentid: 'la1', profileid: 'p1', delete: true, lastupdated: new Date(5000) }),
+        d('e', { profileid: 'p1', lastupdated: new Date(9000) }),
+      ], 'la1', 'p1');
+      expect(out.map(x => x.id)).toEqual(['b', 'a']);
+      expect(out[1].authors).toEqual(['s1']);
+      expect(out.every(x => x.linkedToSession)).toBeTrue();
+    });
+    it('falls back to the participant\'s unlinked open drafts, not another session\'s', () => {
+      const out = pickAtcDrafts([
+        d('x', { profileid: 'p1', liveassignmentid: null, lastupdated: { seconds: 10 } }),
+        d('y', { profileid: 'p1', liveassignmentid: 'laOther', lastupdated: { seconds: 20 } }),
+        d('z', { profileid: 'p2', lastupdated: { seconds: 30 } }),
+        d('w', { profileid: 'p1', delete: true }),
+      ], 'la1', 'p1');
+      expect(out.map(x => x.id)).toEqual(['x']);
+      expect(out[0].linkedToSession).toBeFalse();
+    });
+    it('returns nothing without drafts or a participant', () => {
+      expect(pickAtcDrafts(null, 'la1', 'p1')).toEqual([]);
+      expect(pickAtcDrafts([d('x', { profileid: 'p1' })], 'la1', null)).toEqual([]);
+    });
+    it('mentor/admin/developer get View ATC, Join call and Enter studio; invited others get Join call and Enter studio', () => {
+      expect(viewRowActions({ joinState: 'none' }, true)).toEqual({ viewAtc: true, joinCall: true, enterStudio: true });
+      expect(viewRowActions({ joinState: 'joined' }, true)).toEqual({ viewAtc: true, joinCall: true, enterStudio: true });
+      expect(viewRowActions({ joinState: 'participant' }, true)).toEqual({ viewAtc: false, joinCall: false, enterStudio: false });
+      expect(viewRowActions({ joinState: 'own' }, true).enterStudio).toBeFalse();
+      expect(viewRowActions({ joinState: 'joined' }, false)).toEqual({ viewAtc: false, joinCall: true, enterStudio: true });
+      expect(viewRowActions({ joinState: 'none' }, false)).toEqual({ viewAtc: false, joinCall: false, enterStudio: false });
     });
   });
 });

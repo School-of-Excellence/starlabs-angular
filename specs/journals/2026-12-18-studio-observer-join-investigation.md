@@ -79,3 +79,28 @@ Not tested: the check-out confirm when switching while checked in (needs a check
 - Checked in starlabs-test by switching `canViewOtherStudios` off in memory (Angular dev `ng.getComponent`): invited list of 2 with queue names, own subtitle, Open call opened the link, no queue picker / no whole-queue listener. Real non-privileged login not tried.
 - Why the Invite More dialog isn't used in its 'invite' mode for self-join: its chips come only from the queue event's cohorts (the three roles usually aren't in them), it would let a non-member add OTHER people into a session, and its result merges into the session the screen has open (none in the lobby). 'self' mode is the same component.
 - Test data note: `dsview-selfjoin-test-own` pairing moved off the tester so view mode isn't blocked.
+
+## View ATC + Join call + Enter studio (operator, same day — plan specs/plans/2026-12-18-studio-view-atc-enter-studio.md)
+What changed:
+- View-mode rows: mentor/admin/developer get **View ATC · Join call · Enter studio**; invited-only people get **Join call · Enter studio** (no View ATC — operator). Only the three roles can add themselves to a studio they weren't invited to; the activity pop-up shows the first time only. "Open call" is gone (Join call replaces it).
+- **Enter studio = watch-only** (operator choice). `observedStudioId` makes `getStudio()` list that studio as if it were yours, so the existing live-assignment listener + `onStudioSelect` render the normal live panel. `isObserving` hides: check-in/waiting list, Invite More, Send back, Move Next Stage (header + footer), Prescribe ATC + AEL steps, host Start Meeting / regenerate link (a "You're watching — Join call" card replaces the Zoom step), Mark-procedure buttons disabled. Kept: participant, previous/submitted ATC, forms, notes, Join call, View ATC (three roles).
+- `?observe=<studioId>` keeps you inside across a reload (re-checked: still a live session you're in, and no live session of your own). Leave studio / session ended → back to the list.
+- **View ATC** finds the session's ATC draft in `temporary_ATC` (firestore-atc): `liveassignmentid == session` first, else the participant's open drafts not tied to another session (a bonus specialist's draft has no `liveassignmentid` — prescribe only links it when the prescriber is in `pairing`). One → opens `/liveprescription/<id>` in a new tab (tab opened on click, then pointed at the draft, so it isn't popup-blocked); several → picker by author + save time; none → snackbar. Read-only.
+- Engine: `pickAtcDrafts`, `viewRowActions`, `canJoinWithoutAdding`; DSU-14 (102/102).
+
+Why:
+- Watch-only because the observer isn't the session's owner: moving the participant, checking the studio in/out or starting the Zoom meeting as host from someone else's studio would surprise the paired specialists.
+- New tab to `/liveprescription` (operator choice) over a pop-up: reuses the existing live screen unchanged. Cost: that route's `dashboard` access entry in production only allows `participant` today — mentor/admin/developer must be added (production config change, not done; needs operator OK).
+- Invited-only people get Enter studio but not View ATC: they're already part of the session, but the live ATC draft is for the three roles.
+
+Bugs found while trying it (starlabs-test, Vignesh S):
+- Entering a studio left the stage-grouping `array-contains-any` query with an empty list (the watched studio is excluded from it) → Firestore threw and the live-assignment listener never started → blank screen. Query now skipped when empty.
+- "No eligible stages found for this Studio!" alert fired for the watcher (waiting-list stages are irrelevant to them) → suppressed while watching.
+- Leaving left `?observe=` in the URL (two back-to-back router merges; the later one restored it) → one navigation clears both `observe` and `step`.
+
+Tried in starlabs-test (operator's Chrome, Vignesh S):
+- Rows show the three buttons; participant row shows the chip only. Enter studio (already a bonus specialist → no pop-up) opened the live panel watch-only with Watching / View ATC / Join call / Leave studio; Prescribe ATC step absent; Zoom step shows the watcher card; footer has no Move Next Stage. Reload stayed inside. Leave studio → list, URL clean.
+- Invited-only (role flag switched off in memory): invited list rows show Join call + Enter studio only; inside: no View ATC / Invite More / Move Next.
+- Test data: new `queue studio pairing/dsview-test-studio-1218` (A&H Sep queue, Meena paired, testnote "safe to delete"); `live assignment/dsview-selfjoin-test-1218.studioid` pointed at it.
+- NOT tried: View ATC (reads ATC drafts — ATC data in real projects is off-limits for testing; emulator only), the session-ended auto-leave (would need completing a test session, which fires CFs), Join call on a not-yet-joined studio for the three roles via Enter studio (same transaction as the earlier tested Join).
+- Note: the live panel itself loads the participant's previous/submitted ATC (existing behaviour) — so entering a studio on starlabs-test read that participant's ATC there.
