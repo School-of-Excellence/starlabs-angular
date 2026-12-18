@@ -97,3 +97,20 @@ one turns its schedule off.
   `scheduled-notifications.test.js`) are gitignored, so they are local only and have not been run.
 - **Karma specs aren't in CI.** The StarLabs unit specs (`receiving-apps.spec.ts`, `schedule-status.spec.ts`) are
   not in CI either (`ng test` is not a CI step).
+
+## CI on the operator's push (`d995288c`, branch suites run 50258001789) — green after two test-only fixes
+
+The first run had 4 failures, all test-side; the app behaved right every time:
+- **ED2-11, WDC-07** still closed the notification composer with the old `button.close-button[mat-dialog-close]`.
+  - **Fix:** they now take `button.ahn-close` or the old one, matched by class. A data-testid there would make the
+    hub skip both whole files (33 tests) on app branches without the redesign.
+- **WND-06/07:** `.mat-mdc-snack-bar-label` matches two nested elements (MDC wrapper + label), a strict-mode error.
+  - **Fix:** read `.mat-mdc-snack-bar-container`.
+- **WND-07, on re-run:** it read "dialog open" from `ahn-apps`, which exists on the Compose tab only.
+  - **Fix:** use the header × (`ahn-close`), shown on both tabs. This also made the "dialog closes" checks after a
+    row Send now actually prove something.
+
+After the second re-run, the queue suite and all 5 workshops parts are green, including WND-06 (scheduled with
+the uploaded image) and WND-07 (row and Edit Send now keep the image). Hub `8cf7d11`, `4ca8b5b`.
+- **Lesson:** a check for "dialog open/closed" must use an element on every tab. And the MDC snack-bar label class
+  is not unique.

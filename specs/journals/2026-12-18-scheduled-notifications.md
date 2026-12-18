@@ -49,3 +49,14 @@ committed: `receivingapps.js`, `scheduled-notifications.js`, `appointment.js`, `
 minInstances hunk, and all of `user_registration.js`. The staged `communication.js` was syntax-checked on its own.
 Not deployed: `deploy-functions` runs on a push to `development` only. The unit tests under `functions/test/` are
 gitignored and stay local.
+
+## Deployed (same day)
+
+Merged into `development` by fast-forward (`a8abc36`). The push started `deploy-functions` to `starlabs-test`, the run
+that has failed on every push lately. The operator deployed `notifyMobileApp` and `appointmentremainder` to
+production at 08:27 UTC.
+- **Checked read-only:** both functions show that update time. The 08:33 run of `appointmentremainder` logged
+  "Saved Notifications: 0" straight after "Five Minutes Time" and before "Next 5 Mins Appt", which is the new
+  order (the old block ran last). It logged no errors.
+- **Pre-deploy loop test proved nothing for `notifyMobileApp`.** It "passed" with
+  "notifyMobileApp: 0 executions — not loaded in index.emulator.js? NO COVERAGE", so it never ran that function.
