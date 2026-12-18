@@ -8,13 +8,13 @@
  * Severity order (best -> worst): HAPPY > NEUTRAL > UNHAPPY > AT_RISK > CRITICAL.
  * "Not assessed" is the absence of any record (no value in this union).
  */
-export type CoachHealthState = 'HAPPY' | 'NEUTRAL' | 'UNHAPPY' | 'AT_RISK' | 'CRITICAL';
+export type CoachHealthState = 'HAPPY' | 'NEUTRAL' | 'UNHAPPY' | 'AT_RISK' | 'CRITICAL' | 'OPPORTUNITY';
 
 /** Event types written to the unified append-only healthtracker_activity log. */
 export type ActivityType = 'call' | 'health' | 'schedule' | 'schedule_done' | 'note' | 'flag' | 'coach_change' | 'addressed';
 
 /** Ordered list of the coach-set states for option pickers / distribution iteration. */
-export const COACH_HEALTH_OPTIONS: CoachHealthState[] = ['HAPPY', 'NEUTRAL', 'UNHAPPY', 'AT_RISK', 'CRITICAL'];
+export const COACH_HEALTH_OPTIONS: CoachHealthState[] = ['HAPPY', 'NEUTRAL', 'UNHAPPY', 'AT_RISK', 'CRITICAL', 'OPPORTUNITY'];
 
 /** Human label for a coach-set health state. */
 export function coachHealthLabel(s: CoachHealthState | null | undefined): string {
@@ -24,6 +24,7 @@ export function coachHealthLabel(s: CoachHealthState | null | undefined): string
     case 'UNHAPPY': return 'Unhappy';
     case 'AT_RISK': return 'At-risk';
     case 'CRITICAL': return 'Critical';
+    case 'OPPORTUNITY': return 'Opportunity';
     default: return 'Not assessed';
   }
 }
@@ -36,6 +37,7 @@ export function coachHealthStateClass(s: CoachHealthState | null | undefined): s
     case 'UNHAPPY': return 'state-unhappy';
     case 'AT_RISK': return 'state-at-risk';
     case 'CRITICAL': return 'state-critical';
+    case 'OPPORTUNITY': return 'state-opportunity';
     default: return 'state-not-assessed';
   }
 }
@@ -50,6 +52,7 @@ export function normalizeCoachHealth(raw: any): CoachHealthState | null {
     case 'UNHAPPY': return 'UNHAPPY';
     case 'AT_RISK': return 'AT_RISK';
     case 'CRITICAL': return 'CRITICAL';
+    case 'OPPORTUNITY': return 'OPPORTUNITY';
     case 'SAD': return 'UNHAPPY';        // legacy
     case 'EVANGELIST': return 'HAPPY';   // legacy
     default: return null;
