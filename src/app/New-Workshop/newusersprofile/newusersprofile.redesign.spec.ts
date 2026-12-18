@@ -440,6 +440,26 @@ describe('NewusersprofileComponent — redesign data layer', () => {
       expect(c.referredBy(u4)).toBe('Asha Rao');
     });
 
+    it('From affiliate in Export: off by default, Select all adds it, and ticking it reads the names', async () => {
+      const c = make();
+      const spy = spyNames(c, { aff1: 'Anu Affiliate' });
+      withData(c, [{ ...rows()[0], affiliate: { profileid: 'aff1', email: 'anu@example.com', code: 'AH-ANU' } }, rows()[1]]);
+      c.toggleExport();
+      expect(c.affiliateNamesNeeded).toBeFalse();
+      expect(spy.calls.allArgs().flat(2)).not.toContain('aff1');
+      c.toggleExportKey('affiliate');
+      expect(c.affiliateNamesNeeded).toBeTrue();
+      expect(spy.calls.allArgs()).toContain([['aff1']]);
+      await c.referrerPending;
+      const u1 = c.dataSource.data.find((u: any) => u.id === 'u1');
+      expect(c.exportColumns.find((x: any) => x.key === 'affiliate').value(u1)).toBe('Anu Affiliate (AH-ANU)');
+      c.toggleExportKey('affiliate');
+      expect(c.isExportKeyOn('affiliate')).toBeFalse();
+      c.selectAllExportColumns();
+      expect(c.isExportKeyOn('affiliate')).toBeTrue();
+      expect(c.exportColumnCount).toBe(9);
+    });
+
     it('From affiliate: the name with the code, else the email, else the code alone; reads only affiliate ids', async () => {
       const c = make();
       const spy = spyNames(c, { aff1: 'Anu Affiliate' });
@@ -470,6 +490,11 @@ describe('NewusersprofileComponent — redesign data layer', () => {
       };
       expect(sorted('asc')).toEqual(['u3', 'u1', 'u2', 'u4']);
       expect(sorted('desc')).toEqual(['u2', 'u1', 'u3', 'u4']);
+
+      // The Excel cell: the same text, with the code in brackets.
+      const xl = c.exportColumns.find((x: any) => x.key === 'affiliate');
+      expect(['u1', 'u2', 'u3', 'u4'].map(id => xl.value(c.dataSource.data.find((u: any) => u.id === id))))
+        .toEqual(['Anu Affiliate (AH-ANU)', 'ben@example.com (AH-BEN)', 'AH-OLD', '']);
 
       for (const [text, want] of [['anu aff', ['u1']], ['ah-ben', ['u2']]] as const) {
         c.searchText = text;
@@ -661,8 +686,9 @@ describe('NewusersprofileComponent — redesign data layer', () => {
     expect(c.exportLabel('countryCode')).toBe('Country code');
     expect(c.exportLabel('referredby')).toBe('Referred by');
     expect(c.exportColumns.map((x: any) => x.label)).toEqual(
-      ['Name', 'Country Code', 'Phone', 'Email', 'Created', 'Status', 'Referred By', 'Tags']);
-    c.exportColumnsView.forEach((x: any) => c.toggleExportKey(x.key));
+      ['Name', 'Country Code', 'Phone', 'Email', 'Created', 'From affiliate', 'Status', 'Referred By', 'Tags']);
+    expect(c.isExportKeyOn('affiliate')).toBeFalse();                  // off by default, like its table column
+    c.exportColumnsView.filter((x: any) => c.isExportKeyOn(x.key)).forEach((x: any) => c.toggleExportKey(x.key));
     expect(c.exportColumnCount).toBe(0);
     expect(c.exportDisabledReason).toBe('no-columns');
     expect(c.exportReasonText).toBe('Choose at least one column');

@@ -14,6 +14,13 @@ Production has 15 such users: 10 show a name, 5 only the code (their affiliates 
   would be many pages away.
 - Phone layout: the code is `inline-block`, so it drops to the next line. As plain text it ran 46px past the edge with a long email.
 
-**Not done:** the Excel export has no such column (not asked; it would change the file people get by default).
+**Excel export (added 2026-12-18, operator asked):** a "From affiliate" chip in Export, before Status, **off by default**
+like the table column, so the file people get by default does not change; Select all adds it. The cell is the same text as the
+table with the code in brackets: `Anu Affiliate (AH-ANU)`, `ben@example.com (AH-BEN)`, `AH-OLD`, empty for the rest. One column,
+not a separate code column, so "N columns" in the panel stays equal to the columns in the file. The names are read for the file
+itself (`loadAffiliateNames` is awaited before the file is built, and ticking the chip starts the read), so the table column
+does not need to be on. Hook `new-export-col-affiliate`.
 
 **Checks:** 112 unit tests of this folder; hub NUA-01/02 and the screen's other 43 e2e cases on the emulator.
+- 2026-12-18 export: 113 unit tests of this folder; hub NAX-01/02 (new file `new-users-affiliate-export.spec.ts`) and the
+  screen's other 61 e2e cases on the emulator; readiness check MATCHED; production build.
