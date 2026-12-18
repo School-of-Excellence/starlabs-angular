@@ -168,7 +168,8 @@ app-newusersprofile{display:block}
 .nx-status--off{color:var(--danger);--dot:var(--danger)}
 .nx-sub{display:inline-flex;align-items:center;height:24px;padding:0 9px;border:1px solid var(--accent-line);border-radius:6px;background:var(--accent-tint);color:var(--accent-ink);font-size:12.5px;font-weight:600;white-space:nowrap}
 .nx-nil{color:var(--t3)}
-.nx-c-ref{min-width:130px}
+.nx-c-ref,.nx-c-aff{min-width:130px}
+.nx-aff-code{display:block;margin-top:2px;color:var(--t3);font-size:12.5px;white-space:nowrap}
 
 /* tags: full names, never cut; up to three, then a focusable "+N",
    then the edit button sits right after them */
@@ -249,7 +250,7 @@ app-newusersprofile{display:block}
   .nx-mono{width:32px;height:32px}
   .nx-email{max-width:225px}
   .nx-table td.nx-c-email{min-width:0}
-  .nx-c-ref{white-space:normal;min-width:120px}
+  .nx-c-ref,.nx-c-aff{white-space:normal;min-width:120px}
   .nx-c-tags{min-width:270px}
 }
 
@@ -281,7 +282,7 @@ app-newusersprofile{display:block}
 
   .nx-table thead{display:none}
   .nx-table,.nx-table tbody{display:block}
-  .nx-table tbody tr{position:relative;display:grid;grid-template-columns:44px 204px minmax(0,1fr) auto;grid-template-areas:"sel name name status" "sel phone email email" "sel created ref ref" "sel ws ws ws" "sel moved moved moved" "sel tags tags tags";column-gap:16px;padding:12px 14px 14px 8px;border-top:1px solid var(--border-light);background:var(--surface)}
+  .nx-table tbody tr{position:relative;display:grid;grid-template-columns:44px 204px minmax(0,1fr) auto;grid-template-areas:"sel name name status" "sel phone email email" "sel created ref ref" "sel aff aff aff" "sel ws ws ws" "sel moved moved moved" "sel tags tags tags";column-gap:16px;padding:12px 14px 14px 8px;border-top:1px solid var(--border-light);background:var(--surface)}
   .nx-table tbody tr:first-child{border-top:1px solid var(--border)}
   .nx-table tbody tr.is-picked{background:var(--picked);box-shadow:inset 3px 0 0 var(--primary)}
   .nx-table tbody tr.is-picked td,.nx-table tbody tr:hover td{background:transparent}
@@ -294,6 +295,10 @@ app-newusersprofile{display:block}
   .nx-table td.nx-c-email{grid-area:email;margin-top:4px}
   .nx-table td.nx-c-created{grid-area:created;margin-top:3px}
   .nx-table td.nx-c-ref{grid-area:ref;margin-top:3px;white-space:normal;min-width:0}
+  .nx-table td.nx-c-aff{grid-area:aff;margin-top:3px;white-space:normal;min-width:0}
+  /* inline-block: the code can drop to the next line as a whole when the name or email is long */
+  .nx-c-aff > span{margin:0 6px 0 0}
+  .nx-aff-code{display:inline-block;font-size:inherit}
   .nx-table td.nx-c-ws{grid-area:ws;margin-top:6px}
   .nx-table td.nx-c-moved{grid-area:moved;margin-top:3px}
   .nx-table td.nx-c-tags{grid-area:tags;margin-top:10px;min-width:0}
@@ -316,7 +321,7 @@ app-newusersprofile{display:block}
 }
 @container nx (max-width:620px){
   .nx-search{flex:1 1 0}
-  .nx-table tbody tr{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"sel name status" "sel phone phone" "sel email email" "sel created created" "sel ref ref" "sel ws ws" "sel moved moved" "sel tags tags";column-gap:10px}
+  .nx-table tbody tr{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"sel name status" "sel phone phone" "sel email email" "sel created created" "sel aff aff" "sel ref ref" "sel ws ws" "sel moved moved" "sel tags tags";column-gap:10px}
   .nx-table td.nx-c-email{margin-top:1px}
   .nx-lbl-long{display:none}
   .nx-lbl-short{display:inline}
@@ -594,12 +599,12 @@ app-newusersprofile{display:block}
      350px = app bar 64 + bar and readout 126 + pager 57 + dock and its gaps 100: once the page is scrolled to
      the sheet, the whole sheet and a settled dock fit, so the dock never covers the pager (review fix) */
   .nx-tablewrap{max-height:calc(100vh - 350px);min-height:240px;overflow:auto}
-  /* Referred by: a value with no break points (an email-like name, a raw id) wraps anywhere instead of
+  /* Referred by, From affiliate: a value with no break points (an email-like name, a raw id) wraps anywhere instead of
      widening the column and pushing the table sideways (review fix) */
-  .nx-table td.nx-c-ref{max-width:200px;overflow-wrap:anywhere}
+  .nx-table td.nx-c-ref,.nx-table td.nx-c-aff{max-width:200px;overflow-wrap:anywhere}
 }
 @container nx (min-width:900px) and (max-width:1320px){
-  .nx-table td.nx-c-ref{max-width:170px}
+  .nx-table td.nx-c-ref,.nx-table td.nx-c-aff{max-width:170px}
 }
 .nx-tablewrap.is-scrolled .nx-table th{box-shadow:0 6px 10px -8px rgba(26,37,53,.35)}
 /* the no-data row (workshop read in progress / no match) is a message, not a person */

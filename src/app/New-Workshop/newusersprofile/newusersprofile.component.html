@@ -484,6 +484,21 @@
                   <td mat-cell *matCellDef="let u" class="nx-c-created nowrap-cell" data-label="Created">@let v = vm(u);@if (v.createdLabel) {<span class="nx-date">{{ v.createdDay }}<span class="nx-time-sep">, </span><span class="nx-time">{{ v.createdTime }}</span></span>} @else {<span class="nx-nil">—</span>}</td>
                 </ng-container>
 
+                <ng-container matColumnDef="affiliate">
+                  <th mat-header-cell *matHeaderCellDef mat-sort-header class="nx-c-aff"
+                    [class.is-sorted]="sort.active === 'affiliate' && !!sort.direction">From affiliate<svg [nxIcon]="'affiliate' | nxSortIcon : sort.active : sort.direction" class="nx-ic nx-sort-ic"></svg></th>
+                  <td mat-cell *matCellDef="let u" class="nx-c-aff" [class.is-empty]="!vm(u).affiliate"
+                    [attr.data-label]="vm(u).affiliate ? 'From affiliate' : null">
+                    @let v = vm(u);
+                    @if (v.affiliate) {
+                      <span data-testid="new-affiliate">{{ v.affiliate }}</span>
+                      @if (v.affiliateCode) {<span class="nx-aff-code" data-testid="new-affiliate-code">{{ v.affiliateCode }}</span>}
+                    } @else {
+                      <span class="nx-nil" aria-label="Not from an affiliate">—</span>
+                    }
+                  </td>
+                </ng-container>
+
                 <ng-container matColumnDef="enable">
                   <th mat-header-cell *matHeaderCellDef mat-sort-header class="nx-c-status"
                     [class.is-sorted]="sort.active === 'enable' && !!sort.direction">Status<svg [nxIcon]="'enable' | nxSortIcon : sort.active : sort.direction" class="nx-ic nx-sort-ic"></svg></th>
@@ -1049,6 +1064,7 @@
               <button class="nx-opt" type="button" data-testid="new-column-phone" [class.sel]="isColumnOn('phonenumber')" [attr.aria-pressed]="isColumnOn('phonenumber')" [disabled]="isLastColumn('phonenumber')" (click)="toggleColumn('phonenumber')"><span class="nx-box" [class.is-on]="isColumnOn('phonenumber')">@if (isColumnOn('phonenumber')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Phone</button>
               <button class="nx-opt" type="button" data-testid="new-column-email" [class.sel]="isColumnOn('email')" [attr.aria-pressed]="isColumnOn('email')" [disabled]="isLastColumn('email')" (click)="toggleColumn('email')"><span class="nx-box" [class.is-on]="isColumnOn('email')">@if (isColumnOn('email')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Email</button>
               <button class="nx-opt" type="button" data-testid="new-column-created" [class.sel]="isColumnOn('created')" [attr.aria-pressed]="isColumnOn('created')" [disabled]="isLastColumn('created')" (click)="toggleColumn('created')"><span class="nx-box" [class.is-on]="isColumnOn('created')">@if (isColumnOn('created')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Created</button>
+              <button class="nx-opt" type="button" data-testid="new-column-affiliate" [class.sel]="isColumnOn('affiliate')" [attr.aria-pressed]="isColumnOn('affiliate')" [disabled]="isLastColumn('affiliate')" (click)="toggleColumn('affiliate')"><span class="nx-box" [class.is-on]="isColumnOn('affiliate')">@if (isColumnOn('affiliate')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>From affiliate</button>
               <button class="nx-opt" type="button" data-testid="new-column-status" [class.sel]="isColumnOn('enable')" [attr.aria-pressed]="isColumnOn('enable')" [disabled]="isLastColumn('enable')" (click)="toggleColumn('enable')"><span class="nx-box" [class.is-on]="isColumnOn('enable')">@if (isColumnOn('enable')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Status</button>
               <button class="nx-opt" type="button" data-testid="new-column-referredby" [class.sel]="isColumnOn('referredby')" [attr.aria-pressed]="isColumnOn('referredby')" [disabled]="isLastColumn('referredby')" (click)="toggleColumn('referredby')"><span class="nx-box" [class.is-on]="isColumnOn('referredby')">@if (isColumnOn('referredby')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Referred by</button>
               <button class="nx-opt" type="button" data-testid="new-column-tags" [class.sel]="isColumnOn('tags')" [attr.aria-pressed]="isColumnOn('tags')" [disabled]="isLastColumn('tags')" (click)="toggleColumn('tags')"><span class="nx-box" [class.is-on]="isColumnOn('tags')">@if (isColumnOn('tags')) {<svg nxIcon="check" class="nx-ic"></svg>}</span>Tags</button>
@@ -1303,6 +1319,7 @@
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-phone" [class.is-on]="isExportKeyOn('phonenumber')" [attr.aria-pressed]="isExportKeyOn('phonenumber')" (click)="toggleExportKey('phonenumber')"><svg [nxIcon]="isExportKeyOn('phonenumber') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('phonenumber') }}</button>
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-email" [class.is-on]="isExportKeyOn('email')" [attr.aria-pressed]="isExportKeyOn('email')" (click)="toggleExportKey('email')"><svg [nxIcon]="isExportKeyOn('email') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('email') }}</button>
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-created" [class.is-on]="isExportKeyOn('created')" [attr.aria-pressed]="isExportKeyOn('created')" (click)="toggleExportKey('created')"><svg [nxIcon]="isExportKeyOn('created') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('created') }}</button>
+              <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-affiliate" [class.is-on]="isExportKeyOn('affiliate')" [attr.aria-pressed]="isExportKeyOn('affiliate')" (click)="toggleExportKey('affiliate')"><svg [nxIcon]="isExportKeyOn('affiliate') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('affiliate') }}</button>
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-status" [class.is-on]="isExportKeyOn('enable')" [attr.aria-pressed]="isExportKeyOn('enable')" (click)="toggleExportKey('enable')"><svg [nxIcon]="isExportKeyOn('enable') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('enable') }}</button>
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-referredby" [class.is-on]="isExportKeyOn('referredby')" [attr.aria-pressed]="isExportKeyOn('referredby')" (click)="toggleExportKey('referredby')"><svg [nxIcon]="isExportKeyOn('referredby') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('referredby') }}</button>
               <button class="nx-tchip nx-tchip--sm" type="button" data-testid="new-export-col-tags" [class.is-on]="isExportKeyOn('tags')" [attr.aria-pressed]="isExportKeyOn('tags')" (click)="toggleExportKey('tags')"><svg [nxIcon]="isExportKeyOn('tags') ? 'check' : 'plus'" class="nx-ic"></svg>{{ exportLabel('tags') }}</button>
