@@ -20,6 +20,12 @@
           "/tv-auth/*/*",
           "/workshop/*"
         ]
+      },
+      {
+        "appID": "4S8G77HWG6.com.app.ahanalytics",
+        "paths": [
+          "/viewas/*"
+        ]
       }
     ]
   }
