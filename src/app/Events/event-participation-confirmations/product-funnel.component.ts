@@ -2431,7 +2431,9 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       const participantproductid = this.participantProductMap[pid]?.['docid'] ?? null;
       const requestData = this.getRecentRequestData(this.participantRequestMap[pid]);
       participantActionMap[pid] = participantActionMap[pid] ?? {};
-      let arenaObject = { arenaeventid : parentArenaId , productRef : this.arena['productref'] , participantProductId : participantproductid , isnew : true  , canProceed : true};
+      // profileid + productref (lowercase) are what runApprove writes; without them a new request has undefined fields and
+      // Firestore rejects the whole batch (2026-12-18, EPC-02).
+      let arenaObject = { arenaeventid : parentArenaId , profileid : pid , productref : this.arena['productref'] , productRef : this.arena['productref'] , participantProductId : participantproductid , isnew : true  , canProceed : true};
       if (requestData) {
         arenaObject = {...arenaObject , ...requestData , isnew : false};
       }
@@ -2735,7 +2737,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       panelClass: 'sx-dialog',
     });
     let success = 0;
-    const failed: string[] = [];
+    const failed: any[] = [];   // request objects, not ids
 
     for (let c = 0; c < chunks.length; c++) {
       const chunk = chunks[c];
@@ -2801,18 +2803,22 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     pref.close();
 
     if (failed.length) {
+      // `failed` holds request objects; the selection, the dialog's name list and Retry work per participant id.
+      const failedPids = [...new Set(failed.map((r: any) => r?.profileid).filter(Boolean))] as string[];
+      const retryMap = {};
+      for (const r of failed) (retryMap[r.profileid] ??= {})[r.arenaeventid] = r;
       this.selection.clear();
-      failed.forEach((r) => this.selection.select(r));
+      failedPids.forEach((pid) => this.selection.select(pid));
       this.dialog
         .open(this.failuresTpl, {
           width: '420px',
           autoFocus: false,
           panelClass: 'sx-dialog',
-          data: { success, total, failed: failed },
+          data: { success, total, failed: failedPids },
         })
         .afterClosed()
         .subscribe((res) => {
-          if (res === 'retry') this.runApprove(failed , arenaSelectedDelivery);
+          if (res === 'retry') this.runApprove(retryMap , arenaSelectedDelivery);
         });
     } else {
       this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {

@@ -37,6 +37,15 @@ No-show segment, selection rules (`selectionMode` / `isSelectable`), Finance and
   `pf-us-proceed`, `bld-fin-good`, `bld-fin-atrisk`, `bld-cell-extended-impact`. A commented-out duplicate of the Addon number
   was deleted. Hub registration: `specs/journals/2026-12-18-pull-sashong-surya-hooks.md` in the tests repo.
 
+## Fix after the first CI run (EPC-02 failed)
+- **Approve from "Not requested" never worked in Surya's version.** For a participant with no earlier request the request
+  object had `productRef` (capital R) and no `profileid`; `runApprove` writes `productref` / `profileid`, so both were
+  undefined and Firestore rejected the whole batch. Every such approval failed. The object now carries `profileid` and
+  `productref` (it keeps `productRef` for the `ActionMap` type).
+- **The failures dialog and Retry:** `failed` holds request objects, but the dialog listed names by id and Retry passed the
+  array where a per-participant map is expected. They now use the participant ids and rebuild the map.
+- Revert: undo the `arenaObject` line in `approveSelected` and the `failedPids` / `retryMap` lines in `runApprove`.
+
 ## Not done yet
 - e2e: all new hooks are registered (fixme blocks), none is driven by a case yet.
 - Type check passes. Not opened in a browser, no suites run.
