@@ -284,12 +284,12 @@
                     <th rowspan="2" [matTooltip]="logicTip.notEligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Not<br>eligible</th>
                     <th class="v3-sub2" colspan="4">Eligible and how they got it
                       <i class="v3-info" matTooltip="Eligible = Purchased + Bonus + Add-on: people who can take this product now." [matTooltipShowDelay]="250">i</i></th>
-                    <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: eligible and ready, plus initiated with no session done." [matTooltipShowDelay]="250">Yet to<br>start</th>
+                    <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: eligible and ready, plus initiated or ongoing with no session booked and no forms or VideoAsks before Diagnostics." [matTooltipShowDelay]="250">Yet to<br>start</th>
                     <th class="v3-sub2 v3-w2" colspan="2">Ongoing
-                      <i class="v3-info" matTooltip="Pre-process = forms and VideoAsks. D&I = Diagnostics and Implementation. For now: Started and Ongoing in STARLABS." [matTooltipShowDelay]="250">i</i></th>
-                    <th class="v3-w2" rowspan="2" matTooltip="No paused status exists in the data yet." [matTooltipShowDelay]="250">Paused</th>
+                      <i class="v3-info" matTooltip="Pre-process = initiated or ongoing, on the forms and VideoAsks before Diagnostics. D&I = any activity from Diagnostics on (a session booked or attended)." [matTooltipShowDelay]="250">i</i></th>
+                    <th class="v3-w2" rowspan="2" matTooltip="Initiated or in delivery, product mode Snooze Mode." [matTooltipShowDelay]="250">Snooze<br>mode</th>
                     <th class="v3-w2" rowspan="2" [matTooltip]="logicTip.done" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Completed</th>
-                    <th class="v3-gs" rowspan="2" colspan="2">Initiate → start<br>Start → done</th>
+                    <th class="v3-gs" rowspan="2" colspan="2" matTooltip="Initiate → start: product initiated → first appointment booked. Start → done: first appointment booked → product completed. Average days." [matTooltipShowDelay]="250">Initiate → start<br>Start → done</th>
                     <th class="v3-gs" rowspan="2" matTooltip="Active enrolments whose subscription ends in the next 90 days." [matTooltipShowDelay]="250">Ending<br>≤ 90 days</th>
                     <th rowspan="2" matTooltip="Eligible, not started, subscription already ended." [matTooltipShowDelay]="250">Already<br>ended</th>
                   </tr>
@@ -298,8 +298,8 @@
                     <th [matTooltip]="logicTip.purchased" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Purch.</th>
                     <th [matTooltip]="logicTip.bonus" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Bonus</th>
                     <th [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
-                    <th class="v3-w2" matTooltip="Status Started in STARLABS. No enrolment has that status yet, so this reads 0." [matTooltipShowDelay]="250">Pre-<br>process</th>
-                    <th class="v3-w2" matTooltip="Everyone with status Ongoing in STARLABS." [matTooltipShowDelay]="250">D&amp;I</th>
+                    <th class="v3-w2" matTooltip="Initiated or ongoing, their delivery sequence has forms or VideoAsks before Diagnostics, and nothing is booked from Diagnostics on." [matTooltipShowDelay]="250">Pre-<br>process</th>
+                    <th class="v3-w2" matTooltip="Any activity from Diagnostics on: a session booked or attended (welcome calls do not count), whatever the status." [matTooltipShowDelay]="250">D&amp;I</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -324,7 +324,7 @@
                     <td class="v3-gs v3-w2"><button data-testid="dd2-div-025" type="button" class="v3-num" [disabled]="!s.yetToStart" (click)="v3OpenProd(cardId, 'ns', $event)">{{ s.yetToStart | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-027" type="button" class="v3-num" [disabled]="!s.preProcess" (click)="v3OpenProd(cardId, 'pre', $event)">{{ s.preProcess | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-028" type="button" class="v3-num" [disabled]="!s.dni" (click)="v3OpenProd(cardId, 'dni', $event)">{{ s.dni | number }}</button></td>
-                    <td class="v3-na v3-w2">—</td>
+                    <td class="v3-w2"><button data-testid="dd2-v3-pipe-snooze" type="button" class="v3-num" [disabled]="!s.snooze" (click)="v3OpenProd(cardId, 'snz', $event)">{{ s.snooze | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-029" type="button" class="v3-num" [disabled]="!s.completed" (click)="v3OpenProd(cardId, 'done', $event)">{{ s.completed | number }}</button></td>
                     <td class="v3-gs v3-fast" colspan="2">
                       <div class="v3-fast__row">
@@ -360,7 +360,7 @@
                     <td class="v3-gs v3-w2">{{ t.yetToStart | number }}</td>
                     <td class="v3-w2">{{ t.preProcess | number }}</td>
                     <td class="v3-w2">{{ t.dni | number }}</td>
-                    <td class="v3-na v3-w2">—</td>
+                    <td class="v3-w2">{{ t.snooze | number }}</td>
                     <td class="v3-w2">{{ t.completed | number }}</td>
                     <td class="v3-gs" colspan="2"></td>
                     <td class="v3-gs">{{ t.ending90 | number }}</td>
@@ -371,7 +371,7 @@
             </div>
             <p class="v3-foot">
               Total = Eligible + Not eligible. Eligible = Purchased + Bonus + Add-on. Yet to start includes Initiated (first
-              session not done). For now Pre-process = "Started" and D&amp;I = "Ongoing" in STARLABS. Paused has no data yet.
+              session booked, no forms or VideoAsks first). Pre-process = on the forms and VideoAsks before Diagnostics. D&amp;I = any session booked or attended from Diagnostics on. Snooze mode = product mode Snooze Mode.
               ⚠ = the stages don't add up to Eligible. Use <button type="button" class="v3-link" (click)="openWhyDialog()">Why not here?</button> to check one person.
             </p>
           </section>
@@ -585,8 +585,8 @@
                       <th>#</th>
                       <th>Participant</th>
                       <th>Product</th>
-                      <th>{{ avgModalType === 'initToStart' ? 'Initiated' : 'Started' }}</th>
-                      <th>{{ avgModalType === 'initToStart' ? 'Started' : 'Completed' }}</th>
+                      <th>{{ avgModalType === 'initToStart' ? 'Initiated' : 'First booked' }}</th>
+                      <th>{{ avgModalType === 'initToStart' ? 'First booked' : 'Completed' }}</th>
                       <th>Days</th>
                     </tr>
                   </thead>
@@ -824,7 +824,7 @@
                 </div>
                 <div class="dd-seg stages-ctd-cycle" *ngIf="selectedProductLabel === 'EI Solution' && eiSequences.length > 1">
                   <button data-testid="dd2-ei-seq" type="button" class="dd-seg__btn" *ngFor="let s of eiSequences" [class.is-active]="eiSequence === s"
-                    [matTooltip]="'People whose delivery option is ' + s.label" matTooltipPosition="above" [matTooltipShowDelay]="250"
+                    [matTooltip]="s.tip || 'People whose delivery option is ' + s.label" matTooltipPosition="above" [matTooltipShowDelay]="250"
                     (click)="setEiSequence(s.key)">{{ s.label }}</button>
                 </div>
               </div>
@@ -1516,7 +1516,7 @@
 
             <div class="v3-lm-foot">
               <span><b>Stuck</b> = not booked and no session for more than {{ V3_STUCK_DAYS }} days.</span>
-              <span><b>Ongoing</b> = status Ongoing in STARLABS (no paused status yet).</span>
+              <span><b>Ongoing</b> = status Ongoing in STARLABS (people in Snooze mode included).</span>
               <span><b>Hours this week</b> = attended sessions Mon–Sun; a session with no end time counts as 1 h.</span>
               <span><b>Hours consumed so far</b> = a participant's total attended session hours in the product till now.</span>
             </div>

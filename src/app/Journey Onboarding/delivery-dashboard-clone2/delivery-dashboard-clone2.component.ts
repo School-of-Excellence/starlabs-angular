@@ -3039,7 +3039,9 @@ export class DeliveryDashboardClone2Component {
         const productIds = this.getCardProductIds(cardId).filter(id => id && !id.startsWith('group:'));
         if (!productIds.length) return;
         try {
-            if (!this.eiSequences.length) this.eiSequences = await this.readEiSequences(productIds);
+            // EI Solution has the versions; every other EI Custom Solutions product follows Version 1 (operator 2026-12-18).
+            const main = productIds.filter(id => /^ei solutions?$/i.test((this.mapProductName?.[id] || '').toString().trim()));
+            if (!this.eiSequences.length) this.eiSequences = await this.readEiSequences(main.length ? main : productIds, !!main.length);
             const videoIds = [...new Set(this.eiSequences.flatMap(s => s.steps.flatMap(x => (x.videos || []).map(v => v.id))))];
             this.ctdVaRowsCache.clear();
             if (!videoIds.length) return;
@@ -3069,7 +3071,7 @@ export class DeliveryDashboardClone2Component {
         }
     }
 
-    private async readEiSequences(productIds: string[]): Promise<EiSequence[]> {
+    private async readEiSequences(productIds: string[], versions = false): Promise<EiSequence[]> {
         const snap = await runInInjectionContext(this.injector, () => getDocs(query(
             collection(this.firestore, 'productToDeliverySequence'),
             where('product', 'in', productIds.slice(0, 30).map(id => doc(this.firestore, 'products', id))))));
@@ -3100,8 +3102,16 @@ export class DeliveryDashboardClone2Component {
                 first = false;
             }
         }
-        // Same name, different steps: say which product each belongs to.
         const seqs = [...out.values()];
+        if (versions) {
+            // One product: its options are Version 1, Version 2, … in the order set in Product Delivery.
+            seqs.forEach((s, i) => {
+                s.tip = 'Delivery option "' + s.label + '"';
+                s.label = 'Version ' + (i + 1) + (s.steps.some(x => x.kind === 'va') ? ' (VideoAsk)' : '');
+            });
+            return seqs;
+        }
+        // Same name, different steps: say which product each belongs to.
         const uses = (label: string) => seqs.filter(s => s.key.startsWith(this.normFormName(label) + '|')).length;
         const repeated = seqs.filter(s => uses(s.label) > 1);
         repeated.forEach(s => s.label += ' · ' + this.v3ProdNameOf([...s.options][0].split('|')[0]));
@@ -3136,11 +3146,7 @@ export class DeliveryDashboardClone2Component {
                 steps.push({ key, col: i < firstAppt ? 'Pre Video Ask' : i > lastAppt ? 'Post Video Ask' : 'Video Ask', kind: 'va', videos: [video], nth: 1 });
             }
         }
-        // This board has always had a Celebration Call column: keep it, after the last appointment, if the sequence has none.
-        if (steps.length && !steps.some(s => /celebration/i.test(s.type || ''))) {
-            const after = steps.map(s => s.kind === 'appt').lastIndexOf(true) + 1;
-            steps.splice(after, 0, { key: 'celebration', col: 'Celebration Call', kind: 'appt', type: 'EI Celebration Call', nth: 1 });
-        }
+        // Columns follow the sequence exactly: a version with no Celebration Call has no such column (operator 2026-12-18).
         // Implementation, Implementation → Implementation 1, Implementation 2.
         const total = new Map<string, number>();
         const seen = new Map<string, number>();
@@ -4806,25 +4812,12 @@ export class DeliveryDashboardClone2Component {
         };
     }
 
-    /** Gather the two status timestamps off each row; the mean itself is engine arithmetic. */
-    private statusSpans(items: any[], fromKey: string, toKey: string) {
-        return (items || []).map((item: any) => {
-            const sd = item['statusdate'];
-            return {
-                from: sd ? this.getDateFromFieldPublic(sd[fromKey]) : null,
-                to: sd ? this.getDateFromFieldPublic(sd[toKey]) : null,
-            };
-        });
-    }
-
     getCardAvgInitToStart(cardId: string): number {
-        const funnel = this.getCardFunnel(cardId);
-        return averageDaysBetween(this.statusSpans(funnel.started, 'initiated', 'ongoing'));
+        return averageDaysBetween(this.v3SpeedSpans(cardId, 'initToStart'));
     }
 
     getCardAvgStartToComplete(cardId: string): number {
-        const funnel = this.getCardFunnel(cardId);
-        return averageDaysBetween(this.statusSpans(funnel.completed, 'ongoing', 'completed'));
+        return averageDaysBetween(this.v3SpeedSpans(cardId, 'startToComplete'));
     }
 
     getCardActiveSub(cardId: string): number {
@@ -4907,39 +4900,17 @@ export class DeliveryDashboardClone2Component {
         this.avgModalType = type;
         this.avgModalOpen = true;
 
-        const funnel = this.getCardFunnel(cardId);
-        const items = type === 'initToStart' ? funnel.started : funnel.completed;
         const details = [];
-
-        for (const item of items) {
-            const sd = item['statusdate'];
-            if (!sd) continue;
-
-            const initiatedDate = this.getDateFromFieldPublic(sd['initiated']);
-            const ongoingDate = this.getDateFromFieldPublic(sd['ongoing']);
-            const completedDate = this.getDateFromFieldPublic(sd['completed']);
-
-            if (type === 'initToStart' && initiatedDate && ongoingDate) {
-                const days = Math.abs(ongoingDate.getTime() - initiatedDate.getTime()) / (1000 * 60 * 60 * 24);
-                details.push({
-                    name: this.mapMetaData[item['profileid']]?.['name'] || item['profileid'],
-                    productName: this.mapProductName[item['productref']?.id] || 'Unknown',
-                    fromDate: initiatedDate,
-                    toDate: ongoingDate,
-                    days: Math.round(days * 10) / 10
-                });
-            }
-
-            if (type === 'startToComplete' && ongoingDate && completedDate) {
-                const days = Math.abs(completedDate.getTime() - ongoingDate.getTime()) / (1000 * 60 * 60 * 24);
-                details.push({
-                    name: this.mapMetaData[item['profileid']]?.['name'] || item['profileid'],
-                    productName: this.mapProductName[item['productref']?.id] || 'Unknown',
-                    fromDate: ongoingDate,
-                    toDate: completedDate,
-                    days: Math.round(days * 10) / 10
-                });
-            }
+        // Same spans as the pipeline's How fast: initiated → first booking, first booking → completed.
+        for (const { r: item, from, to } of this.v3SpeedSpans(cardId, type)) {
+            if (!from || !to) continue;
+            details.push({
+                name: this.mapMetaData[item['profileid']]?.['name'] || item['profileid'],
+                productName: this.mapProductName[item['productref']?.id] || 'Unknown',
+                fromDate: from,
+                toDate: to,
+                days: Math.round((to.getTime() - from.getTime()) / 86400000 * 10) / 10
+            });
         }
 
         this.avgModalDetails = details.sort((a, b) => b.days - a.days);
@@ -9491,7 +9462,7 @@ export class DeliveryDashboardClone2Component {
     }
     /** Dependencies shared by most v3 figures. */
     private get v3Deps(): any[] {
-        return [this.funnelData, this.groupedAll, this.allMatchedProductsRaw, this.v3ApptVersion,
+        return [this.funnelData, this.groupedAll, this.allMatchedProductsRaw, this.v3ApptVersion, this.v3SeqVersion,
             this.originalData['stuckCases'].data, this.originalData['awaitingInitiation'].data,
             this.originalData['currentJourneyInitiated'].data, this.productFilterControl?.value,
             this.showHiddenProducts];
@@ -9505,8 +9476,108 @@ export class DeliveryDashboardClone2Component {
      * Pre-process = status "started" only. It used to be "went ongoing inside the chosen period", which put every
      * ongoing participant under Pre-process on All time. No enrolment has that status today, so it reads 0.
      */
-    private v3IsPre(r: any): boolean { return this.v3StatusOf(r) === 'started'; }
-    private v3PreOf(f: any): any[] { return (f?.ongoing || []).filter((r: any) => this.v3IsPre(r)); }
+    private v3IsPre(r: any): boolean { return this.v3Phase(r) === 'pre'; }
+    /** Initiated + in delivery enrolments of one product in one phase. */
+    private v3PhaseOf(f: any, phase: V3Phase): any[] {
+        return [...(f?.initiated || []), ...(f?.ongoing || [])].filter((r: any) => this.v3Phase(r) === phase);
+    }
+    private v3PreOf(f: any): any[] { return this.v3PhaseOf(f, 'pre'); }
+    private v3DniOf(f: any): any[] { return this.v3PhaseOf(f, 'dni'); }
+    /** Yet to start = eligible and ready (awaiting) + initiated or ongoing with nothing done and no forms / VideoAsks first. */
+    private v3YetOf(f: any): any[] { return [...(f?.awaiting || []), ...this.v3PhaseOf(f, 'yet')]; }
+
+    // ===== Delivery phases (operator 2026-12-18) ================================================================
+    // For enrolments that are initiated, started or ongoing, first match wins:
+    //   Snooze mode  participantsproduct.mode is Snooze Mode (the old Paused column).
+    //   D&I          any activity from Diagnostics on: an appointment booked or attended, not cancelled, that is not a
+    //                welcome / onboarding call. An appointment with no type also counts.
+    //   Pre-process  their delivery sequence (Product Delivery, chosen by delivery type, else the first option) has forms or
+    //                VideoAsks before Diagnostics. Status "started" is always Pre-process.
+    //   Initiated    the rest (counted under Yet to start).
+    private v3SeqPre = new Map<string, { key: string; pre: boolean }[]>();
+    private v3SeqVersion = 0;
+    private v3SeqLoading = false;
+
+    private async v3LoadSequences(): Promise<void> {
+        if (this.v3SeqLoading || this.v3SeqVersion) return;
+        this.v3SeqLoading = true;
+        try {
+            const snap = await runInInjectionContext(this.injector, () => getDocs(collection(this.firestore, 'productToDeliverySequence')));
+            const types = this.v3ApptTypeById();
+            const out = new Map<string, { key: string; pre: boolean }[]>();
+            for (const d of snap.docs) {
+                const pid = d.data()['product']?.id;
+                if (!pid) continue;
+                const list = out.get(pid) || [];
+                for (const opt of (d.data()['deliveryoptions'] || [])) {
+                    const paths: string[] = (opt?.deliverysequence || []).map((x: any) => (x?.activity?.path || x?.activity || '').toString());
+                    const name = (p: string) => p.startsWith('appointmenttype/') ? types.get(p.split('/')[1]) || '' : '';
+                    const appts = paths.map((p, i) => ({ p, i })).filter(x => x.p.startsWith('appointmenttype/') && !this.v3IsWelcome(name(x.p)));
+                    if (!appts.length) continue;   // a test option, not a delivery
+                    const diag = (appts.find(x => /diagnos/i.test(name(x.p))) || appts[0]).i;
+                    const pre = paths.slice(0, diag).some(p => p.startsWith('delivery forms/') || p.startsWith('arenavideoask/'));
+                    list.push({ key: this.normFormName(opt?.deliverytype), pre });
+                }
+                out.set(pid, list);
+            }
+            this.v3SeqPre = out;
+        } catch (err) {
+            console.error('v3: delivery sequences failed to load', err);
+        } finally {
+            this.v3SeqLoading = false;
+            this.v3SeqVersion++;
+            this.v3RefreshLists();
+            this.cdr.markForCheck();
+        }
+    }
+    private v3ApptTypeById(): Map<string, string> {
+        return this.v3Memo('apptTypes', [this.mappedAppointmentTypes], () =>
+            new Map((this.mappedAppointmentTypes || []).map((t: any) => [t.id, (t.appointmenttype || '').toString().trim()])));
+    }
+    private v3ApptTypeName(a: any): string {
+        const ref = a?.['appointment'];
+        const id = ref?.id || (ref?.path || '').toString().split('/').pop() || '';
+        return this.v3ApptTypeById().get(id) || (a?.appointmentTypeName || '').toString();
+    }
+    private v3IsWelcome(type: string): boolean { return /welcome|onboarding|orientation/i.test(type || ''); }
+    private v3SeqHasPre(r: any): boolean {
+        const list = this.v3SeqPre.get(r?.productref?.id);
+        if (!list?.length) return false;
+        const key = this.normFormName(r?.deliverytype);
+        return (list.find(o => o.key === key) || list[0]).pre;
+    }
+    v3Phase(r: any): V3Phase | null {
+        const st = this.v3StatusOf(r);
+        if (!['initiated', 'started', 'ongoing'].includes(st)) return null;
+        if (/snooze/i.test((r?.mode || '').toString())) return 'snooze';
+        if ((this.v3Appts.get(this.v3Ppid(r)) || []).some(a => a['cancelled'] !== true && !this.v3IsWelcome(this.v3ApptTypeName(a)))) return 'dni';
+        if (st === 'started' || this.v3SeqHasPre(r)) return 'pre';
+        return 'yet';
+    }
+    readonly V3_PHASE_LABEL: Record<V3Phase, string> = { snooze: 'Snooze mode', dni: 'D&I', pre: 'Pre-process', yet: 'Initiated' };
+    v3PhaseLabel(r: any): string { const p = this.v3Phase(r); return p ? this.V3_PHASE_LABEL[p] : ''; }
+
+    /** First appointment booked: the earliest `created` (when the booking was made) of the enrolment's appointments. */
+    private v3FirstBooked(r: any): Date | null {
+        let first: Date | null = null;
+        for (const a of this.v3Appts.get(this.v3Ppid(r)) || []) {
+            const c = this.toDateOrNull(a?.['created']);
+            if (c && (!first || c < first)) first = c;
+        }
+        return first;
+    }
+    /**
+     * How fast (operator 2026-12-18). Initiate → start: product initiated → first appointment booked.
+     * Start → done: first appointment booked → product completed. Spans that run backwards are left out.
+     */
+    private v3SpeedSpans(cardId: string, type: 'initToStart' | 'startToComplete'): { r: any; from: Date | null; to: Date | null }[] {
+        const f = this.getCardFunnel(cardId);
+        const recs = type === 'initToStart' ? [...(f.initiated || []), ...(f.ongoing || []), ...(f.completed || [])] : (f.completed || []);
+        return recs.map((r: any) => type === 'initToStart'
+            ? { r, from: this.getDateFromFieldPublic(r?.statusdate?.initiated), to: this.v3FirstBooked(r) }
+            : { r, from: this.v3FirstBooked(r), to: this.getDateFromFieldPublic(r?.statusdate?.completed) })
+            .filter(s => !(s.from && s.to && s.to < s.from));
+    }
     /**
      * When delivery began. Booking from the Stages board sets status "ongoing" without writing statusdate.ongoing,
      * so those enrolments had no date: use their first attended session instead.
@@ -9552,6 +9623,7 @@ export class DeliveryDashboardClone2Component {
 
     /** Fetch appointments for any target enrolment not fetched yet. Safe to call often. */
     async v3EnsureAppointments(): Promise<void> {
+        this.v3LoadSequences();
         if (this.v3ApptRunning) { this.v3ApptRerun = true; return; }
         const missing = this.v3ApptTargets().filter(id => !this.v3ApptRequested.has(id));
         if (!missing.length) return;
@@ -9655,7 +9727,9 @@ export class DeliveryDashboardClone2Component {
     private v3StartedTotalCalc(): number {
         return this.v3AllCardIds.reduce((s, id) => s + this.v3PreOf(this.getCardFunnel(id)).length, 0);
     }
-    get v3DnITotal(): number { return Math.max(0, this.kpiOngoingTotal - this.v3StartedTotal); }
+    get v3DnITotal(): number {
+        return this.v3Memo('v3DnITotal', this.v3Deps, () => this.v3AllCardIds.reduce((s, id) => s + this.v3DniOf(this.getCardFunnel(id)).length, 0));
+    }
 
     // ----- needs attention -------------------------------------------------------------------
 
@@ -9723,10 +9797,10 @@ export class DeliveryDashboardClone2Component {
         const f = this.getCardFunnel(cardId);
         let source: any[] = [];
         if (kind === 'yettostart') {
-            source = [...(f.awaiting || []), ...(f.initiated || [])];
+            source = this.v3YetOf(f);
             this.v3ModalTitle = 'Yet to start';
         } else if (kind === 'dni') {
-            source = (f.ongoing || []).filter((r: any) => !this.v3IsPre(r));
+            source = this.v3DniOf(f);
             this.v3ModalTitle = 'D&I';
         } else {
             source = this.v3CardEnding90List(cardId);
@@ -9782,18 +9856,16 @@ export class DeliveryDashboardClone2Component {
     // ----- product pipeline -------------------------------------------------------------------
 
     v3YetToStart(cardId: string): number {
-        const f = this.getCardFunnel(cardId);
-        return (f.awaiting?.length || 0) + (f.initiated?.length || 0);
+        return this.v3YetOf(this.getCardFunnel(cardId)).length;
     }
     v3PreProcess(cardId: string): number { return this.v3PreOf(this.getCardFunnel(cardId)).length; }
     v3DnI(cardId: string): number {
-        const f = this.getCardFunnel(cardId);
-        return (f.ongoing?.length || 0) - this.v3PreOf(f).length;
+        return this.v3DniOf(this.getCardFunnel(cardId)).length;
     }
     v3Completed(cardId: string): number { return this.getCardFunnel(cardId).completed?.length || 0; }
     /** ⚠ when the stage columns do not add up to Eligible. */
     v3StagesMismatch(cardId: string): boolean {
-        const stages = this.v3YetToStart(cardId) + this.v3PreProcess(cardId) + this.v3DnI(cardId) + this.v3Completed(cardId);
+        const stages = this.v3CardStats(cardId).stages;
         return stages !== this.getCardGroupedFiltered(cardId).length;
     }
     /**
@@ -9807,11 +9879,12 @@ export class DeliveryDashboardClone2Component {
         const f = this.getCardFunnel(cardId);
         const n = (a: any[]) => a?.length || 0;
         const eligible = n(this.getCardGroupedFiltered(cardId));
-        const yetToStart = n(f.awaiting) + n(f.initiated);
+        const yetToStart = n(this.v3YetOf(f));
         const preProcess = n(this.v3PreOf(f));
-        const dni = n(f.ongoing) - preProcess;
+        const dni = n(this.v3DniOf(f));
+        const snooze = n(this.v3PhaseOf(f, 'snooze'));
         const completed = n(f.completed);
-        const stages = yetToStart + preProcess + dni + completed;
+        const stages = yetToStart + preProcess + dni + snooze + completed;
         const subNames = this.getCardSubNames(cardId);
         st = {
             name: this.getCardName(cardId), subNames, subLine: subNames.join(' · '),
@@ -9819,7 +9892,7 @@ export class DeliveryDashboardClone2Component {
             total: n(this.getCardGroupedAll(cardId)), notEligible: n(this.getCardGroupedNotEligible(cardId)), eligible,
             purchased: n(this.getCardGroupedPurchased(cardId)), bonus: n(this.getCardGroupedBonus(cardId)),
             addon: n(this.getCardGroupedAddons(cardId)),
-            yetToStart, preProcess, dni, completed, stages, mismatch: stages !== eligible,
+            yetToStart, preProcess, dni, snooze, completed, stages, mismatch: stages !== eligible,
             initToStart: this.getCardAvgInitToStart(cardId), startToDone: this.getCardAvgStartToComplete(cardId),
             ending90: this.v3CardEnding90(cardId), ended: n(this.getCardGroupedNonActive(cardId)),
         };
@@ -9833,7 +9906,7 @@ export class DeliveryDashboardClone2Component {
     get v3PipelineTotals() {
         return this.v3Memo('pipeTotals', this.v3Deps, () => {
             const ids = this.v3PipelineCardIds;
-            const keys = ['total', 'notEligible', 'eligible', 'purchased', 'bonus', 'addon', 'yetToStart', 'preProcess', 'dni', 'completed', 'ending90', 'ended'];
+            const keys = ['total', 'notEligible', 'eligible', 'purchased', 'bonus', 'addon', 'yetToStart', 'preProcess', 'dni', 'snooze', 'completed', 'ending90', 'ended'];
             const out: any = {};
             for (const k of keys) out[k] = ids.reduce((sum, id) => sum + (this.v3CardStats(id)[k] || 0), 0);
             return out;
@@ -10004,9 +10077,9 @@ export class DeliveryDashboardClone2Component {
                     push(r, id, 'Not eligible', false, r.subscriptionstart);
                     rows[rows.length - 1].why = this.v3WhyCell(r);
                 }
-                for (const r of f.initiated) push(r, id, 'Initiated', true, r?.statusdate?.initiated);
-                for (const r of f.ongoing) {
-                    push(r, id, this.v3IsPre(r) ? 'Pre-process' : 'D&I', true, this.v3OngoingDate(r));
+                for (const r of [...f.initiated, ...f.ongoing]) {
+                    const label = this.v3PhaseLabel(r) || 'Initiated';
+                    push(r, id, label, true, label === 'Initiated' ? r?.statusdate?.initiated || this.v3OngoingDate(r) : this.v3OngoingDate(r) || r?.statusdate?.initiated);
                 }
                 for (const r of f.completed) push(r, id, 'Completed', true, r?.statusdate?.completed);
             }
@@ -10109,7 +10182,7 @@ export class DeliveryDashboardClone2Component {
             const hit = byPpid.get(this.v3Ppid(e.r));
             if (hit) return { ...hit, ...act };
             const st = (e.r?.status || '').toString().toLowerCase().trim();
-            const status = st === 'ongoing' ? 'D&I' : st === 'started' ? 'Pre-process' : st === 'initiated' ? 'Initiated' : 'Yet to start';
+            const status = this.v3PhaseLabel(e.r) || 'Yet to start';
             return { ...this.v3RowOf(e.r, e.cardId, status, true, e.r?.statusdate?.[st] || e.r?.subscriptionstart), ...act };
         });
     }
@@ -10154,7 +10227,7 @@ export class DeliveryDashboardClone2Component {
     private v3SpecialistOptionsCalc(): string[] {
         return [...new Set(this.v3ParticipantRows.flatMap(r => (r.specialist || '').split(', ').filter(Boolean)))].sort();
     }
-    readonly V3_STATUSES = ['Yet to start', 'No status', 'Not eligible', 'Initiated', 'Pre-process', 'D&I', 'Completed'];
+    readonly V3_STATUSES = ['Yet to start', 'No status', 'Not eligible', 'Initiated', 'Pre-process', 'D&I', 'Snooze mode', 'Completed'];
 
     v3SetChip(chip: string) { this.v3Chip = chip; this.v3PPage = 1; }
     v3ResetPage() { this.v3PPage = 1; }
@@ -10703,10 +10776,8 @@ export class DeliveryDashboardClone2Component {
         return this.v3Memo('stage:' + cardId, this.v3Deps, () => {
             const f = this.getCardFunnel(cardId);
             const m = new Map<string, string>();
-            const started = new Set((f.started || []).map((r: any) => this.v3Ppid(r)));
             (f.awaiting || []).forEach((r: any) => m.set(this.v3Ppid(r), 'Yet to start'));
-            (f.initiated || []).forEach((r: any) => m.set(this.v3Ppid(r), 'Initiated'));
-            (f.ongoing || []).forEach((r: any) => m.set(this.v3Ppid(r), started.has(this.v3Ppid(r)) ? 'Pre-process' : 'D&I'));
+            [...(f.initiated || []), ...(f.ongoing || [])].forEach((r: any) => m.set(this.v3Ppid(r), this.v3PhaseLabel(r) || 'Initiated'));
             (f.completed || []).forEach((r: any) => m.set(this.v3Ppid(r), 'Completed'));
             return m;
         });
@@ -10715,7 +10786,7 @@ export class DeliveryDashboardClone2Component {
         const hit = this.v3StageMap(cardId).get(this.v3Ppid(r));
         if (hit) return hit;
         const st = (r?.status || '').toString().toLowerCase().trim();
-        return st === 'ongoing' ? 'D&I' : st === 'started' ? 'Pre-process' : st === 'initiated' ? 'Initiated' : st === 'completed' ? 'Completed' : 'Yet to start';
+        return this.v3PhaseLabel(r) || (st === 'completed' ? 'Completed' : 'Yet to start');
     }
 
     v3OpenProd(cardId: string, k: string, ev?: Event) {
@@ -10762,16 +10833,20 @@ export class DeliveryDashboardClone2Component {
             case 'se': l = typed('Subscription ended', 'Their subscription has ended, so they are not eligible now.', this.getCardGroupedNonActive(cardId)); break;
             case 'ns': {
                 const rows = [...(f.awaiting || []).map((r: any) => stageRow(r, 'Yet to start', r.tentativestart || r.subscriptionstart)),
-                ...(f.initiated || []).map((r: any) => stageRow(r, 'Initiated', r?.statusdate?.initiated))];
-                l = this.v3MakeList('prod-ns', 'Not started', name + ' · Yet to start + Initiated.', S, rows); break;
+                ...this.v3PhaseOf(f, 'yet').map((r: any) => stageRow(r, 'Initiated', r?.statusdate?.initiated || this.v3OngoingDate(r)))];
+                l = this.v3MakeList('prod-ns', 'Not started', name + ' · Yet to start + Initiated with no session booked and no forms or VideoAsks before Diagnostics.', S, rows); break;
             }
             case 'pre': {
-                const rows = this.v3PreOf(f).map((r: any) => stageRow(r, 'Pre-process', r?.statusdate?.started || this.v3OngoingDate(r)));
-                l = this.v3MakeList('prod-pre', 'Pre-process', name + ' · people in “Pre-process” right now (Started in STARLABS).', S, rows); break;
+                const rows = this.v3PreOf(f).map((r: any) => stageRow(r, 'Pre-process', r?.statusdate?.initiated || this.v3OngoingDate(r)));
+                l = this.v3MakeList('prod-pre', 'Pre-process', name + ' · initiated or ongoing, on the forms and VideoAsks before Diagnostics, nothing booked from Diagnostics on.', S, rows); break;
             }
             case 'dni': {
-                const rows = (f.ongoing || []).filter((r: any) => !this.v3IsPre(r)).map((r: any) => stageRow(r, 'D&I', this.v3OngoingDate(r)));
-                l = this.v3MakeList('prod-dni', 'D&I', name + ' · people in “D&I” right now (Ongoing in STARLABS).', S, rows); break;
+                const rows = this.v3DniOf(f).map((r: any) => stageRow(r, 'D&I', this.v3OngoingDate(r)));
+                l = this.v3MakeList('prod-dni', 'D&I', name + ' · any activity from Diagnostics on: a session booked or attended.', S, rows); break;
+            }
+            case 'snz': {
+                const rows = this.v3PhaseOf(f, 'snooze').map((r: any) => stageRow(r, 'Snooze mode', r?.modedate || this.v3OngoingDate(r) || r?.statusdate?.initiated));
+                l = this.v3MakeList('prod-snz', 'Snooze mode', name + ' · initiated or in delivery, product mode is Snooze Mode.', S, rows); break;
             }
             case 'done': {
                 const recs = f.completed || [];
@@ -10816,7 +10891,7 @@ export class DeliveryDashboardClone2Component {
                 const prod: V3Cell = { t: this.getCardName(id) };
                 if (k === 'deliv') {
                     const last = this.v3Facts(ppid).last;
-                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3IsPre(r) ? 'Pre-process' : 'D&I' },
+                    rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3PhaseLabel(r) || 'D&I' },
                         { t: last ? this.v3Fmt(last) : '—', k: last ? '' : 'muted' }, this.v3SpecCell(spec)]));
                 } else if (k === 'done') {
                     rows.push(this.v3LRowR(r, spec, [nm, prod, { t: this.v3Fmt(r?.statusdate?.completed) }, this.v3SpecCell(spec)]));
@@ -10850,7 +10925,7 @@ export class DeliveryDashboardClone2Component {
                 has ? { t: d + 'd', k: 'strong' } : { t: '—', k: 'muted' }, has ? { t: 'Both dates', k: 'tag-ok' } : { t: 'Missing', k: 'tag-warn' }],
             };
         });
-        this.v3L = this.v3MakeList('speed-' + k, k === 't1' ? 'Initiated → first session' : 'First session → delivered',
+        this.v3L = this.v3MakeList('speed-' + k, k === 't1' ? 'Initiate → start: initiated → first appointment booked' : 'Start → done: first appointment booked → completed',
             'Average days, worked out per product. Only products that record both dates count — “No dates” products are left out of the average.',
             ['Product', 'Days', 'Dates recorded'], rows, { note: false });
     }
@@ -10945,7 +11020,7 @@ export class DeliveryDashboardClone2Component {
     v3ClearPFilters() { this.v3PSearch = this.v3PProduct = this.v3PHow = this.v3PStatus = this.v3PSpecialist = this.v3PJourney = ''; this.v3PPage = 1; }
 
     /** "All participants" status chips (design popchips): click filters the list to that status. */
-    readonly V3_POP_CHIPS = ['Eligible', 'Not eligible', 'Yet to start', 'Initiated', 'Pre-process', 'D&I', 'No status', 'Completed'];
+    readonly V3_POP_CHIPS = ['Eligible', 'Not eligible', 'Yet to start', 'Initiated', 'Pre-process', 'D&I', 'Snooze mode', 'No status', 'Completed'];
     v3PopCount(k: string): number {
         return this.v3Memo('pop:' + k, this.v3Deps, () => {
             const rows = this.v3ChipRows('all');
@@ -11116,7 +11191,8 @@ interface EiStep {
     key: string; col: string; kind: 'appt' | 'form' | 'va'; nth: number;
     type?: string; form?: string; formId?: string; videos?: { id: string; title: string }[];
 }
-interface EiSequence { key: string; label: string; steps: EiStep[]; options: Set<string>; firstOf: Set<string>; }
+interface EiSequence { key: string; label: string; tip?: string; steps: EiStep[]; options: Set<string>; firstOf: Set<string>; }
+type V3Phase = 'snooze' | 'dni' | 'pre' | 'yet';
 interface V3Check { label: string; ok: boolean; detail: string; }
 interface V3Cell { checks?: V3Check[]; t: string; k?: V3CellKind; pre?: string; post?: string; sub?: string; tag?: string; tagK?: string; }
 interface V3Note { t: string; sub: string; }
