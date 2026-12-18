@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notification dialog — redesign mockup (2026-12-18)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<style>
+/* ───────────────────────── Tokens (the /workshops admin vocabulary) ───────────────────────── */
+:root {
+  --ahn-navy: #1a3c5e;
+  --ahn-navy-2: #24507a;
+  --ahn-gold: #c8a96e;
+  --ahn-bg: #f4f6f9;
+  --ahn-card: #ffffff;
+  --ahn-line: #e3e8ef;
+  --ahn-line-2: #d3dae4;
+  --ahn-ink: #1f2a37;
+  --ahn-ink-2: #5b6878;
+  --ahn-ink-3: #8a96a6;
+  --ahn-ok: #1e8e5a;
+  --ahn-ok-bg: #e8f6ee;
+  --ahn-warn: #b26a00;
+  --ahn-warn-bg: #fff4e0;
+  --ahn-bad: #c0392b;
+  --ahn-bad-bg: #fdecea;
+  --ahn-info: #1d6fb8;
+  --ahn-info-bg: #e8f1fb;
+  --ahn-radius: 12px;
+  --ahn-radius-sm: 8px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9edf2; font-family: 'DM Sans', system-ui, sans-serif; color: var(--ahn-ink); }
+
+/* Mockup page chrome (not part of the design) */
+.mk-page { max-width: 1240px; margin: 0 auto; padding: 32px 20px 80px; }
+.mk-h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; letter-spacing: 0; }
+.mk-sub { color: var(--ahn-ink-2); margin: 0 0 22px; font-size: 15px; line-height: 1.5; }
+.mk-notes { background: #fff; border: 1px solid var(--ahn-line); border-radius: var(--ahn-radius); padding: 18px 22px; margin-bottom: 34px; font-size: 14px; line-height: 1.55; }
+.mk-notes h2 { font-size: 16px; margin: 0 0 8px; line-height: 1.3; }
+.mk-notes ol, .mk-notes ul { margin: 6px 0 0; padding-left: 20px; }
+.mk-notes li { margin: 3px 0; }
+.mk-new { display: inline-block; font-size: 11px; font-weight: 700; color: #7a5a1c; background: #f6eedd; border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
+.mk-frame-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ahn-ink-2); margin: 36px 0 10px; }
+.mk-row { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+.mk-phone { width: 390px; flex: none; }
+.mk-caption { font-size: 13px; color: var(--ahn-ink-2); margin: 8px 2px 0; line-height: 1.45; }
+
+/* ───────────────────────── The dialog ───────────────────────── */
+/* Every class is ahn-* (no Bootstrap names); typography pinned here so the global sheets can't leak in. */
+.ahn-dialog {
+  container-type: inline-size;
+  background: var(--ahn-bg);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(16, 37, 58, .18), 0 2px 6px rgba(16, 37, 58, .08);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 14px; line-height: 1.45; letter-spacing: 0;
+  color: var(--ahn-ink);
+  display: flex; flex-direction: column;
+}
+/* .mat-typography h2/h3 restyle every heading app-wide: pinned with a 2-class selector. */
+.ahn-dialog h2, .ahn-dialog h3, .ahn-dialog h4 { font-family: inherit; letter-spacing: 0; margin: 0; }
+
+/* Header */
+.ahn-head { background: var(--ahn-card); border-bottom: 1px solid var(--ahn-line); padding: 16px 20px 0; }
+.ahn-head-top { display: flex; align-items: center; gap: 12px; }
+.ahn-head-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--ahn-navy); color: #fff; display: grid; place-items: center; flex: none; }
+.ahn-head-icon svg { width: 18px; height: 18px; }
+.ahn-dialog .ahn-title { font-size: 18px; font-weight: 700; line-height: 1.2; color: var(--ahn-navy); }
+.ahn-head-sub { font-size: 13px; color: var(--ahn-ink-2); line-height: 1.3; margin-top: 2px; }
+.ahn-close { margin-left: auto; width: 34px; height: 34px; border-radius: 8px; border: 0; background: transparent; color: var(--ahn-ink-2); font-size: 22px; line-height: 1; cursor: pointer; }
+.ahn-close:hover { background: var(--ahn-bg); }
+
+.ahn-people { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ahn-people-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ahn-line-2); background: var(--ahn-card); border-radius: 999px; padding: 5px 12px 5px 8px; font-size: 13px; font-weight: 600; color: var(--ahn-ink); }
+.ahn-people-pill .ahn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ahn-ok); }
+.ahn-hold-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--ahn-warn-bg); color: var(--ahn-warn); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.ahn-link { color: var(--ahn-info); font-weight: 600; font-size: 13px; text-decoration: none; }
+
+.ahn-tabs { display: flex; gap: 4px; margin-top: 14px; }
+.ahn-tab { border: 0; background: none; padding: 10px 14px 12px; font: inherit; font-weight: 600; color: var(--ahn-ink-2); border-bottom: 2.5px solid transparent; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.ahn-tab.ahn-on { color: var(--ahn-navy); border-bottom-color: var(--ahn-gold); }
+.ahn-count { background: var(--ahn-bg); color: var(--ahn-ink-2); border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; }
+.ahn-count.ahn-count-bad { background: var(--ahn-bad-bg); color: var(--ahn-bad); }
+
+/* Recipients drawer (open state) */
+.ahn-recips { background: var(--ahn-card); border-bottom: 1px solid var(--ahn-line); padding: 12px 20px 16px; }
+.ahn-recips-head { font-size: 12px; font-weight: 700; color: var(--ahn-ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 6px 0 8px; display: flex; gap: 8px; align-items: center; }
+.ahn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ahn-person { border: 1px solid var(--ahn-line); border-radius: 8px; padding: 6px 10px; line-height: 1.25; }
+.ahn-person b { display: block; font-size: 13px; font-weight: 600; }
+.ahn-person span { font-size: 12px; color: var(--ahn-ink-3); }
+.ahn-person.ahn-held { background: var(--ahn-warn-bg); border-color: #f1dcb4; }
+.ahn-recips-note { font-size: 12.5px; color: var(--ahn-warn); margin-top: 8px; }
+
+/* Body: form + preview */
+.ahn-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; padding: 20px; }
+.ahn-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ahn-section { background: var(--ahn-card); border: 1px solid var(--ahn-line); border-radius: var(--ahn-radius); padding: 16px 18px 18px; }
+.ahn-section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.ahn-step { width: 22px; height: 22px; border-radius: 50%; background: var(--ahn-navy); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; transform: translateY(4px); }
+.ahn-dialog .ahn-section-title { font-size: 15px; font-weight: 700; color: var(--ahn-navy); line-height: 1.3; }
+.ahn-section-hint { font-size: 12.5px; color: var(--ahn-ink-3); margin-left: auto; }
+
+/* App cards (checkboxes) */
+.ahn-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ahn-app { position: relative; border: 1.5px solid var(--ahn-line-2); border-radius: 10px; padding: 12px; display: flex; gap: 10px; align-items: center; cursor: pointer; background: #fff; }
+.ahn-app.ahn-ticked { border-color: var(--ahn-navy); background: #f3f7fb; }
+.ahn-app-logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; flex: none; }
+.ahn-app-name { font-weight: 600; font-size: 14px; line-height: 1.2; }
+.ahn-app-sub { font-size: 12px; color: var(--ahn-ink-3); line-height: 1.2; margin-top: 2px; }
+.ahn-tick { margin-left: auto; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--ahn-line-2); display: grid; place-items: center; flex: none; background: #fff; }
+.ahn-ticked .ahn-tick { background: var(--ahn-navy); border-color: var(--ahn-navy); }
+.ahn-tick svg { width: 13px; height: 13px; color: #fff; }
+.ahn-error-line { margin-top: 10px; color: var(--ahn-bad); font-size: 13px; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+
+/* Fields */
+.ahn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ahn-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ahn-field + .ahn-field, .ahn-grid-2 + .ahn-field, .ahn-field + .ahn-grid-2 { margin-top: 12px; }
+.ahn-label { font-size: 13px; font-weight: 600; color: var(--ahn-ink); display: flex; gap: 6px; align-items: baseline; }
+.ahn-req { color: var(--ahn-bad); }
+.ahn-opt { font-weight: 400; color: var(--ahn-ink-3); font-size: 12px; }
+.ahn-counter { margin-left: auto; font-weight: 400; color: var(--ahn-ink-3); font-size: 12px; }
+.ahn-input, .ahn-textarea { width: 100%; border: 1.5px solid var(--ahn-line-2); border-radius: var(--ahn-radius-sm); padding: 10px 12px; font: inherit; font-size: 14px; color: var(--ahn-ink); background: #fff; }
+.ahn-input:focus, .ahn-textarea:focus { outline: none; border-color: var(--ahn-navy); box-shadow: 0 0 0 3px rgba(26, 60, 94, .12); }
+.ahn-textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
+.ahn-help { font-size: 12px; color: var(--ahn-ink-3); line-height: 1.35; }
+
+.ahn-drop { border: 1.5px dashed var(--ahn-line-2); border-radius: 10px; padding: 12px; display: flex; gap: 12px; align-items: center; background: #fafbfc; }
+.ahn-drop-thumb { width: 64px; height: 44px; border-radius: 6px; background: linear-gradient(135deg, #d9e4ef, #b9cbdd); flex: none; }
+.ahn-drop-text { font-size: 13px; line-height: 1.35; }
+.ahn-drop-text b { font-weight: 600; }
+.ahn-drop-text span { color: var(--ahn-ink-3); font-size: 12px; display: block; }
+.ahn-btn-ghost-sm { margin-left: auto; border: 1px solid var(--ahn-line-2); background: #fff; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ahn-ink); cursor: pointer; }
+
+/* Switch rows */
+.ahn-switch-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; }
+.ahn-switch-row + .ahn-switch-row { border-top: 1px solid var(--ahn-line); }
+.ahn-switch { width: 38px; height: 22px; border-radius: 999px; background: #cfd6df; position: relative; flex: none; margin-top: 1px; }
+.ahn-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.ahn-switch.ahn-switch-on { background: var(--ahn-navy); }
+.ahn-switch.ahn-switch-on::after { left: 19px; }
+.ahn-switch-text b { display: block; font-weight: 600; font-size: 14px; line-height: 1.3; }
+.ahn-switch-text span { font-size: 12.5px; color: var(--ahn-ink-2); line-height: 1.35; }
+
+/* When: segmented */
+.ahn-seg { display: inline-flex; background: var(--ahn-bg); border-radius: 10px; padding: 3px; gap: 3px; }
+.ahn-seg-opt { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font: inherit; font-weight: 600; font-size: 13.5px; color: var(--ahn-ink-2); display: inline-flex; gap: 6px; align-items: center; }
+.ahn-seg-opt.ahn-on { background: #fff; color: var(--ahn-navy); box-shadow: 0 1px 3px rgba(16, 37, 58, .12); }
+.ahn-when-row { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.ahn-when-row .ahn-field { flex: 1 1 160px; margin-top: 0; }
+.ahn-info-line { margin-top: 10px; font-size: 12.5px; color: var(--ahn-info); background: var(--ahn-info-bg); border-radius: 8px; padding: 8px 10px; line-height: 1.4; }
+
+/* Preview */
+.ahn-preview { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 12px; }
+.ahn-preview-title { font-size: 12px; font-weight: 700; color: var(--ahn-ink-2); text-transform: uppercase; letter-spacing: .06em; }
+.ahn-phone { background: linear-gradient(160deg, #1a3c5e 0%, #2d5f8f 55%, #c8a96e 140%); border-radius: 26px; padding: 44px 14px 22px; min-height: 360px; position: relative; }
+.ahn-phone::before { content: "9:41"; position: absolute; top: 14px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.9); font-weight: 600; font-size: 13px; }
+.ahn-notif { background: rgba(255,255,255,.94); border-radius: 16px; padding: 11px 12px; box-shadow: 0 6px 16px rgba(0,0,0,.15); }
+.ahn-notif + .ahn-notif { margin-top: 8px; }
+.ahn-notif-top { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--ahn-ink-2); }
+.ahn-notif-logo { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; color: #fff; font-size: 9px; font-weight: 700; }
+.ahn-notif-top em { margin-left: auto; font-style: normal; }
+.ahn-notif-title { font-weight: 700; font-size: 13.5px; margin-top: 5px; line-height: 1.3; }
+.ahn-notif-sub { font-size: 12.5px; font-weight: 600; color: var(--ahn-ink-2); line-height: 1.3; }
+.ahn-notif-msg { font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
+.ahn-notif-img { margin-top: 8px; height: 92px; border-radius: 10px; background: linear-gradient(135deg, #d9e4ef, #b9cbdd); }
+.ahn-preview-note { font-size: 12px; color: var(--ahn-ink-3); line-height: 1.4; }
+.ahn-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.ahn-tag { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 3px 9px; background: #fff; border: 1px solid var(--ahn-line); color: var(--ahn-ink-2); }
+
+/* Footer */
+.ahn-foot { background: var(--ahn-card); border-top: 1px solid var(--ahn-line); padding: 12px 20px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ahn-foot-note { font-size: 12.5px; color: var(--ahn-ink-2); margin-right: auto; }
+.ahn-btn { border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; border: 1.5px solid transparent; display: inline-flex; align-items: center; gap: 8px; line-height: 1.2; }
+.ahn-btn-quiet { background: transparent; color: var(--ahn-ink-2); }
+.ahn-btn-line { background: #fff; color: var(--ahn-navy); border-color: var(--ahn-line-2); }
+.ahn-btn-main { background: var(--ahn-navy); color: #fff; }
+.ahn-btn-main:hover { background: var(--ahn-navy-2); }
+.ahn-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.ahn-btn svg { width: 16px; height: 16px; }
+
+/* Saved list */
+.ahn-saved { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.ahn-saved-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ahn-search { flex: 1 1 240px; position: relative; }
+.ahn-search .ahn-input { padding-left: 34px; }
+.ahn-search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ahn-ink-3); }
+.ahn-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.ahn-filter { border: 1px solid var(--ahn-line-2); background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--ahn-ink-2); }
+.ahn-filter.ahn-on { background: var(--ahn-navy); border-color: var(--ahn-navy); color: #fff; }
+.ahn-list { background: var(--ahn-card); border: 1px solid var(--ahn-line); border-radius: var(--ahn-radius); overflow: hidden; }
+.ahn-item { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 16px; align-items: center; padding: 14px 16px; }
+.ahn-item + .ahn-item { border-top: 1px solid var(--ahn-line); }
+.ahn-item-title { font-weight: 700; font-size: 14.5px; line-height: 1.3; }
+.ahn-item-msg { color: var(--ahn-ink-2); font-size: 13px; line-height: 1.4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ahn-item-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.ahn-mini { font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 2px 7px; background: var(--ahn-bg); color: var(--ahn-ink-2); }
+.ahn-status { display: inline-flex; flex-direction: column; gap: 1px; font-size: 12.5px; line-height: 1.3; }
+.ahn-status b { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; width: fit-content; }
+.ahn-status span { color: var(--ahn-ink-3); padding-left: 2px; }
+.ahn-st-sched b { background: var(--ahn-info-bg); color: var(--ahn-info); }
+.ahn-st-missed b { background: var(--ahn-bad-bg); color: var(--ahn-bad); }
+.ahn-st-sent b { background: var(--ahn-ok-bg); color: var(--ahn-ok); }
+.ahn-st-saved b { background: var(--ahn-bg); color: var(--ahn-ink-2); }
+.ahn-actions { display: flex; gap: 4px; }
+.ahn-icon-btn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--ahn-ink-2); display: grid; place-items: center; cursor: pointer; }
+.ahn-icon-btn:hover { background: var(--ahn-bg); border-color: var(--ahn-line); }
+.ahn-icon-btn svg { width: 17px; height: 17px; }
+.ahn-icon-btn.ahn-danger { color: var(--ahn-bad); }
+.ahn-pager { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--ahn-ink-2); padding: 0 4px; }
+
+/* ───────────────────────── Narrow dialog (phones, small windows) ───────────────────────── */
+@container (max-width: 760px) {
+  .ahn-body { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
+  .ahn-preview { position: static; order: -1; }
+  .ahn-phone { min-height: 0; padding: 36px 12px 14px; border-radius: 18px; }
+  .ahn-head { padding: 14px 14px 0; }
+  .ahn-recips { padding: 10px 14px 14px; }
+  .ahn-apps { grid-template-columns: 1fr; gap: 8px; }
+  .ahn-app { padding: 10px 12px; }
+  .ahn-grid-2 { grid-template-columns: 1fr; }
+  .ahn-section { padding: 14px; }
+  .ahn-section-hint { display: none; }
+  .ahn-foot { padding: 10px 14px; position: sticky; bottom: 0; }
+  .ahn-foot-note { width: 100%; margin: 0 0 2px; }
+  .ahn-foot .ahn-btn-main { flex: 1; justify-content: center; }
+  .ahn-saved { padding: 14px; }
+  .ahn-item { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 14px; }
+  .ahn-item .ahn-status { grid-column: 1; }
+  .ahn-item .ahn-actions { grid-row: 1 / span 2; grid-column: 2; flex-direction: column; }
+  .ahn-tab { padding: 10px 10px 12px; }
+}
+@container (max-width: 420px) {
+  .ahn-head-sub { display: none; }
+  .ahn-seg { width: 100%; }
+  .ahn-seg-opt { flex: 1; justify-content: center; }
+}
+</style>
+</head>
+<body>
+<div class="mk-page">
+
+  <h1 class="mk-h1">Notification dialog — redesign</h1>
+  <p class="mk-sub">Mockup for sign-off, 18 Dec 2026. White/light admin theme, same colours and font as the /workshops screens.
+    It works the same everywhere the dialog opens (~20 screens). Frames below: desktop compose, desktop scheduling, saved list, and phone width.</p>
+
+  <div class="mk-notes">
+    <h2>What changes for the admin</h2>
+    <ol>
+      <li><b>Three clear steps</b>: Send to (apps) → Message → Options, then <b>When</b>, with one main button at the bottom that says exactly what will happen ("Send now to 10 people", "Schedule for Sat 20 Dec, 5:40 PM").</li>
+      <li><b>Live preview</b> of the notification as it will look on the phone, updating as you type. On a phone-width dialog it sits on top.</li>
+      <li><b>Schedule straight from the form</b> <span class="mk-new">NEW</span> — pick "Later", a date and a time. Today you first have to save, then use the clock icon in the table. (Saves it to the same saved list, scheduled, exactly like today's clock icon does.)</li>
+      <li><b>Saved</b> is its own tab with a search, filters (All · Scheduled · Missed · Sent · Saved) and a clear status on every row: <i>Scheduled for…</i>, <i>Missed — was due…</i>, <i>Sent…</i>, <i>Saved</i>. Each row shows which apps it goes to.</li>
+      <li><b>Recipients</b>: one line at the top ("10 people will get this · 2 on hold"), open it to see who. No internal field names anywhere.</li>
+      <li>Same rules as today: Title and Message required; at least one app; Breakthroughs ticked by default; image under 1 MB; Pop-up and Notification-list switches; Delete and Send-from-saved still ask "Are you sure?".</li>
+      <li>Responsive: below ~760 px wide the dialog becomes one column, app cards stack, the main button stretches and stays at the bottom.</li>
+    </ol>
+  </div>
+
+  <!-- ═════════════════════ FRAME 1: desktop, compose, send now ═════════════════════ -->
+  <div class="mk-frame-title">1 · Desktop — compose, send now (recipients list open)</div>
+  <section class="ahn-dialog" aria-label="Notification dialog">
+    <header class="ahn-head">
+      <div class="ahn-head-top">
+        <div class="ahn-head-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        </div>
+        <div>
+          <h2 class="ahn-title">Send a notification</h2>
+          <div class="ahn-head-sub">A push message to the people you selected, in the apps you choose.</div>
+        </div>
+        <button class="ahn-close" aria-label="Close">×</button>
+      </div>
+      <div class="ahn-people">
+        <span class="ahn-people-pill"><span class="ahn-dot"></span>10 people will get this</span>
+        <span class="ahn-hold-pill">2 on hold — skipped</span>
+        <a class="ahn-link" href="#">Hide list ▴</a>
+      </div>
+      <nav class="ahn-tabs">
+        <button class="ahn-tab ahn-on">Compose</button>
+        <button class="ahn-tab">Saved <span class="ahn-count">24</span> <span class="ahn-count ahn-count-bad">1 missed</span></button>
+      </nav>
+    </header>
+
+    <div class="ahn-recips">
+      <div class="ahn-recips-head">Will get it · 10</div>
+      <div class="ahn-chips">
+        <div class="ahn-person"><b>Priya Raman</b><span>priya.r@example.com</span></div>
+        <div class="ahn-person"><b>Arjun Mehta</b><span>arjun.m@example.com</span></div>
+        <div class="ahn-person"><b>Kavya Nair</b><span>kavya@example.com</span></div>
+        <div class="ahn-person"><b>Rahul Iyer</b><span>rahul.iyer@example.com</span></div>
+        <div class="ahn-person"><b>Sneha Kulkarni</b><span>sneha.k@example.com</span></div>
+        <div class="ahn-person"><b>+ 5 more</b><span>Show all</span></div>
+      </div>
+      <div class="ahn-recips-head" style="margin-top:12px">On hold · 2</div>
+      <div class="ahn-chips">
+        <div class="ahn-person ahn-held"><b>Vikram Shah</b><span>vikram@example.com</span></div>
+        <div class="ahn-person ahn-held"><b>Meera Das</b><span>meera.d@example.com</span></div>
+      </div>
+      <div class="ahn-recips-note">Delivery is paused for these people, so they are skipped. Turn it back on in Update Profile.</div>
+    </div>
+
+    <div class="ahn-body">
+      <div class="ahn-form">
+        <!-- Step 1: apps -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">1</span><h3 class="ahn-section-title">Send to</h3><span class="ahn-section-hint">Pick one or more apps</span></div>
+          <div class="ahn-apps" role="group" aria-label="Apps">
+            <label class="ahn-app ahn-ticked">
+              <span class="ahn-app-logo" style="background:#1a3c5e">B</span>
+              <span><div class="ahn-app-name">Breakthroughs</div><div class="ahn-app-sub">Main app</div></span>
+              <span class="ahn-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            </label>
+            <label class="ahn-app ahn-ticked">
+              <span class="ahn-app-logo" style="background:#b8325a">E</span>
+              <span><div class="ahn-app-name">EiFlix</div><div class="ahn-app-sub">Video app</div></span>
+              <span class="ahn-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            </label>
+            <label class="ahn-app">
+              <span class="ahn-app-logo" style="background:#c8a96e">S</span>
+              <span><div class="ahn-app-name">Solar Voice</div><div class="ahn-app-sub">Audio app</div></span>
+              <span class="ahn-tick"></span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Step 2: message -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">2</span><h3 class="ahn-section-title">Message</h3></div>
+          <div class="ahn-grid-2">
+            <div class="ahn-field">
+              <label class="ahn-label">Title <span class="ahn-req">*</span><span class="ahn-counter">27 / 65</span></label>
+              <input class="ahn-input" value="Your live session starts soon">
+            </div>
+            <div class="ahn-field">
+              <label class="ahn-label">Subtitle <span class="ahn-opt">optional</span></label>
+              <input class="ahn-input" value="Breakthrough Weekend · Day 2">
+            </div>
+          </div>
+          <div class="ahn-field">
+            <label class="ahn-label">Message <span class="ahn-req">*</span><span class="ahn-counter">118 / 240</span></label>
+            <textarea class="ahn-textarea">Join at 6:00 PM IST from the Sessions tab. Keep a notebook ready — today we work on your 90-day plan.</textarea>
+            <div class="ahn-help">Short messages read best on a lock screen; the full text shows when the person opens it.</div>
+          </div>
+          <div class="ahn-grid-2">
+            <div class="ahn-field">
+              <label class="ahn-label">Image <span class="ahn-opt">optional · PNG or JPG, under 1 MB</span></label>
+              <div class="ahn-drop">
+                <div class="ahn-drop-thumb"></div>
+                <div class="ahn-drop-text"><b>day2-banner.jpg</b><span>412 KB</span></div>
+                <button class="ahn-btn-ghost-sm">Change</button>
+              </div>
+            </div>
+            <div class="ahn-field">
+              <label class="ahn-label">Opens in the app <span class="ahn-opt">optional</span></label>
+              <input class="ahn-input" placeholder="Paste an app link, e.g. a session or a page">
+              <div class="ahn-help">Where the app goes when the person taps it. Leave empty to open the app's home.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 3: options -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">3</span><h3 class="ahn-section-title">Options</h3></div>
+          <div class="ahn-switch-row">
+            <span class="ahn-switch" role="switch" aria-checked="false"></span>
+            <div class="ahn-switch-text"><b>Show as a pop-up when the app opens</b><span>It stays on screen until the person closes it. Use for must-read news.</span></div>
+          </div>
+          <div class="ahn-switch-row">
+            <span class="ahn-switch ahn-switch-on" role="switch" aria-checked="true"></span>
+            <div class="ahn-switch-text"><b>Keep it in the app's notification list</b><span>So people can find it again later.</span></div>
+          </div>
+        </section>
+
+        <!-- Step 4: when -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">4</span><h3 class="ahn-section-title">When</h3></div>
+          <div class="ahn-seg" role="radiogroup">
+            <button class="ahn-seg-opt ahn-on" role="radio" aria-checked="true">Now</button>
+            <button class="ahn-seg-opt" role="radio" aria-checked="false">Later</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Preview -->
+      <aside class="ahn-preview" aria-label="Preview">
+        <div class="ahn-preview-title">Preview</div>
+        <div class="ahn-phone">
+          <div class="ahn-notif">
+            <div class="ahn-notif-top"><span class="ahn-notif-logo" style="background:#1a3c5e">B</span>BREAKTHROUGHS<em>now</em></div>
+            <div class="ahn-notif-title">Your live session starts soon</div>
+            <div class="ahn-notif-sub">Breakthrough Weekend · Day 2</div>
+            <div class="ahn-notif-msg">Join at 6:00 PM IST from the Sessions tab. Keep a notebook ready — today we work on your 90-day plan.</div>
+            <div class="ahn-notif-img"></div>
+          </div>
+          <div class="ahn-notif">
+            <div class="ahn-notif-top"><span class="ahn-notif-logo" style="background:#b8325a">E</span>EIFLIX<em>now</em></div>
+            <div class="ahn-notif-title">Your live session starts soon</div>
+            <div class="ahn-notif-msg">Join at 6:00 PM IST from the Sessions tab. Keep a notebook…</div>
+          </div>
+        </div>
+        <div class="ahn-tags"><span class="ahn-tag">Breakthroughs</span><span class="ahn-tag">EiFlix</span><span class="ahn-tag">In notification list</span></div>
+        <div class="ahn-preview-note">How it looks on most phones; each phone shows it slightly differently.</div>
+      </aside>
+    </div>
+
+    <footer class="ahn-foot">
+      <span class="ahn-foot-note">Goes to 10 people in Breakthroughs and EiFlix.</span>
+      <button class="ahn-btn ahn-btn-quiet">Cancel</button>
+      <button class="ahn-btn ahn-btn-line">Save for later</button>
+      <button class="ahn-btn ahn-btn-main">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+        Send now to 10 people
+      </button>
+    </footer>
+  </section>
+
+  <!-- ═════════════════════ FRAME 2: desktop, schedule + no app ticked ═════════════════════ -->
+  <div class="mk-frame-title">2 · Desktop — "Later" chosen, and what happens when no app is ticked</div>
+  <section class="ahn-dialog" aria-label="Notification dialog, scheduling">
+    <header class="ahn-head">
+      <div class="ahn-head-top">
+        <div class="ahn-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+        <div><h2 class="ahn-title">Send a notification</h2><div class="ahn-head-sub">A push message to the people you selected, in the apps you choose.</div></div>
+        <button class="ahn-close" aria-label="Close">×</button>
+      </div>
+      <div class="ahn-people">
+        <span class="ahn-people-pill"><span class="ahn-dot"></span>10 people will get this</span>
+        <span class="ahn-hold-pill">2 on hold — skipped</span>
+        <a class="ahn-link" href="#">See who ▾</a>
+      </div>
+      <nav class="ahn-tabs">
+        <button class="ahn-tab ahn-on">Compose</button>
+        <button class="ahn-tab">Saved <span class="ahn-count">24</span> <span class="ahn-count ahn-count-bad">1 missed</span></button>
+      </nav>
+    </header>
+
+    <div class="ahn-body">
+      <div class="ahn-form">
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">1</span><h3 class="ahn-section-title">Send to</h3><span class="ahn-section-hint">Pick one or more apps</span></div>
+          <div class="ahn-apps">
+            <label class="ahn-app"><span class="ahn-app-logo" style="background:#1a3c5e">B</span><span><div class="ahn-app-name">Breakthroughs</div><div class="ahn-app-sub">Main app</div></span><span class="ahn-tick"></span></label>
+            <label class="ahn-app"><span class="ahn-app-logo" style="background:#b8325a">E</span><span><div class="ahn-app-name">EiFlix</div><div class="ahn-app-sub">Video app</div></span><span class="ahn-tick"></span></label>
+            <label class="ahn-app"><span class="ahn-app-logo" style="background:#c8a96e">S</span><span><div class="ahn-app-name">Solar Voice</div><div class="ahn-app-sub">Audio app</div></span><span class="ahn-tick"></span></label>
+          </div>
+          <div class="ahn-error-line">● Choose at least one app.</div>
+        </section>
+
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">2</span><h3 class="ahn-section-title">Message</h3><span class="ahn-section-hint">(collapsed in this frame)</span></div>
+          <div class="ahn-field"><label class="ahn-label">Title <span class="ahn-req">*</span></label><input class="ahn-input" value="Reminder: Day 2 workbook"></div>
+        </section>
+
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">4</span><h3 class="ahn-section-title">When</h3></div>
+          <div class="ahn-seg">
+            <button class="ahn-seg-opt">Now</button>
+            <button class="ahn-seg-opt ahn-on">Later</button>
+          </div>
+          <div class="ahn-when-row">
+            <div class="ahn-field"><label class="ahn-label">Date</label><input class="ahn-input" value="Sat, 20 Dec 2026"></div>
+            <div class="ahn-field"><label class="ahn-label">Time</label><input class="ahn-input" value="5:40 PM"></div>
+          </div>
+          <div class="ahn-info-line">It goes out within 5 minutes after the time you pick. It is kept in <b>Saved</b> as “Scheduled” until then — you can change or cancel it there.</div>
+        </section>
+      </div>
+
+      <aside class="ahn-preview">
+        <div class="ahn-preview-title">Preview</div>
+        <div class="ahn-phone" style="min-height:220px">
+          <div class="ahn-notif">
+            <div class="ahn-notif-top"><span class="ahn-notif-logo" style="background:#8a96a6">?</span>NO APP CHOSEN<em>Sat 5:40 PM</em></div>
+            <div class="ahn-notif-title">Reminder: Day 2 workbook</div>
+            <div class="ahn-notif-msg">Your message will show here.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="ahn-foot">
+      <span class="ahn-foot-note">Choose an app to continue.</span>
+      <button class="ahn-btn ahn-btn-quiet">Cancel</button>
+      <button class="ahn-btn ahn-btn-line" disabled>Save for later</button>
+      <button class="ahn-btn ahn-btn-main" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Schedule for Sat 20 Dec, 5:40 PM
+      </button>
+    </footer>
+  </section>
+
+  <!-- ═════════════════════ FRAME 3: desktop, saved tab ═════════════════════ -->
+  <div class="mk-frame-title">3 · Desktop — Saved tab</div>
+  <section class="ahn-dialog" aria-label="Notification dialog, saved">
+    <header class="ahn-head">
+      <div class="ahn-head-top">
+        <div class="ahn-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+        <div><h2 class="ahn-title">Send a notification</h2><div class="ahn-head-sub">A push message to the people you selected, in the apps you choose.</div></div>
+        <button class="ahn-close" aria-label="Close">×</button>
+      </div>
+      <div class="ahn-people">
+        <span class="ahn-people-pill"><span class="ahn-dot"></span>10 people will get this</span>
+        <span class="ahn-hold-pill">2 on hold — skipped</span>
+        <a class="ahn-link" href="#">See who ▾</a>
+      </div>
+      <nav class="ahn-tabs">
+        <button class="ahn-tab">Compose</button>
+        <button class="ahn-tab ahn-on">Saved <span class="ahn-count">24</span> <span class="ahn-count ahn-count-bad">1 missed</span></button>
+      </nav>
+    </header>
+
+    <div class="ahn-saved">
+      <div class="ahn-saved-tools">
+        <div class="ahn-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="ahn-input" placeholder="Search by title or message">
+        </div>
+        <div class="ahn-filters">
+          <button class="ahn-filter ahn-on">All 24</button>
+          <button class="ahn-filter">Scheduled 2</button>
+          <button class="ahn-filter">Missed 1</button>
+          <button class="ahn-filter">Sent 13</button>
+          <button class="ahn-filter">Saved 8</button>
+        </div>
+      </div>
+
+      <div class="ahn-list">
+        <div class="ahn-item">
+          <div>
+            <div class="ahn-item-title">Your live session starts soon</div>
+            <div class="ahn-item-msg">Join at 6:00 PM IST from the Sessions tab. Keep a notebook ready — today we work on your 90-day plan.</div>
+            <div class="ahn-item-meta"><span class="ahn-mini">Breakthroughs</span><span class="ahn-mini">EiFlix</span><span class="ahn-mini">Image</span><span class="ahn-mini">In list</span></div>
+          </div>
+          <div class="ahn-status ahn-st-sched"><b>Scheduled</b><span>Sat 20 Dec, 5:40 PM · 10 people</span></div>
+          <div class="ahn-actions">
+            <button class="ahn-icon-btn" title="Change time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="ahn-icon-btn" title="Cancel the schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></button>
+            <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <button class="ahn-icon-btn ahn-danger" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+          </div>
+        </div>
+
+        <div class="ahn-item">
+          <div>
+            <div class="ahn-item-title">Weekend recap is live</div>
+            <div class="ahn-item-msg">Watch the highlights from Day 1 and finish your reflection before Sunday.</div>
+            <div class="ahn-item-meta"><span class="ahn-mini">Breakthroughs</span><span class="ahn-mini">Pop-up</span><span class="ahn-mini">In list</span></div>
+          </div>
+          <div class="ahn-status ahn-st-missed"><b>Missed</b><span>was due 21 Aug, 11:10 PM</span></div>
+          <div class="ahn-actions">
+            <button class="ahn-icon-btn" title="Schedule again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="ahn-icon-btn" title="Send now to these 10 people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></button>
+            <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <button class="ahn-icon-btn ahn-danger" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+          </div>
+        </div>
+
+        <div class="ahn-item">
+          <div>
+            <div class="ahn-item-title">New audio: Morning Focus</div>
+            <div class="ahn-item-msg">A 10-minute guided start to your day. Tap to listen.</div>
+            <div class="ahn-item-meta"><span class="ahn-mini">Breakthroughs</span><span class="ahn-mini">EiFlix</span><span class="ahn-mini">Solar Voice</span></div>
+          </div>
+          <div class="ahn-status ahn-st-sent"><b>Sent</b><span>26 Nov, 6:44 PM</span></div>
+          <div class="ahn-actions">
+            <button class="ahn-icon-btn" title="Schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="ahn-icon-btn" title="Send now to these 10 people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></button>
+            <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <button class="ahn-icon-btn ahn-danger" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+          </div>
+        </div>
+
+        <div class="ahn-item">
+          <div>
+            <div class="ahn-item-title">Payment reminder</div>
+            <div class="ahn-item-msg">Your next instalment is due this week. Open the app to pay securely.</div>
+            <div class="ahn-item-meta"><span class="ahn-mini">Breakthroughs</span></div>
+          </div>
+          <div class="ahn-status ahn-st-saved"><b>Saved</b><span>not sent yet</span></div>
+          <div class="ahn-actions">
+            <button class="ahn-icon-btn" title="Schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+            <button class="ahn-icon-btn" title="Send now to these 10 people"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></button>
+            <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <button class="ahn-icon-btn ahn-danger" title="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="ahn-pager"><span>1–4 of 24</span><span>‹ Prev · Next ›</span></div>
+    </div>
+  </section>
+
+  <!-- ═════════════════════ FRAME 4 + 5: phone width ═════════════════════ -->
+  <div class="mk-frame-title">4 · Phone width — compose &nbsp;&nbsp;·&nbsp;&nbsp; 5 · Phone width — saved</div>
+  <div class="mk-row">
+    <div class="mk-phone">
+      <section class="ahn-dialog" aria-label="Notification dialog, phone">
+        <header class="ahn-head">
+          <div class="ahn-head-top">
+            <div class="ahn-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+            <div><h2 class="ahn-title">Send a notification</h2><div class="ahn-head-sub">A push message to the people you selected.</div></div>
+            <button class="ahn-close" aria-label="Close">×</button>
+          </div>
+          <div class="ahn-people">
+            <span class="ahn-people-pill"><span class="ahn-dot"></span>10 people</span>
+            <span class="ahn-hold-pill">2 on hold</span>
+            <a class="ahn-link" href="#">See who ▾</a>
+          </div>
+          <nav class="ahn-tabs">
+            <button class="ahn-tab ahn-on">Compose</button>
+            <button class="ahn-tab">Saved <span class="ahn-count">24</span></button>
+          </nav>
+        </header>
+        <div class="ahn-body">
+          <aside class="ahn-preview">
+            <div class="ahn-phone">
+              <div class="ahn-notif">
+                <div class="ahn-notif-top"><span class="ahn-notif-logo" style="background:#1a3c5e">B</span>BREAKTHROUGHS<em>now</em></div>
+                <div class="ahn-notif-title">Your live session starts soon</div>
+                <div class="ahn-notif-msg">Join at 6:00 PM IST from the Sessions tab…</div>
+              </div>
+            </div>
+          </aside>
+          <div class="ahn-form">
+            <section class="ahn-section">
+              <div class="ahn-section-head"><span class="ahn-step">1</span><h3 class="ahn-section-title">Send to</h3></div>
+              <div class="ahn-apps">
+                <label class="ahn-app ahn-ticked"><span class="ahn-app-logo" style="background:#1a3c5e">B</span><span><div class="ahn-app-name">Breakthroughs</div></span><span class="ahn-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></label>
+                <label class="ahn-app"><span class="ahn-app-logo" style="background:#b8325a">E</span><span><div class="ahn-app-name">EiFlix</div></span><span class="ahn-tick"></span></label>
+                <label class="ahn-app"><span class="ahn-app-logo" style="background:#c8a96e">S</span><span><div class="ahn-app-name">Solar Voice</div></span><span class="ahn-tick"></span></label>
+              </div>
+            </section>
+            <section class="ahn-section">
+              <div class="ahn-section-head"><span class="ahn-step">2</span><h3 class="ahn-section-title">Message</h3></div>
+              <div class="ahn-field"><label class="ahn-label">Title <span class="ahn-req">*</span><span class="ahn-counter">27 / 65</span></label><input class="ahn-input" value="Your live session starts soon"></div>
+              <div class="ahn-field"><label class="ahn-label">Message <span class="ahn-req">*</span></label><textarea class="ahn-textarea" style="min-height:84px">Join at 6:00 PM IST from the Sessions tab.</textarea></div>
+            </section>
+            <section class="ahn-section">
+              <div class="ahn-section-head"><span class="ahn-step">4</span><h3 class="ahn-section-title">When</h3></div>
+              <div class="ahn-seg"><button class="ahn-seg-opt ahn-on">Now</button><button class="ahn-seg-opt">Later</button></div>
+            </section>
+          </div>
+        </div>
+        <footer class="ahn-foot">
+          <span class="ahn-foot-note">Goes to 10 people in Breakthroughs.</span>
+          <button class="ahn-btn ahn-btn-line">Save</button>
+          <button class="ahn-btn ahn-btn-main">Send now to 10</button>
+        </footer>
+      </section>
+      <p class="mk-caption">Preview moves to the top; app cards stack; the main button stays at the bottom and fills the width.</p>
+    </div>
+
+    <div class="mk-phone">
+      <section class="ahn-dialog" aria-label="Notification dialog, phone, saved">
+        <header class="ahn-head">
+          <div class="ahn-head-top">
+            <div class="ahn-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+            <div><h2 class="ahn-title">Send a notification</h2></div>
+            <button class="ahn-close" aria-label="Close">×</button>
+          </div>
+          <nav class="ahn-tabs">
+            <button class="ahn-tab">Compose</button>
+            <button class="ahn-tab ahn-on">Saved <span class="ahn-count">24</span> <span class="ahn-count ahn-count-bad">1</span></button>
+          </nav>
+        </header>
+        <div class="ahn-saved">
+          <div class="ahn-saved-tools">
+            <div class="ahn-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="ahn-input" placeholder="Search"></div>
+            <div class="ahn-filters"><button class="ahn-filter ahn-on">All</button><button class="ahn-filter">Scheduled</button><button class="ahn-filter">Missed</button><button class="ahn-filter">Sent</button></div>
+          </div>
+          <div class="ahn-list">
+            <div class="ahn-item">
+              <div><div class="ahn-item-title">Your live session starts soon</div><div class="ahn-item-msg">Join at 6:00 PM IST from the Sessions tab.</div></div>
+              <div class="ahn-status ahn-st-sched"><b>Scheduled</b><span>Sat 20 Dec, 5:40 PM</span></div>
+              <div class="ahn-actions">
+                <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+                <button class="ahn-icon-btn" title="More">⋯</button>
+              </div>
+            </div>
+            <div class="ahn-item">
+              <div><div class="ahn-item-title">Weekend recap is live</div><div class="ahn-item-msg">Watch the highlights from Day 1…</div></div>
+              <div class="ahn-status ahn-st-missed"><b>Missed</b><span>was due 21 Aug, 11:10 PM</span></div>
+              <div class="ahn-actions">
+                <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+                <button class="ahn-icon-btn" title="More">⋯</button>
+              </div>
+            </div>
+            <div class="ahn-item">
+              <div><div class="ahn-item-title">New audio: Morning Focus</div><div class="ahn-item-msg">A 10-minute guided start to your day.</div></div>
+              <div class="ahn-status ahn-st-sent"><b>Sent</b><span>26 Nov, 6:44 PM</span></div>
+              <div class="ahn-actions">
+                <button class="ahn-icon-btn" title="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+                <button class="ahn-icon-btn" title="More">⋯</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p class="mk-caption">Rows become cards; Schedule, Send and Delete move into the ⋯ menu.</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
