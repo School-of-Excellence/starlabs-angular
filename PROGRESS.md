@@ -7,7 +7,13 @@
 - **Live in production** (checked 2026-12-17, read only): StarLabs `e570c56c`; `claimWorkshopCallPopup` (16 Dec);
   `eiflixAffiliateSignupToCrm` and `discoverpagelog` (17 Dec).
 
-## Last session changes (2026-12-17)
+## Last session changes (2026-12-18)
+- **New users screen: From affiliate in the Excel export** (not committed yet, operator commits). Export chip before Status,
+  off by default, Select all adds it; cell = name (code). Hub tests NAX-01/02 committed and pushed; NUR-06 accepts 8 or 9 columns.
+- **`nanda-development` merged into `development`** (PR 492, From affiliate column) and deployed to TEST (`starlabs-test`).
+- **Cloud function PR 7 closed** (it only existed to trigger `cf-e2e`, which failed 20/20).
+
+## Earlier (2026-12-17)
 - **Workshops suite in CI: 59 min → 15 min 39 s**, same commit, 56 files each run once. Why: the suite ran on one machine and was
   nearing the 75-minute limit. The split lives in the hub's shared workflow, so every app branch has it. In the console it shows
   as "workshops 1-of-5" to "5-of-5". New spec files are included without any change.
@@ -20,8 +26,8 @@
   after the data was loaded. The seed now writes the final names. Last run: 398 passed, 0 failed, 14 min 50 s.
 - **Cloud function repo, seen but not touched:** `cf-e2e` has failed on every run since October (react / redux / redux-thunk are not
   installed there), and `deploy-functions` fails at sign-in (no `FIREBASE_SERVICE_ACCOUNT` secret), so GitHub deploys nothing.
-- **New users screen: From affiliate column** (not committed yet, operator commits). In Show columns before Status, off by default;
-  shows the affiliate's name and code. Hub tests are committed there, not pushed.
+- **New users screen: From affiliate column** (`70d0b827`, on `nanda-development`). In Show columns before Status, off by default;
+  shows the affiliate's name and code. Workshops run 50062320984 is green (399 passed) after a hub test fix (NUR-13, `ba6e25e`).
 - **Discover Slack messages** (`cloud-function` `2b99535`): committed and pushed to `nanda-development` and `development`; 23 of 23
   of its tests pass. The function was last deployed 15:49 IST, six minutes after the file was last saved.
 - Hub journals: `2026-12-17-workshops-suite-in-parts.md`, `-spec-file-that-cannot-run.md`, `-workshops-people-renamed-late.md`.
@@ -33,7 +39,9 @@
 3. **Enrolment email:** only 1 workshop has an email template chosen; a workshop without one sends no enrolment email.
 4. **KPI dashboard access in production:** the entry exists for admin, ah and developer. Marketing people without one of those
    roles cannot open it. `/eiflixoperationsdashboard` has its entry too (also workshop).
-5. **Cloud function repo, if wanted:** `cf-e2e` needs react / redux / redux-thunk installed; `deploy-functions` needs its secret.
+5. **Cloud function repo:** PR 7 (`nanda-development` -> `cicd-dev`) closed 2026-12-18 by operator choice; it only existed to
+   trigger `cf-e2e`, which failed 20/20 (missing react / redux / redux-thunk step + stale `feature/cicd-rollout` app branch).
+   Branch kept. `deploy-functions` still needs its secret.
 6. **Later:** KPI Top cities card (no city is stored yet); WATI template list behind a cloud function; `graphify` not installed
    here. Never deploy functions while main is `index.emulator.js`.
 

@@ -317,6 +317,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     { key: 'phonenumber', label: 'Phone', value: u => u.phonenumber || '' },
     { key: 'email', label: 'Email', value: u => u.email || '' },
     { key: 'created', label: 'Created', value: u => this.datePipe.transform(this.toDate(u.created), 'medium') || '' },
+    { key: 'affiliate', label: 'From affiliate', value: u => this.affiliateExportText(u) },
     { key: 'enable', label: 'Status', value: u => (u.enable ? 'Enabled' : 'Disabled') },
     { key: 'referredby', label: 'Referred By', value: u => this.referredBy(u) },
     { key: 'tags', label: 'Tags', value: u => this.tagNames(u).join(', ') }
@@ -324,10 +325,10 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
   /** Chip labels for the Export panel (display only; the Excel headers stay `exportColumns[].label`). */
   static readonly EXPORT_DISPLAY_LABELS: Record<string, string> = {
     name: 'Name', countryCode: 'Country code', phonenumber: 'Phone', email: 'Email', created: 'Created',
-    enable: 'Status', referredby: 'Referred by', tags: 'Tags', workshop: 'Workshop', movedon: 'Moved On',
+    affiliate: 'From affiliate', enable: 'Status', referredby: 'Referred by', tags: 'Tags', workshop: 'Workshop', movedon: 'Moved On',
   };
-  // Default: all columns selected.
-  selectedExportKeys: string[] = this.exportColumns.map(c => c.key);
+  // Default: every column but From affiliate, which is off by default like its table column (Select all adds it).
+  selectedExportKeys: string[] = this.exportColumns.map(c => c.key).filter(k => k !== 'affiliate');
   // Workshop titles export column — offered only while the workshop filter is
   // active; titles come from the cached enrolled reads, same as the table column.
   private readonly workshopExportColumn = {
@@ -893,6 +894,13 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     return this.metaMap[id] || this.nudNames[id] || NewusersprofileComponent.affiliateText(u, 'email');
   }
 
+  /** The From affiliate cell in the Excel file: who (as in the table), then the code in brackets when it is not that already. */
+  private affiliateExportText(u: any): string {
+    const code = NewusersprofileComponent.affiliateText(u, 'code');
+    const who = this.affiliateName(u) || code;
+    return code && code !== who ? `${who} (${code})` : who;
+  }
+
   /** One text value of the sign-up's affiliate details ('' when missing or not text). */
   private static affiliateText(u: any, key: 'profileid' | 'email' | 'code'): string {
     const v = u?.affiliate?.[key];
@@ -920,19 +928,25 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       || (this.showExport && (this.selectedExportKeys || []).includes('referredby'));
   }
 
-  /** Affiliate names are needed while From affiliate is shown or a search is typed. */
+  /** Affiliate names are needed while From affiliate is shown, a search is typed, or an export includes it. */
   get affiliateNamesNeeded(): boolean {
-    return !!this.visibleColumns?.has('affiliate') || !!(this.searchText || '').trim();
+    return !!this.visibleColumns?.has('affiliate')
+      || !!(this.searchText || '').trim()
+      || (this.showExport && (this.selectedExportKeys || []).includes('affiliate'));
   }
 
   /** Starts a referrer-name or affiliate-name read when one is needed. Safe to call often. */
   private maybeLoadReferrers(): void {
     if (this.referrerNamesNeeded) this.loadReferrerNames();
-    if (this.affiliateNamesNeeded) this.loadNames(u => NewusersprofileComponent.affiliateText(u, 'profileid'));
+    if (this.affiliateNamesNeeded) this.loadAffiliateNames();
   }
 
   loadReferrerNames(): Promise<void> {
     return this.loadNames(u => this.referrerKey(u));
+  }
+
+  loadAffiliateNames(): Promise<void> {
+    return this.loadNames(u => NewusersprofileComponent.affiliateText(u, 'profileid'));
   }
 
   /**
@@ -2367,7 +2381,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
   toggleExportKey(key: string): void {
     if (this.isExportKeyOn(key)) this.selectedExportKeys = this.selectedExportKeys.filter(k => k !== key);
     else this.selectedExportKeys = [...this.selectedExportKeys, key];
-    if (key === 'referredby') this.maybeLoadReferrers();
+    if (key === 'referredby' || key === 'affiliate') this.maybeLoadReferrers();
   }
 
   /** Chosen columns the panel offers right now (a lingering hidden key does not count). */
@@ -2428,8 +2442,9 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       this.snackBar.open('No profiles selected.', 'Close', { duration: 3000 });
       return;
     }
-    // Referrer names are read lazily: make sure they are in before the file is built.
+    // Referrer and affiliate names are read lazily: make sure they are in before the file is built.
     if (cols.some(c => c.key === 'referredby')) await this.loadReferrerNames();
+    if (cols.some(c => c.key === 'affiliate')) await this.loadAffiliateNames();
     const XLSX = await import('xlsx');
     if (this.destroyed) return;
 
