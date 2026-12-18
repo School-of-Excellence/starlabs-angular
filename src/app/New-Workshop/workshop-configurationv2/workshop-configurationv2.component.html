@@ -594,8 +594,7 @@
                 <div class="help sec-help">{{ h('outcome') }}</div>
                 <div class="list-row" *ngFor="let g of outcomeArray.controls; let i = index" [formGroupName]="i">
                   <div class="input h36 w110"><input class="txt bold" formControlName="value" placeholder="Value"></div>
-                  <div class="input h36"><input class="txt" formControlName="title" placeholder="Title"></div>
-                  <div class="help">{{ h('title') }}</div>
+                  <div class="input h36"><input class="txt" data-testid="wc2-outcome-title" formControlName="title" placeholder="Title"></div>
                   <button data-testid="wc2-remove-outcome-47" type="button" class="icon-btn" (click)="removeOutcome(i)" title="Remove"><ng-container [ngTemplateOutlet]="icTrash"></ng-container></button>
                 </div>
                 <div class="help" *ngIf="!outcomeArray.length">Empty. Add a value + title pair, e.g. 500+ / Participants.</div>

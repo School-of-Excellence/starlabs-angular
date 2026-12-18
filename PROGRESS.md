@@ -10,6 +10,19 @@
 ## Last session changes (2026-12-18)
 - **New users screen: From affiliate in the Excel export** (not committed yet, operator commits). Export chip before Status,
   off by default, Select all adds it; cell = name (code). Hub tests NAX-01/02 committed and pushed; NUR-06 accepts 8 or 9 columns.
+- **Workshop editor, Outcomes: the Title box could not be typed in** (not committed yet, operator commits). A help line meant for
+  the workshop's own Title sat inside every outcome row and squeezed the Title box to 0 px; removed. All workshops had it since
+  September. Hub test WCO-01 written for CI (not run locally, operator's choice). Journal `2026-12-18-workshop-config-outcome-title.md`.
+- **Scheduled notifications fixed** (StarLabs side not committed; cloud function pushed, see below; plan + journal 2026-12-18): the 5-minute job lost any notification
+  saved less than ~5 min ahead and sent the rest early and to Breakthroughs only. Now sent when due (≤5 min late),
+  caught up to 30 min, claimed once, apps kept; StarLabs marks older ones "Missed". Same function `appointmentremainder`.
+- **Notification dialog redesigned** (mockup approved; not committed): new layout, schedule from Compose, Saved tab with statuses/filters; × no longer triggers an empty send; a failed image upload now stops with a message; Send now on a saved one keeps its image. Hub WND-01…08. Plan + journal 2026-12-18.
+- **Notification dialog: apps as checkboxes** (not committed yet, operator commits; plan + journal 2026-12-18). Breakthroughs /
+  EiFlix / Solar Voice, no All; stored as one text (`all`, one app, or two joined by a comma). Cloud function **committed and pushed**
+  `a8abc36` on `nanda-development` (`receivingapps.js`, `scheduled-notifications.js`, `notifyMobileApp`, `appointmentremainder`);
+  NOT deployed (deploy runs on a push to `development`). Someone else's uncommitted edits left as they were
+  (`communication.js` minInstances, `user_registration.js`). **Deploy `notifyMobileApp` and `appointmentremainder` before
+  pushing StarLabs.** Hub WNA-01/02 written for CI.
 - **`nanda-development` merged into `development`** (PR 492, From affiliate column) and deployed to TEST (`starlabs-test`).
 - **Cloud function PR 7 closed** (it only existed to trigger `cf-e2e`, which failed 20/20).
 
