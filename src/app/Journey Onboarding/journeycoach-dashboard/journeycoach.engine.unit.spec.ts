@@ -72,6 +72,7 @@ import {
   totalPagesFor,
   waitingPeriodDays,
   JourneyStatusRow, groupJourneyStatusRows, journeyBreakdown, journeyGroupOf,
+  dateRangeLabel,
 } from './journeycoach.engine';
 
 /** A fixed "now" so no case depends on the day the suite runs. */
@@ -853,5 +854,18 @@ describe('Customer Status — journey groups', () => {
     expect(journeyBreakdown(g, 'active')).toEqual([{ name: 'LYL', profiles: ['b', 'c'] }, { name: 'FTM', profiles: ['a'] }]);
     expect(journeyBreakdown(g, 'non active')).toEqual([{ name: 'FTM', profiles: ['x'] }]);
     expect(journeyBreakdown(row('CTD Live', 'DFU', ['a']), 'active')).toEqual([]);
+  });
+});
+
+describe('Top date filter label', () => {
+  it('names a whole month, a range, one day, a range across years and the days filter', () => {
+    expect(dateRangeLabel(new Date(2026, 11, 1), new Date(2026, 11, 31, 23, 59))).toBe('Dec 2026');
+    expect(dateRangeLabel(new Date(2026, 1, 1), new Date(2026, 1, 28))).toBe('Feb 2026');
+    expect(dateRangeLabel(new Date(2026, 10, 3), new Date(2026, 11, 17))).toBe('3 Nov – 17 Dec 2026');
+    expect(dateRangeLabel(new Date(2026, 11, 1), new Date(2026, 11, 17))).toBe('1 Dec – 17 Dec 2026');
+    expect(dateRangeLabel(new Date(2026, 11, 17), new Date(2026, 11, 17))).toBe('17 Dec 2026');
+    expect(dateRangeLabel(new Date(2025, 11, 20), new Date(2026, 0, 5))).toBe('20 Dec 2025 – 5 Jan 2026');
+    expect(dateRangeLabel(new Date(2026, 11, 11), new Date(2026, 11, 17), 7)).toBe('Last 7 days · 11 Dec – 17 Dec 2026');
+    expect(dateRangeLabel(new Date(2026, 11, 17), new Date(2026, 11, 17), 1)).toBe('Last 1 day · 17 Dec 2026');
   });
 });

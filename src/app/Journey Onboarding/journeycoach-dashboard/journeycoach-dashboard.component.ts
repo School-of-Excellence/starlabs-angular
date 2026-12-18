@@ -4897,6 +4897,13 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   }
 
   /** Current date window from the universal (top toolbar) filter — month, days quick-filter, or explicit range. */
+  /** The top date filter, as words, for the cards that follow it (Gross Sales, Assured Sales, Onboarded,
+   *  Subscription End, Ecosystem Health). Same window the loaders and Ask AH use. */
+  get topDateLabel(): string {
+    const w = this.getUniversalDateWindow();
+    return engine.dateRangeLabel(w.start, w.end, this.selectedDateFilter === 'days' ? this.daysInput : null);
+  }
+
   private getUniversalDateWindow(): { start: Date; end: Date } {
     // Days quick-filter (e.g. last N days)
     if (this.selectedDateFilter === 'days' && this.daysInput) {

@@ -60,6 +60,7 @@
 <!-- GROSS SALES -->
 <div data-testid="jcd-div-012" class="card span4" (click)="onBoxClick('grossSales')" style="cursor:pointer">
   <div class="ch"><span class="ct">Gross Sales</span><span class="clink" data-testid="jcd-lnk-gross-table" (click)="onBoxClick('grossSales');$event.stopPropagation()">Open table &rsaquo;</span></div>
+  <div class="drange" data-testid="jcd-drange-gross" title="Follows the date filter at the top"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>{{ topDateLabel }}</div>
   <div class="cbody">
     <div class="big"><span class="c">&#8377;</span>{{totalGrossValue.toLocaleString('en-IN')}}</div><div class="sub2">EMI &#8377;{{totalGrossEMI.toLocaleString('en-IN')}} · {{approvedGrossSales}} approved · +{{pendingGrossSales}} pending</div>
     <div class="split"><div class="sbox pos"><div class="k">New</div><div data-testid="jcd-div-013" class="v" (click)="onGrossSplitClick($event,'grossNewSales')">{{grossSalesSplit['new']}}</div><div class="m">&#8377;{{grossSalesSplit['newEMI'].toLocaleString('en-IN')}}</div></div><div class="sbox"><div class="k">Upgrade</div><div data-testid="jcd-div-014" class="v" (click)="onGrossSplitClick($event,'grossUpgradeSales')">{{grossSalesSplit['upgrades']}}</div><div class="m">&#8377;{{grossSalesSplit['upgradesEMI'].toLocaleString('en-IN')}}</div></div><div class="sbox"><div class="k">Add-on</div><div data-testid="jcd-div-015" class="v" (click)="onGrossSplitClick($event,'grossAddonSales')">{{grossSalesSplit['addons']}}</div><div class="m">&#8377;{{grossSalesSplit['addonsEMI'].toLocaleString('en-IN')}}</div></div></div>
@@ -71,6 +72,7 @@
 <!-- ASSURED SALES -->
 <div data-testid="jcd-div-020" class="card span4" (click)="onBoxClick('assuredSales')" style="cursor:pointer">
   <div class="ch"><span class="ct">Assured Sales</span><span class="clink" data-testid="jcd-lnk-assured-table" (click)="onBoxClick('assuredSales');$event.stopPropagation()">Open table &rsaquo;</span></div>
+  <div class="drange" data-testid="jcd-drange-assured" title="Follows the date filter at the top"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>{{ topDateLabel }}</div>
   <div class="cbody">
     <div class="big"><span class="c">&#8377;</span>{{totalAssuredValue.toLocaleString('en-IN')}}</div><div class="sub2">EMI &#8377;{{totalAssuredEMI.toLocaleString('en-IN')}} · {{originalData['assuredsale'].count}} assured</div>
     <div class="split"><div class="sbox pos"><div class="k">New</div><div data-testid="jcd-div-021" class="v" (click)="onAssuredSplitClick($event,'assuredNewSales')">{{assuredSalesSplit['new']}}</div><div class="m">&#8377;{{assuredSalesSplit['newEMI'].toLocaleString('en-IN')}}</div></div><div class="sbox"><div class="k">Upgrade</div><div data-testid="jcd-div-022" class="v" (click)="onAssuredSplitClick($event,'assuredUpgradeSales')">{{assuredSalesSplit['upgrades']}}</div><div class="m">&#8377;{{assuredSalesSplit['upgradesEMI'].toLocaleString('en-IN')}}</div></div><div class="sbox"><div class="k">Add-on</div><div data-testid="jcd-div-023" class="v" (click)="onAssuredSplitClick($event,'assuredAddonSales')">{{assuredSalesSplit['addons']}}</div><div class="m">&#8377;{{assuredSalesSplit['addonsEMI'].toLocaleString('en-IN')}}</div></div></div>
@@ -104,6 +106,7 @@
 <!-- ROW 2 -->
 <div class="card span8">
   <div class="ch"><span class="ct">Onboarding · by product</span><span style="display:flex;gap:12px;align-items:center"><span data-testid="jcd-lnk-onb-calendar" class="clink" (click)="openCalendarDialog()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="vertical-align:-1px;margin-right:3px"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>Schedule</span><span class="clink nav" data-testid="jcd-btn-039" (click)="navigateToOnboardingPipeline();$event.stopPropagation()">Pipeline →</span></span></div>
+  <div class="drange" data-testid="jcd-drange-onboarded" title="Follows the date filter at the top"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>Onboarded &middot; {{ topDateLabel }}</div>
   <div class="cbody">
     <!-- First-glance: rollup strip (To onboard = hero) then throughput -->
     <div class="orstrip">
@@ -161,7 +164,8 @@
       <div class="sbox" data-testid="jcd-div-058" (click)="onBoxClick('previousMonthEnd')"><div class="k">Prev</div><div class="v">{{originalData['lastMonth'].count}}</div></div>
       <div class="sbox" data-testid="jcd-div-059" (click)="onBoxClick('overallEnd')"><div class="k">Total</div><div class="v">{{originalData['totalMonth'].count}}</div></div>
     </div>
-    <table class="mx" style="margin-top:11px">
+    <div class="drange" style="margin:11px 0 6px" data-testid="jcd-drange-subs" title="Follows the date filter at the top"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>{{ topDateLabel }}</div>
+    <table class="mx">
       <thead><tr><th>Journey</th><th *ngFor="let m of subscriptionMatrix.months">{{ m.label }}</th><th>Tot</th></tr></thead>
       <tbody>
         <tr *ngFor="let j of subscriptionMatrix.journeys">
@@ -252,6 +256,7 @@
 <!-- ROW 4 · LEFT — Ecosystem Health · Ask AH & Love Letter -->
 <div class="card span6">
   <div class="ch"><span class="ct">Ecosystem Health &middot; Ask AH &amp; Love Letter</span><span class="clink" data-testid="jcd-btn-084" (click)="openCrossoverMetricsDialog()">Crossover metrics &rsaquo;</span></div>
+  <div class="drange" data-testid="jcd-drange-eco" title="Follows the date filter at the top"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>{{ topDateLabel }}</div>
   <div class="cbody">
 
     <!-- Ask AH / Love Letter follows the universal (top toolbar) date filter — no separate filter -->

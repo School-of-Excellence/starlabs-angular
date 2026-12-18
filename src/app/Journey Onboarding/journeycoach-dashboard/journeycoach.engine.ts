@@ -861,3 +861,25 @@ export function journeyBreakdown(row: JourneyStatusRow, status: string): { name:
   return (row.journeys ?? []).map(j => ({ name: j.journeyName, profiles: j.statuses[status]?.profiles ?? [] }))
     .filter(j => j.profiles.length > 0).sort((a, b) => b.profiles.length - a.profiles.length);
 }
+
+// =================================================================================================
+// Top date filter label (shown on the cards that follow it)
+// =================================================================================================
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** 'Dec 2026' for a whole month, '1 Dec – 17 Dec 2026' for a range, 'Last 7 days · 11 Dec – 17 Dec 2026' for the days filter. */
+export function dateRangeLabel(start: Date, end: Date, days?: number | null): string {
+  const day = (d: Date) => `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const lastOfMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  let range: string;
+  if (!days && sameYear && start.getMonth() === end.getMonth() && start.getDate() === 1 && end.getDate() === lastOfMonth) {
+    range = `${MONTH_SHORT[start.getMonth()]} ${start.getFullYear()}`;
+  } else if (sameYear && start.getMonth() === end.getMonth() && start.getDate() === end.getDate()) {
+    range = `${day(start)} ${start.getFullYear()}`;
+  } else {
+    range = sameYear ? `${day(start)} – ${day(end)} ${end.getFullYear()}` : `${day(start)} ${start.getFullYear()} – ${day(end)} ${end.getFullYear()}`;
+  }
+  return days ? `Last ${days} ${days === 1 ? 'day' : 'days'} · ${range}` : range;
+}

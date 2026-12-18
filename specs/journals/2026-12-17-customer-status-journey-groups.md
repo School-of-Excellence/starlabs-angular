@@ -21,3 +21,11 @@ The popup header keeps a light background in dark mode (`.dlg-hd` has fixed colo
 
 ## 2026-12-18 follow-up
 Monthly Movement panel moved below the Subscription End / Customer Status / Delivery Modes row (operator's request); still loads only when scrolled to. Checked the card order in the made-up-data preview.
+
+## 2026-12-18 — top date filter shown on the cards it changes
+Traced which loaders read the toolbar window (`startDate`/`endDate`, `getUniversalDateWindow`): sales leads → Gross Sales, Assured Sales;
+`onboardedtime` → Onboarding's "Onboarded this month" only; `subscriptionend` query → Subscription End's journey × month table only (its
+This/Next/Prev/Total boxes use today's month); Ask AH / Love Letter → Ecosystem Health. Not filtered: AR Health, Participant Overview, Journey
+Engagement, Customer Status, Delivery Modes, Participant Health; Monthly Movement has its own range. The Love pill in the toolbar also uses the range.
+Each filtered card shows `topDateLabel` (engine `dateRangeLabel`: 'Dec 2026', '3 Nov – 17 Dec 2026', 'Last 7 days · …'); hooks `jcd-drange-*`.
+Unit 102/102. Checked month, next/previous month, days and range in the preview (no database).
