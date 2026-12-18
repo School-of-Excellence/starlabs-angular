@@ -15,7 +15,7 @@ interface Cell { count: number; prev: number; arrow: '' | 'up' | 'down'; good: b
 interface Column { title: string; sub: string; range: MmRange; }
 interface DrillColumn { header: string; value: (r: MmRow) => string; sort?: (r: MmRow) => number; kind?: 'name' | 'pill'; }
 
-/** Monthly Movement — Ecosystem vs DFU: month-wise sales and status counts, plus a two-range comparison. */
+/** Monthly Movement (Ecosystem and DFU): month-wise sales and status counts, plus a two-range comparison. */
 @Component({
   selector: 'app-monthly-movement',
   imports: [CommonModule],

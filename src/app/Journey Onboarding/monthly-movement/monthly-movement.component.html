@@ -1,6 +1,6 @@
 <!-- Hook prefix: mmv -->
 <div class="mm-head">
-  <span class="mm-title">Monthly Movement &middot; Ecosystem vs DFU</span>
+  <span class="mm-title">Monthly Movement</span>
   <span class="mm-muted" *ngIf="loading()" data-testid="mmv-loading">Loading sales…</span>
 </div>
 
@@ -53,13 +53,15 @@
   <table class="mm-table" data-testid="mmv-table" *ngIf="columns().length; else pickRange">
     <thead>
       <tr>
+        <th class="mm-sn">S.No</th>
         <th class="mm-l">Metric</th>
         <th *ngFor="let c of columns()">{{ c.title }}<small *ngIf="c.sub">{{ c.sub }}</small></th>
         <th *ngIf="tab()==='cmp' && columns().length===2">Change<small>B vs A</small></th>
       </tr>
     </thead>
     <tbody>
-      <tr *ngFor="let r of table()" data-testid="mmv-row">
+      <tr *ngFor="let r of table(); let n = index" data-testid="mmv-row">
+        <td class="mm-sn" data-testid="mmv-sno">{{ n + 1 }}</td>
         <td class="mm-l">{{ r.metric }}</td>
         <td *ngFor="let cell of r.cells; let i = index">
           <button type="button" class="mm-n" data-testid="mmv-cell" *ngIf="cell.count; else zero" (click)="openDrill(r.metric, columns()[i])"

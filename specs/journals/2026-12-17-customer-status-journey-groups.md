@@ -29,3 +29,8 @@ This/Next/Prev/Total boxes use today's month); Ask AH / Love Letter → Ecosyste
 Engagement, Customer Status, Delivery Modes, Participant Health; Monthly Movement has its own range. The Love pill in the toolbar also uses the range.
 Each filtered card shows `topDateLabel` (engine `dateRangeLabel`: 'Dec 2026', '3 Nov – 17 Dec 2026', 'Last 7 days · …'); hooks `jcd-drange-*`.
 Unit 102/102. Checked month, next/previous month, days and range in the preview (no database).
+
+## 2026-12-18: Monthly Movement title and S.No
+
+- Title is now just "Monthly Movement"; the "Ecosystem vs DFU" suffix was dropped at the user's request (the tabs already say Ecosystem / DFU).
+- The metrics table has an S.No column (hook `mmv-sno`). S.No is pinned at left 0 and 44px wide, and the Metric column now sticks at left 44px, so the two stay side by side on horizontal scroll instead of overlapping.
