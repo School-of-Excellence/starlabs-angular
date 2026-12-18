@@ -560,7 +560,7 @@ export class JourneycoachDashboardComponent {
   askAHLoveLetterSummary: any = null;
 
   // Participant Health analytics — real coach-set data mirrored from Journey-Coach-Health
-  coachSetHealth = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+  coachSetHealth = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 };
   priorityBands = { urgent: 0, watch: 0, calm: 0 };
   needsAttentionTop: { id: string; name: string; initials: string; statusLine: string; urgency: string; color: string }[] = [];
   ticketsCount = 0;
@@ -1022,7 +1022,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
         bump(pid, toDate(x['starttime']) || toDate(x['date']));
       });
 
-      const ch = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, notAssessed: 0, total: 0 };
+      const ch = { happy: 0, neutral: 0, unhappy: 0, atRisk: 0, critical: 0, opportunity: 0, notAssessed: 0, total: 0 };
       const bands = { urgent: 0, watch: 0, calm: 0 };
       let needsAttn = 0, renew90 = 0;
       const needs: any[] = [];
@@ -1052,6 +1052,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
         else if (fresh === 'UNHAPPY') ch.unhappy++;
         else if (fresh === 'AT_RISK') ch.atRisk++;
         else if (fresh === 'CRITICAL') ch.critical++;
+        else if (fresh === 'OPPORTUNITY') ch.opportunity++;
         else ch.notAssessed++;
         ch.total++;
 

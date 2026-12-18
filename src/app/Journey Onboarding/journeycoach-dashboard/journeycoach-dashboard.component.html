@@ -331,6 +331,7 @@
       <span [style.width.%]="chPct(coachSetHealth.unhappy)" style="background:var(--amber)"></span>
       <span [style.width.%]="chPct(coachSetHealth.atRisk)" style="background:#e88a3c"></span>
       <span [style.width.%]="chPct(coachSetHealth.critical)" style="background:var(--red)"></span>
+      <span [style.width.%]="chPct(coachSetHealth.opportunity)" style="background:#007aff"></span>
       <span [style.width.%]="chPct(coachSetHealth.notAssessed)" style="background:var(--soft2)"></span>
     </div>
     <div class="hleg">
@@ -339,6 +340,7 @@
       <div class="hli" data-testid="jcd-ph-unhappy" (click)="goToHealthBoard()"><span class="d" style="background:var(--amber)"></span>Unhappy<span class="n">{{ coachSetHealth.unhappy }}</span></div>
       <div class="hli" data-testid="jcd-ph-atrisk" (click)="goToHealthBoard()"><span class="d" style="background:#e88a3c"></span>At-risk<span class="n">{{ coachSetHealth.atRisk }}</span></div>
       <div class="hli" data-testid="jcd-ph-critical" (click)="goToHealthBoard()"><span class="d" style="background:var(--red)"></span>Critical<span class="n">{{ coachSetHealth.critical }}</span></div>
+      <div class="hli" data-testid="jcd-ph-opportunity" (click)="goToHealthBoard()"><span class="d" style="background:#007aff"></span>Opportunity<span class="n">{{ coachSetHealth.opportunity }}</span></div>
       <div class="hli" data-testid="jcd-ph-notassessed" (click)="goToHealthBoard()"><span class="d" style="background:var(--soft2)"></span>Not assessed<span class="n">{{ coachSetHealth.notAssessed }}</span></div>
     </div>
 
