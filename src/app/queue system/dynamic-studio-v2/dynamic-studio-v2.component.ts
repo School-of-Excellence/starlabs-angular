@@ -1937,7 +1937,7 @@ export class DynamicStudioV2Component {
    * add yourself to the participant token's people_involved. Already in the session → no pop-up.
    * Returns the live assignment (with docid) to open, or null when cancelled / ended / failed.
    */
-  private async addSelfAsBonus(row: ViewStudioRow): Promise<any | null> {
+  private async addSelfAsBonus(row: ViewStudioRow, cta = 'Join call'): Promise<any | null> {
     if (!row?.docid || this.joiningStudioId) return null
     if (row.joinState === 'participant') return null
     if (row.joinState !== 'none') return { ...row.liveAssignment, docid: row.docid }
@@ -1950,7 +1950,7 @@ export class DynamicStudioV2Component {
         mode: 'self',
         title: 'Join this studio',
         subtitle: row.stage ? `${participantName} · ${row.stage}` : participantName,
-        cta: 'Continue',
+        cta,
         currentprofileid: this.profileid,
         mapprofile: this.mapProfile,
         mapactivity: this.mapActivity,
@@ -2061,7 +2061,7 @@ export class DynamicStudioV2Component {
     if (!this.canViewOtherStudios && !canJoinWithoutAdding(row)) return
     this.enteringStudioId = row?.docid ?? null
     try {
-      const la = await this.addSelfAsBonus(row)
+      const la = await this.addSelfAsBonus(row, 'Enter studio')
       if (!la) return
       const studioId = la['studioid']
       const queue = (this.ongoingQueueList ?? []).find(q => q['docid'] === la['queueid'])
