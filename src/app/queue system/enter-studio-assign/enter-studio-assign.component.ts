@@ -68,10 +68,14 @@ export class EnterStudioAssignComponent {
   //             rows — the whole dialog is the optional add-specialist flow; it
   //             returns ONLY { bonusactivity } so the caller can merge it into
   //             the live assignment.
+  //  - 'self':   "View other studios" self-join (mentor/admin/developer). One
+  //             activity dropdown, no specialist chips — the logged-in profile
+  //             is the specialist. Returns { bonusactivity: { [me]: activityId } },
+  //             the same contract as 'invite', so the caller writes it the same way.
   // All copy (title/subtitle/CTA/header icon/section label) is overridable via
   // dialog data so a single component serves both flows; defaults reproduce the
   // original 'enter' popup verbatim.
-  mode: 'enter' | 'invite' = 'enter'
+  mode: 'enter' | 'invite' | 'self' = 'enter'
   title = 'Participant accepted the invitation'
   subtitle = ''
   ctaLabel = 'Enter Studio'
@@ -94,7 +98,7 @@ export class EnterStudioAssignComponent {
       this.excludeProfileIds = new Set<string>(data['excludeprofileids'] ?? [])
 
       // Mode + overridable copy (defaults reproduce the original 'enter' popup).
-      this.mode = data['mode'] === 'invite' ? 'invite' : 'enter'
+      this.mode = data['mode'] === 'invite' ? 'invite' : data['mode'] === 'self' ? 'self' : 'enter'
       this.title = data['title'] ?? this.title
       this.ctaLabel = data['cta'] ?? this.ctaLabel
       this.subtitle = data['subtitle'] ?? (this.participantName ? `${this.participantName} is ready to meet you.` : '')
@@ -104,6 +108,12 @@ export class EnterStudioAssignComponent {
         this.optionalTitle = data['optionaltitle'] ?? 'Choose activity & specialist(s)'
         this.optionalShowOptionalTag = false
         this.optionalHint = data['optionalhint'] ?? 'Pick an activity, then tap the specialists to add them to this studio.'
+      }
+      if (this.mode === 'self') {
+        this.headerIcon = 'login'
+        this.optionalTitle = data['optionaltitle'] ?? 'Your activity in this studio'
+        this.optionalShowOptionalTag = false
+        this.optionalHint = data['optionalhint'] ?? 'You join the call as the specialist for this activity.'
       }
 
       // Precompute the activity option list ONCE (stable reference). The
@@ -120,7 +130,10 @@ export class EnterStudioAssignComponent {
 
       const additional = data['additionalactivities'] ?? {}
 
-      if (this.mode === 'invite') {
+      if (this.mode === 'self') {
+        // Self-join: exactly one activity row; the specialist is always "me".
+        this.optionalRows.push({ activity: null, mandatory: false, locked: false, selected: new Set() })
+      } else if (this.mode === 'invite') {
         // Invite-more: the whole dialog is the optional add-specialist flow.
         // Prefill rows from any existing bonus activities passed in; otherwise
         // start with one empty row (activity dropdown + specialist chips).
@@ -215,6 +228,9 @@ export class EnterStudioAssignComponent {
 
   // ---- Submit ------------------------------------------------------------
   get canEnter(): boolean {
+    if (this.mode === 'self') {
+      return !!this.currentProfileId && !!this.optionalRows[0]?.activity
+    }
     if (this.mode === 'invite') {
       // At least one specialist must be chosen, and no half-filled row
       // (activity picked but no specialist, or vice-versa).
@@ -237,6 +253,11 @@ export class EnterStudioAssignComponent {
 
   enterStudio() {
     if (!this.canEnter) return
+
+    if (this.mode === 'self') {
+      this.dialogRef.close({ bonusactivity: { [this.currentProfileId as string]: this.optionalRows[0].activity as string } })
+      return
+    }
 
     if (this.mode === 'invite') {
       // Invite-more: return ONLY the bonus-activity map so the caller merges it

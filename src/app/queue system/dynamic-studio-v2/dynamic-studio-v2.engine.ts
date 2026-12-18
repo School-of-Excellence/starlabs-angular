@@ -553,3 +553,151 @@ export function formatFieldValueForOverlay(field: any, value: any): string {
       return String(value);
   }
 }
+
+// =================================================================================================
+// "View other studios" mode + self-join (mentor / admin / developer)
+// =================================================================================================
+
+/** Lobby mode. 'specialist' = the regular studio screen; 'view' = every live studio of a queue. */
+export type StudioMode = 'specialist' | 'view';
+
+/** localStorage key that remembers the mode per browser. */
+export const STUDIO_MODE_STORAGE_KEY = 'dsv2-mode';
+
+/** Roles that may switch to "View other studios" and self-join any live studio. */
+export const VIEW_OTHER_STUDIOS_ROLES = ['mentor', 'admin', 'developer'];
+
+export function canViewOtherStudios(profileRoles: any): boolean {
+  return VIEW_OTHER_STUDIOS_ROLES.some(role => profileRoles?.[role] === true);
+}
+
+/** The mode to open in: the stored one only when allowed, else always 'specialist'. */
+export function resolveStudioMode(stored: string | null | undefined, allowed: boolean): StudioMode {
+  return allowed && stored === 'view' ? 'view' : 'specialist';
+}
+
+/**
+ * How the viewer relates to a live assignment:
+ *  - 'participant': they ARE the session's participant — never offer to join as a specialist
+ *  - 'own'    : they are in its pairing (their regular studio)
+ *  - 'joined' : they are already a bonus specialist in it (self-joined or invited)
+ *  - 'none'   : not part of it yet — can self-join
+ */
+export type ViewJoinState = 'participant' | 'own' | 'joined' | 'none';
+
+export function viewJoinState(liveAssignment: any, profileId: string | null | undefined): ViewJoinState {
+  if (!profileId) return 'none';
+  const participantId = liveAssignment?.['participantid'] ?? liveAssignment?.['token']?.['profile_id'];
+  if (participantId && participantId === profileId) return 'participant';
+  if ((liveAssignment?.['pairing'] ?? []).includes(profileId)) return 'own';
+  const bonusIds = new Set<string>([
+    ...(liveAssignment?.['bonusactivityparticipant'] ?? []),
+    ...Object.keys(liveAssignment?.['bonusactivity'] ?? {}),
+  ]);
+  return bonusIds.has(profileId) ? 'joined' : 'none';
+}
+
+/**
+ * Add `profileId` to the live assignment's bonus activities, returning BOTH fields the way Invite
+ * More writes them: `bonusactivityparticipant` is always exactly the keys of `bonusactivity`.
+ * Keeping them in step matters — `studioZoomLinkRegenerate` (CF) looks up a name for every
+ * `bonusactivityparticipant` id in a map built from `bonusactivity` keys, and Invite More rebuilds
+ * the array from the keys, so an id in only one of them breaks Regenerate or is silently dropped.
+ */
+export function mergeSelfBonus(
+  bonusActivity: { [profileId: string]: string } | null | undefined,
+  profileId: string,
+  activityId: string,
+): { bonusactivity: { [profileId: string]: string }; bonusactivityparticipant: string[] } {
+  const merged = { ...(bonusActivity ?? {}), [profileId]: activityId };
+  return { bonusactivity: merged, bonusactivityparticipant: Object.keys(merged) };
+}
+
+export interface ViewStudioSpecialist {
+  profileId: string;
+  activityId: string | null;
+  bonus: boolean;
+}
+
+export interface ViewStudioRow {
+  docid: string;
+  queueId: string | null;
+  participantId: string | null;
+  stage: string;
+  specialists: ViewStudioSpecialist[];
+  joinState: ViewJoinState;
+  createdMs: number | null;
+  liveAssignment: any;
+}
+
+function toMillis(ts: any): number | null {
+  if (ts == null) return null;
+  if (typeof ts?.toMillis === 'function') return ts.toMillis();
+  if (typeof ts?.seconds === 'number') return ts.seconds * 1000;
+  const t = new Date(ts).getTime();
+  return isNaN(t) ? null : t;
+}
+
+/**
+ * Rows for the "Live studios in this queue" list: only `status == 'live'`, paired specialists first
+ * then bonus ones (each once), oldest session first. Docs without an id are dropped.
+ */
+export function viewStudioRows(liveAssignments: any[] | null | undefined, profileId: string | null | undefined): ViewStudioRow[] {
+  return (liveAssignments ?? [])
+    .filter(la => la && la['status'] === 'live' && (la['docid'] || la['id']))
+    .map(la => {
+      const pairing: string[] = la['pairing'] ?? [];
+      const bonus: { [id: string]: string } = la['bonusactivity'] ?? {};
+      const specialists: ViewStudioSpecialist[] = pairing.map(id => ({
+        profileId: id,
+        activityId: la['participantsactivity']?.[id] ?? null,
+        bonus: false,
+      }));
+      Object.keys(bonus).forEach(id => {
+        if (pairing.includes(id)) return;
+        specialists.push({ profileId: id, activityId: bonus[id] ?? null, bonus: true });
+      });
+      return {
+        docid: la['docid'] || la['id'],
+        queueId: la['queueid'] ?? null,
+        participantId: la['participantid'] ?? la['token']?.['profile_id'] ?? null,
+        stage: la['stagename'] ?? '',
+        specialists,
+        joinState: viewJoinState(la, profileId),
+        createdMs: toMillis(la['created']),
+        liveAssignment: la,
+      };
+    })
+    .sort((a, b) => (a.createdMs ?? Infinity) - (b.createdMs ?? Infinity));
+}
+
+/**
+ * Where "Join call" / "Open call" goes for a live assignment: the OpenVidu room when the studio uses
+ * OpenVidu, else the Zoom join_url (the same link Invite More specialists get). null = no usable
+ * link yet (Zoom link not generated, or marked broken).
+ */
+export function studioCallTarget(
+  liveAssignment: any,
+  openViduEnabled: boolean,
+): { kind: 'openvidu'; roomId: string } | { kind: 'zoom'; url: string } | null {
+  const id = liveAssignment?.['docid'] || liveAssignment?.['id'];
+  if (openViduEnabled) return id ? { kind: 'openvidu', roomId: id } : null;
+  const url = liveAssignment?.['zoomdata']?.['join_url'];
+  if (!url || url === BROKEN_LINK_MARKER) return null;
+  return { kind: 'zoom', url };
+}
+
+/**
+ * Whether the mode toggle shows. Mentor / admin / developer: always. Anyone else: only while they
+ * are invited into at least one live studio (in its bonusactivity) — then "View other studios"
+ * lists just those invited studios. Once in view mode the toggle stays so they can switch back
+ * even after the last invite ends.
+ */
+export function studioModeToggleVisible(privileged: boolean, invitedCount: number, mode: StudioMode): boolean {
+  return privileged || invitedCount > 0 || mode === 'view';
+}
+
+/** Whether switching INTO view mode is allowed right now (same rule, without the stay-visible case). */
+export function canEnterViewMode(privileged: boolean, invitedCount: number): boolean {
+  return privileged || invitedCount > 0;
+}

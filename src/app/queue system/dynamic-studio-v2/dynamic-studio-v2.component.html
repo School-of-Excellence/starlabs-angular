@@ -4,16 +4,30 @@
   <ng-container *ngIf="liveAssignment == null && !selectedStudio['docid']">
     <div class="ds-lobby-head">
       <h1 class="ds-lobby-title" data-testid="studio-arena-title">{{ mapProfile[profileid] ? (mapProfile[profileid] + "'s Studio") : 'My Studio' }}</h1>
-      <div class="ds-lobby-sub">Run your 1-on-1 sessions with participants from your queues</div>
+      <div class="ds-lobby-sub">{{ studioMode !== 'view' ? 'Run your 1-on-1 sessions with participants from your queues'
+          : canViewOtherStudios ? 'Every live studio in the queue you pick. Join one as a specialist for an activity.'
+          : 'Live studios you have been invited to. Open the call to join.' }}</div>
     </div>
 
-    <div *ngIf="noStudioInAnyQueue" class="no-studio-alert mb-3" data-testid="studio-no-studio-alert">
+    <!-- Mode toggle — mentor / admin / developer only -->
+    <div class="ds-mode" *ngIf="showStudioModeToggle" role="group" aria-label="Studio mode">
+      <button type="button" class="ds-mode__btn" [class.ds-mode__btn--on]="studioMode === 'specialist'"
+              [disabled]="switchingStudioMode" (click)="setStudioMode('specialist')" data-testid="dsview-mode-specialist">
+        <mat-icon>sensors</mat-icon> Join as specialist
+      </button>
+      <button type="button" class="ds-mode__btn" [class.ds-mode__btn--on]="studioMode === 'view'"
+              [disabled]="switchingStudioMode" (click)="setStudioMode('view')" data-testid="dsview-mode-view">
+        <mat-icon>visibility</mat-icon> View other studios
+      </button>
+    </div>
+
+    <div *ngIf="studioMode === 'specialist' && noStudioInAnyQueue" class="no-studio-alert mb-3" data-testid="studio-no-studio-alert">
       <mat-icon>info</mat-icon>
       <span>No studios available in any of your ongoing queues.</span>
     </div>
 
-    <!-- Other studios you've been invited to join -->
-    <div *ngIf="outsideLiveAssignment.length != 0" class="otherstudio">
+    <!-- Other studios you've been invited to join (in view mode, invited-only users get the list below instead) -->
+    <div *ngIf="outsideLiveAssignment.length != 0 && !(studioMode === 'view' && !canViewOtherStudios)" class="otherstudio">
       <h6 class="secondtitle fs-6 mb-2">Other Studio that you are invited to Join</h6>
       <button [attr.data-testid]="'dsv2-btn-1-' + i" mat-stroked-button *ngFor="let studio of outsideLiveAssignment; let i = index; trackBy: trackByDocId" class="mr-3" (click)="visitOtherStudio(studio)">
         <span>Studio {{i+1}}:</span>&nbsp;
@@ -28,8 +42,70 @@
       </div>
     </div>
 
+    <!-- View other studios: every live studio of the chosen queue -->
+    <section class="ds-view" *ngIf="studioMode === 'view'" data-testid="dsview-section">
+     <ng-container *ngIf="canViewOtherStudios; else invitedOnly">
+      <mat-form-field appearance="outline" class="ds-view__queue" subscriptSizing="dynamic">
+        <mat-label>Queue</mat-label>
+        <mat-select [value]="viewQueueId" (selectionChange)="selectViewQueue($event.value)" data-testid="dsview-queue-select">
+          <mat-option *ngFor="let q of ongoingQueueList; trackBy: trackByDocId" [value]="q['docid']">{{ q['queuename'] }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <h6 class="secondtitle fs-6 mb-2">Live studios in {{ viewQueueName(viewQueueId) || 'this queue' }}
+        <span class="ds-view__count" *ngIf="!viewStudiosLoading">({{ viewStudioRows.length }})</span></h6>
+
+      <div class="ds-view__empty" *ngIf="viewStudiosLoading" data-testid="dsview-loading">Loading live studios…</div>
+      <div class="ds-view__empty" *ngIf="!viewStudiosLoading && viewQueueId && viewStudioRows.length === 0" data-testid="dsview-empty">
+        <mat-icon>info</mat-icon> No live studios in this queue right now.
+      </div>
+
+      <div class="ds-view__list">
+        <div class="ds-view__row" *ngFor="let row of viewStudioRows; trackBy: trackByViewRow" data-testid="dsview-live-row" [attr.data-laid]="row.docid">
+          <ng-container *ngTemplateOutlet="viewRow; context: { $implicit: row, showQueue: false }"></ng-container>
+        </div>
+      </div>
+     </ng-container>
+
+     <!-- Invited-only (no mentor/admin/developer): just the studios you're in as a bonus specialist -->
+     <ng-template #invitedOnly>
+      <h6 class="secondtitle fs-6 mb-2">Studios you're invited to <span class="ds-view__count">({{ invitedStudioRows.length }})</span></h6>
+      <div class="ds-view__empty" *ngIf="invitedStudioRows.length === 0" data-testid="dsview-invited-empty">
+        <mat-icon>info</mat-icon> You're not invited to any live studio right now.
+      </div>
+      <div class="ds-view__list">
+        <div class="ds-view__row" *ngFor="let row of invitedStudioRows; trackBy: trackByViewRow" data-testid="dsview-invited-row" [attr.data-laid]="row.docid">
+          <ng-container *ngTemplateOutlet="viewRow; context: { $implicit: row, showQueue: true }"></ng-container>
+        </div>
+      </div>
+     </ng-template>
+
+     <ng-template #viewRow let-row let-showQueue="showQueue">
+          <div class="ds-view__main">
+            <div class="ds-view__participant">{{ mapProfile[row.participantId] || 'Participant' }}</div>
+            <div class="ds-view__stage" *ngIf="row.stage">{{ row.stage }}<span *ngIf="showQueue && viewQueueName(row.queueId)"> · {{ viewQueueName(row.queueId) }}</span></div>
+            <div class="ds-view__specialists">
+              <span class="ds-view__spec" *ngFor="let sp of row.specialists" [class.ds-view__spec--bonus]="sp.bonus">
+                {{ mapProfile[sp.profileId] || 'Specialist' }}<span *ngIf="mapActivity[sp.activityId]"> · {{ mapActivity[sp.activityId] }}</span>
+              </span>
+            </div>
+          </div>
+          <div class="ds-view__actions">
+            <span class="ds-view__chip" *ngIf="row.joinState === 'own'" data-testid="dsview-own-chip">Your studio</span>
+            <span class="ds-view__chip ds-view__chip--muted" *ngIf="row.joinState === 'participant'" data-testid="dsview-participant-chip">You're the participant</span>
+            <button mat-stroked-button *ngIf="row.joinState === 'joined'" (click)="openStudioCall(row.liveAssignment)" data-testid="dsview-open-call-btn">
+              <mat-icon>videocam</mat-icon> Open call
+            </button>
+            <button mat-flat-button class="ds-view__join" *ngIf="row.joinState === 'none'" [disabled]="!!joiningStudioId"
+                    (click)="selfJoinStudio(row)" data-testid="dsview-join-btn">
+              <mat-icon>login</mat-icon> {{ joiningStudioId === row.docid ? 'Joining…' : 'Join' }}
+            </button>
+          </div>
+     </ng-template>
+    </section>
+
     <!-- All studios across every queue, shown directly as cards -->
-    <div class="studio-grid" *ngIf="allStudios.length">
+    <div class="studio-grid" *ngIf="studioMode === 'specialist' && allStudios.length">
       <div class="studio-card" *ngFor="let s of allStudios; trackBy: trackByStudioId"
            [class.studio-card--in]="s.checkin"
            (click)="openStudioCard(s)" data-testid="studio-select-btn" [attr.data-studioid]="s.studioId">

@@ -11,7 +11,7 @@ import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { collection, collectionData, doc, docData, Firestore, getDoc, getDocs, getCountFromServer, orderBy, query, updateDoc , arrayUnion, deleteDoc, setDoc, serverTimestamp, arrayRemove, addDoc, writeBatch, collectionSnapshots, documentId, limit, where,FieldPath, DocumentReference, getFirestore, deleteField } from '@angular/fire/firestore';
+import { collection, collectionData, doc, docData, Firestore, getDoc, runTransaction, getDocs, getCountFromServer, orderBy, query, updateDoc , arrayUnion, deleteDoc, setDoc, serverTimestamp, arrayRemove, addDoc, writeBatch, collectionSnapshots, documentId, limit, where,FieldPath, DocumentReference, getFirestore, deleteField } from '@angular/fire/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { environment } from '../../../environments/environment';
 import { CommonModule } from '@angular/common';
@@ -59,6 +59,17 @@ import {
   stepIndex,
   topBarStatus,
   widgetFetchSignature,
+  StudioMode,
+  STUDIO_MODE_STORAGE_KEY,
+  ViewStudioRow,
+  canEnterViewMode,
+  canViewOtherStudios,
+  mergeSelfBonus,
+  studioModeToggleVisible,
+  resolveStudioMode,
+  studioCallTarget,
+  viewJoinState,
+  viewStudioRows,
 } from './dynamic-studio-v2.engine';
 
 
@@ -101,6 +112,24 @@ export class DynamicStudioV2Component {
   mapProfile = {}
   mapProfileData: any = {}
   ongoingQueueList = []
+
+  // ---- "View other studios" mode (mentor / admin / developer) ------------------------------
+  // 'specialist' = the regular studio screen (default, unchanged). 'view' = pick any ongoing queue
+  // and see ALL its live studios, then self-join one as a bonus specialist (same data shape as
+  // Invite More). In view mode the own-studio machinery in getStudio() (auto-enter, invitation
+  // countdown, stage-grouping dialog, waiting list) is not started.
+  canViewOtherStudios = false
+  studioMode: StudioMode = 'specialist'
+  viewQueueId: string | null = null
+  viewStudioRows: ViewStudioRow[] = []
+  // Live studios this user is invited into (bonusactivity), across every ongoing queue — what
+  // "View other studios" lists for someone WITHOUT mentor/admin/developer. Built from the same
+  // outsideLiveAssignment feed as the "Other Studio that you are invited to Join" block.
+  invitedStudioRows: ViewStudioRow[] = []
+  viewStudiosLoading = false
+  switchingStudioMode = false
+  joiningStudioId: string | null = null
+  private viewLiveAssignmentSub: Subscription | null = null
   ongoingQueue = {}
   selectedQueue = {}
   queueStudioCounts: { [queueid: string]: number } = {}
@@ -1129,6 +1158,10 @@ export class DynamicStudioV2Component {
     guard.getRoles().then(async roles=>{
       this.profileRoles = roles
       this.profileid = overrideProfileId || roles['profile_ref'].id
+      this.canViewOtherStudios = canViewOtherStudios(roles)
+      let storedMode: string | null = null
+      try { storedMode = localStorage.getItem(STUDIO_MODE_STORAGE_KEY) } catch { /* storage blocked */ }
+      const startMode = resolveStudioMode(storedMode, this.canViewOtherStudios)
       // if(environment.firebase.projectId == "fir-sample-aae4a" && this.profileid == 'l0ApFnXuM5Ac8tpqJQnk'){
       //   this.deleteOption = true
       // }else if(environment.firebase.projectId == "starlabs-test" && this.profileid == 'g2mQ7GiD6PSV8oaZnZLb'){
@@ -1184,7 +1217,18 @@ export class DynamicStudioV2Component {
             const queueWithLiveHasStudio = queueWithLive && (this.queueStudioCounts[queueWithLive['docid']] || 0) > 0
             this.ongoingQueue = (queueWithLiveHasStudio ? queueWithLive : firstWithStudios) || this.ongoingQueueList[0]
             this.selectedQueue = this.ongoingQueue
-            await this.onQueueSelect()
+            // Reopen in "View other studios" only when remembered AND they have no live session of
+            // their own — a live session always wins, so they land inside it as before. Same if
+            // they're checked in to their own studio (e.g. from another device): participants can
+            // be invited there, so open the regular screen rather than silently leaving it unwatched.
+            const checkedInSomewhere = (this.allStudios ?? []).some(s => s.checkin)
+            if (startMode === 'view' && !queueWithLive && !checkedInSomewhere) {
+              this.studioMode = 'view'
+              this.getOutsideStudio()
+              this.selectViewQueue(this.ongoingQueue?.['docid'] ?? null)
+            } else {
+              await this.onQueueSelect()
+            }
             const profileMap = await guard.getProfileMap()
             this.mapProfile = profileMap.map
             this.mapProfileData = profileMap.docdata
@@ -1295,6 +1339,8 @@ export class DynamicStudioV2Component {
   ngOnDestroy(){
    this.studioChannel?.close()
    this.studioChannel = null
+   this.viewLiveAssignmentSub?.unsubscribe()
+   this.viewLiveAssignmentSub = null
    this.chatUnreadSub?.unsubscribe()
    this.chatLiveSub?.unsubscribe()
    this.liveAssignmentLogSub?.unsubscribe()
@@ -1532,7 +1578,7 @@ export class DynamicStudioV2Component {
     // If currently selected queue lost all studios, pick another (but don't interrupt a live session)
     const currentId = this.ongoingQueue?.['docid']
     const currentStillHas = currentId && (merged[currentId] || 0) > 0
-    if (!currentStillHas && this.liveStudio.length === 0 && this.queuesWithStudios.length > 0) {
+    if (this.studioMode === 'specialist' && !currentStillHas && this.liveStudio.length === 0 && this.queuesWithStudios.length > 0) {
       const next = this.queuesWithStudios[0]
       if (next && next['docid'] !== currentId) {
         this.ongoingQueue = next
@@ -1741,6 +1787,216 @@ export class DynamicStudioV2Component {
     setTimeout(() => this.zoomlinkGenerator = true, 10000)
   }
 
+  // ============================ View other studios / self-join ============================
+
+  /**
+   * Switch between "Join as specialist" and "View other studios". Going to view mode:
+   *  - is refused while the user has a live session of their own (any queue);
+   *  - checks them out of every studio they're checked in to (after a confirm), so no participant
+   *    is invited into a studio nobody is watching;
+   *  - tears down the own-studio listeners and lists the chosen queue's live studios instead.
+   * Going back re-runs onQueueSelect(), i.e. the regular screen exactly as on page load.
+   */
+  /** Toggle shows for mentor/admin/developer always; for anyone else only while invited somewhere. */
+  get showStudioModeToggle(): boolean {
+    return studioModeToggleVisible(this.canViewOtherStudios, this.outsideLiveAssignment?.length ?? 0, this.studioMode)
+  }
+
+  async setStudioMode(mode: StudioMode){
+    if (mode === this.studioMode || this.switchingStudioMode) return
+    if (mode === 'view' && !canEnterViewMode(this.canViewOtherStudios, this.outsideLiveAssignment?.length ?? 0)) return
+    this.switchingStudioMode = true
+    try {
+      if (mode === 'view') {
+        if (this.liveAssignment != null || await this.findQueueWithLiveAssignment()) {
+          this.snackBar.open('Finish or leave your own live session before viewing other studios.', 'OK',
+            { duration: 5000, horizontalPosition: 'center', verticalPosition: 'top' })
+          return
+        }
+        const checkedIn = (this.allStudios ?? []).filter(s => s.checkin).map(s => s.studio)
+        if (checkedIn.length) {
+          if (!window.confirm('You are checked in to your studio. Switching to View other studios will check you out. Continue?')) return
+          await this.checkOutStudios(checkedIn)
+        }
+        this.resetSubscription()
+        this.selectedStudio = {}
+        this.liveAssignment = null
+        this.stageTokenList = []
+        this.activeStepId = ''
+        this.syncStepUrl('')
+        this.studioMode = 'view'
+        this.getOutsideStudio()
+        // Only the three roles read every live studio of a queue; invited-only users see the
+        // invited list (invitedStudioRows), which getOutsideStudio() keeps current.
+        if (this.canViewOtherStudios) this.selectViewQueue(this.viewQueueId ?? this.ongoingQueue?.['docid'] ?? null)
+      } else {
+        this.stopViewStudios()
+        this.studioMode = 'specialist'
+        if (this.ongoingQueue?.['docid']) await this.onQueueSelect()
+      }
+      try { localStorage.setItem(STUDIO_MODE_STORAGE_KEY, this.studioMode) } catch { /* storage blocked */ }
+    } finally {
+      this.switchingStudioMode = false
+    }
+  }
+
+  /** Check out of the given studios — same write + `studio checkin log` row as backToStudios(). */
+  private async checkOutStudios(studios: any[]){
+    for (const studio of studios) {
+      if (!studio?.['docid']) continue
+      try {
+        await updateDoc(doc(this.firestore, 'queue studio pairing', studio['docid']), { checkin: false })
+        const logid = doc(collection(this.firestore, 'studio checkin log')).id
+        await setDoc(doc(this.firestore, 'studio checkin log', logid), {
+          logparticipant: this.profileid,
+          queueref: studio['queueref'],
+          logdate: new Date(),
+          activity: 'checkout',
+          participants: studio['participants'] || [],
+          studio: studio['docid']
+        })
+      } catch (err) {
+        console.log('Checkout on switching to view mode failed', err)
+      }
+    }
+  }
+
+  /** Pick the queue whose live studios are listed in view mode (any ongoing queue). */
+  selectViewQueue(queueId: string | null){
+    this.stopViewStudios()
+    this.viewQueueId = queueId
+    if (!queueId) return
+    this.viewStudiosLoading = true
+    this.viewLiveAssignmentSub = collectionData(query(
+      collection(this.firestore, 'live assignment'),
+      where('queueid', '==', queueId),
+      where('status', '==', 'live'),
+    ), { idField: 'id' }).pipe(takeUntil(this.subscriptionHandle)).subscribe(list => {
+      this.viewStudioRows = viewStudioRows(list, this.profileid)
+      this.viewStudiosLoading = false
+    }, err => {
+      console.warn('View studios listener failed', err)
+      this.viewStudiosLoading = false
+    })
+  }
+
+  private stopViewStudios(){
+    this.viewLiveAssignmentSub?.unsubscribe()
+    this.viewLiveAssignmentSub = null
+    this.viewStudioRows = []
+    this.viewStudiosLoading = false
+  }
+
+  viewQueueName(queueId: string | null): string {
+    return (this.ongoingQueueList ?? []).find(q => q['docid'] === queueId)?.['queuename'] ?? ''
+  }
+
+  trackByViewRow(_index: number, row: ViewStudioRow){
+    return row.docid
+  }
+
+  /**
+   * Self-join a live studio as a bonus specialist: pick an activity, then write it to the live
+   * assignment exactly like Invite More (bonusactivity + bonusactivityparticipant kept in step,
+   * inside a transaction so a specialist's Invite More at the same moment isn't overwritten), add
+   * the user to the participant token's people_involved, and open the call. If they're already in
+   * the session, just open the call.
+   */
+  async selfJoinStudio(row: ViewStudioRow){
+    if (!this.canViewOtherStudios || !row?.docid || this.joiningStudioId) return
+    if (row.joinState === 'participant') return
+    if (row.joinState !== 'none') { await this.openStudioCall(row.liveAssignment); return }
+
+    const participantName = this.mapProfile?.[row.participantId] || 'Participant'
+    const dialogRef = await this.openEnterStudioAssign({
+      data: {
+        mode: 'self',
+        title: 'Join this studio',
+        subtitle: row.stage ? `${participantName} · ${row.stage}` : participantName,
+        cta: 'Join call',
+        currentprofileid: this.profileid,
+        mapprofile: this.mapProfile,
+        mapactivity: this.mapActivity,
+      },
+      autoFocus: false,
+      panelClass: 'enter-studio-dialog',
+      maxWidth: '90vw',
+      maxHeight: '90vh'
+    })
+    const result = await firstValueFrom(dialogRef.afterClosed())
+    const activityId = result?.['bonusactivity']?.[this.profileid]
+    if (!activityId) return
+
+    this.joiningStudioId = row.docid
+    try {
+      const laRef = doc(this.firestore, 'live assignment', row.docid)
+      const joined = await runTransaction(this.firestore, async tx => {
+        const snap = await tx.get(laRef)
+        if (!snap.exists() || snap.data()['status'] !== 'live') return null
+        const data = snap.data()
+        const state = viewJoinState(data, this.profileid)
+        if (state === 'participant') throw new Error('you are the participant of this session')
+        if (state === 'none') {
+          tx.update(laRef, mergeSelfBonus(data['bonusactivity'], this.profileid, activityId))
+        }
+        return { ...data, docid: snap.id }
+      })
+      if (!joined) {
+        this.snackBar.open('This studio has already ended.', 'OK',
+          { duration: 4000, horizontalPosition: 'center', verticalPosition: 'top' })
+        return
+      }
+      // Same people_involved bookkeeping Invite More does on the participant's token.
+      try {
+        const tokenSnap = await getDocs(query(collection(this.firestore, 'queue_token'),
+          where('liveassignmentid', '==', row.docid), limit(1)))
+        if (!tokenSnap.empty) {
+          await updateDoc(tokenSnap.docs[0].ref, { people_involved: arrayUnion(this.profileid) })
+        }
+      } catch (err) {
+        console.warn('people_involved update failed', err)
+      }
+      await this.openStudioCall(joined)
+    } catch (err: any) {
+      console.error('Self-join failed', err)
+      this.snackBar.open('Could not join: ' + (err?.message || err), 'Dismiss',
+        { duration: 7000, horizontalPosition: 'center', verticalPosition: 'top' })
+    } finally {
+      this.joiningStudioId = null
+    }
+  }
+
+  /**
+   * Open the studio's call in a new tab: the OpenVidu room for OpenVidu studios, else the Zoom
+   * join_url (the link Invite More specialists use). If the browser blocks the tab, offer a
+   * snackbar button — a fresh click always opens.
+   */
+  async openStudioCall(liveAssignment: any){
+    let openViduEnabled = false
+    const studioId = liveAssignment?.['studioid']
+    if (studioId) {
+      try {
+        const studioDoc = await getDoc(doc(this.firestore, 'queue studio pairing', studioId))
+        openViduEnabled = !!studioDoc.data()?.['openvidu']
+      } catch { /* treat as Zoom */ }
+    }
+    const target = studioCallTarget(liveAssignment, openViduEnabled)
+    if (!target) {
+      this.snackBar.open('This studio has no call link yet. Try again in a moment.', 'OK',
+        { duration: 5000, horizontalPosition: 'center', verticalPosition: 'top' })
+      return
+    }
+    const url = target.kind === 'openvidu'
+      ? this.router.serializeUrl(this.router.createUrlTree(['/joinroom', target.roomId]))
+      : target.url
+    const win = window.open(url, '_blank')
+    if (!win) {
+      this.snackBar.open('You are in. Open the call:', 'Open call',
+        { duration: 15000, horizontalPosition: 'center', verticalPosition: 'top' })
+        .onAction().subscribe(() => window.open(url, '_blank'))
+    }
+  }
+
   getOutsideStudio(){
     // An "outside studio" invite (added via Invite More → bonusactivityparticipant)
     // can live in ANY of the specialist's ongoing queues, not just the one
@@ -1750,6 +2006,7 @@ export class DynamicStudioV2Component {
     this.outsideLiveAssignmentSubscriptions.forEach(s => s?.unsubscribe())
     this.outsideLiveAssignmentSubscriptions = []
     this.outsideLiveAssignment = []
+    this.invitedStudioRows = []
 
     const queueIds = (this.ongoingQueueList ?? []).map(q => q['docid']).filter(Boolean)
     if (queueIds.length === 0) return
@@ -1762,6 +2019,7 @@ export class DynamicStudioV2Component {
       const sub = collectionData(query(collection(this.firestore,"live assignment"), where("queueid", "in", chunk),where("status", "==", "live"),where("bonusactivityparticipant", "array-contains", this.profileid)), {idField: 'id'}).pipe(takeUntil(this.subscriptionHandle)).subscribe(assignment=>{
         chunkResults[idx] = assignment
         this.outsideLiveAssignment = chunkResults.flat()
+        this.invitedStudioRows = viewStudioRows(this.outsideLiveAssignment, this.profileid)
       })
       this.outsideLiveAssignmentSubscriptions.push(sub)
     })

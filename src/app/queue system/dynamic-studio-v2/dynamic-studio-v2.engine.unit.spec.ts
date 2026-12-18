@@ -59,6 +59,14 @@ import {
   stepIndex,
   topBarStatus,
   widgetFetchSignature,
+  canEnterViewMode,
+  canViewOtherStudios,
+  mergeSelfBonus,
+  studioModeToggleVisible,
+  resolveStudioMode,
+  studioCallTarget,
+  viewJoinState,
+  viewStudioRows,
 } from './dynamic-studio-v2.engine';
 
 // ---- Builders ----------------------------------------------------------------------------------
@@ -662,6 +670,92 @@ describe('dynamic-studio-v2.engine', () => {
 
     it('flattens an unexpected object into key: value pairs', () => {
       expect(formatFieldValueForOverlay({ type: 'text' }, { a: 1, b: null, c: 'x' })).toBe('a: 1, c: x');
+    });
+  });
+
+  describe('DSU-13 view other studios + self-join', () => {
+    it('only mentor / admin / developer may view other studios', () => {
+      expect(canViewOtherStudios({ mentor: true })).toBeTrue();
+      expect(canViewOtherStudios({ admin: true })).toBeTrue();
+      expect(canViewOtherStudios({ developer: true })).toBeTrue();
+      expect(canViewOtherStudios({ changeagent: true, eis: true })).toBeFalse();
+      expect(canViewOtherStudios({ admin: 'yes' })).toBeFalse();
+      expect(canViewOtherStudios(null)).toBeFalse();
+    });
+
+    it('opens in view mode only when remembered AND allowed', () => {
+      expect(resolveStudioMode('view', true)).toBe('view');
+      expect(resolveStudioMode('view', false)).toBe('specialist');
+      expect(resolveStudioMode('specialist', true)).toBe('specialist');
+      expect(resolveStudioMode(null, true)).toBe('specialist');
+      expect(resolveStudioMode('garbage', true)).toBe('specialist');
+    });
+
+    it('classifies own / joined / none', () => {
+      expect(viewJoinState({ pairing: ['me'] }, 'me')).toBe('own');
+      expect(viewJoinState({ pairing: ['x'], bonusactivityparticipant: ['me'] }, 'me')).toBe('joined');
+      // either field counts — they can drift on old docs
+      expect(viewJoinState({ pairing: ['x'], bonusactivity: { me: 'act' } }, 'me')).toBe('joined');
+      expect(viewJoinState({ pairing: ['x'], bonusactivity: null, bonusactivityparticipant: null }, 'me')).toBe('none');
+      expect(viewJoinState({ pairing: ['me'] }, null)).toBe('none');
+      // the viewer is the participant of this session — found in starlabs-test with real data
+      expect(viewJoinState({ participantid: 'me', pairing: ['x'] }, 'me')).toBe('participant');
+      expect(viewJoinState({ token: { profile_id: 'me' }, pairing: ['x'] }, 'me')).toBe('participant');
+    });
+
+    it('merges self into bonus activity keeping both fields in step (Invite More shape)', () => {
+      expect(mergeSelfBonus(null, 'me', 'a1')).toEqual({ bonusactivity: { me: 'a1' }, bonusactivityparticipant: ['me'] });
+      const merged = mergeSelfBonus({ s2: 'a2' }, 'me', 'a1');
+      expect(merged.bonusactivity).toEqual({ s2: 'a2', me: 'a1' });
+      expect(merged.bonusactivityparticipant).toEqual(['s2', 'me']);
+    });
+
+    it('builds live rows: live only, specialists paired then bonus, oldest first', () => {
+      const rows = viewStudioRows([
+        { docid: 'new', status: 'live', created: ts(T0 + 1000), pairing: ['s1'], participantsactivity: { s1: 'act1' },
+          bonusactivity: { s1: 'dup', b1: 'act2' }, participantid: 'p1', stagename: 'Diag' },
+        { docid: 'old', status: 'live', created: ts(T0), pairing: ['me'], participantid: 'p2' },
+        { docid: 'done', status: 'completed', created: ts(T0 - 1), pairing: ['s1'] },
+        { status: 'live', pairing: ['s1'] },
+      ], 'me');
+      expect(rows.map(r => r.docid)).toEqual(['old', 'new']);
+      expect(rows[0].joinState).toBe('own');
+      expect(rows[1].joinState).toBe('none');
+      expect(rows[1].participantId).toBe('p1');
+      expect(rows[1].stage).toBe('Diag');
+      expect(rows[1].specialists).toEqual([
+        { profileId: 's1', activityId: 'act1', bonus: false },
+        { profileId: 'b1', activityId: 'act2', bonus: true },
+      ]);
+    });
+
+    it('falls back to the collectionData id and the token profile', () => {
+      const rows = viewStudioRows([{ id: 'x', status: 'live', token: { profile_id: 'p9' } }], 'me');
+      expect(rows[0].docid).toBe('x');
+      expect(rows[0].participantId).toBe('p9');
+    });
+
+    it('shows the toggle to the three roles always, to others only while invited', () => {
+      expect(studioModeToggleVisible(true, 0, 'specialist')).toBeTrue();
+      expect(studioModeToggleVisible(false, 0, 'specialist')).toBeFalse();
+      expect(studioModeToggleVisible(false, 2, 'specialist')).toBeTrue();
+      // invite ended while viewing → keep the toggle so they can switch back
+      expect(studioModeToggleVisible(false, 0, 'view')).toBeTrue();
+      expect(canEnterViewMode(false, 0)).toBeFalse();
+      expect(canEnterViewMode(false, 1)).toBeTrue();
+      expect(canEnterViewMode(true, 0)).toBeTrue();
+    });
+
+    it('carries the queue id on each row (invited list spans queues)', () => {
+      expect(viewStudioRows([{ docid: 'a', status: 'live', queueid: 'q1' }], 'me')[0].queueId).toBe('q1');
+    });
+
+    it('picks the call target: OpenVidu room, Zoom join_url, or nothing', () => {
+      expect(studioCallTarget({ docid: 'la1' }, true)).toEqual({ kind: 'openvidu', roomId: 'la1' });
+      expect(studioCallTarget({ docid: 'la1', zoomdata: { join_url: 'https://zoom.us/j/1' } }, false))
+        .toEqual({ kind: 'zoom', url: 'https://zoom.us/j/1' });
+      expect(studioCallTarget({ docid: 'la1', zoomdata: { join_url: 'Link Broken' } }, false)).toBeNull();
+      expect(studioCallTarget({ docid: 'la1' }, false)).toBeNull();
     });
   });
 });
