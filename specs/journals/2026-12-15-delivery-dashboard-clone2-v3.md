@@ -49,3 +49,18 @@ with `/delivery-dashboard`). Suite: `journey/delivery-dashboard-v3.spec.ts` in s
   group ("EI Custom Solutions"). Compare through `matchesConfigured()`; a plain equality hid the Critical Support stage button.
 - Weekly Report moves to a product in the filter when its own one leaves it.
 - Tests: DD2 emulator suite 14/14 (DD2-12, 13, 14 new). The real EI sequences have not been seen on screen yet.
+
+## 2026-12-18 — delivery phases, Snooze mode, How fast, EI versions (clone2 only)
+
+- **Phases** (`v3Phase`), for initiated / started / ongoing enrolments, first match wins: Snooze mode (`participantsproduct.mode`
+  Snooze Mode) → D&I (any non-cancelled, non-welcome appointment booked or attended; an untyped one counts) → Pre-process (their
+  delivery sequence has forms / VideoAsks before Diagnostics; status started always) → Initiated (under Yet to start).
+  Pipeline columns, their lists, the Participants tab and the In delivery split all use it, so they agree.
+  The sequence of each product comes from `productToDeliverySequence` (read once), picked by `deliverytype`, else the first option.
+- **Paused → Snooze mode** column (`dd2-v3-pipe-snooze`).
+- **How fast**: initiated → first appointment booked (`appointments.created`, earliest) → completed. Operator chose the booking
+  time, not the appointment time. Backward spans are dropped.
+- **EI**: version buttons come from the EI Solution product only ("Version 1", "Version 2 (VideoAsk)"); other EI Custom Solutions
+  products follow Version 1. Columns follow the version exactly: no Celebration Call is added to Version 2.
+- Open: the In delivery number itself is still status Ongoing, so it is not Pre-process + D&I (snoozed and initiated people differ).
+- Tests: DD2 emulator suite 15/15 (DD2-13 rewritten, DD2-15 new). Not seen against live data.
