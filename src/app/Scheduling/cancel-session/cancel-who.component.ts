@@ -8,6 +8,8 @@ import { CANCEL_LATE_MIN, CancelKind, isLateCancel } from '../specialist-appoint
 
 /* The "who cancelled" question itself (operator, 2026-12-11): the cancel dialog shows it, and Update Status shows it
    inline under "Appointment happened" when that is unticked (mode 'status', which adds "Participant didn't show up").
+   The cancel dialog offers "didn't show up" too once the session has started (operator, 2026-12-18): a call whose
+   time has passed is cancelled from the Journey Coach dashboard, the Onboarding Pipeline and others, not Update Status.
    It only asks: (changed) gives the answer, or null while it is incomplete. Hook prefix: csd. */
 export type CancelMode = 'cancel' | 'reschedule' | 'status';
 export interface CancelWhoData {
@@ -48,6 +50,8 @@ export class CancelWhoComponent implements OnChanges {
   ngOnChanges() { this.choice = null; this.byId = null; this.people = null; this.reason = ''; this.emit(); }
 
   get status() { return this.d.mode === 'status'; }
+  get started() { return this.d.start.getTime() <= Date.now(); }
+  get offerNoShow() { return this.status || this.started; }
   get ask() { return this.status ? 'Why didn\'t it happen' : this.d.mode === 'reschedule' ? 'Asked for by' : 'Who cancelled'; }
   name(id: string | null) { return this.svc.name(id); }
   get hostNames() { return this.d.hostIds.map(id => this.name(id)).join(' + ') || 'the specialist'; }
@@ -89,6 +93,7 @@ export class CancelWhoComponent implements OnChanges {
   /* What happens to the time, said before anything is written. Update Status leaves the time as it is. */
   get outcome(): string {
     if (!this.choice || this.status) return '';
+    if (this.started) return `It has already started, so ${this.when} stays closed.`;
     if (isLateCancel(this.d.start, new Date())) return `It starts within ${CANCEL_LATE_MIN} minutes, so ${this.when} stays closed.`;
     if (this.choice !== 'specialist') return `${this.when} goes back to ${this.hostNames}'s open slots.`;
     const names = (ids: string[]) => ids.map(id => this.name(id)).join(' + ');

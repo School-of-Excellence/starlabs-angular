@@ -65,6 +65,13 @@ hours once picked, everyone again after.
 Update Status showed "[object Object]" where the specialist goes: it prints `data.hosts`, which old callers pass as text
 and the studio passes as profile refs. `hostText` in `mark-appointment-status` now handles both. Checked on starlabs-test.
 
+Added 2026-12-18 on the operator's report: the cancel dialog had no "Participant didn't show up", although Update
+Status has it. A call whose time has passed (a red date on the Journey Coach dashboard, the Onboarding Pipeline, the
+Queue Planner revert) is cancelled through that dialog, not Update Status, so a no-show could only be recorded as
+"Participant". `cancel-who` now offers it in every mode once the start time has passed (`offerNoShow`), and for a
+started session says the time stays closed. Checked on the Journey Coach dashboard with a past onboarding call, closed
+with Keep session; one new spec. Revert: `offerNoShow` back to `status` in `cancel-who.component.html`.
+
 Not checked: a real cancel from the Delivery dashboard (no waiting card there has an open old call). Nothing in this app
 clears `productonboardingscheduled`, so a product onboarding call cancelled elsewhere keeps showing as Scheduled there.
 

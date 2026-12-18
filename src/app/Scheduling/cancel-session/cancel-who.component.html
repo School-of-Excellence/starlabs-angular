@@ -1,7 +1,7 @@
 <div class="csw">
   <span class="csd-lbl">{{ ask }} (required)</span>
   <div class="csd-seg" role="radiogroup" [attr.aria-label]="ask">
-    @if (status) {
+    @if (offerNoShow) {
       <button type="button" data-testid="csd-by-noshow" role="radio" [class.is-on]="choice === 'noshow'" [attr.aria-checked]="choice === 'noshow'"
         [disabled]="!d.participantId" (click)="pick('noshow')">Participant didn't show up</button>
     }

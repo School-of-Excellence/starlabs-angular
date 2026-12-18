@@ -69,6 +69,19 @@ describe('CancelWhoComponent', () => {
     c.emit();
     expect(seen[seen.length - 1]).toEqual({ kind: 'participant', byId: 'p1', reason: 'No answer on call', noShow: true });
   });
+
+  it('the cancel dialog offers "didn\'t show up" only once the session has started, and says the time stays closed', async () => {
+    expect(make().c.offerNoShow).toBeFalse();                                        // not started yet
+    const { c, seen } = make({ start: inHours(-1), end: inHours(-0.5) });             // e.g. a red date on the JC dashboard
+    expect(c.offerNoShow).toBeTrue();
+    await c.pick('noshow');
+    expect(c.byId).toBe('p1');
+    expect(c.outcome).toContain('has already started');
+    c.reason = 'Did not join';
+    c.emit();
+    expect(seen[seen.length - 1]).toEqual({ kind: 'participant', byId: 'p1', reason: 'Did not join', noShow: true });
+    expect(make({ mode: 'reschedule', start: inHours(-1), end: inHours(0) }).c.offerNoShow).toBeTrue();
+  });
 });
 
 describe('CancelSessionDialogComponent', () => {
