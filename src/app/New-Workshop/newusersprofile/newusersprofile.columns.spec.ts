@@ -7,8 +7,8 @@ describe('NewusersprofileComponent — column chooser', () => {
     const c: any = Object.create(NewusersprofileComponent.prototype);
     c.columnOptions = [
       { key: 'name', label: 'Name' }, { key: 'phonenumber', label: 'Phone' }, { key: 'email', label: 'Email' },
-      { key: 'created', label: 'Created' }, { key: 'enable', label: 'Status' }, { key: 'referredby', label: 'Referred by' },
-      { key: 'tags', label: 'Tags' },
+      { key: 'created', label: 'Created' }, { key: 'affiliate', label: 'From affiliate' }, { key: 'enable', label: 'Status' },
+      { key: 'referredby', label: 'Referred by' }, { key: 'tags', label: 'Tags' },
     ];
     c.visibleColumns = new Set((NewusersprofileComponent as any).loadSavedColumns());
     c.selectedWorkshopIds = new Set();
@@ -37,6 +37,17 @@ describe('NewusersprofileComponent — column chooser', () => {
     expect(c.columnsAreDefault).toBeFalse();
     c.resetColumns();
     expect(c.columnsAreDefault).toBeTrue();
+  });
+
+  it('puts From affiliate before Status, remembers it, and asks for the names', () => {
+    const c = make();
+    c.maybeLoadReferrers = jasmine.createSpy('maybeLoadReferrers');
+    c.toggleColumn('enable');
+    expect(c.maybeLoadReferrers).not.toHaveBeenCalled();
+    c.toggleColumn('affiliate');
+    expect(c.maybeLoadReferrers).toHaveBeenCalledTimes(1);
+    expect(c.displayedColumns).toEqual(['select', 'name', 'phonenumber', 'email', 'created', 'affiliate', 'enable', 'tags']);
+    expect(make().displayedColumns).toEqual(c.displayedColumns);
   });
 
   it('never hides the last column', () => {
