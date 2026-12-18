@@ -2,7 +2,7 @@ import { Component, ElementRef, inject, OnInit, ViewChild, AfterViewInit, Change
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators, AbstractControl, ValidationErrors, FormsModule } from '@angular/forms';
 import { AngularEditorModule, AngularEditorConfig } from '@kolkov/angular-editor';
-import { collection, deleteDoc, doc, Firestore, getDoc, getDocs, updateDoc, serverTimestamp, setDoc, query, where, orderBy } from '@angular/fire/firestore';
+import { collection, deleteDoc, deleteField, doc, Firestore, getDoc, getDocs, onSnapshot, updateDoc, serverTimestamp, setDoc, query, where, orderBy } from '@angular/fire/firestore';
 import { getDownloadURL, ref, Storage, uploadBytes } from '@angular/fire/storage';
 import { Observable, of, Subject, timer } from 'rxjs';
 import { debounceTime, distinctUntilChanged, switchMap, map, catchError, takeUntil } from 'rxjs/operators';
@@ -31,6 +31,19 @@ import { MatSnackBarModule, MatSnackBar } from '@angular/material/snack-bar';
 import { AuthguardService } from '../../authguard.service';
 import { TemplateCreatorComponent } from "../template-creator/template-creator.component";
 import { MatExpansionModule } from "@angular/material/expansion";
+import {
+  approvalOutcome,
+  hasPostmarkId,
+  HtmlProblem,
+  matchesPostmarkFilter,
+  needsFixing,
+  POSTMARK_FILTERS,
+  POSTMARK_STATE_LABEL,
+  postmarkHtmlProblems,
+  postmarkReasonText,
+  postmarkState,
+  PostmarkState,
+} from './create-email-template.postmark';
 
 interface TemplateAttachment {
   name: string;
@@ -62,6 +75,13 @@ interface EmailTemplate {
   templatemodel: Object;
   attachments?: TemplateAttachment[];
   servername?: string;
+  // Postmark's side (written by the createPostMarkEmailTemplate cloud function), read for the status column.
+  postmarktemplateid?: string | number | null;
+  postmarkerror?: string | null;
+  postmarkerrorat?: any;
+  postmarksyncedat?: any;
+  approvedDate?: any;
+  delete?: boolean;
 }
 
 @Component({
@@ -171,6 +191,19 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
   selectedCategory = '';
   selectedSubCategory = '';
   selectedStatus = '';
+
+  // Postmark status (2026-12-18): the Status column says whether Postmark really has each template, Approve and
+  // Send again wait for Postmark's answer, and Save checks the HTML first. Rules: create-email-template.postmark.ts
+  readonly postmarkFilters = POSTMARK_FILTERS;
+  readonly postmarkLabel = POSTMARK_STATE_LABEL;
+  readonly postmarkIcon: Record<PostmarkState, string> = {
+    in: 'check_circle', sending: 'sync', missing: 'warning', refused: 'error', waiting: 'schedule', draft: 'edit_note',
+  };
+  needsFixingCount = 0;
+  sendingIds = new Set<string>();
+  htmlProblems: HtmlProblem[] = [];
+  htmlProblemsShowLines = false;
+  private approvalWatches = new Map<string, () => void>();
   selectedValidation = '';
   selectedServerName = '';
   newItemName = '';
@@ -287,6 +320,14 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
 
     // Configure custom filter predicate for the data source
     this.dataSource.filterPredicate = this.createFilter();
+
+    // Save check: re-read the HTML for what Postmark always refuses whenever the content changes.
+    this.templateForm.get('body')!.valueChanges
+      .pipe(debounceTime(300), takeUntil(this.destroy$))
+      .subscribe(() => {
+        this.refreshHtmlProblems();
+        this.cdr.markForCheck();
+      });
   }
 
   get isLoading(): boolean {
@@ -318,6 +359,9 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+    this.approvalWatches.forEach(stop => stop());
+    this.approvalWatches.clear();
+    this.sendingIds.clear();
   }
 
   private setupSorting(): void {
@@ -378,7 +422,7 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
         return false;
       }
 
-      if (filterObject.selectedStatus && data.templatestatus !== filterObject.selectedStatus) {
+      if (filterObject.selectedStatus && !matchesPostmarkFilter(data, filterObject.selectedStatus)) {
         return false;
       }
 
@@ -526,11 +570,6 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
     return this.subCategories;
   }
 
-  getUniqueStatuses(): string[] {
-    const statuses = [...new Set(this.existingTemplates.map(t => t.templatestatus))];
-    return statuses.filter(status => status);
-  }
-
   getCurrentPageData(): EmailTemplate[] {
     return this.dataSource.filteredData;
   }
@@ -594,6 +633,7 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
       } as EmailTemplate));
       this.dataSource.data = this.existingTemplates;
       this.totalResults = this.existingTemplates.length;
+      this.recountNeedsFixing();
       this.applyFilters();
     } catch (error) {
       console.error('Error loading templates:', error);
@@ -648,21 +688,120 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
   }
 
   async approveTemplate(template: EmailTemplate): Promise<void> {
+    await this.sendToPostmark(template, false);
+  }
+
+  /**
+   * Send again — the template is approved but Postmark never got it. Turning the approval off and on again is the
+   * change the createPostMarkEmailTemplate cloud function acts on, so it tries Postmark once more.
+   */
+  async sendAgain(template: EmailTemplate): Promise<void> {
+    await this.sendToPostmark(template, true);
+  }
+
+  private async sendToPostmark(template: EmailTemplate, turnOffFirst: boolean): Promise<void> {
+    if (this.sendingIds.has(template.docid)) return;
+    const templateDoc = doc(this.firestore, 'email templates', template.docid);
+    const hadIdBefore = hasPostmarkId(template);
     try {
-      const templateDoc = doc(this.firestore, 'email templates', template.docid);
+      if (turnOffFirst) {
+        await updateDoc(templateDoc, { templatevalidated: false });
+      }
       await updateDoc(templateDoc, {
         templatevalidated: true,
         templatestatus: 'created',
         approvedby: this.authguard.uid,
         approvedDate: serverTimestamp()
       });
-
-      this.showSnackBar('Template approved successfully');
-      this.loadExistingTemplates();
     } catch (error) {
       console.error('Error approving template:', error);
       this.showSnackBar('Error approving template');
+      return;
     }
+
+    this.sendingIds.add(template.docid);
+    this.snackBar.open(`Sending "${template.templatename}" to Postmark…`, undefined, {
+      duration: 65_000, horizontalPosition: 'right', verticalPosition: 'top'
+    });
+    this.watchApproval(template, hadIdBefore);
+    this.cdr.detectChanges();
+  }
+
+  /**
+   * Watch one approved template for up to a minute until the cloud function answers: "In Postmark" once it stamps
+   * a success newer than this approval, "Postmark refused it" with the reason it saved, else "hasn't confirmed".
+   */
+  private watchApproval(template: EmailTemplate, hadIdBefore: boolean): void {
+    const id = template.docid;
+    const name = template.templatename;
+    this.approvalWatches.get(id)?.();
+    let done = false;
+    let unsubscribe: () => void = () => {};
+    const timer = setTimeout(() => finish('timeout'), 60_000);
+    const stop = () => {
+      done = true;
+      clearTimeout(timer);
+      unsubscribe();
+      this.approvalWatches.delete(id);
+    };
+    const finish = (outcome: 'in' | 'refused' | 'timeout', data?: any) => {
+      if (done) return;
+      stop();
+      this.sendingIds.delete(id);
+      const position = { horizontalPosition: 'right' as const, verticalPosition: 'top' as const };
+      if (outcome === 'in') {
+        this.snackBar.open(`"${name}" is in Postmark. It can now be picked for workshops and emails.`, 'OK', { duration: 8000, ...position });
+      } else if (outcome === 'refused') {
+        const ref = this.snackBar.open(`Postmark refused "${name}": ${postmarkReasonText(data?.postmarkerror)}`, 'Edit', { duration: 15000, ...position });
+        ref.onAction().subscribe(() => {
+          const row = this.existingTemplates.find(t => t.docid === id);
+          if (row) this.editTemplate(row);
+        });
+      } else {
+        this.snackBar.open(`Postmark hasn't confirmed "${name}" after a minute. Try Send again, or ask for the logs to be checked.`, 'OK', { duration: 15000, ...position });
+      }
+      this.loadExistingTemplates().then(() => {
+        if (this.previewTemplate?.docid === id) {
+          this.previewTemplate = this.existingTemplates.find(t => t.docid === id) || this.previewTemplate;
+        }
+        this.cdr.detectChanges();
+      });
+    };
+    unsubscribe = onSnapshot(doc(this.firestore, 'email templates', id), snap => {
+      if (snap.metadata.hasPendingWrites) return;
+      const data = snap.data();
+      const outcome = approvalOutcome(data, hadIdBefore);
+      if (outcome) finish(outcome, data);
+    }, error => {
+      console.error('Error watching the template for Postmark\'s answer:', error);
+      finish('timeout');
+    });
+    if (done) unsubscribe();
+    else this.approvalWatches.set(id, stop);
+  }
+
+  postmarkStateOf(template: EmailTemplate): PostmarkState {
+    return postmarkState(template, this.sendingIds.has(template.docid));
+  }
+
+  postmarkReason(template: EmailTemplate): string {
+    return postmarkReasonText(template.postmarkerror);
+  }
+
+  recountNeedsFixing(): void {
+    this.needsFixingCount = this.existingTemplates.filter(t => needsFixing(t)).length;
+  }
+
+  /** The strip's "Show them": list only the templates Postmark doesn't have. */
+  showNeedsFixing(): void {
+    this.selectedStatus = 'fix';
+    this.applyFilters();
+  }
+
+  private refreshHtmlProblems(): void {
+    const html = this.templateForm.get('body')?.value || '';
+    this.htmlProblems = postmarkHtmlProblems(html);
+    this.htmlProblemsShowLines = String(html).includes('\n');
   }
 
   async deleteTemplate(template: EmailTemplate): Promise<void> {
@@ -714,18 +853,6 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
       horizontalPosition: 'right',
       verticalPosition: 'top'
     });
-  }
-
-  getStatusColor(template: EmailTemplate): string {
-    if (template.templatevalidated) return 'primary';
-    if (template.templatestatus === 'created') return 'accent';
-    return 'warn';
-  }
-
-  getStatusText(template: EmailTemplate): string {
-    if (template.templatevalidated) return 'Approved';
-    if (template.templatestatus === 'created') return 'Pending';
-    return 'Draft';
   }
 
   formatDate(date: any): string {
@@ -1090,6 +1217,11 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
   }
 
   async onSubmit(): Promise<void> {
+    this.refreshHtmlProblems();
+    if (this.htmlProblems.length) {
+      this.showSnackBar(`Postmark won't accept this content yet. Fix what's listed under Email Content.`);
+      return;
+    }
     const action = this.isEditMode ? 'Update' : 'Create';
     const check = confirm(`Are you sure to ${action} the template?`);
 
@@ -1118,6 +1250,9 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
             updatedDate: serverTimestamp(),
             templatestatus: 'updated',
             templatevalidated: false,
+            // An old Postmark refusal no longer applies to the edited content.
+            postmarkerror: deleteField(),
+            postmarkerrorat: deleteField(),
             templatemodel: this.extractVariables(formData.body),
             attachments: this.templateAttachments
           };
@@ -1193,6 +1328,7 @@ export class CreateEmailTemplateComponent implements OnInit, AfterViewInit, OnDe
     this.showImageForm = false;
     this.showImageEditForm = false;
     this.templateAttachments = [];
+    this.htmlProblems = [];
     // Clear cached preview
     this._cachedPreviewSource = '';
     this._cachedPreviewHtml = null;

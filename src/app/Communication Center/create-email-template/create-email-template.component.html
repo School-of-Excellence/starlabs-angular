@@ -39,6 +39,16 @@
           <b>{{existingTemplates.length}}</b></mat-chip>
       </mat-card-header>
 
+      <!-- Templates approved here that Postmark doesn't have (missing or refused) -->
+      <div *ngIf="needsFixingCount > 0" class="etp-strip" role="status" data-testid="cet-postmark-strip">
+        <mat-icon>warning</mat-icon>
+        <span><b>{{needsFixingCount}} {{needsFixingCount === 1 ? 'template is' : 'templates are'}} not in Postmark.</b>
+          No one can pick or send {{needsFixingCount === 1 ? 'it until it is' : 'them until they are'}}.</span>
+        <button data-testid="cet-postmark-strip-show" type="button" class="etp-link-btn" (click)="showNeedsFixing()">
+          Show {{needsFixingCount === 1 ? 'it' : 'them'}}
+        </button>
+      </div>
+
       <!-- Search and Filters Section -->
       <mat-card-content class="filters-section">
         <div class="advanced-filters">
@@ -79,9 +89,7 @@
               <mat-label>Status</mat-label>
               <mat-select data-testid="cet-mat-select-3" [(value)]="selectedStatus" (selectionChange)="onFilterChange()">
                 <mat-option value="">All Statuses</mat-option>
-                <mat-option *ngFor="let status of getUniqueStatuses()" [value]="status">
-                  {{status | titlecase}}
-                </mat-option>
+                <mat-option *ngFor="let f of postmarkFilters" [value]="f.value">{{f.label}}</mat-option>
               </mat-select>
               <mat-icon matSuffix>assignment</mat-icon>
             </mat-form-field>
@@ -209,15 +217,29 @@
                 </div>
               </th>
               <td mat-cell *matCellDef="let template" class="status-cell">
-                <div class="status-info">
-                  <mat-chip [color]="getStatusColor(template)" selected class="status-chip">
-                    <mat-icon class="chip-icon">{{template.templatevalidated ? 'check_circle' :
-                      'schedule'}}</mat-icon>
-                    {{getStatusText(template)}}
-                  </mat-chip>
-                  <div class="status-details" *ngIf="template.templatestatus !== 'created'">
+                <div class="etp-status" *ngIf="postmarkStateOf(template) as st">
+                  <span data-testid="cet-postmark-state" class="etp-chip" [ngClass]="'etp-chip-' + st">
+                    <span *ngIf="st === 'sending'" class="etp-spin" aria-hidden="true"></span>
+                    <mat-icon *ngIf="st !== 'sending'" class="etp-chip-ico">{{postmarkIcon[st]}}</mat-icon>
+                    {{postmarkLabel[st]}}
+                  </span>
+                  <span *ngIf="st === 'sending'" class="etp-why">Approved just now. This takes a few seconds.</span>
+                  <span *ngIf="st === 'missing'" class="etp-why etp-why-warn">
+                    Approved{{template.approvedDate ? ' on ' + formatDate(template.approvedDate) : ''}}, but Postmark never
+                    got it, so it can't be picked or sent.
+                  </span>
+                  <span *ngIf="st === 'refused'" data-testid="cet-postmark-error" class="etp-why etp-why-bad">{{postmarkReason(template)}}</span>
+                  <div class="status-details" *ngIf="st === 'draft' && template.templatestatus">
                     {{template.templatestatus | titlecase}}
                   </div>
+                  <button *ngIf="st === 'missing' && !template.delete" data-testid="cet-sendagain" type="button"
+                    class="etp-text-btn etp-text-btn-warn" (click)="sendAgain(template)">
+                    <mat-icon>sync</mat-icon>Send again
+                  </button>
+                  <button *ngIf="st === 'refused' && !template.delete" data-testid="cet-edittofix" type="button"
+                    class="etp-text-btn etp-text-btn-bad" (click)="editTemplate(template)">
+                    <mat-icon>edit</mat-icon>Edit to fix
+                  </button>
                 </div>
               </td>
             </ng-container>
@@ -282,7 +304,7 @@
                     class="action-btn duplicate-btn">
                     <mat-icon>content_copy</mat-icon>
                   </button>
-                  <button data-testid="cet-approvetemplate" mat-icon-button *ngIf="!template.templatevalidated" (click)="approveTemplate(template)"
+                  <button data-testid="cet-approvetemplate" mat-icon-button *ngIf="!template.templatevalidated && !sendingIds.has(template.docid)" (click)="approveTemplate(template)"
                     matTooltip="Approve Template" class="action-btn approve-btn">
                     <mat-icon>check</mat-icon>
                   </button>
@@ -296,7 +318,9 @@
 
             <tr mat-header-row *matHeaderRowDef="displayedColumns" class="table-header-row"></tr>
             <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row"
-              [class.validated-row]="row.templatevalidated"></tr>
+              [class.validated-row]="row.templatevalidated"
+              [class.etp-row-warn]="postmarkStateOf(row) === 'missing'"
+              [class.etp-row-bad]="postmarkStateOf(row) === 'refused'"></tr>
           </table>
 
           <!-- Pagination -->
@@ -378,10 +402,17 @@
             <mat-icon>edit</mat-icon>
             Edit Template
           </button>
-          <button data-testid="cet-approvetemplate-2" mat-raised-button *ngIf="!previewTemplate.templatevalidated" color="primary"
+          <button data-testid="cet-approvetemplate-2" mat-raised-button
+            *ngIf="!previewTemplate.templatevalidated && !sendingIds.has(previewTemplate.docid)" color="primary"
             (click)="approveTemplate(previewTemplate)">
             <mat-icon>check</mat-icon>
             Approve Template
+          </button>
+          <button data-testid="cet-sendagain-2" mat-raised-button
+            *ngIf="postmarkStateOf(previewTemplate) === 'missing' && !previewTemplate.delete" color="primary"
+            (click)="sendAgain(previewTemplate)">
+            <mat-icon>sync</mat-icon>
+            Send again
           </button>
         </div>
       </mat-card-header>
@@ -392,11 +423,22 @@
             <p><strong>Subject:</strong> {{previewTemplate.subject}}</p>
             <p><strong>Category:</strong> {{previewTemplate.category}} / {{previewTemplate.subcategory}}</p>
             <p *ngIf="previewTemplate.servername"><strong>Server:</strong> {{previewTemplate.servername}}</p>
-            <p><strong>Status:</strong>
-              <mat-chip [color]="getStatusColor(previewTemplate)" selected>
-                {{getStatusText(previewTemplate)}}
-              </mat-chip>
+            <p *ngIf="postmarkStateOf(previewTemplate) as st"><strong>Status:</strong>
+              <span data-testid="cet-postmark-state-2" class="etp-chip" [ngClass]="'etp-chip-' + st">
+                <span *ngIf="st === 'sending'" class="etp-spin" aria-hidden="true"></span>
+                <mat-icon *ngIf="st !== 'sending'" class="etp-chip-ico">{{postmarkIcon[st]}}</mat-icon>
+                {{postmarkLabel[st]}}
+              </span>
             </p>
+            <div *ngIf="postmarkStateOf(previewTemplate) === 'refused'" class="etp-reason" role="alert" data-testid="cet-postmark-error-2">
+              <div class="etp-reason-title"><mat-icon>error</mat-icon>Postmark refused this template</div>
+              <p>{{postmarkReason(previewTemplate)}}</p>
+              <p *ngIf="previewTemplate.postmarkerrorat" class="etp-reason-when">Last tried {{formatDate(previewTemplate.postmarkerrorat)}}</p>
+            </div>
+            <div *ngIf="postmarkStateOf(previewTemplate) === 'missing'" class="etp-reason etp-reason-warn" role="status">
+              <div class="etp-reason-title"><mat-icon>warning</mat-icon>Not in Postmark</div>
+              <p>It was approved, but Postmark never got it, so it can't be picked or sent. Use Send again.</p>
+            </div>
             <p><strong>Created:</strong> {{formatDate(previewTemplate.date)}}</p>
             <p *ngIf="previewTemplate.notes"><strong>Notes:</strong> {{previewTemplate.notes}}</p>
 
@@ -560,8 +602,11 @@
           Reset
         </button>
         &nbsp;&nbsp;
+        <span *ngIf="htmlProblems.length" class="etp-savebar-note" data-testid="cet-html-check-note">
+          <mat-icon>error</mat-icon>Fix what's listed under Email Content to save.
+        </span>
         <button data-testid="cet-onsubmit" mat-raised-button (click)="onSubmit()" color="primary" type="submit"
-          [disabled]="!templateForm.valid || isCheckingName || isCheckingAlias">
+          [disabled]="!templateForm.valid || isCheckingName || isCheckingAlias || htmlProblems.length > 0">
           <mat-icon>save</mat-icon>
           {{isEditMode ? 'Update Template' : 'Create Template'}}
         </button>
@@ -594,6 +639,18 @@
               <mat-error *ngIf="body?.invalid && body?.touched" class="editor-error">
                 <span *ngIf="body?.errors?.['required']">Content is required</span>
               </mat-error>
+              <div *ngIf="htmlProblems.length" class="etp-check" role="alert" data-testid="cet-html-check">
+                <div class="etp-check-title">
+                  <mat-icon>error</mat-icon>
+                  Postmark won't accept this yet: {{htmlProblems.length}} {{htmlProblems.length === 1 ? 'thing' : 'things'}} to fix
+                </div>
+                <ul>
+                  <li *ngFor="let p of htmlProblems">
+                    <b *ngIf="htmlProblemsShowLines">Line {{p.line}}: </b>{{p.message}}
+                    <code>{{p.snippet}}</code>
+                  </li>
+                </ul>
+              </div>
             </div>
 
             <!-- Button Actions for Editor -->
