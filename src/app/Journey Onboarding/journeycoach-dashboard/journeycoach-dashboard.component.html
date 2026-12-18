@@ -101,14 +101,6 @@
   </div>
 </div>
 
-<!-- MONTHLY MOVEMENT — loads (and reads its months of sales) only once it is scrolled to -->
-@defer (on viewport) {
-  <app-monthly-movement class="card" style="grid-column:1/-1;max-height:none" data-testid="jcd-monthly-movement"
-    [participants]="originalData['allParticipants'].data" [journeyNames]="mapjourneyname" [journeyTypes]="journeyTypeMap"></app-monthly-movement>
-} @placeholder {
-  <div class="card" style="grid-column:1/-1;min-height:330px"><div class="ch"><span class="ct">Monthly Movement &middot; Ecosystem vs DFU</span></div></div>
-}
-
 <!-- ROW 2 -->
 <div class="card span8">
   <div class="ch"><span class="ct">Onboarding · by product</span><span style="display:flex;gap:12px;align-items:center"><span data-testid="jcd-lnk-onb-calendar" class="clink" (click)="openCalendarDialog()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="vertical-align:-1px;margin-right:3px"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>Schedule</span><span class="clink nav" data-testid="jcd-btn-039" (click)="navigateToOnboardingPipeline();$event.stopPropagation()">Pipeline →</span></span></div>
@@ -247,6 +239,14 @@
     </div>
   </div>
 </div>
+
+<!-- MONTHLY MOVEMENT (below Subscription End / Customer Status / Delivery Modes) — loads (and reads its months of sales) only once it is scrolled to -->
+@defer (on viewport) {
+  <app-monthly-movement class="card" style="grid-column:1/-1;max-height:none" data-testid="jcd-monthly-movement"
+    [participants]="originalData['allParticipants'].data" [journeyNames]="mapjourneyname" [journeyTypes]="journeyTypeMap"></app-monthly-movement>
+} @placeholder {
+  <div class="card" style="grid-column:1/-1;min-height:330px"><div class="ch"><span class="ct">Monthly Movement &middot; Ecosystem vs DFU</span></div></div>
+}
 
 <!-- ROW 4 -->
 <!-- ROW 4 · LEFT — Ecosystem Health · Ask AH & Love Letter -->

@@ -18,3 +18,6 @@ journey, no-status list, dark, phone width. Not checked: real data, the exported
 
 ## Noticed, not changed
 The popup header keeps a light background in dark mode (`.dlg-hd` has fixed colours), so its title is unreadable. Older than this change.
+
+## 2026-12-18 follow-up
+Monthly Movement panel moved below the Subscription End / Customer Status / Delivery Modes row (operator's request); still loads only when scrolled to. Checked the card order in the made-up-data preview.
