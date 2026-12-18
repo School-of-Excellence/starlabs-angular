@@ -440,6 +440,45 @@ describe('NewusersprofileComponent — redesign data layer', () => {
       expect(c.referredBy(u4)).toBe('Asha Rao');
     });
 
+    it('From affiliate: the name with the code, else the email, else the code alone; reads only affiliate ids', async () => {
+      const c = make();
+      const spy = spyNames(c, { aff1: 'Anu Affiliate' });
+      withData(c, [
+        { ...rows()[0], affiliate: { profileid: 'aff1', email: 'anu@example.com', code: 'AH-ANU' } },
+        { ...rows()[1], affiliate: { email: 'ben@example.com', code: 'AH-BEN' } },
+        { ...rows()[2], affiliate: { code: 'AH-OLD' } },
+        rows()[3],
+      ]);
+      const cell = (id: string) => {
+        const v = c.vm(c.dataSource.data.find((u: any) => u.id === id));
+        return [v.affiliate, v.affiliateCode];
+      };
+      expect(spy).not.toHaveBeenCalled();
+      c.toggleColumn('affiliate');
+      expect(spy.calls.allArgs()).toEqual([[['aff1']]]);                 // u1's referrer (p1) is not read for this column
+      expect(cell('u1')).toEqual(['anu@example.com', 'AH-ANU']);         // until the name arrives
+      await c.referrerPending;
+      expect(cell('u1')).toEqual(['Anu Affiliate', 'AH-ANU']);
+      expect(cell('u2')).toEqual(['ben@example.com', 'AH-BEN']);
+      expect(cell('u3')).toEqual(['AH-OLD', '']);                        // the code once, not twice
+      expect(cell('u4')).toEqual(['', '']);
+
+      // People with no affiliate stay last, whichever way it is sorted.
+      const sorted = (direction: string) => {
+        Object.defineProperty(c, 'sortRef', { configurable: true, get: () => ({ active: 'affiliate', direction }) });
+        return c.dataSource.sortData(c.dataSource.data.slice(), { active: 'affiliate', direction }).map((u: any) => u.id);
+      };
+      expect(sorted('asc')).toEqual(['u3', 'u1', 'u2', 'u4']);
+      expect(sorted('desc')).toEqual(['u2', 'u1', 'u3', 'u4']);
+
+      for (const [text, want] of [['anu aff', ['u1']], ['ah-ben', ['u2']]] as const) {
+        c.searchText = text;
+        c.rerunFilter();
+        c.filterState = c.buildFilterState();
+        expect(c.dataSource.data.filter((u: any) => c.passesFilters(u, c.filterState)).map((u: any) => u.id)).toEqual([...want]);
+      }
+    });
+
     it('a search triggers the read, and the filter re-runs when the names arrive', async () => {
       const c = make();
       const spy = spyNames(c, { p1: 'Priya Participant' });
@@ -593,7 +632,7 @@ describe('NewusersprofileComponent — redesign data layer', () => {
   it('Columns button note and narrow layout flag', () => {
     const c = make();
     expect(c.columnsShownCount).toBe(5);
-    expect(c.columnsTotal).toBe(7);
+    expect(c.columnsTotal).toBe(8);
     c.openPanel = 'tags';
     c.applyWidth(1280);
     expect(c.isNarrow).toBeFalse();

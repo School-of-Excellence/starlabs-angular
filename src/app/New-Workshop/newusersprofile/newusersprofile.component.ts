@@ -163,6 +163,10 @@ export interface NewUserRowVm {
   referredBy: string;
   /** The referrer name only (never 'Subscriber'); '' when none. */
   referrerName: string;
+  /** Who they signed up through: the affiliate's name, else their email, else the code. '' when not from an affiliate. */
+  affiliate: string;
+  /** The affiliate code, when it is not already what `affiliate` shows. */
+  affiliateCode: string;
   tagNames: string[];
   shownTags: string[];
   moreCount: number;
@@ -282,6 +286,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     { key: 'phonenumber', label: 'Phone' },
     { key: 'email', label: 'Email' },
     { key: 'created', label: 'Created' },
+    { key: 'affiliate', label: 'From affiliate' },
     { key: 'enable', label: 'Status' },
     { key: 'referredby', label: 'Referred by' },
     { key: 'tags', label: 'Tags' },
@@ -685,6 +690,9 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
           return u?.enable ? 1 : 0;
         case 'referredby':
           return this.referredBy(u).toLowerCase();
+        case 'affiliate':
+          // Most people have none: they stay last in both directions, so the affiliate sign-ups come up at once.
+          return this.vm(u).affiliate.toLowerCase() || (this.sortRef?.direction === 'desc' ? '' : '\uffff');
         default:
           return (u?.[id] ?? '').toString().toLowerCase();
       }
@@ -766,6 +774,8 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     const createdMs = this.dateMs(u?.created);
     const isSub = this.isSubscriber(u);
     const referredBy = this.referredBy(u);
+    const affiliateCode = NewusersprofileComponent.affiliateText(u, 'code');
+    const affiliate = this.affiliateName(u) || affiliateCode;
     const tagNames = this.computeTagNames(u);
     const enabled = !!u?.enable;
     const haystack = [
@@ -777,6 +787,8 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       created?.label,   // as the column shows it
       enabled ? 'enabled active' : 'disabled inactive',
       referredBy,
+      affiliate,
+      affiliateCode,
       tagNames.join(' ')
     ].filter(Boolean).join(' ').toLowerCase();
     return {
@@ -802,6 +814,8 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       isSubscriber: isSub,
       referredBy,
       referrerName: isSub ? '' : referredBy,
+      affiliate,
+      affiliateCode: affiliateCode === affiliate ? '' : affiliateCode,
       tagNames,
       shownTags: tagNames.slice(0, 3),
       moreCount: Math.max(0, tagNames.length - 3),
@@ -873,6 +887,18 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     return typeof rp === 'object' ? (rp.id || '').toString() : rp.toString();
   }
 
+  /** The affiliate whose link they signed up through: the name behind the id, else the email. '' when neither is known. */
+  private affiliateName(u: any): string {
+    const id = NewusersprofileComponent.affiliateText(u, 'profileid');
+    return this.metaMap[id] || this.nudNames[id] || NewusersprofileComponent.affiliateText(u, 'email');
+  }
+
+  /** One text value of the sign-up's affiliate details ('' when missing or not text). */
+  private static affiliateText(u: any, key: 'profileid' | 'email' | 'code'): string {
+    const v = u?.affiliate?.[key];
+    return typeof v === 'string' ? v.trim() : '';
+  }
+
   // Resolve a user's tag ids to their names.
   tagNames(u: any): string[] {
     return this.vm(u).tagNames;
@@ -884,7 +910,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
   }
 
   // =====================================================================================
-  // Referrer names (lazy)
+  // Referrer and affiliate names (lazy)
   // =====================================================================================
 
   /** Referrer names are needed while Referred by is shown, a search is typed, or an export includes it. */
@@ -894,22 +920,32 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       || (this.showExport && (this.selectedExportKeys || []).includes('referredby'));
   }
 
-  /** Starts a referrer-name read when one is needed. Safe to call often. */
+  /** Affiliate names are needed while From affiliate is shown or a search is typed. */
+  get affiliateNamesNeeded(): boolean {
+    return !!this.visibleColumns?.has('affiliate') || !!(this.searchText || '').trim();
+  }
+
+  /** Starts a referrer-name or affiliate-name read when one is needed. Safe to call often. */
   private maybeLoadReferrers(): void {
     if (this.referrerNamesNeeded) this.loadReferrerNames();
+    if (this.affiliateNamesNeeded) this.loadNames(u => NewusersprofileComponent.affiliateText(u, 'profileid'));
+  }
+
+  loadReferrerNames(): Promise<void> {
+    return this.loadNames(u => this.referrerKey(u));
   }
 
   /**
-   * Reads `participant metadata` names for the referrer ids present in the data that have not been asked for
+   * Reads `participant metadata` names for the ids `idOf` finds in the data that have not been asked for
    * yet: documentId() 'in' batches of 30, in parallel. When names arrive the rows re-render and the filter
    * re-runs (a referrer-name search matches without retyping). Resolves when every read in flight is done.
    */
-  loadReferrerNames(): Promise<void> {
+  private loadNames(idOf: (u: any) => string): Promise<void> {
     const rows: any[] = this.dataSource?.data || [];
     const ids: string[] = [];
     const seen = new Set<string>();
     for (const u of rows) {
-      const id = this.referrerKey(u);
+      const id = idOf(u);
       if (!id || seen.has(id) || this.referrerRequested.has(id)) continue;
       seen.add(id);
       if (NewusersprofileComponent.isPlainDocId(id)) ids.push(id);
@@ -939,7 +975,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
       .catch(err => {
         // Let a later trigger ask again.
         ids.forEach(id => this.referrerRequested.delete(id));
-        if (!this.destroyed) console.error('Error loading referrer names:', err);
+        if (!this.destroyed) console.error('Error loading referrer or affiliate names:', err);
       });
     const all = Promise.all([this.referrerPending, run]).then(() => undefined);
     this.referrerPending = all;
@@ -2781,7 +2817,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
 
   /** The chosen columns, saved earlier in this browser, or the defaults. Unknown keys are dropped. */
   private static loadSavedColumns(): string[] {
-    const known = new Set(['name', 'phonenumber', 'email', 'created', 'enable', 'referredby', 'tags']);
+    const known = new Set(['name', 'phonenumber', 'email', 'created', 'affiliate', 'enable', 'referredby', 'tags']);
     try {
       const saved = JSON.parse(localStorage.getItem(NewusersprofileComponent.COLUMNS_STORAGE_KEY) || 'null');
       if (Array.isArray(saved)) {
@@ -2800,7 +2836,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     return this.visibleColumns.has(key);
   }
 
-  /** "N of 7" on the Columns button. */
+  /** "N of 8" on the Columns button. */
   get columnsShownCount(): number {
     return this.columnOptions.filter(c => this.visibleColumns.has(c.key)).length;
   }
@@ -2829,7 +2865,7 @@ export class NewusersprofileComponent implements OnInit, OnDestroy {
     }
     this.saveColumns();
     this.updateDisplayedColumns();
-    if (key === 'referredby') this.maybeLoadReferrers();
+    if (key === 'referredby' || key === 'affiliate') this.maybeLoadReferrers();
   }
 
   resetColumns(): void {

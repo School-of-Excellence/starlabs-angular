@@ -1,51 +1,41 @@
 # PROGRESS
 
-## Current state (2026-12-16)
-- **`nanda-development` @ `0ffe312c`**, in sync with origin. It has the Zoom attendance upload (`dec66f76`).
-- **Uncommitted, the operator commits: two rounds on the EiFlix KPI dashboard** (`/eiflixkpidashboard`):
-  `src/app/New-Workshop/eiflix-kpi-dashboard/` (component ts/html/css, engine, data, both unit specs), the plan addenda and
-  journal rounds 9 and 10 (`specs/{plans,journals}/2026-12-07-eiflix-kpi-dashboard.md`), this file.
-- **Also uncommitted, a separate change:** `src/index.html` + `src/styles.css` (Material theme link from unpkg removed, journal
-  `2026-12-16-material-theme-link.md`).
-- **Also uncommitted, a third change:** popup on a video activity + offer button name, `workshop-configurationv2/` (challenges ts/html, `wc2-help.ts`),
-  journal `2026-12-16-video-activity-popup.md`.
-- **Hub `starlabs-e2e-tests` `main`: 6 commits, pushed 2026-12-16**: `2640e1a`, `0560217`, `0df72ac`, `2b4f453` (KPI, EKD-16..22) and
-  `362dc4a` + `a433271` (video popup + offer button name, WVP-01..05).
+## Current state (2026-12-17)
+- **`nanda-development` @ `e570c56c`**, in sync with origin. It holds everything up to 2026-12-16: both KPI dashboard rounds, the
+  Material theme link removal, the popup on a video activity, the offer button name and "no template needed".
+- **Hub `starlabs-e2e-tests` `main`**, pushed (fixes up to `a89bbac`). The workshops suite runs in 5 parts at the same time.
+- **Live in production** (checked 2026-12-17, read only): StarLabs `e570c56c`; `claimWorkshopCallPopup` (16 Dec);
+  `eiflixAffiliateSignupToCrm` and `discoverpagelog` (17 Dec).
 
-## Last session changes (2026-12-16)
-- **Round 9, from marketing's mock page:** Installs change and sign-up share, video lengths, average watched, "n/a" Day-7
-  retention for Today.
-- **Round 10, two new cards from the EiFlix operations dashboard:** Free → Paid conversion (New Users to Paid ÷ sign-ups of
-  the same period) and Master Class purchases (count, ₹ total, buyers). Same rules as there; EKD-21 opens both screens and
-  compares. The operations 7D / 30D buttons count one day more than Last 7 / 30 days here (said in the (i)).
-  The paid split now says "Where they signed up:" (operator ask).
-- **Top videos on phones and upright tablets:** one block per video instead of a squeezed table (up to 900px; laptops
-  unchanged); every (i) panel stays on the screen. EKD-22.
-- **Found in review and fixed before commit:** a failed extra read could block a later period's Installs card (round 9); the
-  Master Class total dropped paise, and (i) panels ran off the screen on phones (round 10).
-- **Verified:** unit 73/73; EKD-01..22 pass on the emulator (after the phone fix only the 7 cases it touches were re-run);
-  readiness green.
-- **Unversioned Material theme link removed:** it served v22 to a v19 app. Compared on 20 screens: no visual change (its one
-  effect, stepper hover corners, is kept in `styles.css`). Not checked on a production build.
-- **Popup on a video activity** (workshop configuration): the Zoom call's popup, WhatsApp / email included, same stored keys.
-  `claimWorkshopCallPopup` learned to send it. WVP-01..05, WCP-01..06 and the function's unit test pass.
-- **Button name on an offer activity** (`buttonname`, a string). The apps do not read it yet.
-- **Offer: no template needed.** "Enable send message" on with no WATI / email template no longer blocks Save (as the popups).
-  The matching hub test (`317d141`) is pushed; WVP-06 fails in CI until this change is on the branch.
-- **Failure:** one run was stopped because the Mac was nearly out of memory (whole-app type check next to everything else).
+## Last session changes (2026-12-17)
+- **Workshops suite in CI: 59 min → 15 min 39 s**, same commit, 56 files each run once. Why: the suite ran on one machine and was
+  nearing the 75-minute limit. The split lives in the hub's shared workflow, so every app branch has it. In the console it shows
+  as "workshops 1-of-5" to "5-of-5". New spec files are included without any change.
+- **A workshops spec file that cannot run now fails.** Before, a seed that threw or a file that did not load counted as passed.
+- **Operator decision: workshops only.** The first version of that rule covered every suite; it was cut back the same day. Other
+  suites give the same verdicts as before. `atc` (31 min) is not split.
+- **Failure seen, not ours:** `journey` DPS-01 fails on `nanda-development` because its app fix (`b852c58e`) is only on
+  `charan-release`. It goes away once that fix reaches the branch.
+- **Three workshops tests no longer need a retry** (WNU-01, WNE-10, ZAT-01): a cloud function renamed the test people some seconds
+  after the data was loaded. The seed now writes the final names. Last run: 398 passed, 0 failed, 14 min 50 s.
+- **Cloud function repo, seen but not touched:** `cf-e2e` has failed on every run since October (react / redux / redux-thunk are not
+  installed there), and `deploy-functions` fails at sign-in (no `FIREBASE_SERVICE_ACCOUNT` secret), so GitHub deploys nothing.
+- **New users screen: From affiliate column** (not committed yet, operator commits). In Show columns before Status, off by default;
+  shows the affiliate's name and code. Hub tests are committed there, not pushed.
+- **Discover Slack messages** (`cloud-function` `2b99535`): committed and pushed to `nanda-development` and `development`; 23 of 23
+  of its tests pass. The function was last deployed 15:49 IST, six minutes after the file was last saved.
+- Hub journals: `2026-12-17-workshops-suite-in-parts.md`, `-spec-file-that-cannot-run.md`, `-workshops-people-renamed-late.md`.
 
 ## Pending
-1. **Operator:** commit + push the app files. The hub is already pushed; until these land, CI skips the KPI and the video popup
-   spec files (hub-ahead guard).
-2. **Video popup:** deploy `claimWorkshopCallPopup` (repo `cloud-function`, `c11b40d`, merged to `development` as `ab94646`; by hand, the GitHub deploy has no service account) first;
-   then the web and mobile apps, which the operator changes (call it with `activityChallengeId` = the video).
-3. **KPI dashboard in production:** the route has `authGuard` again (`a3042d03`), but whether its access entry exists there
-   is unverified (gcloud login expired); without the entry the guard blocks everyone.
-4. **Zoom attendance:** confirm production Storage rules let the Clear-list people write AND delete
-   `workshop/zoomattendance/**` and Firestore lets them update `workshopsettings/{id}`; confirm the two refined matching
-   rules (plan addendum 2026-12-15). The other workshop-dashboard spec files were not re-run after that change.
-5. **Carried over (unchanged):** Daily Question console rules (`ciquestions` responses + `_streaks`), keep "Show in app"
-   off; enrolment-email cloud function not deployed (choose a template per workshop first); EDQ/WEE specs never run on
-   the emulator; access entry for `/eiflixoperationsdashboard`; WATI template list behind a cloud function; KPI Top
-   cities card later (no city is stored yet); `graphify` not installed here; never deploy functions while main is
-   `index.emulator.js`.
+1. **Workshops tests that still need a retry now and then:** `eiflix-home-config` (a click times out, since before the split);
+   `form-template-workshop` once.
+2. **Video popup:** the workshop app has it, and the offer button name, on `release` (`fe17eb9`). One real send is still to be tested.
+3. **Enrolment email:** only 1 workshop has an email template chosen; a workshop without one sends no enrolment email.
+4. **KPI dashboard access in production:** the entry exists for admin, ah and developer. Marketing people without one of those
+   roles cannot open it. `/eiflixoperationsdashboard` has its entry too (also workshop).
+5. **Cloud function repo, if wanted:** `cf-e2e` needs react / redux / redux-thunk installed; `deploy-functions` needs its secret.
+6. **Later:** KPI Top cities card (no city is stored yet); WATI template list behind a cloud function; `graphify` not installed
+   here. Never deploy functions while main is `index.emulator.js`.
+
+Checked and closed 2026-12-17: production rules let signed-in people use the Zoom attendance file (write and delete),
+`workshopsettings` and `ciquestions` with its answers.
