@@ -826,6 +826,53 @@ export function journeyGroupOf(journeyName: string): string | null {
   return GROUP_BY_JOURNEY.get(journeyNameKey(journeyName)) ?? null;
 }
 
+/** A group's picker id ('group:uP!') and back. Used by Monthly Movement's Journey filter. */
+export const JOURNEY_GROUP_PREFIX = 'group:';
+
+/** Journey filter options: one per group, plus one per journey in no group. Ids not in `names` are skipped. */
+export function journeyGroupOptions(ids: string[], names: Record<string, string>): { id: string; label: string }[] {
+  const out = new Map<string, string>();
+  for (const id of ids) {
+    const name = names[id]; if (!name) continue;
+    const g = journeyGroupOf(name);
+    out.set(g ? JOURNEY_GROUP_PREFIX + g : id, g ?? name);
+  }
+  return [...out].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Picked filter ids → journey ids: a group stands for every journey in it. */
+export function expandJourneyPicks(picked: string[], names: Record<string, string>): string[] {
+  const groups = picked.filter(p => p.startsWith(JOURNEY_GROUP_PREFIX)).map(p => p.slice(JOURNEY_GROUP_PREFIX.length));
+  const fromGroups = Object.keys(names).filter(id => groups.includes(journeyGroupOf(names[id]) ?? ''));
+  return [...new Set([...picked.filter(p => !p.startsWith(JOURNEY_GROUP_PREFIX)), ...fromGroups])];
+}
+
+// =================================================================================================
+// Customer status (one rule for Customer Status and Monthly Movement)
+// =================================================================================================
+
+export type CustomerStatus = 'active' | 'non active' | 'discontinued';
+
+/** The journey field each status is counted under. */
+export const STATUS_JOURNEY_FIELD: Record<CustomerStatus, string> = {
+  'active': 'activejourney', 'non active': 'lastcompletedjourney', 'discontinued': 'lastsubscribedjourney'
+};
+
+/** 'Active ' = 'active'; banned and late count as discontinued. Anything else (blank, 'none', unknown) is null. */
+export function customerStatusOf(v: any): CustomerStatus | null {
+  const s = (v === null || v === undefined ? '' : String(v)).trim().toLowerCase();
+  if (s === 'active' || s === 'non active') return s;
+  return ['discontinued', 'banned', 'late'].includes(s) ? 'discontinued' : null;
+}
+
+/** The journey id a participant-metadata doc is counted under for its status, or null. */
+export function statusJourneyIdOf(meta: any): string | null {
+  const s = customerStatusOf(meta?.['customerstatus']);
+  const v = s ? meta[STATUS_JOURNEY_FIELD[s]] : null;
+  const id = typeof v === 'string' ? v : v?.id;
+  return id ? id : null;
+}
+
 export interface JourneyStatusRow {
   journeyName: string;   // the group's name on a group row
   journeyType: string;   // '' on a group row whose journeys differ in type

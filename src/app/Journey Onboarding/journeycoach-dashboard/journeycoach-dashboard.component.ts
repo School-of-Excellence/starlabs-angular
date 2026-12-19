@@ -2474,22 +2474,24 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
               }
             }
 
-            if (['active', 'non active', 'discontinued'].includes(customerStatus)) {
-              const journeyField = mapCustomerStatusVariable[customerStatus];
+            // Customer Status card: one rule with Monthly Movement ('Active' = 'active'; banned / late = discontinued).
+            const cardStatus = engine.customerStatusOf(customerStatus);
+            if (cardStatus) {
+              const journeyField = mapCustomerStatusVariable[cardStatus];
               if (journeyField) {
-                const journeyId = metaData[journeyField];
-                const journeyName = this.mapjourneyname[journeyId];
+                const journeyId = engine.statusJourneyIdOf(metaData);
+                const journeyName = journeyId ? this.mapjourneyname[journeyId] : null;
                 if (journeyName) {
                   if (!tempActiveJourney[journeyName]) tempActiveJourney[journeyName] = {};
-                  if (!tempActiveJourney[journeyName][customerStatus]) {
-                    tempActiveJourney[journeyName][customerStatus] = { status: customerStatus, profiles: [] };
+                  if (!tempActiveJourney[journeyName][cardStatus]) {
+                    tempActiveJourney[journeyName][cardStatus] = { status: cardStatus, profiles: [] };
                   }
-                  tempActiveJourney[journeyName][customerStatus].profiles.push(metaData);
+                  tempActiveJourney[journeyName][cardStatus].profiles.push(metaData);
                   // Store journeyId for type lookup
                   (tempActiveJourney[journeyName] as any)['_journeyId'] = journeyId;
                 }
               }
-            } else if ([null, undefined, '', "none"].includes(customerStatus)) {
+            } else if ([null, undefined, '', 'none'].includes(String(customerStatus ?? '').trim().toLowerCase())) {
               tempNullStatusProfiles.push(metaData);
             }
 

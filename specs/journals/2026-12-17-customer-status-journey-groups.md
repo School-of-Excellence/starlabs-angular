@@ -34,3 +34,29 @@ Unit 102/102. Checked month, next/previous month, days and range in the preview 
 
 - Title is now just "Monthly Movement"; the "Ecosystem vs DFU" suffix was dropped at the user's request (the tabs already say Ecosystem / DFU).
 - The metrics table has an S.No column (hook `mmv-sno`). S.No is pinned at left 0 and 44px wide, and the Metric column now sticks at left 44px, so the two stay side by side on horizontal scroll instead of overlapping.
+
+## 2026-12-19: Monthly Movement and Customer Status agree
+
+Trigger: Kalpana Sivakumar (active, journey uP! Continuity) was in Customer Status's uP! group but missing when the
+Monthly Movement Journey filter was set to uP!, and the two tables' status counts disagreed.
+
+Causes found:
+- Monthly Movement's Journey filter had no groups, so "uP!" left out uP! Continuity and uP! Lite.
+- Customer Status read `customerstatus` case-sensitively ('Active' fell out of every row) and counted only
+  'discontinued'; Monthly Movement lowercased it and counted banned / late as Discontinued.
+- Monthly Movement worked status out from subscription dates even for a period ending today, so someone saved
+  as active with a past end date was Active in one table and Non Active in the other; people with no dates
+  were left out of Monthly Movement only.
+
+Changes (user picked all three):
+1. Journey filter options are the Customer Status groups plus ungrouped journeys (`journeyGroupOptions`);
+   a group pick expands to all its journey ids (`expandJourneyPicks`).
+2. One status rule in `journeycoach.engine.ts`: `customerStatusOf` (trim + lowercase; banned / late =
+   discontinued) and `statusJourneyIdOf` (status → its journey field). Customer Status uses both.
+3. A Monthly Movement period ending today counts people by today's status and the journey that status is
+   counted under (`mmStatusToday`, `MmRow.liveJourneyId`), dropping a journey missing from the journey list,
+   exactly as Customer Status does. Earlier periods still use subscription dates, because the app does not
+   record when a status changed.
+
+Not changed: other cards (Participant Overview's Ecosystem / DFU active split) still compare `customerstatus`
+case-sensitively. Checked by unit tests (3099/3099) and a dev build; not checked on real data or in a preview.

@@ -4,7 +4,10 @@
 // approved only, new / upgrade by purchasedate, downgrade / cancelled by date. A downgrade or cancellation
 // whose original sale cannot be found is left out, as on that card.
 // Referral counts the New Sales whose onboarding report says the buyer was referred.
-// Status rows (Active, Non Active, Discontinued) count PEOPLE on the last day of the period.
+// Status rows (Active, Non Active, Discontinued) count PEOPLE on the last day of the period. A period
+// ending today uses everyone's status today, the same rule as the Customer Status card, so the two agree.
+
+import { customerStatusOf, statusJourneyIdOf } from '../journeycoach-dashboard/journeycoach.engine';
 
 export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued' | 'Referral';
 export type MmCategory = 'Ecosystem' | 'DFU' | 'Other';
@@ -42,6 +45,7 @@ export interface MmRow {
   referral: boolean;             // new sales only
   referredBy: string;            // filled in when the Referral list is opened
   liveStatus: string;
+  liveJourneyId: string | null;  // people only: the journey Customer Status counts them under today
 }
 
 const blank = (v: any): boolean => v === null || v === undefined || v === '';
@@ -157,7 +161,7 @@ export function mmSalesRows(sales: Map<string, any>, linked: Map<string, any>, p
       key: id, metric, profileid, date, saleId, journeyId, prevJourneyId, toNewPurchase,
       referral: metric === 'New Sales' && mmIsReferral(s['referral']), referredBy: '',
       name: p?.name || from('name') || 'Unknown participant', mobile: p?.mobile || from('phonenumber'), email: p?.email || from('email'),
-      start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? ''
+      start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? '', liveJourneyId: null
     });
   });
   return rows;
@@ -174,7 +178,8 @@ export function mmPerson(meta: any): MmRow {
     mobile: text(meta['phonenumber']), email: text(meta['email']),
     journeyId: order.map(k => mmRefId(meta[k])).find(x => !!x) ?? null, prevJourneyId: null, date: null, saleId: null,
     start: current ? s : mmDate(meta['lastsubscriptionstart']), end: current ? e : mmDate(meta['lastsubscriptionend']),
-    finance: text(meta['financialstatus']), toNewPurchase: null, referral: false, referredBy: '', liveStatus: text(meta['customerstatus']).trim().toLowerCase()
+    finance: text(meta['financialstatus']), toNewPurchase: null, referral: false, referredBy: '', liveStatus: text(meta['customerstatus']).trim().toLowerCase(),
+    liveJourneyId: statusJourneyIdOf(meta)
   };
 }
 
@@ -191,6 +196,13 @@ export function mmStatusOn(p: MmRow, day: Date, today: Date): MmMetric | null {
   return p.end >= mmDay(day) ? 'Active' : ended;
 }
 
+/** Today's status, as Customer Status reads it. Needs the journey it is counted under, as there. */
+export function mmStatusToday(p: MmRow): MmMetric | null {
+  if (!p.liveJourneyId) return null;
+  const s = customerStatusOf(p.liveStatus);
+  return s === 'active' ? 'Active' : s === 'non active' ? 'Non Active' : s === 'discontinued' ? 'Discontinued' : null;
+}
+
 // ── Counting ──
 
 export function mmCategory(journeyId: string | null, types: Record<string, string>): MmCategory {
@@ -204,11 +216,15 @@ export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; type
  *  before or after the event; the category is that of the journey after it. */
 export function mmRows(metric: MmMetric, r: MmRange, sales: MmRow[], people: MmRow[], f: MmFilter, today: Date): MmRow[] {
   const from = mmDay(r.from), to = mmDayEnd(r.to), isPeople = MM_PEOPLE_METRICS.includes(metric);
-  return (isPeople ? people : sales).filter(x =>
-    (isPeople ? mmStatusOn(x, r.to, today) === metric
+  const live = isPeople && mmDay(r.to) >= mmDay(today);
+  return (isPeople ? people : sales).filter(x => {
+    const jid = live ? x.liveJourneyId : x.journeyId;
+    return (live ? mmStatusToday(x) === metric
+      : isPeople ? mmStatusOn(x, r.to, today) === metric
       : (metric === 'Referral' ? x.referral : x.metric === metric) && x.date! >= from && x.date! <= to)
-    && (!f.categories.length || f.categories.includes(mmCategory(x.journeyId, f.types)))
-    && (!f.journeyIds.length || f.journeyIds.includes(x.journeyId!) || f.journeyIds.includes(x.prevJourneyId!)));
+      && (!f.categories.length || f.categories.includes(mmCategory(jid, f.types)))
+      && (!f.journeyIds.length || f.journeyIds.includes(jid!) || (!isPeople && f.journeyIds.includes(x.prevJourneyId!)));
+  });
 }
 
 /** Is a change of `delta` in this metric good news? */

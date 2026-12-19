@@ -6,6 +6,7 @@ import {
   MM_METRICS, MmCategory, MmFilter, MmMetric, MmRange, MmRow, mmDay, mmFormat, mmIsGood, mmLastMonths,
   MM_PEOPLE_METRICS, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
 } from './monthly-movement.engine';
+import { expandJourneyPicks, journeyGroupOptions } from '../journeycoach-dashboard/journeycoach.engine';
 
 type Tab = 'all' | 'Ecosystem' | 'DFU' | 'cmp';
 type FilterId = 'category' | 'journey' | 'metric';
@@ -49,7 +50,12 @@ export class MonthlyMovementComponent {
   private loadedAt = signal(0);
   private loadRun = 0;
 
-  private people = computed(() => this.participants().filter(m => !!m?.['profileid']).map(mmPerson));
+  /** A status journey missing from the journey list is dropped, as Customer Status drops it. */
+  private people = computed(() => {
+    const names = this.journeyNames();
+    return this.participants().filter(m => !!m?.['profileid']).map(mmPerson)
+      .map(p => p.liveJourneyId && !names[p.liveJourneyId] ? { ...p, liveJourneyId: null } : p);
+  });
   private sales = computed(() => {
     this.loadedAt();
     return mmSalesRows(this.data.sales, this.data.linked, new Map(this.people().map(p => [p.profileid, p])));
@@ -60,10 +66,12 @@ export class MonthlyMovementComponent {
     [...this.people(), ...this.sales()].forEach(r => {
       if (r.journeyId) ids.add(r.journeyId);
       if (r.prevJourneyId) ids.add(r.prevJourneyId);
+      if (r.liveJourneyId) ids.add(r.liveJourneyId);
     });
     return {
       category: [{ id: 'Ecosystem', label: 'Ecosystem' }, { id: 'DFU', label: 'DFU' }],
-      journey: [...ids].filter(id => names[id]).map(id => ({ id, label: names[id] })).sort((a, b) => a.label.localeCompare(b.label)),
+      // Grouped like Customer Status: picking uP! also picks uP! Continuity and uP! Lite.
+      journey: journeyGroupOptions([...ids], names),
       metric: MM_METRICS.map(m => ({ id: m, label: m }))
     };
   });
@@ -78,7 +86,7 @@ export class MonthlyMovementComponent {
 
   private filter = computed<MmFilter>(() => ({
     categories: (this.tab() === 'all' ? [] : this.tab() === 'cmp' ? this.picked().category : [this.tab()]) as MmCategory[],
-    journeyIds: this.picked().journey,
+    journeyIds: expandJourneyPicks(this.picked().journey, this.journeyNames()),
     types: this.journeyTypes()
   }));
 
@@ -286,7 +294,10 @@ export class MonthlyMovementComponent {
   allColValuesOn = computed(() => this.visibleColValues().every(v => this.colValueOn(v)));
 
   async openDrill(metric: MmMetric, c: Column): Promise<void> {
-    const run = ++this.drillRun, rows = this.rowsFor(metric, c.range), cats = this.filter().categories;
+    const run = ++this.drillRun, cats = this.filter().categories;
+    // A period ending today is counted by today's status, so its list shows the journey that status is counted under.
+    const live = MM_PEOPLE_METRICS.includes(metric) && mmDay(c.range.to) >= this.today;
+    const rows = this.rowsFor(metric, c.range).map(r => live ? { ...r, journeyId: r.liveJourneyId } : r);
     this.closePopovers();
     this.clearColFilters();
     this.sort.set(null);

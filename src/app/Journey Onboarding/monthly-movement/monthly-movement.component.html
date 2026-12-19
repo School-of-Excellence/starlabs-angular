@@ -81,7 +81,7 @@
 <p class="mm-note">
   {{ tab()==='cmp' ? 'Arrows compare with the same period one month earlier.' : 'Arrows compare with the previous month; a part month compares with the same days.' }}
   <ng-container *ngIf="tab()!=='cmp' && columns().length===12"> Showing the latest 12 months.</ng-container>
-  Active, Non Active and Discontinued show everyone's status on the last day, from subscription dates.
+  Active, Non Active and Discontinued show everyone's status on the last day, from subscription dates; a period ending today shows today's status, as Customer Status does.
   Referral counts new sales marked as a referral in the onboarding report.
 </p>
 

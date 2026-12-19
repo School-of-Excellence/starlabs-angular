@@ -1,4 +1,5 @@
-import { MmFilter, mmIsGood, mmPurchaseOn, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn } from './monthly-movement.engine';
+import { MmFilter, mmIsGood, mmPurchaseOn, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn, mmStatusToday } from './monthly-movement.engine';
+import { expandJourneyPicks, journeyGroupOptions } from '../journeycoach-dashboard/journeycoach.engine';
 
 const d = (y: number, m: number, day: number, h = 0) => new Date(y, m - 1, day, h);
 const TODAY = d(2026, 12, 17);
@@ -107,5 +108,35 @@ describe('Monthly Movement — status', () => {
   });
   it('colours a rise by whether it is good news', () => {
     expect([mmIsGood(2, 'New Sales'), mmIsGood(2, 'Cancellation'), mmIsGood(-2, 'Non Active')]).toEqual([true, false, true]);
+  });
+});
+
+describe('Monthly Movement — matches Customer Status', () => {
+  const names = { up: 'uP!', upc: 'uP! Continuity', upl: 'uP! Lite', eco: 'Eco One' };
+  it('offers uP! as one group in the Journey filter, and picking it picks all three uP! journeys', () => {
+    expect(journeyGroupOptions(['up', 'upc', 'upl', 'eco'], names).map(o => o.label)).toEqual(['Eco One', 'uP!']);
+    expect(expandJourneyPicks(['group:uP!'], names).sort()).toEqual(['up', 'upc', 'upl']);
+  });
+  it('counts someone on uP! Continuity under the uP! group (the Kalpana case)', () => {
+    const p = mmPerson(meta({ activejourney: 'upc' }));
+    const f = { ...ALL, journeyIds: expandJourneyPicks(['group:uP!'], names) };
+    expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], f, TODAY).length).toBe(1);
+  });
+  it('uses today\'s status for a period ending today, dates for earlier periods', () => {
+    // Saved as active, but the subscription ended in October: today counts as Active (as Customer Status does).
+    const p = mmPerson(meta({ customerstatus: 'Active', subscriptionend: d(2026, 10, 1) }));
+    expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], ALL, TODAY).length).toBe(1);
+    expect(mmRows('Non Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(1);
+  });
+  it('today, counts people with no dates and puts banned / late under Discontinued, by the status journey', () => {
+    const noDates = mmPerson(meta({ subscriptionstart: null, subscriptionend: null }));
+    const banned = mmPerson(meta({ customerstatus: 'banned', activejourney: null, lastsubscribedjourney: 'dfu' }));
+    const today = { from: d(2026, 12, 1), to: TODAY };
+    expect(mmRows('Active', today, [], [noDates], ALL, TODAY).length).toBe(1);
+    expect(mmRows('Discontinued', today, [], [banned], { ...ALL, categories: ['DFU'] }, TODAY).length).toBe(1);
+  });
+  it('today, leaves out someone whose status journey is empty, as Customer Status does', () => {
+    const p = mmPerson(meta({ activejourney: null, lastcompletedjourney: 'eco' }));
+    expect(mmStatusToday(p)).toBeNull();
   });
 });

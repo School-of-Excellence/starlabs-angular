@@ -19,6 +19,7 @@
 // TIME IS PASSED IN. Every date rule takes `now` explicitly, so no case here depends on the day the suite
 // runs. Cases marked PINNED BUG record shipped behaviour that looks unintended — they are pinned, NOT
 // fixed, because this was a refactor. See the report in the task that created this file.
+import * as engine from './journeycoach.engine';
 import {
   ALL_AREAS,
   CATEGORIES,
@@ -867,5 +868,18 @@ describe('Top date filter label', () => {
     expect(dateRangeLabel(new Date(2025, 11, 20), new Date(2026, 0, 5))).toBe('20 Dec 2025 – 5 Jan 2026');
     expect(dateRangeLabel(new Date(2026, 11, 11), new Date(2026, 11, 17), 7)).toBe('Last 7 days · 11 Dec – 17 Dec 2026');
     expect(dateRangeLabel(new Date(2026, 11, 17), new Date(2026, 11, 17), 1)).toBe('Last 1 day · 17 Dec 2026');
+  });
+});
+
+describe('Customer Status — one status rule', () => {
+  it('reads status whatever its case and spacing, with banned and late as discontinued', () => {
+    expect(['active', 'Active ', 'NON ACTIVE', 'Discontinued', 'banned', 'Late', 'none', '', null, 'inactive'].map(engine.customerStatusOf))
+      .toEqual(['active', 'active', 'non active', 'discontinued', 'discontinued', 'discontinued', null, null, null, null]);
+  });
+  it('counts each status under its own journey field', () => {
+    expect(engine.statusJourneyIdOf({ customerstatus: 'Active', activejourney: 'a', lastcompletedjourney: 'b' })).toBe('a');
+    expect(engine.statusJourneyIdOf({ customerstatus: 'non active', activejourney: 'a', lastcompletedjourney: 'b' })).toBe('b');
+    expect(engine.statusJourneyIdOf({ customerstatus: 'late', lastsubscribedjourney: { id: 'c' } })).toBe('c');
+    expect(engine.statusJourneyIdOf({ customerstatus: 'active', activejourney: null, lastcompletedjourney: 'b' })).toBeNull();
   });
 });
