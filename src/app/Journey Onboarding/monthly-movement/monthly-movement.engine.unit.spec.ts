@@ -122,11 +122,17 @@ describe('Monthly Movement — matches Customer Status', () => {
     const f = { ...ALL, journeyIds: expandJourneyPicks(['group:uP!'], names) };
     expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], f, TODAY).length).toBe(1);
   });
-  it('uses today\'s status for a period ending today, dates for earlier periods', () => {
-    // Saved as active, but the subscription ended in October: today counts as Active (as Customer Status does).
+  it('uses the saved status in every period, as Customer Status does, not the subscription dates', () => {
+    // Saved as active, but the subscription ended in October: Active in December and in November.
     const p = mmPerson(meta({ customerstatus: 'Active', subscriptionend: d(2026, 10, 1) }));
     expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], ALL, TODAY).length).toBe(1);
-    expect(mmRows('Non Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(1);
+    expect(mmRows('Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(1);
+    expect(mmRows('Non Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(0);
+  });
+  it('leaves someone out of periods before their first subscription started', () => {
+    const p = mmPerson(meta({ subscriptionstart: d(2026, 10, 15), lastsubscriptionstart: d(2026, 3, 1) }));
+    const n = (from: Date, to: Date) => mmRows('Active', { from, to }, [], [p], ALL, TODAY).length;
+    expect([n(d(2026, 2, 1), d(2026, 2, 28)), n(d(2026, 3, 1), d(2026, 3, 31)), n(d(2026, 12, 1), TODAY)]).toEqual([0, 1, 1]);
   });
   it('today, counts people with no dates and puts banned / late under Discontinued, by the status journey', () => {
     const noDates = mmPerson(meta({ subscriptionstart: null, subscriptionend: null }));

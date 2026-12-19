@@ -60,3 +60,16 @@ Changes (user picked all three):
 
 Not changed: other cards (Participant Overview's Ecosystem / DFU active split) still compare `customerstatus`
 case-sensitively. Checked by unit tests (3099/3099) and a dev build; not checked on real data or in a preview.
+
+## 2026-12-19 (later): Monthly Movement status rows follow Customer Status in every column
+
+User asked that the comparison table's status fields follow the Customer Status calculation. Active /
+Non Active / Discontinued now use `mmStatusToday` (saved `customerstatus` via `customerStatusOf`, under
+`statusJourneyIdOf`'s journey, journey must exist) in EVERY column, not only one ending today. The
+subscription-date rule (`mmStatusOn`) is no longer used for counting; it stays exported and tested.
+
+Consequence, told to the user: there is no status history, so past columns show today's status. The only
+date used is `since` (earliest of subscriptionstart / lastsubscriptionstart): a period ending before it
+leaves the person out, so a column does not count people who had not joined yet. A period ending today
+ignores `since`, so it matches Customer Status exactly. Status rows' month-to-month arrows therefore only
+show people joining, not people changing status. Unit tests 3100/3100, dev build OK; not checked on real data.

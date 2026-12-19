@@ -4,8 +4,9 @@
 // approved only, new / upgrade by purchasedate, downgrade / cancelled by date. A downgrade or cancellation
 // whose original sale cannot be found is left out, as on that card.
 // Referral counts the New Sales whose onboarding report says the buyer was referred.
-// Status rows (Active, Non Active, Discontinued) count PEOPLE on the last day of the period. A period
-// ending today uses everyone's status today, the same rule as the Customer Status card, so the two agree.
+// Status rows (Active, Non Active, Discontinued) count PEOPLE with the Customer Status card's rule: their
+// saved status, under that status's journey. The app keeps no status history, so every period uses today's
+// status; a period that ends before the person's first subscription started leaves them out.
 
 import { customerStatusOf, statusJourneyIdOf } from '../journeycoach-dashboard/journeycoach.engine';
 
@@ -46,6 +47,7 @@ export interface MmRow {
   referredBy: string;            // filled in when the Referral list is opened
   liveStatus: string;
   liveJourneyId: string | null;  // people only: the journey Customer Status counts them under today
+  since: Date | null;            // people only: their earliest known subscription start
 }
 
 const blank = (v: any): boolean => v === null || v === undefined || v === '';
@@ -161,7 +163,7 @@ export function mmSalesRows(sales: Map<string, any>, linked: Map<string, any>, p
       key: id, metric, profileid, date, saleId, journeyId, prevJourneyId, toNewPurchase,
       referral: metric === 'New Sales' && mmIsReferral(s['referral']), referredBy: '',
       name: p?.name || from('name') || 'Unknown participant', mobile: p?.mobile || from('phonenumber'), email: p?.email || from('email'),
-      start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? '', liveJourneyId: null
+      start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? '', liveJourneyId: null, since: null
     });
   });
   return rows;
@@ -179,7 +181,9 @@ export function mmPerson(meta: any): MmRow {
     journeyId: order.map(k => mmRefId(meta[k])).find(x => !!x) ?? null, prevJourneyId: null, date: null, saleId: null,
     start: current ? s : mmDate(meta['lastsubscriptionstart']), end: current ? e : mmDate(meta['lastsubscriptionend']),
     finance: text(meta['financialstatus']), toNewPurchase: null, referral: false, referredBy: '', liveStatus: text(meta['customerstatus']).trim().toLowerCase(),
-    liveJourneyId: statusJourneyIdOf(meta)
+    liveJourneyId: statusJourneyIdOf(meta),
+    since: [mmDate(meta['subscriptionstart']), mmDate(meta['lastsubscriptionstart'])].filter((x): x is Date => !!x)
+      .reduce<Date | null>((a, b) => !a || b < a ? b : a, null)
   };
 }
 
@@ -196,7 +200,7 @@ export function mmStatusOn(p: MmRow, day: Date, today: Date): MmMetric | null {
   return p.end >= mmDay(day) ? 'Active' : ended;
 }
 
-/** Today's status, as Customer Status reads it. Needs the journey it is counted under, as there. */
+/** The Customer Status card's status for this person (their saved status today). Needs the journey it is counted under, as there. */
 export function mmStatusToday(p: MmRow): MmMetric | null {
   if (!p.liveJourneyId) return null;
   const s = customerStatusOf(p.liveStatus);
@@ -216,11 +220,11 @@ export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; type
  *  before or after the event; the category is that of the journey after it. */
 export function mmRows(metric: MmMetric, r: MmRange, sales: MmRow[], people: MmRow[], f: MmFilter, today: Date): MmRow[] {
   const from = mmDay(r.from), to = mmDayEnd(r.to), isPeople = MM_PEOPLE_METRICS.includes(metric);
+  // A period ending today counts exactly as Customer Status does, start date or not.
   const live = isPeople && mmDay(r.to) >= mmDay(today);
   return (isPeople ? people : sales).filter(x => {
-    const jid = live ? x.liveJourneyId : x.journeyId;
-    return (live ? mmStatusToday(x) === metric
-      : isPeople ? mmStatusOn(x, r.to, today) === metric
+    const jid = isPeople ? x.liveJourneyId : x.journeyId;
+    return (isPeople ? mmStatusToday(x) === metric && (live || !x.since || x.since <= to)
       : (metric === 'Referral' ? x.referral : x.metric === metric) && x.date! >= from && x.date! <= to)
       && (!f.categories.length || f.categories.includes(mmCategory(jid, f.types)))
       && (!f.journeyIds.length || f.journeyIds.includes(jid!) || (!isPeople && f.journeyIds.includes(x.prevJourneyId!)));

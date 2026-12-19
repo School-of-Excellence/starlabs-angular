@@ -295,9 +295,9 @@ export class MonthlyMovementComponent {
 
   async openDrill(metric: MmMetric, c: Column): Promise<void> {
     const run = ++this.drillRun, cats = this.filter().categories;
-    // A period ending today is counted by today's status, so its list shows the journey that status is counted under.
-    const live = MM_PEOPLE_METRICS.includes(metric) && mmDay(c.range.to) >= this.today;
-    const rows = this.rowsFor(metric, c.range).map(r => live ? { ...r, journeyId: r.liveJourneyId } : r);
+    // Status rows follow Customer Status, so their list shows the journey that status is counted under.
+    const status = MM_PEOPLE_METRICS.includes(metric);
+    const rows = this.rowsFor(metric, c.range).map(r => status ? { ...r, journeyId: r.liveJourneyId } : r);
     this.closePopovers();
     this.clearColFilters();
     this.sort.set(null);
