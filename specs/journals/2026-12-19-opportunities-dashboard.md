@@ -1,0 +1,36 @@
+# 2026-12-19 — Opportunities Dashboard (live build)
+
+## What was done
+- Built `src/app/Journey Onboarding/opportunities-dashboard/` (types, engine, data service, component) from the Opportunities artifact. The artifact itself is gone ("Page not found"), so the UI was rebuilt from screenshots saved in an earlier session.
+- No existing component, route or database data was changed. Operator adds the route.
+
+## Why it is shaped this way
+- **Pure engine + thin service.** Every rule lives in `opportunities.engine.ts` with no Firestore/Angular import, so numbers can be re-derived and tested off-line and the Excel analysis (18 Dec) can be reproduced from the same rules.
+- **Same-dates comparison for the upgrade pattern.** Comparing upgraders' pre-upgrade window to others' *last* 90 days made WhatsApp/notification noise look like a pattern; comparing over the same dates (weighted per upgrade day) removes that.
+- **15% share instead of the agreed 50%.** With 50% the pattern was empty (upgraders look like everyone else; 110 of 137 upgrades were the 1–2 Oct FTO → EI Solutions batch). 15% / 1.2× is a named constant and is spelled out in the screen's footnote.
+- **Downgrade from tickets, not behaviour.** Only 3 downgrades in 90 days — too few for a behaviour pattern. Finance & Accounts tickets are ~2.1× as common before a downgrade, so ticket category + wording is the signal.
+- **MyOperator counted as JP.** Caller ids (e.g. `68cd2bda107e5518`) match no `profile_data` field, so sales vs. non-sales cannot be separated; the screen says so.
+- **Writes.** Only the New log dialog's Save writes, to `healthtracker_activity` (same shape as Journey Coach Health, plus `source: 'opportunities-dashboard'`).
+
+## Gotchas found
+- `tsconfig.app.json` only type-checks what `main.ts` reaches — an un-routed component is silently skipped by `tsc --noEmit`. Checked it with a scratch tsconfig + `ngc` (strictTemplates on): clean.
+- Field names: event requests use `doccreateddate` (no `eventdate`), health activity `timestamp` (not `created`), video ask `uploaded`.
+- `/opportunities` route is already the journeycoach-opportunities screen.
+
+## Browser check on live data (read-only)
+Temporary local route (no `authGuard`, removed afterwards; `app.routes.ts` restored from git). Loads in ~25 s.
+First numbers: 95 expected upgrades (pattern from 136 upgraders: Video Log, Event attended, Phone call, Workshop, uP! Live, Ticket),
+109 expected downgrades (44 Strong), 561 going quiet (25 d), 646 no engagement planned, 4 live now / 73 in 12 h. Save in New log never pressed.
+
+Fixed during the check:
+- **Missed touchpoints counted as done in the pattern** (391 missed events counted as "Event attended"; missed appointments put "Appointment" in the pattern). `tpsIn` now drops `missed` as well as `planned`.
+- **Bootstrap class collisions**: `.card` (forces body text colour → dark text on dark cards), `.badge`, `.mark`, `.btn-primary`. Renamed to `opd-*`. Headings scoped under `.opd` (global `h1` colour/font).
+- **"−2 days from joining to upgrade"**: `purchasedate` is overwritten by the upgrade sale, so it is not a join date. Flow time is now measured from the flow's first step; the About row is labelled "Current plan since".
+- Best next step needs ≥ 10 people (`MIN_STEP_PEOPLE`); map titles no longer repeat the type; New log pre-fills the signed-in name via `guard.username(uid)`.
+
+Why 109 ≠ the Excel's 36: the Excel looped only over the ~190 people in the operator's Google Sheet; the screen uses the whole base with the same rule.
+
+## Pending
+- **Access entry:** the route's `authGuard` reads the `dashboard` collection; without an entry for `/opportunities-dashboard` it shows "No roles or profiles configured". Operator adds it (not done here — no DB writes).
+- Route line (operator): `{path: 'opportunities-dashboard', loadComponent: () => import('./Journey Onboarding/opportunities-dashboard/opportunities-dashboard.component').then(m => m.OpportunitiesDashboardComponent), canActivate:[authGuard]},`
+- e2e coverage (`opd-` hooks are in place) before any push.

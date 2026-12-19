@@ -1,0 +1,423 @@
+<div class="opd" [attr.data-theme]="theme" data-testid="opd-root">
+
+  <!-- ══════ HEADER ══════ -->
+  <header class="opd-card head">
+    <div class="brand">
+      <div class="opd-mark">OD</div>
+      <div>
+        <h1>Opportunities Dashboard</h1>
+        <div class="sub">Antano &amp; Harini · Participants</div>
+      </div>
+    </div>
+    <div class="head-right">
+      <div class="seg" role="group" aria-label="Theme">
+        <button type="button" [class.on]="theme === 'light'" (click)="setTheme('light')" data-testid="opd-theme-light">☀ Light</button>
+        <button type="button" [class.on]="theme === 'dark'" (click)="setTheme('dark')" data-testid="opd-theme-dark">☾ Dark</button>
+      </div>
+      <label class="lbl">Journey
+        <select class="sel" [ngModel]="journey" (ngModelChange)="setJourney($event)" data-testid="opd-journey">
+          @for (j of JOURNEYS; track j) { <option [value]="j">{{ j === 'All' ? 'All journeys' : j }}</option> }
+        </select>
+      </label>
+    </div>
+  </header>
+
+  @if (loading) {
+    <div class="opd-card loading" data-testid="opd-loading">
+      <div class="bar"><span [style.width.%]="progress"></span></div>
+      <div class="muted">{{ progressLabel }}</div>
+    </div>
+  } @else if (error) {
+    <div class="opd-card error" data-testid="opd-error">{{ error }}</div>
+  } @else {
+
+  @if (warnings.length) {
+    <div class="warn" data-testid="opd-warnings">Some data could not be read, so a few numbers may be low: {{ warnings.join('; ') }}</div>
+  }
+
+  <!-- ══════ KPI TILES ══════ -->
+  <section class="tiles">
+    @for (b of BOXES; track b.key) {
+      <button type="button" class="opd-card tile" [class.open]="openBox === b.key" (click)="toggleBox(b.key)"
+              [attr.data-testid]="b.key === 'up' ? 'opd-tile-up' : b.key === 'down' ? 'opd-tile-down' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
+        <div class="tile-top">
+          <span class="cap" [class.live-cap]="b.key === 'live'">@if (b.key === 'live') {<i class="dot red pulse"></i>}{{ b.label }}</span>
+          <span class="chev">›</span>
+        </div>
+        <div class="num" [ngClass]="b.tone">{{ boxCount(b.key) | number }}</div>
+        @if (b.key !== 'live' && liveIn(b.key)) { <div class="live-note"><i class="dot red"></i>{{ liveIn(b.key) }} live now</div> }
+        @if (b.key === 'quiet') { <div class="tiny muted">nothing of their own in {{ quietDays }} days</div> }
+      </button>
+    }
+  </section>
+
+  <!-- ══════ STATUS STRIP ══════ -->
+  <section class="opd-card strip" data-testid="opd-status-strip">
+    <span class="cap">Total</span><b class="big">{{ scope.length | number }}</b>
+    @for (s of STATUSES; track s) {
+      <span class="pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</span>
+    }
+    <span class="pill focus">Focus <b>{{ statusCount('Active') | number }}</b></span>
+  </section>
+
+  <!-- ══════ DRILL-DOWN FOR A TILE ══════ -->
+  @if (openBox && openBox !== 'live') {
+    <section class="opd-card panel" data-testid="opd-box-panel">
+      <div class="panel-head">
+        <h2 class="cap">{{ boxLabel(openBox) }}</h2>
+        @if (openBox === 'quiet') {
+          <label class="lbl">Quiet for
+            <select class="sel" [(ngModel)]="quietDays" (ngModelChange)="computeQuiet()" data-testid="opd-quiet-days">
+              @for (d of QUIET_OPTIONS; track d) { <option [ngValue]="d">{{ d }}+ days</option> }
+            </select>
+          </label>
+        }
+        <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
+      </div>
+      <div class="live-band">
+        <span class="pill"><i class="dot red"></i><b>{{ liveIn(openBox) }}</b> Live now</span>
+        <span class="pill"><i class="dot grey"></i><b>{{ liveIn(openBox, false) }}</b> Live in the last 12 hours</span>
+      </div>
+      <div class="chips">
+        @for (c of boxBreakdown(openBox); track c.label) {
+          <span class="pill" [class.focus]="c.label === 'Focus'"><i class="dot" [ngClass]="c.tone"></i><b>{{ c.n }}</b> {{ c.label }} · {{ pct(c.pct, 0) }}</span>
+        }
+      </div>
+      @if (openBox === 'up') {
+        <p class="note">Pattern from {{ upgraderCount }} people who upgraded in the last {{ PATTERN_DAYS }} days:
+          @if (patternTypes.length) { <b>{{ patternTypes.join(' · ') }}</b>. Expected = {{ MATCH_PCT }}%+ of these in their last {{ PATTERN_DAYS }} days. }
+          @else { no touchpoint type stood out, so nobody is expected yet. }
+        </p>
+      }
+      @if (openBox === 'down') {
+        <p class="note">From tickets: a Finance &amp; Accounts or cancellation ticket in the last {{ PATTERN_DAYS }} days, and no downgrade since. Strong = the ticket asks to cancel, refund, pause or stop EMI, downgrade, postpone, or says they cannot pay.</p>
+      }
+      <div class="paths">
+        @for (p of boxPaths(openBox); track $index) {
+          <div class="path-row">
+            <span class="path">
+              @if (!p.steps.length) { <span class="muted">No key touchpoint yet</span> }
+              @for (s of p.steps; track $index; let last = $last) { <i class="dot" [ngClass]="keyTypeTone(s)"></i>{{ s }}@if (!last) {<span class="sep">›</span>} }
+            </span>
+            <span class="track"><span [ngClass]="openBox === 'down' ? 'red' : openBox === 'up' ? 'green' : 'amber'" [style.width.%]="100 * p.n / maxPath(openBox)"></span></span>
+            <b class="n">{{ p.n }}</b>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="opd-card" data-testid="opd-not-contacted">
+      <h2 class="cap">{{ openBox === 'up' ? 'Expected upgrade' : openBox === 'down' ? 'Expected downgrade' : openBox === 'quiet' ? 'Going quiet' : 'No engagement planned' }} · not contacted yet</h2>
+      <p class="sub">{{ notContacted(openBox).length }} participants not called, messaged or booked in the last 14 days. Tap one to see their journey.</p>
+      <ng-container *ngTemplateOutlet="ptable; context: { rows: notContacted(openBox), box: openBox, limit: 200 }"></ng-container>
+    </section>
+  }
+
+  <!-- ══════ LIVE NOW PANEL ══════ -->
+  @if (openBox === 'live') {
+    <section class="opd-card panel" data-testid="opd-live-panel">
+      <div class="panel-head">
+        <h2 class="cap"><i class="dot red pulse"></i> Live now, and the last 12 hours</h2>
+        <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
+      </div>
+      <div class="tabs">
+        @for (t of ['All', 'Watching', 'Listening']; track t) {
+          <button type="button" [class.on]="liveTab === t" (click)="liveTab = $any(t)">{{ t }} <b>{{ liveCount($any(t)) }}</b></button>
+        }
+      </div>
+      <div class="chips">
+        <span class="muted tiny">Live now from each box:</span>
+        <button type="button" class="chip" [class.on]="liveBox === 'all'" (click)="liveBox = 'all'">Everyone <b>{{ liveBoxCount('all') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'up'" (click)="liveBox = 'up'">Expected upgrades <b>{{ liveBoxCount('up') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'down'" (click)="liveBox = 'down'">Expected downgrades <b>{{ liveBoxCount('down') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'quiet'" (click)="liveBox = 'quiet'">Going quiet <b>{{ liveBoxCount('quiet') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'noplan'" (click)="liveBox = 'noplan'">No engagement planned <b>{{ liveBoxCount('noplan') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'none'" (click)="liveBox = 'none'">Not in a box <b>{{ liveBoxCount('none') }}</b></button>
+      </div>
+      <p class="tiny muted">{{ liveNowRows().length }} live right now — not contacted yet first. Below: {{ liveEarlierRows().length }} who played something in the last 12 hours, latest first. Live = a play heartbeat in the last 45 seconds (EiFlix = Watching, Solar Voice = Listening).</p>
+      <div class="live-list">
+        @for (r of liveNowRows().concat(liveEarlierRows()); track r.pid) {
+          <div class="live-row" (click)="select(r.pid)">
+            <i class="dot" [ngClass]="r.live ? 'red pulse' : 'grey'"></i>
+            <div class="lr-main">
+              <div><b>{{ name(r.pid) }}</b> <span class="muted">· {{ person(r.pid)?.journeyName || '—' }}</span></div>
+              <div class="tiny"><span class="tag" [ngClass]="r.mode === 'Listening' ? 'green' : 'blue'">{{ r.mode }}</span>
+                {{ r.title }}@if (r.platform) { · on {{ r.platform }}} · {{ r.live ? 'since ' + fmtTime(r.since) : 'last at ' + fmtTime(r.last) }}</div>
+              <div class="tiny"><span class="tag" [ngClass]="r.priority === 'High' ? 'red' : r.priority === 'Medium' ? 'amber' : 'grey'">{{ r.priority }}</span> <b>{{ r.action }}</b></div>
+            </div>
+            <span class="box-tag" [class.none]="!r.box">{{ r.boxLabel }}</span>
+          </div>
+        } @empty { <p class="muted">Nobody has played anything in the last 12 hours.</p> }
+      </div>
+    </section>
+  }
+
+  <!-- ══════ ALL PARTICIPANTS ══════ -->
+  <section class="opd-card" data-testid="opd-all">
+    <h2 class="cap">All participants</h2>
+    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey.</p>
+    <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
+    @if (allRows.length > tableLimit) {
+      <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
+    }
+  </section>
+
+  <!-- ══════ PARTICIPANT DETAIL ══════ -->
+  <section class="opd-card" id="opd-detail" data-testid="opd-detail">
+    @if (!selected) {
+      <h2 class="cap">Participant journey</h2>
+      <p class="sub">Tap a participant in a list to open their journey map.</p>
+    } @else {
+      <div class="detail-head">
+        <h2 class="cap">{{ selected.name }}</h2>
+        @for (b of boxesOf(selected.pid); track b) { <span class="tag blue">{{ b }}</span> }
+        <button type="button" class="btn-action" (click)="openDialog(selected)">Action</button>
+      </div>
+      <div class="month">
+        <span class="tiny muted">Month</span>
+        <button type="button" class="chip" [class.on]="monthMode === 'all'" (click)="monthMode = 'all'">All months</button>
+        <button type="button" class="chip" [class.on]="monthMode === 'this'" (click)="monthMode = 'this'">This month</button>
+        <button type="button" class="chip" [class.on]="monthMode === 'pick'" (click)="monthMode = 'pick'">Pick dates</button>
+        @if (monthMode === 'pick') {
+          <input type="date" class="sel" [(ngModel)]="pickFrom"> <span class="muted">to</span> <input type="date" class="sel" [(ngModel)]="pickTo">
+        }
+      </div>
+      <div class="detail-grid">
+        <div>
+          <div class="mini">
+            <div class="mini-k"><span class="green-t">Planned engagement</span><b>{{ kpiPlanned.done }} / {{ kpiPlanned.total }}</b><small>attended / planned so far</small></div>
+            <div class="mini-k"><span class="amber-t">Upcoming planned</span><b>{{ kpiPlanned.upcoming }}</b><small>in the next 40 days</small></div>
+            <div class="mini-k"><span>Shown interest</span><b>{{ kpiPlanned.interest }}</b><small>times on their own</small></div>
+          </div>
+          <h3>Journey map</h3>
+          <div class="legend"><span><i class="dot green"></i>Done</span><span><i class="dot amber"></i>Planned, coming up</span><span><i class="dot maroon"></i>Missed</span><span><i class="dot red"></i>Problem</span></div>
+          <div class="chips">
+            <button type="button" class="chip" [class.on]="mapFilter === 'all'" (click)="mapFilter = 'all'">Everything <b>{{ mapCount('all') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'planned'" (click)="mapFilter = 'planned'"><i class="dot blue"></i>Planned <b>{{ mapCount('planned') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'interest'" (click)="mapFilter = 'interest'"><i class="dot amber"></i>Shown interest <b>{{ mapCount('interest') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'ticket'" (click)="mapFilter = 'ticket'"><i class="dot teal"></i>Ticket raised <b>{{ mapCount('ticket') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'call'" (click)="mapFilter = 'call'"><i class="dot pink"></i>Calls · JP <b>{{ mapCount('call') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'plan'" (click)="mapFilter = 'plan'"><i class="dot violet"></i>Plan changes <b>{{ mapCount('plan') }}</b></button>
+          </div>
+          <div class="map" [style.height.px]="mapHeight" data-testid="opd-journey-map">
+            <svg [attr.viewBox]="'0 0 1000 ' + mapHeight" preserveAspectRatio="none"><path [attr.d]="mapPath" /></svg>
+            @for (n of mapNodes; track n.key) {
+              <div class="node" [style.left.%]="n.x" [style.top.px]="n.y">
+                <span class="ndot" [ngClass]="n.dot">@if (n.today) {Now}</span>
+                <div class="nd">{{ fmt(n.ts) }}</div>
+                <div class="nt">{{ n.title }}</div>
+                @if (n.chip) { <span class="tag" [ngClass]="n.chipTone">{{ n.chip }}</span> }
+                @if (n.sub) { <div class="ns">{{ n.sub }}</div> }
+              </div>
+            }
+          </div>
+          @if (mapTotal > 12) {
+            <button type="button" class="more" (click)="showAllMap = !showAllMap">{{ showAllMap ? 'Show less' : 'Show more · all ' + mapTotal }}</button>
+          }
+        </div>
+        <aside>
+          <div class="about">
+            <h3>About this participant</h3>
+            <div class="kv"><span>Status</span><span><i class="dot" [ngClass]="statusTone(selected.status)"></i>{{ selected.status }}</span></div>
+            @for (kv of about(selected); track kv[0]) {
+              <div class="kv"><span>{{ kv[0] }}</span><span>{{ kv[1] }}</span></div>
+              @if (kv[0] === 'Journey') {
+                <div class="kv"><span>Products</span><span>
+                  @if (productsLoading) { <span class="muted">Loading…</span> }
+                  @for (pr of products | slice:0:6; track $index) {
+                    <div class="prod"><i class="dot" [ngClass]="pr.status === 'completed' ? 'green' : pr.status === 'cancelled' ? 'red' : 'amber'"></i>{{ pr.name }}
+                      <small>{{ pr.status || 'active' }} · since {{ fmt(pr.start) }}@if (pr.end) { · ends {{ fmt(pr.end) }}}</small></div>
+                  } @empty { @if (!productsLoading) { <span class="muted">None</span> } }
+                </span></div>
+                <div class="kv"><span>Referred by</span><span>
+                  @if (referredByOf(selected.pid); as rb) { <a (click)="select(rb)">{{ rb.name }} · {{ rb.journey }}</a> } @else { — }
+                </span></div>
+              }
+            }
+            <div class="kv"><span>Tickets raised</span><span><b class="opd-badge">{{ ticketsOf(selected.pid) }}</b></span></div>
+            <div class="kv"><span>Calls on record</span><span><b class="opd-badge">{{ callsOf(selected.pid) }}</b></span></div>
+            <div class="kv"><span>Referrals</span><span>{{ referrals(selected.pid) }}</span></div>
+          </div>
+          <div class="about">
+            <h3>People they referred</h3>
+            @for (r of referredPeople(selected.pid); track r.pid) {
+              <div class="kv"><a (click)="select(r)">{{ r.name }}</a><span>{{ r.journeyName }}</span></div>
+            } @empty { <p class="muted tiny">No referrals who joined yet.</p> }
+          </div>
+        </aside>
+      </div>
+    }
+  </section>
+
+  <!-- ══════ PATTERNS ══════ -->
+  <section class="opd-card" data-testid="opd-patterns">
+    <h2 class="cap">Patterns</h2>
+    <p class="sub">Found by counting what participants did in the last {{ WINDOW_DAYS }} days and what happened next. No AI: every number below can be traced back to the people behind it.</p>
+
+    <h3 class="cap2">Next step that leads to upgrades</h3>
+    <p class="sub">For each path so far, the next key touchpoint after which the most people went on to upgrade. "Here now" is active participants with no plan change who are on exactly that path today. Tap a row to see them.</p>
+    <div class="scroll">
+      <table class="t">
+        <thead><tr><th>Path so far</th><th>Best next step</th><th class="r">Upgraded after it</th><th class="r">Other next steps</th><th class="r">Here now</th></tr></thead>
+        <tbody>
+          @for (r of nextSteps; track $index) {
+            <tr class="click" (click)="openList('On the path ' + (['Onboarding'].concat(r.path).join(' → ')), r.hereNow)">
+              <td><span class="step">Onboarding</span>@for (s of r.path; track $index) {<span class="arrow">→</span><span class="step b">{{ s }}</span>}</td>
+              <td><b>{{ r.best }}</b><div class="tiny muted">@for (o of r.others | slice:0:5; track o.type; let l = $last) {<span>{{ o.type }} {{ pct(o.rate) }}</span>@if (!l) {<span> · </span>}}</div></td>
+              <td class="r"><b>{{ pct(r.bestRate) }}</b><div class="tiny muted">{{ r.bestUp }} of {{ r.bestN }}</div></td>
+              <td class="r">{{ r.otherRate == null ? '—' : pct(r.otherRate) }}</td>
+              <td class="r"><b>{{ hereNow(r).length }}</b> ›</td>
+            </tr>
+          } @empty { <tr><td colspan="5" class="muted">Not enough history yet.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="cap2">From quiet, back to engaged, then upgraded</h3>
+    <p class="sub">Every quiet spell ({{ QUIET_SPELL_DAYS }}+ days with nothing of their own): the first thing the person did when they came back, and how many of them later upgraded.</p>
+    <table class="t">
+      <thead><tr><th>Came back through</th><th class="r">Share of quiet spells</th><th class="r">Later upgraded</th></tr></thead>
+      <tbody>
+        @for (q of quietRows; track q.through) {
+          <tr><td>{{ q.through }}</td><td class="r"><b>{{ pct(q.share) }}</b><div class="tiny muted">{{ q.spells | number }} spells</div></td><td class="r"><b>{{ pct(q.laterUpgraded) }}</b></td></tr>
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="opd-card" data-testid="opd-flows">
+    <h2 class="cap">Upgrade flows</h2>
+    <p class="sub">Onboarding, then the first three key touchpoints in order, then upgrade. Tap a flow to see who is on it now.</p>
+    <div class="seg">
+      <button type="button" [class.on]="flowSort === 'rate'" (click)="flowSort = 'rate'">Best upgrade rate</button>
+      <button type="button" [class.on]="flowSort === 'most'" (click)="flowSort = 'most'">Most upgrades</button>
+    </div>
+    @if (bestFlow; as bf) {
+      <div class="banner">Best flow: <b>Onboarding → {{ bf.steps.join(' → ') }}</b>. {{ bf.upgraded }} of {{ bf.followed }} who followed it upgraded ({{ pct(bf.rate) }}), against {{ pct(flowAverage) }} of everyone.</div>
+    }
+    <p class="tiny muted">Flows that at least 5 people followed. The thin mark is the {{ pct(flowAverage) }} average.</p>
+    @for (f of sortedFlows; track $index) {
+      <div class="flow click" (click)="openList('On the flow ' + f.steps.join(' → ') + ', not upgraded yet', f.onItNow)">
+        <div class="path"><span class="step">Onboarding</span>@for (s of f.steps; track $index) {<span class="arrow">→</span><span class="step b"><i class="dot" [ngClass]="keyTypeTone(s)"></i>{{ s }}</span>}<span class="arrow">→</span><span class="step b"><i class="dot green"></i>Upgraded</span></div>
+        <div class="fbar">
+          <div class="tiny"><b>{{ f.upgraded }}</b> of {{ f.followed }} upgraded · <b>{{ pct(f.rate) }}</b></div>
+          <div class="track"><span class="green" [style.width.%]="100 * f.rate"></span><i class="avg" [style.left.%]="100 * flowAverage"></i></div>
+          <div class="tiny muted">@if (f.avgDaysToUpgrade != null) {about {{ f.avgDaysToUpgrade }} days from the first step to upgrade · }{{ hereNow(f).length }} on it now, not upgraded yet</div>
+        </div>
+      </div>
+    } @empty { <p class="muted">No flow has been followed by 5+ people who then upgraded yet.</p> }
+  </section>
+
+  <section class="opd-card" data-testid="opd-touchpoints">
+    <h2 class="cap">Touchpoints</h2>
+    <p class="sub">Ranked by how much more common each touchpoint is in the {{ PATTERN_DAYS }} days before an upgrade than among everyone else over the same dates. Tap a number to see those participants.</p>
+    <div class="scroll">
+      <table class="t">
+        <thead><tr><th>Touchpoint</th><th>Before an upgrade</th><th class="c">Upgraded after</th><th class="c">Downgraded or cancelled after</th><th class="c">At this touchpoint now</th><th class="c">Missed it 2+ times</th></tr></thead>
+        <tbody>
+          @for (r of liftRows; track r.type) {
+            <tr>
+              <td><i class="dot" [ngClass]="r.own ? 'green' : 'blue'"></i>{{ r.type }} <span class="tiny muted">{{ r.own ? 'they did' : 'we did' }}</span>@if (patternTypes.includes(r.type)) { <span class="tag green">in pattern</span>}</td>
+              <td class="liftc"><span class="track sm"><span [ngClass]="(r.lift ?? 99) >= MIN_LIFT ? 'green' : (r.lift ?? 0) < 0.6 ? 'red' : 'grey'" [style.width.%]="100 * Math.min(1, (r.lift ?? maxLift) / maxLift)"></span></span> {{ r.lift == null ? 'only upgraders' : (r.lift | number:'1.1-1') + '×' }}</td>
+              <td class="c"><b class="opd-badge">{{ r.upgradedAfter }}</b><div class="jchips">@for (j of journeyEntries(r); track j[0]) {<span>{{ j[0] }} {{ j[1] }}</span>}</div></td>
+              <td class="c"><b class="opd-badge">{{ r.downAfter }}</b></td>
+              <td class="c"><b class="opd-badge click" (click)="openList('Active, did ' + r.type + ' in the last 90 days', r.atNow)">{{ hereNow(r).length }}</b></td>
+              <td class="c">@if (r.missed2) { <b class="opd-badge click" (click)="openList('Missed ' + r.type + ' 2+ times', r.missed2)">{{ hereNow({ atNow: r.missed2 }).length }}</b> } @else { — }</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (peopleList) {
+    <section class="opd-card" data-testid="opd-people-list">
+      <div class="panel-head"><h2 class="cap">{{ peopleList.title }}</h2><button type="button" class="icon-btn" (click)="peopleList = null">×</button></div>
+      <p class="sub">{{ peopleList.pids.length }} participants.</p>
+      <div class="names">
+        @for (pid of peopleList.pids | slice:0:300; track pid) { <a (click)="select(pid)">{{ name(pid) }}</a> } @empty { <span class="muted">Nobody right now.</span> }
+      </div>
+    </section>
+  }
+
+  <details class="how" data-testid="opd-how">
+    <summary>How this is worked out</summary>
+    <p><b>Data:</b> the last {{ WINDOW_DAYS }} days from StarLabs — workshops enrolled, events attended / requested / missed, Video Logs, support tickets, appointments (JC calls, onboarding, CTD and other sessions), MyOperator calls, coach calls logged on Journey Coach Health, referrals, and approved upgrades / downgrades / cancellations in Sales leads. Live = EiFlix / Solar Voice play heartbeats. Sales CRM and Watson are separate systems and are not read here.</p>
+    <p><b>Expected upgrades:</b> take everyone who upgraded in the last {{ PATTERN_DAYS }} days and look at their touchpoints in the {{ PATTERN_DAYS }} days before the upgrade. A touchpoint type joins the pattern when at least {{ MIN_SHARE_PCT }}% of those upgraders had it and they had it at least {{ MIN_LIFT }}× as often as everyone else over the same dates. Anyone who has not upgraded in {{ PATTERN_DAYS }} days and whose last {{ PATTERN_DAYS }} days hold {{ MATCH_PCT }}% or more of the pattern types is expected to upgrade.</p>
+    <p><b>Expected downgrades:</b> a Finance &amp; Accounts or downgrade / cancellation ticket in the last {{ PATTERN_DAYS }} days and no downgrade since. Strong when the ticket asks to cancel, refund, pause or stop EMI, downgrade or postpone, or says they cannot pay.</p>
+    <p><b>Going quiet:</b> active, nothing they did themselves (event, workshop, Video Log, ticket, referral…) in the selected period, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity.</p>
+    <p><b>No engagement planned:</b> active, with no appointment, event or scheduled call from today on, and no monthly plan this month.</p>
+    <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. MyOperator caller IDs are not linked to staff profiles yet, so sales calls made through MyOperator cannot be told apart and are counted too.</p>
+    <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
+  </details>
+  }
+
+  <!-- ══════ PARTICIPANT TABLE TEMPLATE ══════ -->
+  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit">
+    <div class="scroll tbl">
+      <table class="t">
+        <thead><tr><th>Participant</th><th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Referrals</th></tr></thead>
+        <tbody>
+          @for (p of asPeople(rows) | slice:0:limit; track p.pid) {
+            <tr class="click" [class.sel]="selected?.pid === p.pid" (click)="select(p)">
+              <td><b>{{ p.name }}</b>
+                @if (liveBadge(p.pid); as lb) { <div class="tiny red-t"><i class="dot red"></i>{{ lb }}</div> }
+                @if (member(box, p.pid); as m) { <div class="tiny muted reason">@if (m.strength) {<span class="tag" [ngClass]="m.strength === 'Strong' ? 'red' : 'amber'">{{ m.strength }}</span> }{{ m.reason }}</div> }
+              </td>
+              <td>{{ p.journey === 'Other' ? (p.journeyName || '—') : p.journey }}</td>
+              <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
+              <td>
+                @if (scheduled(p.pid); as s) { <div class="tiny green-t">✓ Call scheduled · {{ fmtDateTime(s.dueTs) }}@if (s.who) { · {{ s.who }}}</div> }
+                <button type="button" class="btn-action" (click)="openDialog(p, $event)">Action</button>
+              </td>
+              <td>{{ thenText(p, !!box) }}</td>
+              <td class="r">{{ referrals(p.pid) }} ›</td>
+            </tr>
+          } @empty { <tr><td colspan="6" class="muted">Nobody here.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  </ng-template>
+
+  <!-- ══════ NEW LOG DIALOG ══════ -->
+  @if (dialogFor) {
+    <div class="overlay" (click)="dialogFor = null">
+      <div class="dialog opd-card" (click)="$event.stopPropagation()" role="dialog" aria-label="New log" data-testid="opd-dialog">
+        <div class="panel-head"><h2>New log · {{ dialogFor.name }}</h2><button type="button" class="icon-btn" (click)="dialogFor = null">×</button></div>
+        <div class="tabs">
+          <button type="button" [class.on]="dialogTab === 'call'" (click)="dialogTab = 'call'">Call</button>
+          <button type="button" [class.on]="dialogTab === 'schedule'" (click)="dialogTab = 'schedule'">Schedule</button>
+          <button type="button" [class.on]="dialogTab === 'note'" (click)="dialogTab = 'note'">Note</button>
+        </div>
+        @if (dialogTab === 'call') {
+          <label class="f">Outcome
+            <select class="sel" [(ngModel)]="dlg.outcome">
+              <option value="reached">Reached</option><option value="noanswer">No answer</option>
+              <option value="scheduled">Call back scheduled</option><option value="other">Other</option>
+            </select></label>
+          <label class="f">Note<textarea class="sel" rows="3" [(ngModel)]="dlg.note" placeholder="What was discussed / agreed"></textarea></label>
+          <label class="f">Next action date<input type="date" class="sel" [(ngModel)]="dlg.nextDate"></label>
+        }
+        @if (dialogTab === 'schedule') {
+          <label class="f">Call for
+            <select class="sel" [(ngModel)]="dlg.callFor">
+              <option>Upgrade conversation</option><option>Downgrade risk</option><option>Re-engage</option>
+              <option>Finance follow-up</option><option>Book next session</option><option>Other</option>
+            </select></label>
+          <label class="f">Date &amp; time<input type="datetime-local" class="sel" [(ngModel)]="dlg.when"></label>
+          <label class="f">Who makes the call<input class="sel" [(ngModel)]="dlg.who" placeholder="Name"></label>
+          <label class="f">Note<textarea class="sel" rows="2" [(ngModel)]="dlg.note"></textarea></label>
+        }
+        @if (dialogTab === 'note') {
+          <label class="f">Note<textarea class="sel" rows="4" [(ngModel)]="dlg.note"></textarea></label>
+        }
+        @if (saveError) { <p class="red-t tiny">{{ saveError }}</p> }
+        <p class="tiny muted">Saved to the same activity log as Journey Coach Health.</p>
+        <div class="actions">
+          <button type="button" class="chip" (click)="dialogFor = null">Cancel</button>
+          <button type="button" class="opd-btn-primary" [disabled]="saving" (click)="saveDialog()" data-testid="opd-dialog-save">{{ saving ? 'Saving…' : 'Save' }}</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

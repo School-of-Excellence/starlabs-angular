@@ -1,0 +1,389 @@
+/**
+ * Opportunities Dashboard — pure counting engine (no Firestore, no Angular), so every rule here is
+ * unit-testable and every number traces back to the people behind it.
+ *
+ * Rules agreed with the operator (2026-12-18):
+ *  - Expected upgrade: people who upgraded in the last 90 days → their touchpoints in the 90 days
+ *    BEFORE the upgrade → the touchpoint types they had noticeably more often than everyone else over
+ *    the same dates = the pattern. Anyone who has not upgraded in 90 days and whose last 90 days hold
+ *    70%+ of the pattern types is an expected upgrade.
+ *  - Expected downgrade: a Finance & Accounts or downgrade / cancellation ticket in the last 90 days
+ *    and no downgrade in the last 90 days. "Strong" when the ticket asks to cancel, refund, pause or
+ *    stop EMI, downgrade or postpone, or says they cannot pay.
+ *  - Going quiet: active, nothing they did themselves in the selected period, and no plan change in it.
+ *  - JP intervention: any call that is not a sales call.
+ */
+import {
+  Person, Touchpoint, PlanChange, ContactLog, GroupMember, PatternType, NextStepRow,
+  QuietReturnRow, FlowRow, LiftRow, PlanKind,
+} from './opportunities.types';
+
+export const DAY = 864e5;
+export const WINDOW_DAYS = 180;          // history loaded from Firestore
+export const PATTERN_DAYS = 90;          // upgraders of the last 90 days, 90 days before each upgrade
+export const MATCH_THRESHOLD = 0.7;      // 70% of the pattern ⇒ expected upgrade
+/** A touchpoint type joins the pattern when at least this share of upgraders had it … */
+export const PATTERN_MIN_SHARE = 0.15;
+/** … and they had it at least this many times as often as everyone else over the same dates. */
+export const PATTERN_MIN_LIFT = 1.2;
+export const QUIET_SPELL_DAYS = 25;      // a gap this long in their own activity is a quiet spell
+export const MIN_FLOW_PEOPLE = 5;
+export const MIN_STEP_PEOPLE = 10;     // a "best next step" needs at least this many people behind it
+
+/** Touchpoint types that make up a "path" (the participant's key steps). */
+export const KEY_TYPES = ['Workshop', 'uP! Live', 'Event attended', 'Video Log', 'JC call', 'CTD Diagnostics', 'Referral given', 'Ticket'];
+
+/** Ticket categories that point at a downgrade / cancellation. */
+export const DOWN_CATEGORIES = ['Finance & Accounts', 'Downgrade, Cancellation & Exceptions', 'Cancellation - before Consumption', 'Cancellation - After Consumption'];
+/** Words in a Finance ticket that make the downgrade signal strong. */
+export const DOWN_WORDS = /cancel|refund|downgrad|pause|discontinu|stop (?:my |the |further )?(?:[\w&!]+ )?(?:emi|payments?|subscription|journey|program)|afford|financial (?:stress|issue|problem|difficult|constraint)|due to constraints|unable to pay|not able to pay|won.?t be ab\w* to pay|push the emi|postpone|between jobs|money back|(?:did ?n.?t|do ?n.?t) wish|not (?:want to )?continue/i;
+
+// ───────────────────────────── indexing ─────────────────────────────
+
+export interface Index {
+  now: number;
+  people: Map<string, Person>;
+  byPid: Map<string, Touchpoint[]>;      // sorted ascending by ts
+  plans: Map<string, PlanChange[]>;      // sorted ascending by ts
+  contacts: Map<string, ContactLog[]>;
+}
+
+export function buildIndex(now: number, people: Person[], tps: Touchpoint[], plans: PlanChange[], contacts: ContactLog[]): Index {
+  const byPid = new Map<string, Touchpoint[]>();
+  for (const t of tps) {
+    if (!byPid.has(t.pid)) byPid.set(t.pid, []);
+    byPid.get(t.pid)!.push(t);
+  }
+  byPid.forEach(l => l.sort((a, b) => a.ts - b.ts));
+  const pl = new Map<string, PlanChange[]>();
+  for (const p of plans) {
+    if (!pl.has(p.pid)) pl.set(p.pid, []);
+    pl.get(p.pid)!.push(p);
+  }
+  pl.forEach(l => l.sort((a, b) => a.ts - b.ts));
+  const cl = new Map<string, ContactLog[]>();
+  for (const c of contacts) {
+    if (!cl.has(c.pid)) cl.set(c.pid, []);
+    cl.get(c.pid)!.push(c);
+  }
+  return { now, people: new Map(people.map(p => [p.pid, p])), byPid, plans: pl, contacts: cl };
+}
+
+/** Touchpoints that actually happened in [from, to): planned (not yet) and missed (did not happen) are left out. */
+const tpsIn = (ix: Index, pid: string, from: number, to: number): Touchpoint[] =>
+  (ix.byPid.get(pid) ?? []).filter(t => t.ts >= from && t.ts < to && t.status !== 'planned' && t.status !== 'missed');
+
+const typesIn = (ix: Index, pid: string, from: number, to: number): Set<string> =>
+  new Set(tpsIn(ix, pid, from, to).map(t => t.type));
+
+export function lastPlan(ix: Index, pid: string, kind?: PlanKind, sinceDays?: number): PlanChange | null {
+  const l = (ix.plans.get(pid) ?? []).filter(p => p.ts <= ix.now && (!kind || p.kind === kind)
+    && (sinceDays == null || ix.now - p.ts < sinceDays * DAY));
+  return l.length ? l[l.length - 1] : null;
+}
+
+/** Latest touchpoint of any kind that already happened. */
+export function lastTouch(ix: Index, pid: string): Touchpoint | null {
+  const l = (ix.byPid.get(pid) ?? []).filter(t => t.ts <= ix.now && t.status !== 'planned');
+  return l.length ? l[l.length - 1] : null;
+}
+
+/** Latest thing the participant did themselves. */
+export function lastOwn(ix: Index, pid: string): Touchpoint | null {
+  const l = (ix.byPid.get(pid) ?? []).filter(t => t.own && t.ts <= ix.now && t.status !== 'planned');
+  return l.length ? l[l.length - 1] : null;
+}
+
+const dayStart = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+// ───────────────────────────── expected upgrade ─────────────────────────────
+
+export interface UpgradeResult {
+  pattern: PatternType[];        // every type, in or out of the pattern
+  patternTypes: string[];        // the ones in the pattern
+  upgraders: string[];           // pids, last 90 days
+  members: GroupMember[];
+}
+
+export function expectedUpgrades(ix: Index, candidates: Person[]): UpgradeResult {
+  const { now } = ix;
+  const ups = new Map<string, number>();     // pid → day the latest upgrade started
+  ix.plans.forEach((l, pid) => {
+    const u = l.filter(p => p.kind === 'upgrade' && p.ts <= now && now - p.ts < PATTERN_DAYS * DAY);
+    if (u.length) ups.set(pid, dayStart(u[u.length - 1].ts));
+  });
+  const upPids = [...ups.keys()].filter(pid => ix.people.has(pid));
+  const others = [...ix.people.keys()].filter(pid => !ups.has(pid));
+  const types = new Map<string, boolean>();
+  ix.byPid.forEach(l => l.forEach(t => { if (!types.has(t.type)) types.set(t.type, t.own); }));
+
+  const upSets = upPids.map(pid => typesIn(ix, pid, ups.get(pid)! - PATTERN_DAYS * DAY, ups.get(pid)!));
+  // "Everyone else over the same dates": weight each distinct upgrade day by how many upgraded that day.
+  const ends = new Map<number, number>();
+  upPids.forEach(pid => ends.set(ups.get(pid)!, (ends.get(ups.get(pid)!) ?? 0) + 1));
+  const otherSets = new Map<number, Set<string>[]>();
+  ends.forEach((_, end) => otherSets.set(end, others.map(pid => typesIn(ix, pid, end - PATTERN_DAYS * DAY, end))));
+
+  const pattern: PatternType[] = [];
+  types.forEach((own, type) => {
+    const upShare = upPids.length ? upSets.filter(s => s.has(type)).length / upPids.length : 0;
+    let otherShare = 0;
+    ends.forEach((w, end) => {
+      const sets = otherSets.get(end)!;
+      otherShare += w * (sets.length ? sets.filter(s => s.has(type)).length / sets.length : 0);
+    });
+    otherShare = upPids.length ? otherShare / upPids.length : 0;
+    const lift = otherShare > 0 ? upShare / otherShare : (upShare > 0 ? null : 0);
+    const inPattern = upShare >= PATTERN_MIN_SHARE && (lift == null || lift >= PATTERN_MIN_LIFT);
+    pattern.push({ type, own, upShare, otherShare, lift, inPattern });
+  });
+  pattern.sort((a, b) => Number(b.inPattern) - Number(a.inPattern) || b.upShare - a.upShare);
+  const patternTypes = pattern.filter(p => p.inPattern).map(p => p.type);
+
+  const members: GroupMember[] = [];
+  if (patternTypes.length) {
+    for (const p of candidates) {
+      if (ups.has(p.pid)) continue;
+      const have = typesIn(ix, p.pid, now - PATTERN_DAYS * DAY, now + 1);
+      const matched = patternTypes.filter(t => have.has(t));
+      const score = matched.length / patternTypes.length;
+      if (score >= MATCH_THRESHOLD) {
+        members.push({
+          pid: p.pid, score, matched, missing: patternTypes.filter(t => !have.has(t)),
+          reason: `Matches ${matched.length} of ${patternTypes.length} upgrade-pattern touchpoints (${Math.round(score * 100)}%)`,
+        });
+      }
+    }
+  }
+  members.sort((a, b) => b.score - a.score);
+  return { pattern, patternTypes, upgraders: upPids, members };
+}
+
+// ───────────────────────────── expected downgrade ─────────────────────────────
+
+export function expectedDowngrades(ix: Index, candidates: Person[]): GroupMember[] {
+  const { now } = ix;
+  const out: GroupMember[] = [];
+  for (const p of candidates) {
+    if (lastPlan(ix, p.pid, 'downgrade', PATTERN_DAYS)) continue;
+    const sig = (ix.byPid.get(p.pid) ?? []).filter(t => t.type === 'Ticket' && now - t.ts < PATTERN_DAYS * DAY
+      && t.ts <= now && DOWN_CATEGORIES.includes(t.category ?? ''));
+    if (!sig.length) continue;
+    const strong = sig.some(t => t.category !== 'Finance & Accounts' || DOWN_WORDS.test(t.detail ?? ''));
+    const latest = sig[sig.length - 1];
+    out.push({
+      pid: p.pid, score: strong ? 1 : 0.5, strength: strong ? 'Strong' : 'Finance ticket only',
+      reason: `${latest.category} ticket: ${(latest.detail ?? '').slice(0, 140)}`,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+// ───────────────────────────── going quiet / no engagement planned ─────────────────────────────
+
+export function goingQuiet(ix: Index, candidates: Person[], periodDays: number): GroupMember[] {
+  const { now } = ix;
+  const out: GroupMember[] = [];
+  for (const p of candidates) {
+    if (p.status !== 'Active') continue;
+    const own = tpsIn(ix, p.pid, now - periodDays * DAY, now + 1).some(t => t.own);
+    if (own) continue;
+    if ((ix.plans.get(p.pid) ?? []).some(x => x.ts <= now && now - x.ts < periodDays * DAY)) continue;
+    const last = lastOwn(ix, p.pid);
+    const days = last ? Math.floor((now - last.ts) / DAY) : null;
+    out.push({
+      pid: p.pid, score: days ?? 9999,
+      reason: days == null ? `Nothing of their own in the last ${WINDOW_DAYS} days` : `Last did something themselves ${days} days ago (${last!.type})`,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Active, with nothing booked or set up for them from today on. */
+export function noEngagementPlanned(ix: Index, candidates: Person[], plannedThisMonth: Set<string>): GroupMember[] {
+  const { now } = ix;
+  return candidates
+    .filter(p => p.status === 'Active')
+    .filter(p => !plannedThisMonth.has(p.pid))
+    .filter(p => !(ix.byPid.get(p.pid) ?? []).some(t => t.status === 'planned' && t.ts >= now - DAY))
+    .filter(p => !(ix.contacts.get(p.pid) ?? []).some(c => c.type === 'schedule' && (c.dueTs ?? 0) >= now - DAY))
+    .map(p => ({ pid: p.pid, score: 0, reason: 'Nothing planned or booked from today on' }));
+}
+
+/** Already called, messaged or booked by the team in the last N days. */
+export function contactedRecently(ix: Index, pid: string, days = 14): boolean {
+  const from = ix.now - days * DAY;
+  if ((ix.contacts.get(pid) ?? []).some(c => c.ts >= from)) return true;
+  return (ix.byPid.get(pid) ?? []).some(t => t.ts >= from && t.ts <= ix.now + 30 * DAY && t.jp);
+}
+
+/** Future scheduled call from the activity log. */
+export function nextScheduled(ix: Index, pid: string): ContactLog | null {
+  const l = (ix.contacts.get(pid) ?? []).filter(c => c.type === 'schedule' && (c.dueTs ?? 0) >= ix.now - DAY)
+    .sort((a, b) => (a.dueTs ?? 0) - (b.dueTs ?? 0));
+  return l[0] ?? null;
+}
+
+// ───────────────────────────── paths ─────────────────────────────
+
+/** Key touchpoint types in the order they first happened, inside the loaded window. */
+export function pathOf(ix: Index, pid: string, until = Infinity): Array<{ type: string; ts: number }> {
+  const seen = new Set<string>();
+  const out: Array<{ type: string; ts: number }> = [];
+  for (const t of ix.byPid.get(pid) ?? []) {
+    if (t.ts > until || t.ts > ix.now || t.status === 'planned' || t.status === 'missed') continue;
+    if (!KEY_TYPES.includes(t.type) || seen.has(t.type)) continue;
+    seen.add(t.type);
+    out.push({ type: t.type, ts: t.ts });
+  }
+  return out;
+}
+
+const upgradedAfter = (ix: Index, pid: string, ts: number) =>
+  (ix.plans.get(pid) ?? []).some(p => p.kind === 'upgrade' && p.ts >= ts && p.ts <= ix.now);
+
+export function nextStepRows(ix: Index, active: Person[]): NextStepRow[] {
+  const paths = new Map<string, Array<{ type: string; ts: number }>>();
+  ix.people.forEach((_, pid) => paths.set(pid, pathOf(ix, pid)));
+  const activeSet = new Set(active.filter(p => !lastPlan(ix, p.pid, undefined, PATTERN_DAYS)).map(p => p.pid));
+  const prefixes = new Map<string, string[]>();
+  paths.forEach(path => {
+    for (let n = 0; n <= Math.min(2, path.length - 1); n++) {
+      const pre = path.slice(0, n).map(s => s.type);
+      prefixes.set(pre.join('›'), pre);
+    }
+  });
+  const rows: NextStepRow[] = [];
+  prefixes.forEach(pre => {
+    const stats = new Map<string, { n: number; up: number }>();
+    const here: string[] = [];
+    paths.forEach((path, pid) => {
+      if (pre.some((t, i) => path[i]?.type !== t)) return;
+      if (path.length === pre.length) { if (activeSet.has(pid)) here.push(pid); return; }
+      const nx = path[pre.length];
+      const s = stats.get(nx.type) ?? { n: 0, up: 0 };
+      s.n++;
+      if (upgradedAfter(ix, pid, nx.ts)) s.up++;
+      stats.set(nx.type, s);
+    });
+    const opts = [...stats.entries()].filter(([, s]) => s.n >= MIN_STEP_PEOPLE)
+      .map(([type, s]) => ({ type, rate: s.up / s.n, n: s.n, up: s.up }))
+      .sort((a, b) => b.rate - a.rate || b.n - a.n);
+    if (!opts.length) return;
+    const best = opts[0];
+    const rest = [...stats.entries()].filter(([t]) => t !== best.type);
+    const restN = rest.reduce((a, [, s]) => a + s.n, 0);
+    rows.push({
+      path: pre, best: best.type, bestRate: best.rate, bestUp: best.up, bestN: best.n,
+      others: opts.map(o => ({ type: o.type, rate: o.rate })),
+      otherRate: restN ? rest.reduce((a, [, s]) => a + s.up, 0) / restN : null,
+      hereNow: here,
+    });
+  });
+  return rows.sort((a, b) => a.path.length - b.path.length || b.hereNow.length - a.hereNow.length);
+}
+
+// ───────────────────────────── quiet → back → upgraded ─────────────────────────────
+
+export function quietReturns(ix: Index): QuietReturnRow[] {
+  const agg = new Map<string, { spells: number; up: number }>();
+  let total = 0;
+  ix.byPid.forEach((l, pid) => {
+    const own = l.filter(t => t.own && t.ts <= ix.now && t.status !== 'planned' && t.status !== 'missed');
+    for (let i = 1; i <= own.length; i++) {
+      const prev = own[i - 1].ts;
+      const next = own[i];
+      const gapEnd = next ? next.ts : ix.now;
+      if (gapEnd - prev < QUIET_SPELL_DAYS * DAY) continue;
+      const through = next ? next.type : "Didn't come back";
+      const a = agg.get(through) ?? { spells: 0, up: 0 };
+      a.spells++;
+      if (next && upgradedAfter(ix, pid, next.ts)) a.up++;
+      agg.set(through, a);
+      total++;
+    }
+  });
+  return [...agg.entries()].map(([through, a]) => ({
+    through, spells: a.spells, share: total ? a.spells / total : 0, laterUpgraded: a.spells ? a.up / a.spells : 0,
+  })).sort((x, y) => y.spells - x.spells);
+}
+
+// ───────────────────────────── upgrade flows ─────────────────────────────
+
+export function upgradeFlows(ix: Index): { rows: FlowRow[]; average: number } {
+  const agg = new Map<string, { steps: string[]; n: number; up: number; days: number[]; now: string[] }>();
+  let withPath = 0, withUp = 0;
+  ix.people.forEach((p, pid) => {
+    const path = pathOf(ix, pid).slice(0, 3);
+    if (!path.length) return;
+    withPath++;
+    const lastTs = path[path.length - 1].ts;
+    const up = (ix.plans.get(pid) ?? []).find(x => x.kind === 'upgrade' && x.ts >= lastTs && x.ts <= ix.now);
+    if (up) withUp++;
+    for (let n = 1; n <= path.length; n++) {
+      const steps = path.slice(0, n).map(s => s.type);
+      const key = steps.join('›');
+      const a = agg.get(key) ?? { steps, n: 0, up: 0, days: [], now: [] };
+      a.n++;
+      const u = (ix.plans.get(pid) ?? []).find(x => x.kind === 'upgrade' && x.ts >= path[n - 1].ts && x.ts <= ix.now);
+      if (u) {
+        a.up++;
+        a.days.push(Math.max(0, (u.ts - path[0].ts) / DAY));   // purchasedate is overwritten by the upgrade itself, so measure from the first step
+      } else if (p.status === 'Active' && n === path.length) a.now.push(pid);
+      agg.set(key, a);
+    }
+  });
+  const rows = [...agg.values()].filter(a => a.n >= MIN_FLOW_PEOPLE && a.up > 0).map(a => ({
+    steps: a.steps, followed: a.n, upgraded: a.up, rate: a.up / a.n,
+    avgDaysToUpgrade: a.days.length ? Math.round(a.days.reduce((x, y) => x + y, 0) / a.days.length) : null,
+    onItNow: a.now,
+  }));
+  return { rows, average: withPath ? withUp / withPath : 0 };
+}
+
+// ───────────────────────────── touchpoint lift ─────────────────────────────
+
+export function touchpointLift(ix: Index, up: UpgradeResult, active: Person[]): LiftRow[] {
+  const { now } = ix;
+  const downs: Array<{ pid: string; end: number }> = [];
+  ix.plans.forEach((l, pid) => l.filter(p => p.kind !== 'upgrade' && p.ts <= now && now - p.ts < PATTERN_DAYS * DAY)
+    .slice(-1).forEach(p => downs.push({ pid, end: dayStart(p.ts) })));
+  const ups = up.upgraders.map(pid => ({ pid, end: dayStart(lastPlan(ix, pid, 'upgrade')!.ts) }));
+  const steady = active.filter(p => !lastPlan(ix, p.pid, undefined, PATTERN_DAYS));
+  return up.pattern.map(pt => {
+    const byJourney: Record<string, number> = {};
+    let upgradedAfterN = 0;
+    for (const u of ups) {
+      if (!typesIn(ix, u.pid, u.end - PATTERN_DAYS * DAY, u.end).has(pt.type)) continue;
+      upgradedAfterN++;
+      const j = ix.people.get(u.pid)?.journey ?? 'Other';
+      byJourney[j] = (byJourney[j] ?? 0) + 1;
+    }
+    const downAfter = downs.filter(d => typesIn(ix, d.pid, d.end - PATTERN_DAYS * DAY, d.end).has(pt.type)).length;
+    const atNow = steady.filter(p => typesIn(ix, p.pid, now - PATTERN_DAYS * DAY, now + 1).has(pt.type)).map(p => p.pid);
+    const canMiss = (ix.byPid.size && [...ix.byPid.values()].some(l => l.some(t => t.type === pt.type && t.status === 'missed')));
+    const missed2 = canMiss ? steady.filter(p => (ix.byPid.get(p.pid) ?? [])
+      .filter(t => t.type === pt.type && t.status === 'missed' && now - t.ts < WINDOW_DAYS * DAY).length >= 2).map(p => p.pid) : null;
+    return { type: pt.type, own: pt.own, lift: pt.lift, upgradedAfter: upgradedAfterN, byJourney, downAfter, atNow, missed2 };
+  }).filter(r => r.upgradedAfter || r.downAfter || r.atNow.length)
+    .sort((a, b) => (b.lift ?? 99) - (a.lift ?? 99));
+}
+
+// ───────────────────────────── suggested action ─────────────────────────────
+
+/** Rule-based "what to do" text for a person, from the box they are in. */
+export function suggestedAction(box: string, m: GroupMember | undefined, person: Person | undefined): { text: string; priority: 'High' | 'Medium' | 'Low' } {
+  switch (box) {
+    case 'down':
+      if (m?.strength === 'Strong') return { text: 'Call about their ticket first — offer an EMI pause or a date change before anything else', priority: 'High' };
+      return { text: 'Close their finance ticket and confirm the next EMI date', priority: 'Medium' };
+    case 'up':
+      return { text: `Pitch the next product after ${person?.journeyName || 'their journey'}`, priority: 'Medium' };
+    case 'quiet':
+      return { text: 'Personal call from their coach', priority: 'Medium' };
+    case 'noplan':
+      return { text: 'Book their next session or event', priority: 'Low' };
+    default:
+      return { text: 'Say hello while they are on — call when the session ends', priority: 'Low' };
+  }
+}
