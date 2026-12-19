@@ -1,129 +1,147 @@
-<main>
-  <!-- <div class="d-flex flex-row justify-content-center mt-4"><h4>Create Arena Video Ask Template</h4></div> -->
-  <div class="d-flex flex-column m-4">
-    <!-- select event -->
-    <div style="margin-left:20px;margin-top: 20px;">
-      <mat-form-field appearance="outline" class="w-50">
-        <mat-label>Select Event</mat-label>
+<main class="va">
+  <div class="titlerow">
+    <div>
+      <h1>Video Ask Templates</h1>
+      <p class="lead">Each template is one question a participant answers on video.</p>
+    </div>
+    <button data-testid="ava-new" class="btn pri" type="button" (click)="showCreate = !showCreate">
+      {{showCreate ? 'Close' : 'New Video Ask'}}
+    </button>
+  </div>
+
+  <!-- new template -->
+  <section *ngIf="showCreate" class="glass edf" data-testid="ava-create">
+    <h2>New Video Ask</h2>
+    <div class="ed2">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Event</mat-label>
         <mat-select data-testid="ava-msel-001" [(ngModel)]="videoAskForm.eventid">
           <mat-option [value]="null">None</mat-option>
           <mat-option *ngFor="let option of eventlist" [value]="option.id">{{option.name}}</mat-option>
         </mat-select>
       </mat-form-field>
-    </div>
-    <!-- select question type -->
-    <div class="spacerv1">
-      <mat-form-field appearance="outline" class="w-50">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Type of question</mat-label>
-        <mat-select data-testid="ava-msel-002" [(ngModel)]="videoAskForm.questiontype" >
+        <mat-select data-testid="ava-msel-002" [(ngModel)]="videoAskForm.questiontype">
           <mat-option *ngFor="let option of ['image','video']" [value]="option">{{option}}</mat-option>
         </mat-select>
       </mat-form-field>
-    </div>
-    <!-- select image or video -->
-    <div class="spacerv1">
-      <div *ngIf="videoAskForm.questiontype === 'image'">
-        <label>Select thumbnail : </label>
-        <input data-testid="ava-inp-003" #thumbnail type="file" multiple="false" accept=".png,.jpg,.jpeg" (change)="uploadThumbnail($event)"required>
-      </div>
-      <div *ngIf="videoAskForm.questiontype === 'video'">
-        <label> Select Video : </label>
-        <input data-testid="ava-inp-004" #video type="file" multiple="false" accept=".mp4,.mov,.mkv,.avi" (change)="uploadVideo($event)"required>
-      </div>
-    </div>
-    <!-- preview video or image -->
-    <div *ngIf="videoAskForm.url != null" class="spacerv1">
-      <div *ngIf="videoAskForm.questiontype === 'image'">
-        <img width="170" height="300" [src]="videoAskForm.url">
-      </div>
-      <div *ngIf="videoAskForm.questiontype === 'video'">
-        <video  class="ml-1" width="170" height="300" controls [src]="sanitize(videoAskForm.url)"></video>
-      </div>
-    </div>
-    <!-- set active -->
-    <div class="spacerv1">
-      <mat-slide-toggle [(ngModel)]="videoAskForm.active">Active:{{videoAskForm.active}}</mat-slide-toggle>
-    </div>
-    <!-- title -->
-    <div class="spacerv1">
-      <mat-form-field appearance="outline" class="w-50">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Title</mat-label>
         <input data-testid="ava-inp-005" type="text" matInput [(ngModel)]="videoAskForm.title">
       </mat-form-field>
+      <div class="chk">
+        <mat-slide-toggle [(ngModel)]="videoAskForm.active">{{videoAskForm.active ? 'Active' : 'Not active'}}</mat-slide-toggle>
+      </div>
     </div>
-    <!-- description -->
-    <div class="spacerv1">
-      <mat-form-field appearance="outline" class="w-50">
-        <mat-label>Description</mat-label>
-        <textarea data-testid="ava-txt-006" matInput [(ngModel)]="videoAskForm.description" cols="30" rows="10"></textarea>
-      </mat-form-field>
-    </div>
-    <!-- Submit -->
-    <div class="spacerv1 d-flex flex-row justify-content-center mb-2">
-     <button data-testid="ava-btn-007" mat-stroked-button type="button" (click)="onSubmit()" [disabled]="videoAskForm.uploadurl === null">Submit</button>
-    </div>
-  </div>
-  <!-- table -->
-  <div class="m-4">
-    <mat-form-field appearance="outline">
-      <mat-label>Filter</mat-label>
-      <input data-testid="ava-inp-008" matInput (keyup)="applyFilter($event)" placeholder="Ex....." #input>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Description</mat-label>
+      <textarea data-testid="ava-txt-006" matInput [(ngModel)]="videoAskForm.description" rows="3"></textarea>
     </mat-form-field>
+    <div class="qe">
+      <div class="med">
+        <ng-container *ngIf="videoAskForm.questiontype === 'image'">
+          <b>Question image</b>
+          <input data-testid="ava-inp-003" #thumbnail type="file" multiple="false" accept=".png,.jpg,.jpeg" (change)="uploadThumbnail($event)" required>
+        </ng-container>
+        <ng-container *ngIf="videoAskForm.questiontype === 'video'">
+          <b>Question video</b>
+          <input data-testid="ava-inp-004" #video type="file" multiple="false" accept=".mp4,.mov,.mkv,.avi" (change)="uploadVideo($event)" required>
+        </ng-container>
+        <span *ngIf="!videoAskForm.questiontype" class="muted">Pick the type of question first.</span>
+      </div>
+      <div *ngIf="videoAskForm.url != null">
+        <img *ngIf="videoAskForm.questiontype === 'image'" class="preview" width="120" height="210" [src]="videoAskForm.url" alt="">
+        <video *ngIf="videoAskForm.questiontype === 'video'" class="preview" width="120" height="210" controls [src]="sanitize(videoAskForm.url)"></video>
+      </div>
+    </div>
+    <div class="edend">
+      <button data-testid="ava-btn-007" class="btn pri" type="button" (click)="onSubmit()" [disabled]="videoAskForm.uploadurl === null">Save Video Ask</button>
+      <button class="btn" type="button" (click)="showCreate = false">Cancel</button>
+    </div>
+  </section>
 
-    <div class="mat-elevation-z8">
+  <!-- search and tabs -->
+  <section class="glass setbar">
+    <input data-testid="ava-inp-008" class="in2" type="search" (keyup)="applyFilter($event)" placeholder="Search title, description or type" #input>
+    <div class="seg" data-testid="ava-tabs" role="group" aria-label="Templates">
+      <button data-testid="ava-tab-active" type="button" [class.on]="tab === 'active'" (click)="setTab('active')">Active ({{tabCounts.active}})</button>
+      <button data-testid="ava-tab-inactive" type="button" [class.on]="tab === 'inactive'" (click)="setTab('inactive')">Inactive ({{tabCounts.inactive}})</button>
+      <button data-testid="ava-tab-archived" type="button" [class.on]="tab === 'archived'" (click)="setTab('archived')">Archived ({{tabCounts.archived}})</button>
+    </div>
+    <span class="srt">Click a column name to sort</span>
+  </section>
+
+  <p *ngIf="tab === 'archived'" class="tabhint">Archived templates are switched off and kept with their question file, so old answers still show their question. Restore puts one back under Inactive.</p>
+
+  <section class="glass tablecard">
       <table mat-table [dataSource]="dataSource" matSort>
         <ng-container matColumnDef="title">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Title </th>
-          <td mat-cell *matCellDef="let row"> {{row.title}} </td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header> Video Ask </th>
+          <td mat-cell *matCellDef="let row">
+            <b>{{row.title}}</b>
+          </td>
         </ng-container>
 
         <ng-container matColumnDef="description">
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Description </th>
-          <td mat-cell *matCellDef="let row"> {{row.description}} </td>
+          <td mat-cell *matCellDef="let row" class="desc"> {{row.description}} </td>
         </ng-container>
 
         <ng-container matColumnDef="eventref">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Event </th>
-          <td mat-cell *matCellDef="let row"> {{row.eventref != null ? mapEvent[row.eventref.id]['name'] : ""}} </td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header> For </th>
+          <td mat-cell *matCellDef="let row"> {{eventName(row)}} </td>
         </ng-container>
 
         <ng-container matColumnDef="questiontype">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Upload Type </th>
-          <td mat-cell *matCellDef="let row"> {{row.questiontype}}</td>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header> Type </th>
+          <td mat-cell *matCellDef="let row"> {{row.questiontype === 'video' ? 'Video' : 'Image'}}</td>
         </ng-container>
 
         <ng-container matColumnDef="questionurl">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Preview </th>
+          <th mat-header-cell *matHeaderCellDef> Question </th>
           <td mat-cell *matCellDef="let row">
-            <span *ngIf="row.questiontype === 'image'">
-              <img width="170" height="300" [src]="sanitize(row.questionurl)" alt="">
-            </span>
-            <span *ngIf="row.questiontype === 'video'">
-              <video  class="ml-1" width="170" height="300" controls [src]="sanitize(row.questionurl)"></video>
-            </span>
+            <img *ngIf="row.questiontype === 'image'" width="72" height="112" class="preview" [src]="sanitize(row.questionurl)" alt="">
+            <video *ngIf="row.questiontype === 'video'" class="preview" width="72" height="112" controls preload="none" [src]="sanitize(row.questionurl)"></video>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="answers">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header> Answers </th>
+          <td mat-cell *matCellDef="let row">
+            <ng-container *ngIf="answerCounts[row.docid] !== undefined; else counting">
+              <a *ngIf="answerCounts[row.docid] > 0" data-testid="ava-answers" class="answerslink"
+                 routerLink="/participantvideoask" [queryParams]="{ template: row.docid }">{{answerCounts[row.docid]}}</a>
+              <span *ngIf="answerCounts[row.docid] === 0" class="muted">0</span>
+            </ng-container>
+            <ng-template #counting><span class="muted">…</span></ng-template>
           </td>
         </ng-container>
 
         <ng-container matColumnDef="active">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Active </th>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header> Status </th>
           <td mat-cell *matCellDef="let row">
-            <mat-slide-toggle data-testid="ava-matslidetoggle-009" [checked]="row.active" (change)="docChange($event,row)">Active</mat-slide-toggle>
+            <mat-slide-toggle data-testid="ava-matslidetoggle-009" [checked]="row.active" [disabled]="row.archived === true"
+                              (change)="docChange($event,row)"><span class="st" [class.live]="row.active">{{row.archived ? 'Archived' : row.active ? 'Active' : 'Off'}}</span></mat-slide-toggle>
           </td>
         </ng-container>
 
         <ng-container matColumnDef="edit">
-          <th mat-header-cell *matHeaderCellDef> Edit </th>
+          <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let row">
-            <button data-testid="ava-btn-011" mat-icon-button type="button" (click)="onEdit(row)">
-              <mat-icon>edit</mat-icon>
-            </button>
+            <div class="rowacts">
+              <button data-testid="ava-btn-011" class="btn" type="button" (click)="onEdit(row)">Edit</button>
+            </div>
           </td>
         </ng-container>
 
-        <ng-container matColumnDef="delete">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header> Delete </th>
+        <ng-container matColumnDef="archive">
+          <th mat-header-cell *matHeaderCellDef></th>
           <td mat-cell *matCellDef="let row">
-            <button data-testid="ava-btn-010" mat-stroked-button type="button" (click)="onDocDelete(row)">Delete</button>
+            <div class="rowacts">
+              <button *ngIf="row.archived !== true" data-testid="ava-btn-017" class="btn" type="button" (click)="archive(row)">Archive</button>
+              <button *ngIf="row.archived === true" data-testid="ava-btn-018" class="btn" type="button" (click)="restore(row)">Restore</button>
+            </div>
           </td>
         </ng-container>
 
@@ -132,29 +150,70 @@
 
         <!-- Row shown when there is no matching data. -->
         <tr class="mat-row" *matNoDataRow>
-          <td class="mat-cell" colspan="4">No data matching the filter "{{input.value}}"</td>
+          <td class="mat-cell nodata" [attr.colspan]="displayedColumns.length">
+            {{input.value ? 'No templates match "' + input.value + '"' : 'No templates in this tab'}}
+          </td>
         </tr>
       </table>
 
-      <mat-paginator [pageSizeOptions]="[5, 10, 25, 100,300]"></mat-paginator>
-    </div>
-  </div>
+      <mat-paginator [pageSizeOptions]="[10, 25, 100, 300]"></mat-paginator>
+  </section>
+
    <!-- edit dialog -->
   <ng-template #editDialog>
-    <h2 mat-dialog-title>Edit</h2>
+    <h2 mat-dialog-title>Edit template</h2>
     <mat-dialog-content>
+      <div *ngIf="answerCounts[editForm.docid] > 0" class="warnb" data-testid="ava-edit-warning">
+        {{answerCounts[editForm.docid]}} {{answerCounts[editForm.docid] === 1 ? 'person has' : 'people have'}} already answered this question.
+        Changes show on their old answers too.
+      </div>
       <mat-form-field appearance="outline" class="w-100">
         <mat-label>Title</mat-label>
         <input data-testid="ava-inp-013" type="text" matInput [(ngModel)]="editForm.title">
       </mat-form-field>
       <mat-form-field appearance="outline" class="w-100">
         <mat-label>Description</mat-label>
-        <textarea data-testid="ava-txt-014" matInput [(ngModel)]="editForm.description" rows="6"></textarea>
+        <textarea data-testid="ava-txt-014" matInput [(ngModel)]="editForm.description" rows="4"></textarea>
       </mat-form-field>
+      <mat-form-field appearance="outline" class="w-100">
+        <mat-label>Event</mat-label>
+        <mat-select data-testid="ava-msel-019" [(ngModel)]="editForm.eventid">
+          <mat-option [value]="null">None</mat-option>
+          <mat-option *ngFor="let option of eventlist" [value]="option.id">{{option.name}}</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="w-100">
+        <mat-label>Type of question</mat-label>
+        <mat-select data-testid="ava-msel-020" [(ngModel)]="editForm.questiontype">
+          <mat-option *ngFor="let option of ['image','video']" [value]="option">{{option}}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <div class="editfile">
+        <div class="current">
+          <div class="muted">{{editForm.url ? 'New question' : 'Current question'}}</div>
+          <ng-container *ngIf="editForm.url; else currentFile">
+            <img *ngIf="editForm.questiontype === 'image'" class="preview" width="120" height="210" [src]="sanitize(editForm.url)" alt="">
+            <video *ngIf="editForm.questiontype === 'video'" class="preview" width="120" height="210" controls [src]="sanitize(editForm.url)"></video>
+          </ng-container>
+          <ng-template #currentFile>
+            <img *ngIf="editForm.originalType === 'image' && editForm.questionurl" class="preview" width="120" height="210" [src]="sanitize(editForm.questionurl)" alt="">
+            <video *ngIf="editForm.originalType === 'video' && editForm.questionurl" class="preview" width="120" height="210" controls preload="none" [src]="sanitize(editForm.questionurl)"></video>
+          </ng-template>
+        </div>
+        <div>
+          <label class="muted">Replace the question {{editForm.questiontype === 'video' ? 'video' : 'image'}}</label>
+          <input *ngIf="editForm.questiontype === 'image'" data-testid="ava-inp-021" type="file" accept=".png,.jpg,.jpeg" (change)="onEditFile($event)">
+          <input *ngIf="editForm.questiontype === 'video'" data-testid="ava-inp-022" type="file" accept=".mp4,.mov,.mkv,.avi" (change)="onEditFile($event)">
+          <div *ngIf="editNeedsFile()" class="needsfile" data-testid="ava-edit-needsfile">The type changed: choose a new {{editForm.questiontype}} file.</div>
+        </div>
+      </div>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button data-testid="ava-btn-015" mat-stroked-button type="button" mat-dialog-close>Cancel</button>
-      <button data-testid="ava-btn-016" mat-stroked-button type="button" (click)="onUpdate()">Update</button>
+      <button data-testid="ava-btn-015" class="btn" type="button" mat-dialog-close>Cancel</button>
+      <button data-testid="ava-btn-016" class="btn pri" type="button" (click)="onUpdate()" [disabled]="saving || editNeedsFile()">
+        {{saving ? 'Saving…' : 'Update'}}
+      </button>
     </mat-dialog-actions>
   </ng-template>
 </main>

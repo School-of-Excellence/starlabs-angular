@@ -1090,6 +1090,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "participantvideoask",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tags",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "uploaded",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []

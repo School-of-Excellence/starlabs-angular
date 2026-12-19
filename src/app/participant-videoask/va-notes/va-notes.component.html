@@ -1,0 +1,25 @@
+<h2 *ngIf="asDialog" mat-dialog-title>Team notes · {{host?.participantName(row?.profileid)}}</h2>
+
+<div [class.dialogbody]="asDialog">
+  <h3 class="notehead" *ngIf="!asDialog">Team notes<span *ngIf="notes.length"> ({{notes.length}})</span></h3>
+  <p class="hint" *ngIf="asDialog">Only the team sees these notes; participants never do.</p>
+
+  <div class="compose">
+    <textarea data-testid="pvn-draft" rows="2" placeholder="Write a note for the team (participants never see it)" [(ngModel)]="draft"
+              (keydown)="$event.stopPropagation()"></textarea>
+    <button data-testid="pvn-save" mat-flat-button color="primary" type="button" (click)="save()"
+            [disabled]="saving || !draft.trim()">{{saving ? 'Saving…' : 'Add note'}}</button>
+  </div>
+  <div *ngIf="error" class="error" data-testid="pvn-error">{{error}}</div>
+
+  <div *ngIf="loading" class="hint">Loading notes…</div>
+  <div *ngIf="!loading && !notes.length && asDialog" class="hint" data-testid="pvn-empty">No notes yet.</div>
+  <div *ngFor="let note of notes" class="note" data-testid="pvn-note">
+    <div class="meta">{{author(note)}} · {{when(note) | date: 'medium'}}</div>
+    <div class="text">{{note.notes}}</div>
+  </div>
+</div>
+
+<mat-dialog-actions *ngIf="asDialog" align="end">
+  <button data-testid="pvn-close" mat-button type="button" mat-dialog-close>Close</button>
+</mat-dialog-actions>
