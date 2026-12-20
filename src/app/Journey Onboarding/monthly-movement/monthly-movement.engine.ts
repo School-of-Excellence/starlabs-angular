@@ -214,14 +214,15 @@ export function mmCategory(journeyId: string | null, types: Record<string, strin
   return t === 'Eco system' ? 'Ecosystem' : t === 'DFU' ? 'DFU' : 'Other';
 }
 
-export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; types: Record<string, string>; }
+/** statusToday: count every status row exactly as Customer Status does, start date or not (the Comparison tab). */
+export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; types: Record<string, string>; statusToday?: boolean; }
 
 /** The rows behind one cell; the cell shows this list's length. The journey filter matches the journey
  *  before or after the event; the category is that of the journey after it. */
 export function mmRows(metric: MmMetric, r: MmRange, sales: MmRow[], people: MmRow[], f: MmFilter, today: Date): MmRow[] {
   const from = mmDay(r.from), to = mmDayEnd(r.to), isPeople = MM_PEOPLE_METRICS.includes(metric);
   // A period ending today counts exactly as Customer Status does, start date or not.
-  const live = isPeople && mmDay(r.to) >= mmDay(today);
+  const live = isPeople && (!!f.statusToday || mmDay(r.to) >= mmDay(today));
   return (isPeople ? people : sales).filter(x => {
     const jid = isPeople ? x.liveJourneyId : x.journeyId;
     return (isPeople ? mmStatusToday(x) === metric && (live || !x.since || x.since <= to)

@@ -146,3 +146,12 @@ describe('Monthly Movement — matches Customer Status', () => {
     expect(mmStatusToday(p)).toBeNull();
   });
 });
+
+describe('Monthly Movement — Comparison matches Customer Status exactly', () => {
+  it('counts someone in an old range even if their subscription started later', () => {
+    const p = mmPerson(meta({ subscriptionstart: d(2026, 12, 5) }));
+    const old = { from: d(2026, 11, 1), to: d(2026, 11, 7) };
+    expect(mmRows('Active', old, [], [p], { ...ALL, statusToday: true }, TODAY).length).toBe(1);
+    expect(mmRows('Active', old, [], [p], ALL, TODAY).length).toBe(0);
+  });
+});

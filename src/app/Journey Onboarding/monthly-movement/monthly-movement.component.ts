@@ -87,7 +87,9 @@ export class MonthlyMovementComponent {
   private filter = computed<MmFilter>(() => ({
     categories: (this.tab() === 'all' ? [] : this.tab() === 'cmp' ? this.picked().category : [this.tab()]) as MmCategory[],
     journeyIds: expandJourneyPicks(this.picked().journey, this.journeyNames()),
-    types: this.journeyTypes()
+    types: this.journeyTypes(),
+    // Comparison: both ranges count statuses exactly as the Customer Status card does.
+    statusToday: this.tab() === 'cmp'
   }));
 
   columns = computed<Column[]>(() => {

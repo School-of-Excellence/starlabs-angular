@@ -73,3 +73,15 @@ date used is `since` (earliest of subscriptionstart / lastsubscriptionstart): a 
 leaves the person out, so a column does not count people who had not joined yet. A period ending today
 ignores `since`, so it matches Customer Status exactly. Status rows' month-to-month arrows therefore only
 show people joining, not people changing status. Unit tests 3100/3100, dev build OK; not checked on real data.
+
+## 2026-12-20: Comparison matches Customer Status exactly
+
+User asked that the Comparison tab follow the Customer Status logic and picked "today's status, both ranges".
+`ac2768b9` (another session, 2026-12-19) had already made every column use the saved status under its status
+journey, but it still left out of a past range anyone whose first subscription started after that range ended.
+Comparison now sets `MmFilter.statusToday`, which drops that start-date check, so both ranges count exactly the
+Customer Status rows (and Change is 0 on the three status rows). Month columns keep the start-date check.
+
+Gotcha: my working copy still held the pre-`ac2768b9` versions of these files, so my first edit would have
+undone that commit's drill-list and test changes. Restored the files to HEAD and re-applied only this change.
+Checked by unit tests (3101/3101) and a dev build; not on real data.
