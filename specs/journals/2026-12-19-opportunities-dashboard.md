@@ -34,3 +34,11 @@ Why 109 ≠ the Excel's 36: the Excel looped only over the ~190 people in the op
 - **Access entry:** the route's `authGuard` reads the `dashboard` collection; without an entry for `/opportunities-dashboard` it shows "No roles or profiles configured". Operator adds it (not done here — no DB writes).
 - Route line (operator): `{path: 'opportunities-dashboard', loadComponent: () => import('./Journey Onboarding/opportunities-dashboard/opportunities-dashboard.component').then(m => m.OpportunitiesDashboardComponent), canActivate:[authGuard]},`
 - e2e coverage (`opd-` hooks are in place) before any push.
+
+## 2026-12-20 — Expected upgrades jumped 95 → 160 overnight
+
+Same code (no engine change since 4882faf5). The upgrade pattern is rebuilt from data each load:
+yesterday 136 upgraders gave 6 types (incl. Ticket) → need 5 of 6; today 134 upgraders, Ticket fell
+under the share/lift cut-off → 5 types → need 4 of 5, so 65 more matched. Other tiles stable
+(108 / 565 / 640 / 5). Proposed fix (drop Ticket from the upgrade pattern for stability) — operator
+chose to keep the rule as is.
