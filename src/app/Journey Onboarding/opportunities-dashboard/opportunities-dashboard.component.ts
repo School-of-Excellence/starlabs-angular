@@ -8,13 +8,12 @@ import { AuthguardService } from '../../authguard.service';
 import { OpportunitiesDataService, LoadedData } from './opportunities-data.service';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
-  contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, nextStepRows, quietReturns, upgradeFlows,
-  touchpointLift, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, QUIET_SPELL_DAYS, KEY_TYPES,
+  contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, upgradeFlows, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
+  PATTERN_MIN_LIFT, KEY_TYPES,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, STATUS_ORDER, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, Touchpoint,
-  NextStepRow, QuietReturnRow, FlowRow, LiftRow, LivePlay, ContactLog, PlanChange,
+  FlowRow, LivePlay, ContactLog, PlanChange,
 } from './opportunities.types';
 
 interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'live'; }
@@ -46,7 +45,6 @@ export class OpportunitiesDashboardComponent implements OnInit {
   readonly MATCH_PCT = Math.round(MATCH_THRESHOLD * 100);
   readonly MIN_SHARE_PCT = Math.round(PATTERN_MIN_SHARE * 100);
   readonly MIN_LIFT = PATTERN_MIN_LIFT;
-  readonly QUIET_SPELL_DAYS = QUIET_SPELL_DAYS;
   readonly Math = Math;
   readonly JOURNEYS = JOURNEY_FILTERS;
   readonly STATUSES = STATUS_ORDER;
@@ -86,11 +84,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   };
   private referralCount = new Map<string, number>();
   private liveRowsAll: LiveRow[] = [];
-  nextSteps: NextStepRow[] = [];
-  quietRows: QuietReturnRow[] = [];
   flows: FlowRow[] = [];
   flowAverage = 0;
-  liftRows: LiftRow[] = [];
 
   // ---- participant detail ----
   selected: Person | null = null;
@@ -154,13 +149,9 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.computeQuiet();
     this.referralCount = new Map();
     d.referredBy.forEach(by => this.referralCount.set(by, (this.referralCount.get(by) ?? 0) + 1));
-    const active = everyone.filter(p => p.status === 'Active');
-    this.nextSteps = nextStepRows(this.ix, active);
-    this.quietRows = quietReturns(this.ix);
     const f = upgradeFlows(this.ix);
     this.flows = f.rows;
     this.flowAverage = f.average;
-    this.liftRows = touchpointLift(this.ix, this.up, active);
     this.buildLive();
     this.refreshRows();
   }
@@ -326,7 +317,6 @@ export class OpportunitiesDashboardComponent implements OnInit {
   get bestFlow(): FlowRow | null { return [...this.flows].sort((a, b) => b.rate - a.rate)[0] ?? null; }
   get patternTypes(): string[] { return this.up?.patternTypes ?? []; }
   get upgraderCount(): number { return this.up?.upgraders.length ?? 0; }
-  get maxLift(): number { return Math.max(2, ...this.liftRows.map(r => r.lift ?? 0)); }
   hereNow(row: { hereNow?: string[]; onItNow?: string[]; atNow?: string[] }): string[] {
     return (row.hereNow ?? row.onItNow ?? row.atNow ?? []).filter(pid => this.inScope(pid));
   }
@@ -530,9 +520,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   fmtDateTime(ts: number | null): string {
     return ts ? new Date(ts).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   }
-  journeyEntries(r: LiftRow): Array<[string, number]> {
-    return ['uP!', 'CPM', 'LYL', 'BIG', 'Other'].filter(j => r.byJourney[j]).map(j => [j, r.byJourney[j]] as [string, number]);
-  }
+
   keyTypeTone(t: string): string {
     const i = KEY_TYPES.indexOf(t);
     return ['teal', 'amber', 'amber', 'violet', 'green', 'blue', 'pink', 'red'][i] ?? 'grey';

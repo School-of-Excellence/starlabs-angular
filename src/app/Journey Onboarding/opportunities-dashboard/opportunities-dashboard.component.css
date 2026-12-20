@@ -94,7 +94,6 @@
 .track { display: block; height: 8px; border-radius: 99px; background: var(--card-2); position: relative; overflow: visible; }
 .track span { display: block; height: 100%; border-radius: 99px; background: var(--grey); }
 .track span.green { background: var(--green); } .track span.red { background: var(--red); } .track span.amber { background: var(--amber); }
-.track.sm { display: inline-block; width: 120px; height: 6px; vertical-align: middle; margin-right: 6px; }
 .track .avg { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--ink); opacity: .7; }
 .n { text-align: right; }
 
@@ -114,9 +113,6 @@
 .step { display: inline-block; background: var(--card-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 11px; color: var(--ink-3); }
 .step.b { color: var(--ink); font-weight: 600; }
 .arrow { color: var(--ink-3); margin: 0 5px; }
-.jchips { display: flex; gap: 3px; justify-content: center; margin-top: 3px; }
-.jchips span { font-size: 9px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink-3); }
-.liftc { white-space: nowrap; }
 
 /* live */
 .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card-2); border-radius: 10px; padding: 3px; gap: 3px; margin-bottom: 6px; }

@@ -249,45 +249,9 @@
     }
   </section>
 
-  <!-- ══════ PATTERNS ══════ -->
-  <section class="opd-card" data-testid="opd-patterns">
-    <h2 class="cap">Patterns</h2>
-    <p class="sub">Found by counting what participants did in the last {{ WINDOW_DAYS }} days and what happened next. No AI: every number below can be traced back to the people behind it.</p>
-
-    <h3 class="cap2">Next step that leads to upgrades</h3>
-    <p class="sub">For each path so far, the next key touchpoint after which the most people went on to upgrade. "Here now" is active participants with no plan change who are on exactly that path today. Tap a row to see them.</p>
-    <div class="scroll">
-      <table class="t">
-        <thead><tr><th>Path so far</th><th>Best next step</th><th class="r">Upgraded after it</th><th class="r">Other next steps</th><th class="r">Here now</th></tr></thead>
-        <tbody>
-          @for (r of nextSteps; track $index) {
-            <tr class="click" (click)="openList('On the path ' + (['Onboarding'].concat(r.path).join(' → ')), r.hereNow)">
-              <td><span class="step">Onboarding</span>@for (s of r.path; track $index) {<span class="arrow">→</span><span class="step b">{{ s }}</span>}</td>
-              <td><b>{{ r.best }}</b><div class="tiny muted">@for (o of r.others | slice:0:5; track o.type; let l = $last) {<span>{{ o.type }} {{ pct(o.rate) }}</span>@if (!l) {<span> · </span>}}</div></td>
-              <td class="r"><b>{{ pct(r.bestRate) }}</b><div class="tiny muted">{{ r.bestUp }} of {{ r.bestN }}</div></td>
-              <td class="r">{{ r.otherRate == null ? '—' : pct(r.otherRate) }}</td>
-              <td class="r"><b>{{ hereNow(r).length }}</b> ›</td>
-            </tr>
-          } @empty { <tr><td colspan="5" class="muted">Not enough history yet.</td></tr> }
-        </tbody>
-      </table>
-    </div>
-
-    <h3 class="cap2">From quiet, back to engaged, then upgraded</h3>
-    <p class="sub">Every quiet spell ({{ QUIET_SPELL_DAYS }}+ days with nothing of their own): the first thing the person did when they came back, and how many of them later upgraded.</p>
-    <table class="t">
-      <thead><tr><th>Came back through</th><th class="r">Share of quiet spells</th><th class="r">Later upgraded</th></tr></thead>
-      <tbody>
-        @for (q of quietRows; track q.through) {
-          <tr><td>{{ q.through }}</td><td class="r"><b>{{ pct(q.share) }}</b><div class="tiny muted">{{ q.spells | number }} spells</div></td><td class="r"><b>{{ pct(q.laterUpgraded) }}</b></td></tr>
-        }
-      </tbody>
-    </table>
-  </section>
-
   <section class="opd-card" data-testid="opd-flows">
     <h2 class="cap">Upgrade flows</h2>
-    <p class="sub">Onboarding, then the first three key touchpoints in order, then upgrade. Tap a flow to see who is on it now.</p>
+    <p class="sub">Onboarding, then the first three key touchpoints in order, then upgrade. Found by counting what participants did in the last {{ WINDOW_DAYS }} days. No AI: every number can be traced back to the people behind it. Tap a flow to see who is on it now.</p>
     <div class="seg">
       <button type="button" [class.on]="flowSort === 'rate'" (click)="flowSort = 'rate'">Best upgrade rate</button>
       <button type="button" [class.on]="flowSort === 'most'" (click)="flowSort = 'most'">Most upgrades</button>
@@ -306,28 +270,6 @@
         </div>
       </div>
     } @empty { <p class="muted">No flow has been followed by 5+ people who then upgraded yet.</p> }
-  </section>
-
-  <section class="opd-card" data-testid="opd-touchpoints">
-    <h2 class="cap">Touchpoints</h2>
-    <p class="sub">Ranked by how much more common each touchpoint is in the {{ PATTERN_DAYS }} days before an upgrade than among everyone else over the same dates. Tap a number to see those participants.</p>
-    <div class="scroll">
-      <table class="t">
-        <thead><tr><th>Touchpoint</th><th>Before an upgrade</th><th class="c">Upgraded after</th><th class="c">Downgraded or cancelled after</th><th class="c">At this touchpoint now</th><th class="c">Missed it 2+ times</th></tr></thead>
-        <tbody>
-          @for (r of liftRows; track r.type) {
-            <tr>
-              <td><i class="dot" [ngClass]="r.own ? 'green' : 'blue'"></i>{{ r.type }} <span class="tiny muted">{{ r.own ? 'they did' : 'we did' }}</span>@if (patternTypes.includes(r.type)) { <span class="tag green">in pattern</span>}</td>
-              <td class="liftc"><span class="track sm"><span [ngClass]="(r.lift ?? 99) >= MIN_LIFT ? 'green' : (r.lift ?? 0) < 0.6 ? 'red' : 'grey'" [style.width.%]="100 * Math.min(1, (r.lift ?? maxLift) / maxLift)"></span></span> {{ r.lift == null ? 'only upgraders' : (r.lift | number:'1.1-1') + '×' }}</td>
-              <td class="c"><b class="opd-badge">{{ r.upgradedAfter }}</b><div class="jchips">@for (j of journeyEntries(r); track j[0]) {<span>{{ j[0] }} {{ j[1] }}</span>}</div></td>
-              <td class="c"><b class="opd-badge">{{ r.downAfter }}</b></td>
-              <td class="c"><b class="opd-badge click" (click)="openList('Active, did ' + r.type + ' in the last 90 days', r.atNow)">{{ hereNow(r).length }}</b></td>
-              <td class="c">@if (r.missed2) { <b class="opd-badge click" (click)="openList('Missed ' + r.type + ' 2+ times', r.missed2)">{{ hereNow({ atNow: r.missed2 }).length }}</b> } @else { — }</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
   </section>
 
   @if (peopleList) {
