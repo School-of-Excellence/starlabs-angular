@@ -154,7 +154,7 @@
         <button type="button" class="chip" [class.on]="liveBox === 'down'" (click)="liveBox = 'down'">Expected downgrades <b>{{ liveBoxCount('down') }}</b></button>
         <button type="button" class="chip" [class.on]="liveBox === 'quiet'" (click)="liveBox = 'quiet'">Going quiet <b>{{ liveBoxCount('quiet') }}</b></button>
         <button type="button" class="chip" [class.on]="liveBox === 'noplan'" (click)="liveBox = 'noplan'">No engagement planned <b>{{ liveBoxCount('noplan') }}</b></button>
-        <button type="button" class="chip" [class.on]="liveBox === 'none'" (click)="liveBox = 'none'">Not in a box <b>{{ liveBoxCount('none') }}</b></button>
+        <button type="button" class="chip" [class.on]="liveBox === 'none'" (click)="liveBox = 'none'" title="Live, but not in any of the four boxes">Everyone else <b>{{ liveBoxCount('none') }}</b></button>
       </div>
       <p class="tiny muted">{{ liveNowRows().length }} live right now — not contacted yet first. Below: {{ liveEarlierRows().length }} who played something in the last 12 hours, latest first. Live = a play heartbeat in the last 45 seconds (EiFlix = Watching, Solar Voice = Listening).</p>
       <div class="live-list">

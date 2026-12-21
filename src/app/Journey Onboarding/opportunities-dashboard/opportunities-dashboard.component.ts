@@ -236,7 +236,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
       rows.push({
         pid, live: plays.some(p => p.live), mode: last.mode, title: last.title, platform: last.platform,
         since: plays.filter(p => last.ts - p.ts < 3 * 3600e3)[0].ts, last: last.ts, box,
-        boxLabel: box ? this.BOXES.find(b => b.key === box)!.label.replace(/s$/, '') : 'Not in a box',
+        boxLabel: box ? this.BOXES.find(b => b.key === box)!.label.replace(/s$/, '') : person?.status === 'Active' ? 'Nothing urgent' : person?.status ?? 'Unknown participant',
         action: sa.text, priority: sa.priority, contacted: contactedRecently(this.ix!, pid),
       });
     });

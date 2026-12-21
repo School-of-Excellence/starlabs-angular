@@ -103,3 +103,10 @@ entry lives in the shared live database, so the live site lists a page it does n
 Separately, the route had no guard, so its roles were ignored. Added `canActivate: [authGuard]`, same as the
 other screens. Checked: signed out goes to login with returnUrl. Not checked with real accounts per role.
 Still open: getting the page to `development` / `production` (whole-branch merge conflicts with both).
+
+## 2026-12-21 — Live now: "Not in a box" reworded
+
+The operator found the label unclear. A live person in none of the four boxes now shows "Nothing urgent" when
+Active, otherwise their status (Going quiet and No engagement planned only cover Active people, so "not in a
+box" said little about the rest). The filter chip is "Everyone else". Wording only; counts unchanged.
+Compiled; not seen in the browser (the page now needs a sign-in).
