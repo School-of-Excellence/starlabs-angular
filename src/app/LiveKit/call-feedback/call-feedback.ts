@@ -49,6 +49,23 @@ export function earlierAnswers(feedback: unknown, hostId: string): CallFeedbackA
   };
 }
 
+/** One host's answer, ready to show (OpenVidu Recordings screen). */
+export interface FeedbackRow { hostId: string; rating: number; issues: string[]; comment: string; version: string; at: Date | null }
+
+/** The room doc's feedback map as rows for display: valid entries only, issue keys as their labels, oldest first. */
+export function feedbackRows(feedback: unknown): FeedbackRow[] {
+  if (!feedback || typeof feedback !== 'object') return [];
+  const label = new Map<string, string>(CALL_ISSUES.map(i => [i.key, i.label]));
+  return Object.keys(feedback as object).flatMap(hostId => {
+    const a = earlierAnswers(feedback, hostId);
+    if (!a) return [];
+    const e = (feedback as Record<string, any>)[hostId];
+    const at = e.at && typeof e.at.toDate === 'function' ? e.at.toDate() : null;
+    return [{ hostId, rating: a.rating, issues: a.issues.map(k => label.get(k) || k), comment: a.comment,
+      version: typeof e.version === 'string' ? e.version : '', at }];
+  }).sort((p, q) => (p.at?.getTime() ?? 0) - (q.at?.getTime() ?? 0));
+}
+
 /** The entry stored at feedback.<hostId> (without `at`, which the caller adds as a server timestamp).
  *  Issues are kept only for a low rating; the comment is trimmed. */
 export function feedbackEntry(a: CallFeedbackAnswers, version: string): { rating: number; issues: string[]; comment: string; version: string } {
