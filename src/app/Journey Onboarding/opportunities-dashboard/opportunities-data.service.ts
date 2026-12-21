@@ -26,6 +26,11 @@ export interface LoadedData {
 interface Caller { name: string; team: string; }
 
 const SLICE_DAYS = 30;
+/** The fields of a submitted video that say what it was for, in the order the participantvideoask screen shows them. */
+const VIDEO_FOR = [
+  { field: 'arenaevent', kind: 'event' }, { field: 'queueref', kind: 'queue' },
+  { field: 'workshopref', kind: 'workshop' }, { field: 'productref', kind: 'product' },
+];
 /** Every `participant metadata` field used below. */
 const PERSON_FIELDS = [
   'testuser', 'name', 'phonenumber', 'number', 'activejourneyname', 'activejourney', 'lastsubscribedjourney', 'purchasedate',
@@ -189,7 +194,7 @@ export class OpportunitiesDataService {
       read('event participation request', () => this.docsSince('event participation request', 'doccreateddate', ['profileid', 'status', 'eventref', 'eventdate', 'initiatedfrom'], from, now), []),
       read('workshop participant enrolled', () => this.docsSince('workshop participant enrolled', 'enrollmentdate', ['profileid', 'workshopref'], from, now), []),
       read('workshopconfiguration', () => this.namesOf('workshopconfiguration', ['detailpage.title', 'workshopname', 'name'], x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
-      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', ['profileid', 'created'], from, now), []),
+      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', ['profileid', 'created', ...VIDEO_FOR.map(f => f.field)], from, now), []),
       read('healthtracker_activity', () => this.docs('healthtracker_activity',
         ['profileid', 'timestamp', 'created', 'type', 'dueDate', 'nextactiondate', 'note', 'outcome', 'callWho', 'callFor', 'actorName', 'actorUid']), []),
       read('new_user_data', () => this.docs('new_user_data',
@@ -197,6 +202,8 @@ export class OpportunitiesDataService {
       read('participantplanning', () => this.docs('participantplanning',
         ['profileid', 'solarvoice', 'eiflix', 'workshop', 'generalcontent', 'products'],
         ['monthstartdate', '>=', new Date(month.getFullYear(), month.getMonth(), 1)]), []),
+      read('queue generation', () => this.namesOf('queue generation', ['queuename'], x => x['queuename']), new Map()),
+      read('products', () => this.namesOf('products', ['product', 'name'], x => x['product'] ?? x['name']), new Map()),
       read('content analytics', () => this.docs('content analytics',
         ['logdate', 'profileid', 'from', 'type', 'videoname', 'platform_name'], ['logdate', '>=', new Date(now - 12 * 3600e3)]), []),
     ]);
@@ -277,7 +284,7 @@ export class OpportunitiesDataService {
       });
     }
 
-    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, live] = await moreReads;
+    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, queues, products, live] = await moreReads;
 
     const [teamOf, operators] = await callerReads;
     const loggers = await this.loggersOf(
@@ -329,9 +336,20 @@ export class OpportunitiesDataService {
       const x: any = d.data();
       add({ pid: refId(x['profileid']), ts: toMs(x['enrollmentdate']) ?? 0, type: 'Workshop', own: true, status: 'done', bucket: 'interest', label: wsNames.get(refId(x['workshopref']))?.name || 'Workshop', source: 'workshop participant enrolled' });
     }
+    // What each video was for. `arenaevent` does not always point at an event, so the id is looked up in every list.
+    const videoLists = [['event', events], ['queue', queues], ['workshop', wsNames], ['product', products]] as const;
+    const videoFor = (x: any): { name: string; kind: string } | null => {
+      const linked = VIDEO_FOR.filter(f => refId(x[f.field]));
+      for (const f of linked) for (const [kind, list] of videoLists) {
+        const name = list.get(refId(x[f.field]))?.name;
+        if (name) return { name, kind };
+      }
+      return linked.length ? { name: `${linked[0].kind} (name not found)`, kind: linked[0].kind } : null;
+    };
     for (const d of vask) {
       const x: any = d.data();
-      add({ pid: refId(x['profileid']), ts: toMs(x['uploaded']) ?? toMs(x['created']) ?? 0, type: 'Video Log', own: true, status: 'done', bucket: 'other', label: 'Video Log submitted', source: 'participantvideoask' });
+      const vf = videoFor(x);
+      add({ pid: refId(x['profileid']), ts: toMs(x['uploaded']) ?? toMs(x['created']) ?? 0, type: 'Video submitted', own: true, status: 'done', bucket: 'other', label: vf?.name ?? 'Video submitted', detail: vf ? `Submitted for ${vf.kind === 'event' ? 'an' : 'a'} ${vf.kind}` : undefined, source: 'participantvideoask' });
     }
 
     const contacts: ContactLog[] = [];

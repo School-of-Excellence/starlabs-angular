@@ -110,3 +110,12 @@ The operator found the label unclear. A live person in none of the four boxes no
 Active, otherwise their status (Going quiet and No engagement planned only cover Active people, so "not in a
 box" said little about the rest). The filter chip is "Everyone else". Wording only; counts unchanged.
 Compiled; not seen in the browser (the page now needs a sign-in).
+
+## 2026-12-21 — "Video Log" is now "Video submitted", with what it was for
+
+The old name was mistaken for the queue's "Post Video Log" stage. It is any `participantvideoask` upload. The
+journey map now reads "Video submitted · <queue / event / workshop / product name>". The link comes from
+arenaevent, queueref, workshopref or productref, looked up by id in every list because `arenaevent` does not
+always point at an event. Legacy `eiflix workshop` links show "workshop (name not found)". Two small reads added
+(`queue generation`, `products`). Counts and rules unchanged; saved-copy VERSION is 2. Checked on the local
+emulator with every kind of link; not yet on live data.

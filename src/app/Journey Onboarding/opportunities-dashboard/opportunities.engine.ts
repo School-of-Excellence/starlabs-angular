@@ -31,7 +31,7 @@ export const MIN_FLOW_PEOPLE = 5;
 export const MIN_STEP_PEOPLE = 10;     // a "best next step" needs at least this many people behind it
 
 /** Touchpoint types that make up a "path" (the participant's key steps). */
-export const KEY_TYPES = ['Workshop', 'uP! Live', 'Event attended', 'Video Log', 'JC call', 'CTD Diagnostics', 'Referral given', 'Ticket'];
+export const KEY_TYPES = ['Workshop', 'uP! Live', 'Event attended', 'Video submitted', 'JC call', 'CTD Diagnostics', 'Referral given', 'Ticket'];
 
 /** Ticket categories that point at a downgrade / cancellation. */
 export const DOWN_CATEGORIES = ['Finance & Accounts', 'Downgrade, Cancellation & Exceptions', 'Cancellation - before Consumption', 'Cancellation - After Consumption'];
