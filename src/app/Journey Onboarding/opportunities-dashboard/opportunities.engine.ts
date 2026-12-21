@@ -11,11 +11,14 @@
  *    and no downgrade in the last 90 days. "Strong" when the ticket asks to cancel, refund, pause or
  *    stop EMI, downgrade or postpone, or says they cannot pay.
  *  - Going quiet: active, nothing they did themselves in the selected period, and no plan change in it.
+ *  - Pitch 2-year bonus (2026-12-21): active, the full purchase value is already paid, and the journey ends in 2-12 months.
+ *  - Add-on requests: an add-on sale still waiting for approval, or a ticket that mentions an add-on, not bought since.
+ *  - Successfully revived: upgraded after a downgrade, or bought / upgraded after a cancellation, in the last 180 days.
  *  - JP intervention: any call that is not a sales call.
  */
 import {
   Person, Touchpoint, PlanChange, ContactLog, GroupMember, PatternType, NextStepRow,
-  QuietReturnRow, FlowRow, LiftRow, PlanKind,
+  QuietReturnRow, FlowRow, LiftRow, PlanKind, OtherSale,
 } from './opportunities.types';
 
 export const DAY = 864e5;
@@ -27,6 +30,7 @@ export const PATTERN_MIN_SHARE = 0.15;
 /** … and they had it at least this many times as often as everyone else over the same dates. */
 export const PATTERN_MIN_LIFT = 1.2;
 export const QUIET_SPELL_DAYS = 25;      // a gap this long in their own activity is a quiet spell
+export const BONUS_MONTHS = [2, 12];     // paid in full and ending this many months from now
 export const MIN_FLOW_PEOPLE = 5;
 export const MIN_STEP_PEOPLE = 10;     // a "best next step" needs at least this many people behind it
 
@@ -245,14 +249,85 @@ export function nextScheduled(ix: Index, pid: string): ContactLog | null {
   return l[0] ?? null;
 }
 
+// ───────────────────────────── 2-year bonus / add-ons / revived ─────────────────────────────
+
+const monthsFrom = (ts: number, months: number) => { const d = new Date(ts); d.setMonth(d.getMonth() + months); return d.getTime(); };
+const shortDate = (ts: number) => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Active, whole purchase value already paid, journey ending in `BONUS_MONTHS`. Soonest first. */
+export function bonusPitch(ix: Index, candidates: Person[]): GroupMember[] {
+  const from = monthsFrom(ix.now, BONUS_MONTHS[0]), to = monthsFrom(ix.now, BONUS_MONTHS[1]);
+  return candidates
+    .filter(p => p.status === 'Active' && p.value > 0 && p.paid >= p.value && p.ends != null && p.ends >= from && p.ends <= to)
+    .sort((a, b) => a.ends! - b.ends!)
+    .map(p => ({ pid: p.pid, score: 0, reason: `Paid in full · journey ends ${shortDate(p.ends!)} (in ${Math.round((p.ends! - ix.now) / (30.44 * DAY))} months)` }));
+}
+
+const ADDON_WORDS = /\badd[\s-]?ons?\b/i;
+
+/** Asked for an add-on in the loaded window and has not bought one since. Latest first. */
+export function addonRequests(ix: Index, candidates: Person[], sales: OtherSale[]): GroupMember[] {
+  const since = ix.now - WINDOW_DAYS * DAY;
+  const by = new Map<string, OtherSale[]>();
+  for (const s of sales) if (s.kind !== 'new') by.set(s.pid, [...(by.get(s.pid) ?? []), s]);
+  const out: Array<GroupMember & { ts: number }> = [];
+  for (const p of candidates) {
+    const mine = by.get(p.pid) ?? [];
+    const asked = [
+      ...mine.filter(s => s.kind === 'addon-requested').map(s => ({ ts: s.ts, reason: `Add-on sale waiting for approval: ${s.label}` })),
+      ...(ix.byPid.get(p.pid) ?? []).filter(t => t.type === 'Ticket' && ADDON_WORDS.test(t.detail ?? ''))
+        .map(t => ({ ts: t.ts, reason: `Ticket about an add-on: ${(t.detail ?? '').slice(0, 140)}` })),
+    ].filter(a => a.ts >= since && a.ts <= ix.now + DAY).sort((a, b) => b.ts - a.ts)[0];
+    if (!asked || mine.some(s => s.kind === 'addon-bought' && s.ts > asked.ts)) continue;
+    out.push({ pid: p.pid, score: 0, ts: asked.ts, reason: `${asked.reason} (${shortDate(asked.ts)})` });
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+
+/**
+ * Went down, then came back in the loaded window and has not gone down again. After a downgrade only an upgrade
+ * counts: a downgrade can itself write a new sale for the smaller journey. Latest first.
+ */
+export function revived(ix: Index, candidates: Person[], sales: OtherSale[]): GroupMember[] {
+  const fresh = new Map<string, OtherSale[]>();
+  for (const s of sales) if (s.kind === 'new') fresh.set(s.pid, [...(fresh.get(s.pid) ?? []), s]);
+  const out: GroupMember[] = [];
+  for (const p of candidates) {
+    const plans = (ix.plans.get(p.pid) ?? []).filter(x => x.ts <= ix.now);
+    const down = plans.filter(x => x.kind !== 'upgrade').pop();
+    if (!down) continue;
+    const back = [
+      ...plans.filter(x => x.kind === 'upgrade').map(x => ({ ts: x.ts, how: 'upgraded', label: x.label })),
+      ...(down.kind === 'cancelled' ? fresh.get(p.pid) ?? [] : []).map(x => ({ ts: x.ts, how: 'bought again', label: x.label })),
+    ].filter(x => x.ts <= ix.now && dayStart(x.ts) > dayStart(down.ts)).sort((a, b) => a.ts - b.ts)[0];
+    if (!back || ix.now - back.ts >= WINDOW_DAYS * DAY) continue;
+    out.push({
+      pid: p.pid, score: back.ts, from: down.ts, until: back.ts,
+      reason: `${down.kind === 'downgrade' ? 'Downgraded' : 'Cancelled'} ${shortDate(down.ts)}, ${back.how} ${shortDate(back.ts)}${back.label ? ' · ' + back.label : ''}`,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
 // ───────────────────────────── paths ─────────────────────────────
 
+/** What a person did for each step of a path, by name: newest first, at most three per step. */
+export function namedSteps(ix: Index, pid: string, steps: string[], from = 0, until = Infinity): Array<{ type: string; names: string; more: number }> {
+  return [...new Set(steps)].map(type => {
+    const names = [...new Set((ix.byPid.get(pid) ?? [])
+      .filter(t => t.type === type && t.ts >= from && t.ts <= Math.min(until, ix.now) && t.status !== 'planned' && t.status !== 'missed')
+      .sort((a, b) => b.ts - a.ts)
+      .map(t => t.label + (t.stage ? ` (${t.stage})` : '')))];
+    return { type, names: names.slice(0, 3).join(', '), more: Math.max(0, names.length - 3) };
+  }).filter(s => s.names);
+}
+
 /** Key touchpoint types in the order they first happened, inside the loaded window. */
-export function pathOf(ix: Index, pid: string, until = Infinity): Array<{ type: string; ts: number }> {
+export function pathOf(ix: Index, pid: string, until = Infinity, from = 0): Array<{ type: string; ts: number }> {
   const seen = new Set<string>();
   const out: Array<{ type: string; ts: number }> = [];
   for (const t of ix.byPid.get(pid) ?? []) {
-    if (t.ts > until || t.ts > ix.now || t.status === 'planned' || t.status === 'missed') continue;
+    if (t.ts < from || t.ts > until || t.ts > ix.now || t.status === 'planned' || t.status === 'missed') continue;
     if (!KEY_TYPES.includes(t.type) || seen.has(t.type)) continue;
     seen.add(t.type);
     out.push({ type: t.type, ts: t.ts });
@@ -400,6 +475,10 @@ export function suggestedAction(box: string, m: GroupMember | undefined, person:
       return { text: 'Close their finance ticket and confirm the next EMI date', priority: 'Medium' };
     case 'up':
       return { text: `Pitch the next product after ${person?.journeyName || 'their journey'}`, priority: 'Medium' };
+    case 'bulk':
+      return { text: 'Pitch the 2-year bonus before their journey ends', priority: 'Medium' };
+    case 'addon':
+      return { text: 'Call about the add-on they asked for', priority: 'High' };
     case 'quiet':
       return { text: 'Personal call from their coach', priority: 'Medium' };
     case 'noplan':

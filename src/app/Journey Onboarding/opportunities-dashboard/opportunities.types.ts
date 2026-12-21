@@ -23,6 +23,9 @@ export interface Person {
   coachIds: string[];
   dob: number | null;
   financeStatus: string;
+  ends: number | null;         // current subscription end (ms)
+  paid: number;                // total paid so far (`pp_totalpaid`)
+  value: number;               // total purchase value (`pp_totalpurchasevalue`)
 }
 
 /**
@@ -49,6 +52,10 @@ export interface Touchpoint {
   bucket: TpBucket;
   label: string;
   detail?: string;
+  /** Events and videos: what it was for. */
+  kind?: 'event' | 'queue' | 'workshop' | 'product';
+  /** Videos for a queue: the stage that asked for it. */
+  stage?: string;
   /** JP intervention = any call that is not a sales call. */
   jp?: boolean;
   /** Ticket category ("Finance & Accounts" …) for tickets. */
@@ -67,6 +74,14 @@ export interface PlanChange {
   kind: PlanKind;
   label: string;          // purchase label / journey name
   salesperson: string;
+}
+
+/** Sales that are not plan changes: a fresh purchase, or an add-on asked for / bought. Never counted in a pattern. */
+export interface OtherSale {
+  pid: string;
+  ts: number;
+  kind: 'new' | 'addon-requested' | 'addon-bought';
+  label: string;
 }
 
 /** A scheduled call or a logged call / note from `healthtracker_activity`. */
@@ -91,7 +106,7 @@ export interface LivePlay {
   platform: string;
 }
 
-export type BoxKey = 'up' | 'down' | 'quiet' | 'noplan' | 'live';
+export type BoxKey = 'up' | 'down' | 'bulk' | 'addon' | 'revived' | 'quiet' | 'noplan' | 'live';
 
 export interface GroupMember {
   pid: string;
@@ -102,6 +117,9 @@ export interface GroupMember {
   strength?: 'Strong' | 'Finance ticket only';
   matched?: string[];
   missing?: string[];
+  /** Revived only: when they went down and when they came back. */
+  from?: number;
+  until?: number;
 }
 
 export interface PatternType {

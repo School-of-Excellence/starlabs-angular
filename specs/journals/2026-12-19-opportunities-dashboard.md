@@ -119,3 +119,18 @@ arenaevent, queueref, workshopref or productref, looked up by id in every list b
 always point at an event. Legacy `eiflix workshop` links show "workshop (name not found)". Two small reads added
 (`queue generation`, `products`). Counts and rules unchanged; saved-copy VERSION is 2. Checked on the local
 emulator with every kind of link; not yet on live data.
+
+## 2026-12-21 (later): twelve operator requests
+
+- **Communication hold** = `profile_data.deliveryonhold === true` (the flag every send path already honours). Tag in the tables, live rows and detail.
+- **Live now chips are built from the tags on the rows** (`liveTags()`), as live / last 12 hours, so chips and rows cannot disagree.
+- **Video → queue stage**: a queue stage lists its video questions in `stageproperty[stage].actionresource` (`arenavideoask` refs), matched on `participantvideoask.videoaskid`. `stageproperty` is large, so only queues with a submitted video are read. Videos with no link use their question's `eventref`.
+- **Event names**: `event participation request.eventref` can point at a queue or a workshop, so the id is looked up in every list (also the legacy `eiflix workshop`). Touchpoint `type` is unchanged, so patterns are too.
+- **Planned chip** only on future items. Missed is red (dot, title, text); Problem took maroon.
+- **Pitch 2-year bonus**: active, `pp_totalpaid >= pp_totalpurchasevalue`, `subscriptionend` 2-12 months away. No field says "bulk payment"; paid in full with months left is the closest fact on record.
+- **Add-on requests**: unapproved sale with `addons`, or a ticket naming an add-on, not bought since. No participant-side request collection was found in the code.
+- **Successfully revived**: after a downgrade only an upgrade counts, because a downgrade can write a `new` sale for the smaller journey. Pattern = touchpoints between going down and coming back.
+- **Add-on and new sales are kept out of touchpoints** (`otherSales`), otherwise they would join the upgrade pattern.
+- **Fix: downgrades are now dated by `salesleads.date`**, as monthly-movement and the journey coach dashboard do. `purchasedate` is the original purchase, so recent downgrades were missed and those people could stay in Expected downgrades.
+- **Income** = `pp_totalpaid`. The operator has not confirmed this reading.
+- Checked: ngc; emulator (light = whole reads); rule tests on made-up people; screen with made-up people. Not checked on live data. e2e coverage for the `opd-` hooks is still missing.

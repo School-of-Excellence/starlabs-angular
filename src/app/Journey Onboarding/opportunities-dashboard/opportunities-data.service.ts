@@ -5,7 +5,7 @@ import {
 import { Auth } from '@angular/fire/auth';
 import { Filter, LightDoc, lightRead } from './opportunities-light-read';
 import {
-  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind,
+  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale,
 } from './opportunities.types';
 import { DAY, WINDOW_DAYS } from './opportunities.engine';
 
@@ -16,6 +16,8 @@ export interface LoadedData {
   plans: PlanChange[];
   contacts: ContactLog[];
   live: LivePlay[];
+  otherSales: OtherSale[];
+  onHold: Set<string>;                 // communication hold: `profile_data.deliveryonhold`
   plannedThisMonth: Set<string>;
   referredBy: Map<string, string>;     // pid → pid of the person who referred them
   salesperson: Map<string, string>;    // pid → latest sales person
@@ -35,6 +37,7 @@ const VIDEO_FOR = [
 const PERSON_FIELDS = [
   'testuser', 'name', 'phonenumber', 'number', 'activejourneyname', 'activejourney', 'lastsubscribedjourney', 'purchasedate',
   'subscriptionstart', 'lastsubscriptionstart', 'coachedby', 'dateofbirth', 'financialstatus', 'customerstatus',
+  'subscriptionend', 'pp_totalpaid', 'pp_totalpurchasevalue',
 ];
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
@@ -48,6 +51,7 @@ const toMs = (v: any): number | null => {
 };
 const refId = (v: any): string => v == null ? '' : typeof v === 'string' ? v.split('/').pop() ?? '' : (v.id ?? '');
 const str = (v: any): string => v == null || typeof v === 'object' ? '' : String(v);
+const num = (v: any): number => Number(v) || 0;
 const last10 = (v: any): string => String(v ?? '').replace(/\D/g, '').slice(-10);
 
 export function journeyGroupOf(name: string): JourneyGroup {
@@ -154,6 +158,25 @@ export class OpportunitiesDataService {
   }
 
   /**
+   * `<queue id>|<video question id>` → the stage that asks for that video. Only the queues somebody submitted a
+   * video for are read: `stageproperty` is large. A stage lists its video questions in `actionresource`.
+   */
+  private async videoStagesOf(queueIds: string[], warnings: string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(queueIds)];
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+    const queues = (await Promise.all(chunks.map(c => this.safe('queue generation (stages)', warnings,
+      () => getDocs(query(collection(this.firestore, 'queue generation'), where(documentId(), 'in', c))).then(q => q.docs as any[]), [])))).flat();
+    const out = new Map<string, string>();
+    for (const q of queues) for (const [stage, p] of Object.entries<any>((q.data() as any)['stageproperty'] ?? {})) {
+      if (p?.['actiontype'] !== 'videoask') continue;
+      const r = p['actionresource'];
+      for (const id of (Array.isArray(r) ? r : [r]).map(refId)) if (id && !out.has(`${q.id}|${id}`)) out.set(`${q.id}|${id}`, stage);
+    }
+    return out;
+  }
+
+  /**
    * Starts every read at once. `onPeople` fires as soon as the participants are in, so the list can show
    * while the rest is still coming.
    */
@@ -182,8 +205,8 @@ export class OpportunitiesDataService {
     const month = new Date(now);
     const reads = Promise.all([
       read('salesleads', () => this.docs('salesleads',
-        ['status', 'profileid', 'purchasedate', 'date', 'salespersonname', 'journeytype', 'purchaselabel', 'journey'],
-        ['journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled']]), []),
+        ['status', 'profileid', 'purchasedate', 'date', 'salespersonname', 'journeytype', 'purchaselabel', 'journey', 'addons'],
+        ['journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled', 'addons']]), []),
       read('clientissue', () => this.docsSince('clientissue', 'reporteddate', ['clientid', 'issueno', 'category', 'issue'], from, now), []),
       read('appointments', () => this.docsSince('appointments', 'starttime', ['bookedby', 'appointment', 'journeycoach', 'onboarding', 'cancelled', 'attended'], from, now), []),
       read('appointmenttype', () => this.namesOf('appointmenttype', ['appointmenttype', 'name'], x => x['appointmenttype'] ?? x['name']), new Map()),
@@ -194,7 +217,7 @@ export class OpportunitiesDataService {
       read('event participation request', () => this.docsSince('event participation request', 'doccreateddate', ['profileid', 'status', 'eventref', 'eventdate', 'initiatedfrom'], from, now), []),
       read('workshop participant enrolled', () => this.docsSince('workshop participant enrolled', 'enrollmentdate', ['profileid', 'workshopref'], from, now), []),
       read('workshopconfiguration', () => this.namesOf('workshopconfiguration', ['detailpage.title', 'workshopname', 'name'], x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
-      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', ['profileid', 'created', ...VIDEO_FOR.map(f => f.field)], from, now), []),
+      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', ['profileid', 'created', 'videoaskid', ...VIDEO_FOR.map(f => f.field)], from, now), []),
       read('healthtracker_activity', () => this.docs('healthtracker_activity',
         ['profileid', 'timestamp', 'created', 'type', 'dueDate', 'nextactiondate', 'note', 'outcome', 'callWho', 'callFor', 'actorName', 'actorUid']), []),
       read('new_user_data', () => this.docs('new_user_data',
@@ -204,11 +227,14 @@ export class OpportunitiesDataService {
         ['monthstartdate', '>=', new Date(month.getFullYear(), month.getMonth(), 1)]), []),
       read('queue generation', () => this.namesOf('queue generation', ['queuename'], x => x['queuename']), new Map()),
       read('products', () => this.namesOf('products', ['product', 'name'], x => x['product'] ?? x['name']), new Map()),
+      read('arenavideoask', () => this.docs('arenavideoask', ['eventref']), []),
+      read('eiflix workshop', () => this.namesOf('eiflix workshop', ['title'], x => x['title']), new Map()),
       read('content analytics', () => this.docs('content analytics',
         ['logdate', 'profileid', 'from', 'type', 'videoname', 'platform_name'], ['logdate', '>=', new Date(now - 12 * 3600e3)]), []),
     ]);
     const callerReads = Promise.all([
       this.teamsOf(warnings),
+      read('profile_data (communication hold)', () => this.docs('profile_data', ['deliveryonhold'], ['deliveryonhold', '==', true]), []),
       read('profile_data (callers)', () => this.docs('profile_data', ['myoperatorid', 'name', 'profileid'], ['myoperatorid', '!=null']), []),
     ]);
 
@@ -234,6 +260,9 @@ export class OpportunitiesDataService {
         coachIds: (Array.isArray(m?.['coachedby']) ? m['coachedby'] : []).map(refId).filter(Boolean),
         dob: toMs(m?.['dateofbirth']),
         financeStatus: str(m?.['financialstatus']),
+        ends: toMs(m?.['subscriptionend']),
+        paid: num(m?.['pp_totalpaid']),
+        value: num(m?.['pp_totalpurchasevalue']),
       });
     }
     onPeople?.(people);
@@ -246,18 +275,28 @@ export class OpportunitiesDataService {
     // plan changes + sales person
     const plans: PlanChange[] = [];
     const salesperson = new Map<string, { ts: number; name: string }>();
+    const otherSales: OtherSale[] = [];
+    const addonSales: Array<{ pid: string; ts: number; approved: boolean; ids: string[] }> = [];
     for (const d of sales) {
       const x: any = d.data();
-      if (String(x['status'] ?? '').toLowerCase() !== 'approved') continue;
+      const saleStatus = String(x['status'] ?? '').trim().toLowerCase();
       const pid = refId(x['profileid']);
       const ts = toMs(x['purchasedate']) ?? toMs(x['date']);
       if (!pid || !ts) continue;
+      const addonIds = (Array.isArray(x['addons']) ? x['addons'] : x['addons'] ? [x['addons']] : []).map(refId).filter(Boolean);
+      const addonOnly = x['journeytype'] === 'addons';
+      if ((addonIds.length || addonOnly) && !['downgrade', 'cancelled'].includes(x['journeytype']) && ['approved', '', 'pending'].includes(saleStatus))
+        addonSales.push({ pid, ts, approved: saleStatus === 'approved', ids: addonIds });
+      if (saleStatus !== 'approved' || addonOnly) continue;
       const sp = str(x['salespersonname']);
       if (sp && (salesperson.get(pid)?.ts ?? 0) < ts) salesperson.set(pid, { ts, name: sp });
       const kind = String(x['journeytype']).toLowerCase() as PlanKind | 'new';
-      if (kind === 'new') continue;
-      // cancellations are dated by when they were entered (salesleads.date), not the original purchase
-      const when = kind === 'cancelled' ? (toMs(x['date']) ?? ts) : ts;
+      if (kind === 'new') {
+        otherSales.push({ pid, ts, kind: 'new', label: str(x['purchaselabel']) || journeys.get(refId(x['journey']))?.name || '' });
+        continue;
+      }
+      // downgrades and cancellations are dated by when they were entered (salesleads.date), not the original purchase
+      const when = kind !== 'upgrade' ? (toMs(x['date']) ?? ts) : ts;
       plans.push({ pid, ts: when, kind, label: str(x['purchaselabel']) || journeys.get(refId(x['journey']))?.name || '', salesperson: sp });
     }
 
@@ -284,11 +323,35 @@ export class OpportunitiesDataService {
       });
     }
 
-    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, queues, products, live] = await moreReads;
+    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, queues, products, questions, oldWorkshops, live] = await moreReads;
 
-    const [teamOf, operators] = await callerReads;
-    const loggers = await this.loggersOf(
-      acts.map(d => d.data() as any).filter(x => x['type'] === 'call').map(x => str(x['actorUid'])), warnings);
+    const [teamOf, held, operators] = await callerReads;
+    // An event / video reference does not always point where its field name says, so ids are looked up in every list.
+    const lists = [['event', events], ['queue', queues], ['workshop', wsNames], ['workshop', oldWorkshops], ['product', products]] as const;
+    type Linked = { id: string; name: string; kind: NonNullable<Touchpoint['kind']>; start: number | null };
+    const linkedTo = (ref: any): Linked | null => {
+      const id = refId(ref);
+      if (id) for (const [kind, list] of lists) { const f = list.get(id); if (f?.name) return { id, name: f.name, kind, start: f.start }; }
+      return null;
+    };
+    const questionFor = new Map(questions.map(d => [d.id, (d.data() as any)['eventref']] as [string, any]));
+    /** What each video was for: its own links first, then what the video question belongs to. */
+    const videos = vask.map(d => {
+      const x: any = d.data();
+      const links = VIDEO_FOR.filter(f => refId(x[f.field]));
+      let to: Linked | null = null;
+      for (const f of links) to ??= linkedTo(x[f.field]);
+      to ??= linkedTo(questionFor.get(str(x['videoaskid'])));
+      return { x, to, lost: !to && links.length ? links[0].kind : '' };
+    });
+    const [loggers, videoStages] = await Promise.all([
+      this.loggersOf(acts.map(d => d.data() as any).filter(x => x['type'] === 'call').map(x => str(x['actorUid'])), warnings),
+      this.videoStagesOf(videos.filter(v => v.to?.kind === 'queue').map(v => v.to!.id), warnings),
+    ]);
+    for (const a of addonSales) otherSales.push({
+      pid: a.pid, ts: a.ts, kind: a.approved ? 'addon-bought' : 'addon-requested',
+      label: a.ids.map(id => products.get(id)?.name).filter(Boolean).join(', ') || 'Add-on',
+    });
     const caller = (d: any): Caller => {
       const x: any = d.data();
       return { name: str(x['name']).trim(), team: teamOf.get(d.id) ?? teamOf.get(str(x['profileid'])) ?? '' };
@@ -315,20 +378,21 @@ export class OpportunitiesDataService {
       const x: any = d.data();
       const st = String(x['status'] ?? '').toLowerCase();
       if (st === 'denied' || st === 'revoked') continue;
-      const ev = events.get(refId(x['eventref']));
-      const evName = ev?.name || 'Event';
+      const ev = linkedTo(x['eventref']);
+      const evName = ev?.name || 'name not found';
+      const kind = ev?.kind;
       const evTs = ev?.start ?? toMs(x['eventdate']) ?? toMs(x['doccreateddate']) ?? 0;
       const selfSigned = ['app', 'web'].includes(String(x['initiatedfrom'] ?? '').toLowerCase());
       const live = /up!|up live/i.test(evName);
       if (st === 'attended') {
-        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'done', bucket: selfSigned ? 'interest' : 'planned', label: evName, source: 'event participation request' });
+        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'done', bucket: selfSigned ? 'interest' : 'planned', label: evName, kind, source: 'event participation request' });
       } else if (st === 'unattended') {
-        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'missed', bucket: 'planned', label: evName, detail: 'Did not attend', source: 'event participation request' });
+        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'missed', bucket: 'planned', label: evName, kind, detail: 'Did not attend', source: 'event participation request' });
       } else if (selfSigned) {
-        add({ pid: refId(x['profileid']), ts: toMs(x['doccreateddate']) ?? evTs, type: 'Event requested', own: true, status: 'interest', bucket: 'interest', label: evName, detail: 'Signed up on their own', source: 'event participation request' });
-        if (evTs > now) add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'planned', bucket: 'interest', label: evName, detail: 'Coming up', source: 'event participation request' });
+        add({ pid: refId(x['profileid']), ts: toMs(x['doccreateddate']) ?? evTs, type: 'Event requested', own: true, status: 'interest', bucket: 'interest', label: evName, kind, detail: 'Signed up on their own', source: 'event participation request' });
+        if (evTs > now) add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'planned', bucket: 'interest', label: evName, kind, detail: 'Coming up', source: 'event participation request' });
       } else if (evTs > now) {
-        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'planned', bucket: 'planned', label: evName, detail: 'Planned · coming up', source: 'event participation request' });
+        add({ pid: refId(x['profileid']), ts: evTs, type: live ? 'uP! Live' : 'Event attended', own: true, status: 'planned', bucket: 'planned', label: evName, kind, detail: 'Planned · coming up', source: 'event participation request' });
       }
     }
 
@@ -336,20 +400,14 @@ export class OpportunitiesDataService {
       const x: any = d.data();
       add({ pid: refId(x['profileid']), ts: toMs(x['enrollmentdate']) ?? 0, type: 'Workshop', own: true, status: 'done', bucket: 'interest', label: wsNames.get(refId(x['workshopref']))?.name || 'Workshop', source: 'workshop participant enrolled' });
     }
-    // What each video was for. `arenaevent` does not always point at an event, so the id is looked up in every list.
-    const videoLists = [['event', events], ['queue', queues], ['workshop', wsNames], ['product', products]] as const;
-    const videoFor = (x: any): { name: string; kind: string } | null => {
-      const linked = VIDEO_FOR.filter(f => refId(x[f.field]));
-      for (const f of linked) for (const [kind, list] of videoLists) {
-        const name = list.get(refId(x[f.field]))?.name;
-        if (name) return { name, kind };
-      }
-      return linked.length ? { name: `${linked[0].kind} (name not found)`, kind: linked[0].kind } : null;
-    };
-    for (const d of vask) {
-      const x: any = d.data();
-      const vf = videoFor(x);
-      add({ pid: refId(x['profileid']), ts: toMs(x['uploaded']) ?? toMs(x['created']) ?? 0, type: 'Video submitted', own: true, status: 'done', bucket: 'other', label: vf?.name ?? 'Video submitted', detail: vf ? `Submitted for ${vf.kind === 'event' ? 'an' : 'a'} ${vf.kind}` : undefined, source: 'participantvideoask' });
+    for (const { x, to, lost } of videos) {
+      const stage = to?.kind === 'queue' ? videoStages.get(`${to.id}|${str(x['videoaskid'])}`) : undefined;
+      add({
+        pid: refId(x['profileid']), ts: toMs(x['uploaded']) ?? toMs(x['created']) ?? 0, type: 'Video submitted', own: true, status: 'done', bucket: 'other',
+        label: to?.name ?? (lost ? `${lost} (name not found)` : 'Video submitted'), kind: to?.kind, stage,
+        detail: to?.kind === 'queue' ? `Queue · ${stage ? 'Stage: ' + stage : 'stage not recorded'}` : to ? `Submitted for ${to.kind === 'event' ? 'an' : 'a'} ${to.kind}` : undefined,
+        source: 'participantvideoask',
+      });
     }
 
     const contacts: ContactLog[] = [];
@@ -414,7 +472,7 @@ export class OpportunitiesDataService {
     console.info(`[opportunities] read in ${((Date.now() - now) / 1000).toFixed(1)} s`);
     console.table([...this.timings].sort((a, b) => b.seconds - a.seconds));
     return {
-      now, people, touchpoints: tps, plans, contacts, live: plays, plannedThisMonth, referredBy,
+      now, people, touchpoints: tps, plans, contacts, live: plays, otherSales, onHold: new Set(held.map(d => d.id)), plannedThisMonth, referredBy,
       salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, warnings,
     };
   }

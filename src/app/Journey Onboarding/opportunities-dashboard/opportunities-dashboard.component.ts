@@ -10,7 +10,7 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, upgradeFlows, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, bonusPitch, addonRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, STATUS_ORDER, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, Touchpoint,
@@ -47,6 +47,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   readonly MATCH_PCT = Math.round(MATCH_THRESHOLD * 100);
   readonly MIN_SHARE_PCT = Math.round(PATTERN_MIN_SHARE * 100);
   readonly MIN_LIFT = PATTERN_MIN_LIFT;
+  readonly BONUS_MONTHS = BONUS_MONTHS;
   readonly Math = Math;
   readonly JOURNEYS = JOURNEY_FILTERS;
   readonly STATUSES = STATUS_ORDER;
@@ -54,6 +55,9 @@ export class OpportunitiesDashboardComponent implements OnInit {
   readonly BOXES: BoxDef[] = [
     { key: 'up', label: 'Expected upgrades', tone: 'green' },
     { key: 'down', label: 'Expected downgrades', tone: 'red' },
+    { key: 'bulk', label: 'Pitch 2-year bonus', tone: 'green' },
+    { key: 'addon', label: 'Add-on requests', tone: 'green' },
+    { key: 'revived', label: 'Successfully revived', tone: 'green' },
     { key: 'quiet', label: 'Going quiet', tone: 'amber' },
     { key: 'noplan', label: 'No engagement planned', tone: 'amber' },
     { key: 'live', label: 'Live now', tone: 'live' },
@@ -82,7 +86,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   /** Status pill picked in the strip: the participant list shows only these. */
   statusFilter: PersonStatus | null = null;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
-  liveBox: 'all' | BoxKey | 'none' = 'all';
+  /** 'all' or the tag shown at the end of a live row. */
+  liveBox = 'all';
   flowSort: 'rate' | 'most' = 'rate';
   peopleList: { title: string; pids: string[] } | null = null;
 
@@ -92,7 +97,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   ix: Index | null = null;
   private up: UpgradeResult | null = null;
   private members: Record<Exclude<BoxKey, 'live'>, Map<string, GroupMember>> = {
-    up: new Map(), down: new Map(), quiet: new Map(), noplan: new Map(),
+    up: new Map(), down: new Map(), bulk: new Map(), addon: new Map(), revived: new Map(), quiet: new Map(), noplan: new Map(),
   };
   private referralCount = new Map<string, number>();
   private liveRowsAll: LiveRow[] = [];
@@ -108,6 +113,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   showAllMap = false;
   products: Array<{ name: string; status: string; start: number | null; end: number | null }> = [];
   productsLoading = false;
+  productsOpen = false;
 
   // ---- New log dialog ----
   dialogFor: Person | null = null;
@@ -164,7 +170,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   private showPeople(people: Person[]): void {
     const now = Date.now();
     this.data = {
-      now, people: [...people].sort((a, b) => a.name.localeCompare(b.name)), touchpoints: [], plans: [], contacts: [], live: [],
+      now, people: [...people].sort((a, b) => a.name.localeCompare(b.name)), touchpoints: [], plans: [], contacts: [], live: [], otherSales: [], onHold: new Set(),
       plannedThisMonth: new Set(), referredBy: new Map(), salesperson: new Map(), coachNames: new Map(), warnings: [],
     };
     this.ix = buildIndex(now, this.data.people, [], [], []);
@@ -203,6 +209,9 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.members.up = new Map(this.up.members.map(m => [m.pid, m]));
     this.members.down = new Map(expectedDowngrades(this.ix, everyone).map(m => [m.pid, m]));
     this.members.noplan = new Map(noEngagementPlanned(this.ix, everyone, d.plannedThisMonth).map(m => [m.pid, m]));
+    this.members.bulk = new Map(bonusPitch(this.ix, everyone).map(m => [m.pid, m]));
+    this.members.addon = new Map(addonRequests(this.ix, everyone, d.otherSales).map(m => [m.pid, m]));
+    this.members.revived = new Map(revived(this.ix, everyone, d.otherSales).map(m => [m.pid, m]));
     this.computeQuiet();
     this.referralCount = new Map();
     d.referredBy.forEach(by => this.referralCount.set(by, (this.referralCount.get(by) ?? 0) + 1));
@@ -236,16 +245,16 @@ export class OpportunitiesDashboardComponent implements OnInit {
       rows.push({
         pid, live: plays.some(p => p.live), mode: last.mode, title: last.title, platform: last.platform,
         since: plays.filter(p => last.ts - p.ts < 3 * 3600e3)[0].ts, last: last.ts, box,
-        boxLabel: box ? this.BOXES.find(b => b.key === box)!.label.replace(/s$/, '') : person?.status === 'Active' ? 'Nothing urgent' : person?.status ?? 'Unknown participant',
+        boxLabel: box ? this.BOXES.find(b => b.key === box)!.label.replace(/(?<!u)s$/, '') : person?.status === 'Active' ? 'Nothing urgent' : person?.status ?? 'Unknown participant',
         action: sa.text, priority: sa.priority, contacted: contactedRecently(this.ix!, pid),
       });
     });
     this.liveRowsAll = rows.sort((a, b) => Number(b.live) - Number(a.live) || Number(a.contacted) - Number(b.contacted) || b.last - a.last);
   }
 
-  /** The first box a person belongs to, in tile order (used to tag live rows). */
+  /** The box that tags a live row, most urgent first. Revived is left out: there is nothing to do about it. */
   boxOf(pid: string): Exclude<BoxKey, 'live'> | null {
-    for (const k of ['down', 'up', 'quiet', 'noplan'] as const) if (this.members[k].has(pid)) return k;
+    for (const k of ['down', 'up', 'addon', 'bulk', 'quiet', 'noplan'] as const) if (this.members[k].has(pid)) return k;
     return null;
   }
 
@@ -319,7 +328,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   boxPaths(key: BoxKey): PathRow[] {
     const agg = new Map<string, PathRow>();
     for (const pid of this.boxMembers(key)) {
-      const steps = pathOf(this.ix!, pid).slice(-3).map(s => s.type);
+      const m = this.member(key, pid);     // revived: only what they did between going down and coming back
+      const steps = pathOf(this.ix!, pid, m?.until, m?.from).slice(-3).map(s => s.type);
       const k = steps.join('›');
       const a = agg.get(k) ?? { key: k, steps, n: 0, pids: [] };
       a.n++;
@@ -336,6 +346,16 @@ export class OpportunitiesDashboardComponent implements OnInit {
   openedPath(key: BoxKey): { row: PathRow; people: Person[] } | null {
     const row = this.openPath == null ? undefined : this.boxPaths(key).find(p => p.key === this.openPath);
     return row ? { row, people: row.pids.map(pid => this.ix!.people.get(pid)!).filter(Boolean) } : null;
+  }
+  /** Which event, workshop, video… is behind each step of the opened pattern for this person. */
+  stepsOf(pid: string, box: BoxKey | null, steps: string[]): Array<{ type: string; names: string; more: number }> {
+    const m = this.member(box, pid);
+    return this.ix ? namedSteps(this.ix, pid, steps, m?.from, m?.until) : [];
+  }
+  /** Paid in full too, but the journey ends before the pitch window opens. */
+  endingSooner(): string[] {
+    const now = this.ix!.now, limit = new Date(now).setMonth(new Date(now).getMonth() + BONUS_MONTHS[0]);
+    return this.scope.filter(p => p.status === 'Active' && p.value > 0 && p.paid >= p.value && p.ends != null && p.ends >= now && p.ends < limit).map(p => p.pid);
   }
   maxPath(key: BoxKey): number { return Math.max(1, ...this.boxPaths(key).map(p => p.n)); }
 
@@ -374,10 +394,20 @@ export class OpportunitiesDashboardComponent implements OnInit {
   liveRows(tab = this.liveTab, box = this.liveBox): LiveRow[] {
     return this.liveRowsAll.filter(r => this.inScope(r.pid)
       && (tab === 'All' || r.mode === tab)
-      && (box === 'all' || (box === 'none' ? !r.box : r.box === box)));
+      && (box === 'all' || r.boxLabel === box));
   }
   liveCount(tab: 'All' | 'Watching' | 'Listening'): number { return this.liveRows(tab, 'all').filter(r => r.live).length; }
-  liveBoxCount(box: 'all' | BoxKey | 'none'): number { return this.liveRows(this.liveTab, box).filter(r => r.live).length; }
+  /** Every tag in the live list with its counts, so the chips always add up to the rows below. */
+  liveTags(): Array<{ label: string; live: number; all: number }> {
+    const m = new Map<string, { label: string; live: number; all: number }>();
+    for (const r of this.liveRows(this.liveTab, 'all')) {
+      const t = m.get(r.boxLabel) ?? { label: r.boxLabel, live: 0, all: 0 };
+      t.all++;
+      if (r.live) t.live++;
+      m.set(r.boxLabel, t);
+    }
+    return [...m.values()].sort((a, b) => b.live - a.live || b.all - a.all);
+  }
   liveNowRows(): LiveRow[] { return this.liveRows().filter(r => r.live); }
   liveEarlierRows(): LiveRow[] { return this.liveRows().filter(r => !r.live).sort((a, b) => b.last - a.last); }
 
@@ -408,6 +438,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.mapFilter = 'all';
     this.showAllMap = false;
     this.products = [];
+    this.productsOpen = false;
     this.productsLoading = true;
     setTimeout(() => document.getElementById('opd-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
     try { this.products = await this.svc.productsOf(person.pid); } finally { this.productsLoading = false; }
@@ -433,7 +464,11 @@ export class OpportunitiesDashboardComponent implements OnInit {
       status: p.kind === 'upgrade' ? 'done' : 'problem', bucket: 'plan', label: p.label || this.cap(p.kind),
       detail: p.salesperson ? `Sale by ${p.salesperson}` : undefined, source: 'salesleads',
     } as Touchpoint));
-    return [...(this.ix.byPid.get(this.selected.pid) ?? []), ...plans]
+    const addons: Touchpoint[] = (this.data?.otherSales ?? []).filter(s => s.pid === this.selected!.pid && s.kind !== 'new').map(s => ({
+      pid: s.pid, ts: s.ts, type: s.kind === 'addon-bought' ? 'Add-on bought' : 'Add-on requested', own: true,
+      status: s.kind === 'addon-bought' ? 'done' : 'interest', bucket: 'plan', label: s.label, source: 'salesleads',
+    } as Touchpoint));
+    return [...(this.ix.byPid.get(this.selected.pid) ?? []), ...plans, ...addons]
       .filter(t => t.ts >= a && t.ts < b).sort((x, y) => y.ts - x.ts);
   }
 
@@ -454,12 +489,14 @@ export class OpportunitiesDashboardComponent implements OnInit {
       sub: `${this.selected.status} · last touchpoint ${lt ? this.daysAgo(lt.ts) + ' days ago' : '—'}`,
     }];
     for (const t of [...future, ...past]) {
-      const chip = t.status === 'planned' ? 'Planned' : t.bucket === 'interest' ? 'Shown interest' : t.bucket === 'ticket' ? 'Ticket raised'
-        : t.jp ? 'Call · JP' : t.bucket === 'plan' ? 'Plan change' : t.bucket === 'planned' ? 'Planned' : '';
+      // 'Planned' only on what is still to come; a past one says whether it happened
+      const chip = t.status === 'planned' ? 'Planned' : t.status === 'missed' ? 'Missed' : t.bucket === 'interest' ? 'Shown interest' : t.bucket === 'ticket' ? 'Ticket raised'
+        : t.jp ? 'Call · JP' : t.type.startsWith('Add-on') ? 'Add-on' : t.bucket === 'plan' ? 'Plan change' : '';
+      const heading = this.headingOf(t);
       items.push({
-        key: t.source + t.ts + t.type, ts: t.ts,
-        title: t.label.toLowerCase().startsWith(t.type.toLowerCase()) ? t.label : `${t.type} · ${t.label}`,
-        sub: t.detail ?? '', by: t.caller ? `Called by ${t.caller} · ${t.team || 'No team set'}` : '', chip, chipTone: chip === 'Ticket raised' || chip === 'Plan change' && t.status === 'problem' ? 'red' : chip === 'Shown interest' ? 'green' : 'blue',
+        key: `${t.source}|${t.ts}|${t.type}|${items.length}`, ts: t.ts,
+        title: t.label.toLowerCase().startsWith(heading.toLowerCase()) ? t.label : `${heading} · ${t.label}`,
+        sub: t.detail ?? '', by: t.caller ? `Called by ${t.caller} · ${t.team || 'No team set'}` : '', chip, chipTone: chip === 'Missed' || chip === 'Ticket raised' || chip === 'Plan change' && t.status === 'problem' ? 'red' : chip === 'Shown interest' || chip === 'Add-on' ? 'green' : 'blue',
         dot: t.status === 'planned' ? 'planned' : t.status === 'missed' ? 'missed' : t.status === 'problem' ? 'problem' : 'done',
       });
     }
@@ -470,6 +507,12 @@ export class OpportunitiesDashboardComponent implements OnInit {
       const col = r % 2 === 0 ? c : cols - 1 - c;
       return { ...(it as MapNode), x: 12.5 + col * 25, y: 34 + r * 118 };
     });
+  }
+  /** "Event attended", "Workshop attended", "Event missed"…: what it was and whether it happened. */
+  private headingOf(t: Touchpoint): string {
+    if (t.type !== 'Event attended' && t.type !== 'uP! Live') return t.status === 'missed' ? `${t.type} missed` : t.type;
+    const what = t.type === 'uP! Live' ? 'uP! Live' : t.kind === 'workshop' ? 'Workshop' : 'Event';
+    return `${what} ${t.status === 'missed' ? 'missed' : t.status === 'planned' ? 'planned' : 'attended'}`;
   }
   get mapTotal(): number { return this.selectedTps.length + 1; }
   get mapHeight(): number { const n = this.mapNodes.length; return Math.max(1, Math.ceil(n / 4)) * 118 + 40; }
@@ -506,6 +549,10 @@ export class OpportunitiesDashboardComponent implements OnInit {
     const age = p.dob ? Math.floor((ix.now - p.dob) / (365.25 * DAY)) : null;
     return [
       ['Current plan since', this.fmt(p.entered)],
+      ['Journey ends', this.fmt(p.ends)],
+      ['Income so far', this.money(p.paid)],
+      ['Purchase value', p.value ? `${this.money(p.value)}${p.paid >= p.value ? ' · paid in full' : ` · ${this.money(p.value - p.paid)} to come`}` : '—'],
+      ['Add-ons bought', this.addonsOf(p.pid) || '—'],
       ['Sales person', this.data?.salesperson.get(p.pid) ?? '—'],
       ['Coach', p.coachIds.map(id => this.data?.coachNames.get(id)).filter(Boolean).join(', ') || '—'],
       ['Journey', p.journeyName || '—'],
@@ -516,6 +563,13 @@ export class OpportunitiesDashboardComponent implements OnInit {
       ['Shown interest', `${tps.filter(t => t.own && t.bucket === 'interest').length} times on their own`],
     ];
   }
+  addonsOf(pid: string): string {
+    return [...new Set((this.data?.otherSales ?? []).filter(s => s.pid === pid && s.kind === 'addon-bought').map(s => s.label))].join(', ');
+  }
+  isHeld(pid: string): boolean { return this.data?.onHold.has(pid) ?? false; }
+  /** Paid so far by everyone in a box. */
+  boxIncome(key: BoxKey): number { return this.boxMembers(key).reduce((a, pid) => a + (this.ix!.people.get(pid)?.paid ?? 0), 0); }
+  money(v: number): string { return v ? '₹' + Math.round(v).toLocaleString('en-IN') : '—'; }
   ticketsOf(pid: string): number { return (this.ix?.byPid.get(pid) ?? []).filter(t => t.type === 'Ticket').length; }
   callsOf(pid: string): number { return (this.ix?.byPid.get(pid) ?? []).filter(t => t.jp).length; }
   referredByOf(pid: string): Person | null {
@@ -528,8 +582,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
     return out;
   }
   boxesOf(pid: string): string[] {
-    return (['up', 'down', 'quiet', 'noplan'] as const).filter(k => this.members[k].has(pid))
-      .map(k => this.BOXES.find(b => b.key === k)!.label.replace(/s$/, ''));
+    return (['up', 'down', 'bulk', 'addon', 'revived', 'quiet', 'noplan'] as const).filter(k => this.members[k].has(pid))
+      .map(k => this.BOXES.find(b => b.key === k)!.label.replace(/(?<!u)s$/, ''));
   }
 
   // ───────────────────────── New log dialog ─────────────────────────
