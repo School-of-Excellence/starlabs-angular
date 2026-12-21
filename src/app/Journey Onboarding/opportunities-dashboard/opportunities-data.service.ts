@@ -2,7 +2,8 @@ import { Injectable } from '@angular/core';
 import {
   Firestore, collection, doc, query, where, getDocs, documentId, addDoc, serverTimestamp,
 } from '@angular/fire/firestore';
-import { AuthguardService } from '../../authguard.service';
+import { Auth } from '@angular/fire/auth';
+import { Filter, LightDoc, lightRead } from './opportunities-light-read';
 import {
   Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind,
 } from './opportunities.types';
@@ -25,6 +26,11 @@ export interface LoadedData {
 interface Caller { name: string; team: string; }
 
 const SLICE_DAYS = 30;
+/** Every `participant metadata` field used below. */
+const PERSON_FIELDS = [
+  'testuser', 'name', 'phonenumber', 'number', 'activejourneyname', 'activejourney', 'lastsubscribedjourney', 'purchasedate',
+  'subscriptionstart', 'lastsubscriptionstart', 'coachedby', 'dateofbirth', 'financialstatus', 'customerstatus',
+];
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
 const toMs = (v: any): number | null => {
@@ -64,7 +70,10 @@ export function statusOf(meta: any): PersonStatus {
  */
 @Injectable({ providedIn: 'root' })
 export class OpportunitiesDataService {
-  constructor(private firestore: Firestore, private guard: AuthguardService) {}
+  constructor(private firestore: Firestore, private auth: Auth) {}
+
+  /** How long each read of the last load took, for the console line at the end of it. */
+  private timings: Array<{ read: string; docs: number; seconds: number; whole: boolean }> = [];
 
   private async safe<T>(label: string, warnings: string[], f: () => Promise<T>, fallback: T): Promise<T> {
     try { return await f(); } catch (e: any) {
@@ -74,25 +83,40 @@ export class OpportunitiesDataService {
     }
   }
 
-  private docs(col: string, ...w: any[]) {
-    return getDocs(w.length ? query(collection(this.firestore, col), ...w) : collection(this.firestore, col)).then(s => s.docs);
+  /** `fields` = every field the caller uses. Falls back to the SDK's whole documents if the light read fails. */
+  private async docs(col: string, fields: string[], ...filters: Filter[]): Promise<LightDoc[]> {
+    const t0 = Date.now();
+    let whole = false, out: LightDoc[];
+    try {
+      const token = await this.auth.currentUser?.getIdToken();
+      const projectId = this.firestore.app.options.projectId;
+      if (!token || !projectId) throw new Error('not signed in');
+      out = await lightRead(projectId, token, col, fields, filters);
+    } catch (e) {
+      console.warn(`[opportunities] light read of ${col} failed, reading whole documents`, e);
+      whole = true;
+      const w = filters.map(([f, op, v]) => op === '!=null' ? where(f, '!=', null) : where(f, op, v));
+      out = (await getDocs(query(collection(this.firestore, col), ...w))).docs;
+    }
+    this.timings.push({ read: col, docs: out.length, seconds: (Date.now() - t0) / 1000, whole });
+    return out;
   }
 
   /** Reads `field >= since` as 30-day slices side by side: same documents, same order as one query. */
-  private async docsSince(col: string, field: string, since: number, now: number) {
-    const slices: Array<Promise<any[]>> = [];
+  private async docsSince(col: string, field: string, fields: string[], since: number, now: number): Promise<LightDoc[]> {
+    const slices: Array<Promise<LightDoc[]>> = [];
     for (let from = since; from < now; from += SLICE_DAYS * DAY) {
       const to = from + SLICE_DAYS * DAY;
-      const lower = where(field, '>=', new Date(from));
+      const lower: Filter = [field, '>=', new Date(from)];
       // the last slice stays open, so future dates (booked appointments) are included
-      slices.push(to < now ? this.docs(col, lower, where(field, '<', new Date(to))) : this.docs(col, lower));
+      slices.push(to < now ? this.docs(col, [field, ...fields], lower, [field, '<', new Date(to)]) : this.docs(col, [field, ...fields], lower));
     }
     return (await Promise.all(slices)).flat();
   }
 
-  private async namesOf(col: string, pick: (d: any) => any): Promise<Map<string, { name: string; start: number | null }>> {
+  private async namesOf(col: string, fields: string[], pick: (d: any) => any): Promise<Map<string, { name: string; start: number | null }>> {
     const m = new Map<string, { name: string; start: number | null }>();
-    (await this.docs(col)).forEach(d => {
+    (await this.docs(col, [...fields, 'start_date', 'startdate', 'date'])).forEach(d => {
       const x: any = d.data();
       m.set(d.id, { name: str(pick(x)).trim(), start: toMs(x['start_date'] ?? x['startdate'] ?? x['date']) });
     });
@@ -102,8 +126,8 @@ export class OpportunitiesDataService {
   /** Profile id → team name. Teams list their members by profile id: `sales_teams` first, then `teams`. */
   private async teamsOf(warnings: string[]): Promise<Map<string, string>> {
     const [salesTeams, teams] = await Promise.all([
-      this.safe('sales_teams', warnings, () => this.docs('sales_teams'), []),
-      this.safe('teams', warnings, () => this.docs('teams'), []),
+      this.safe('sales_teams', warnings, () => this.docs('sales_teams', ['team', 'name', 'teamname', 'title', 'members', 'memberIds']), []),
+      this.safe('teams', warnings, () => this.docs('teams', ['team', 'name', 'teamname', 'title', 'members', 'memberIds']), []),
     ]);
     const teamOf = new Map<string, string>();
     for (const d of [...salesTeams, ...teams]) {
@@ -121,7 +145,7 @@ export class OpportunitiesDataService {
     const chunks: any[][] = [];
     for (let i = 0; i < refs.length; i += 30) chunks.push(refs.slice(i, i + 30));
     return (await Promise.all(chunks.map(c =>
-      this.safe('profile_data (call loggers)', warnings, () => this.docs('profile_data', where('user_ref', 'in', c)), [])))).flat();
+      this.safe('profile_data (call loggers)', warnings, () => getDocs(query(collection(this.firestore, 'profile_data'), where('user_ref', 'in', c))).then(q => q.docs as any[]), [])))).flat();
   }
 
   /**
@@ -132,6 +156,7 @@ export class OpportunitiesDataService {
     const now = Date.now();
     const since = new Date(now - WINDOW_DAYS * DAY);
     const warnings: string[] = [];
+    this.timings = [];
     const step = (p: number, l: string) => onProgress?.(p, l);
     let started = 0, finished = 0;
     const read = <T>(label: string, f: () => Promise<T>, fallback: T): Promise<T> => {
@@ -146,35 +171,43 @@ export class OpportunitiesDataService {
 
     step(5, 'Loading participants…');
     const peopleReads = Promise.all([
-      this.guard.getParticipantMetaMap(),
-      read('journey', () => this.namesOf('journey', x => x['journey']), new Map()),
+      this.docs('participant metadata', PERSON_FIELDS),
+      read('journey', () => this.namesOf('journey', ['journey'], x => x['journey']), new Map()),
     ]);
     const month = new Date(now);
     const reads = Promise.all([
-      read('salesleads', () => this.docs('salesleads', where('journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled'])), []),
-      read('clientissue', () => this.docsSince('clientissue', 'reporteddate', from, now), []),
-      read('appointments', () => this.docsSince('appointments', 'starttime', from, now), []),
-      read('appointmenttype', () => this.namesOf('appointmenttype', x => x['appointmenttype'] ?? x['name']), new Map()),
-      read('event collection', () => this.namesOf('event collection', x => x['name'] ?? x['eventname']), new Map()),
+      read('salesleads', () => this.docs('salesleads',
+        ['status', 'profileid', 'purchasedate', 'date', 'salespersonname', 'journeytype', 'purchaselabel', 'journey'],
+        ['journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled']]), []),
+      read('clientissue', () => this.docsSince('clientissue', 'reporteddate', ['clientid', 'issueno', 'category', 'issue'], from, now), []),
+      read('appointments', () => this.docsSince('appointments', 'starttime', ['bookedby', 'appointment', 'journeycoach', 'onboarding', 'cancelled', 'attended'], from, now), []),
+      read('appointmenttype', () => this.namesOf('appointmenttype', ['appointmenttype', 'name'], x => x['appointmenttype'] ?? x['name']), new Map()),
+      read('event collection', () => this.namesOf('event collection', ['name', 'eventname'], x => x['name'] ?? x['eventname']), new Map()),
     ]);
     const moreReads = Promise.all([
-      read('myoperator calls', () => this.docsSince('myoperator calls', 'time', from, now), []),
-      read('event participation request', () => this.docsSince('event participation request', 'doccreateddate', from, now), []),
-      read('workshop participant enrolled', () => this.docsSince('workshop participant enrolled', 'enrollmentdate', from, now), []),
-      read('workshopconfiguration', () => this.namesOf('workshopconfiguration', x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
-      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', from, now), []),
-      read('healthtracker_activity', () => this.docs('healthtracker_activity'), []),
-      read('new_user_data', () => this.docs('new_user_data', where('refferedprofile', '!=', null)), []),
-      read('participantplanning', () => this.docs('participantplanning', where('monthstartdate', '>=', new Date(month.getFullYear(), month.getMonth(), 1))), []),
-      read('content analytics', () => this.docs('content analytics', where('logdate', '>=', new Date(now - 12 * 3600e3))), []),
+      read('myoperator calls', () => this.docsSince('myoperator calls', 'time', ['calledto', 'calledby', 'callstatus', 'status', 'date', 'duration'], from, now), []),
+      read('event participation request', () => this.docsSince('event participation request', 'doccreateddate', ['profileid', 'status', 'eventref', 'eventdate', 'initiatedfrom'], from, now), []),
+      read('workshop participant enrolled', () => this.docsSince('workshop participant enrolled', 'enrollmentdate', ['profileid', 'workshopref'], from, now), []),
+      read('workshopconfiguration', () => this.namesOf('workshopconfiguration', ['detailpage.title', 'workshopname', 'name'], x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
+      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', ['profileid', 'created'], from, now), []),
+      read('healthtracker_activity', () => this.docs('healthtracker_activity',
+        ['profileid', 'timestamp', 'created', 'type', 'dueDate', 'nextactiondate', 'note', 'outcome', 'callWho', 'callFor', 'actorName', 'actorUid']), []),
+      read('new_user_data', () => this.docs('new_user_data',
+        ['refferedprofile', 'name', 'created', 'createddate', 'date', 'timestamp'], ['refferedprofile', '!=null']), []),
+      read('participantplanning', () => this.docs('participantplanning',
+        ['profileid', 'solarvoice', 'eiflix', 'workshop', 'generalcontent', 'products'],
+        ['monthstartdate', '>=', new Date(month.getFullYear(), month.getMonth(), 1)]), []),
+      read('content analytics', () => this.docs('content analytics',
+        ['logdate', 'profileid', 'from', 'type', 'videoname', 'platform_name'], ['logdate', '>=', new Date(now - 12 * 3600e3)]), []),
     ]);
     const callerReads = Promise.all([
       this.teamsOf(warnings),
-      read('profile_data (callers)', () => this.docs('profile_data', where('myoperatorid', '!=', null)), []),
+      read('profile_data (callers)', () => this.docs('profile_data', ['myoperatorid', 'name', 'profileid'], ['myoperatorid', '!=null']), []),
     ]);
 
     const [meta, journeys] = await peopleReads;
-    const docdata: Record<string, any> = (meta as any).docdata ?? {};
+    const docdata: Record<string, any> = {};
+    for (const d of meta) docdata[d.id] = d.data();
     const people: Person[] = [];
     const byPhone = new Map<string, string>();
     for (const [pid, m] of Object.entries(docdata)) {
@@ -355,11 +388,13 @@ export class OpportunitiesDataService {
     const need = coachIds.filter(id => !coachNames.has(id));
     for (let i = 0; i < need.length; i += 30) {
       const chunk = need.slice(i, i + 30);
-      const snap = await this.safe('profile_data (coaches)', warnings, () => this.docs('profile_data', where(documentId(), 'in', chunk)), []);
+      const snap = await this.safe('profile_data (coaches)', warnings, () => getDocs(query(collection(this.firestore, 'profile_data'), where(documentId(), 'in', chunk))).then(q => q.docs as any[]), []);
       snap.forEach(d => coachNames.set(d.id, str((d.data() as any)['name'])));
     }
 
     step(97, 'Working out patterns…');
+    console.info(`[opportunities] read in ${((Date.now() - now) / 1000).toFixed(1)} s`);
+    console.table([...this.timings].sort((a, b) => b.seconds - a.seconds));
     return {
       now, people, touchpoints: tps, plans, contacts, live: plays, plannedThisMonth, referredBy,
       salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, warnings,
@@ -369,8 +404,8 @@ export class OpportunitiesDataService {
   /** On-demand, for the participant detail panel: products they hold. */
   async productsOf(pid: string): Promise<Array<{ name: string; status: string; start: number | null; end: number | null }>> {
     const [pp, products] = await Promise.all([
-      this.docs('participantsproduct', where('profileid', '==', pid)).catch(() => []),
-      this.namesOf('products', x => x['product'] ?? x['name']).catch(() => new Map()),
+      this.docs('participantsproduct', ['productref', 'status', 'subscriptionstart', 'subscriptionend'], ['profileid', '==', pid]).catch(() => []),
+      this.namesOf('products', ['product', 'name'], x => x['product'] ?? x['name']).catch(() => new Map()),
     ]);
     return pp.map(d => {
       const x: any = d.data();

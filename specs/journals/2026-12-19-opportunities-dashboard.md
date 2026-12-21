@@ -70,3 +70,13 @@ all of it was done, every visit started from zero, and `expectedUpgrades` blocke
 UI states checked in the browser with mocked data. **Real load time not measured** (browser signed out).
 The web SDK always downloads whole documents, so the first visit is still bounded by data size. If that is
 still too slow: a scheduled function that writes a small daily summary for this page to read.
+
+### 2026-12-21, later — reads only the fields it needs
+
+Operator: still too slow (the preview was still building the change above at that point). An earlier signed-in
+load on localhost spent ~20 s on participants alone: the SDK downloads whole documents and `participant
+metadata` docs are large. `opportunities-light-read.ts` now reads through REST `runQuery` with a field mask,
+as participant-directory-light.ts does; each read falls back to the SDK if it fails. **When a rule needs a new
+field, add it to that read's field list, or it is silently missing.**
+Checked on a local emulator (demo project): light and whole-document loads gave identical LoadedData, 49 light
+reads, 0 fallbacks. Each load prints seconds per read in the browser console. Real time not yet measured.
