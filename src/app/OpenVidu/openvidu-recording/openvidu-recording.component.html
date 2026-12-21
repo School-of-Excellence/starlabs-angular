@@ -94,6 +94,10 @@
           <div *ngIf="!eventsLoading && events.length === 0" class="alert alert-info">
             No recordings found for this room
           </div>
+          <!-- No recording: the call's feedback still shows. -->
+          <div *ngIf="!eventsLoading && events.length === 0" class="or-feedback-box" data-testid="or-feedback-norec">
+            <ng-container *ngTemplateOutlet="feedbackBlock"></ng-container>
+          </div>
 
           <div *ngIf="!eventsLoading && events.length > 0" class="table-responsive">
             <table class="table table-hover">
@@ -107,7 +111,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let event of events">
+                <ng-container *ngFor="let event of events">
+                <tr class="or-rec-row">
                   <td>{{ event.payload.egressInfo.file.filename }}</td>
                   <td>{{ formatDuration(event.payload.egressInfo.file.duration) }}</td>
                   <td>{{ formatFileSize(event.payload.egressInfo.file.size) }}</td>
@@ -120,6 +125,11 @@
                     </button>
                   </td>
                 </tr>
+                <!-- Feedback is per call (room), so every recording of the room shows the same answers. -->
+                <tr class="or-feedback-row" data-testid="or-feedback-row">
+                  <td colspan="5"><ng-container *ngTemplateOutlet="feedbackBlock"></ng-container></td>
+                </tr>
+                </ng-container>
               </tbody>
             </table>
           </div>
@@ -128,3 +138,22 @@
     </div>
   </div>
 </div>
+
+<!-- Specialist feedback after the call (asked when a host leaves; plan 2026-12-05-specialist-call-feedback). -->
+<ng-template #feedbackBlock>
+  <div class="or-feedback">
+    <div class="or-feedback-title">Call feedback</div>
+    <div *ngIf="feedback.length === 0" class="or-feedback-none" data-testid="or-feedback-none">No feedback for this call</div>
+    <div *ngFor="let f of feedback" class="or-feedback-entry" data-testid="or-feedback-entry">
+      <div class="or-feedback-head">
+        <span class="or-feedback-name">{{ hostName(f.hostId) }}</span>
+        <span class="or-feedback-stars" data-testid="or-feedback-stars" [attr.aria-label]="f.rating + ' of 5 stars'"><span *ngFor="let s of stars" [class.on]="s <= f.rating">★</span></span>
+        <span class="or-feedback-meta">{{ f.at ? (f.at | date:'MMM d, y, hh:mm a') : '' }}{{ f.version ? ' · app ' + f.version : '' }}</span>
+      </div>
+      <div *ngIf="f.issues.length" class="or-feedback-issues" data-testid="or-feedback-issues">
+        <span *ngFor="let i of f.issues" class="or-feedback-issue">{{ i }}</span>
+      </div>
+      <div *ngIf="f.comment" class="or-feedback-comment" data-testid="or-feedback-comment">{{ f.comment }}</div>
+    </div>
+  </div>
+</ng-template>
