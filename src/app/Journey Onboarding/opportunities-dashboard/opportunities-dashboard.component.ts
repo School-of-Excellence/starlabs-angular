@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { take } from 'rxjs/operators';
 import { AuthguardService } from '../../authguard.service';
 import { OpportunitiesDataService, LoadedData } from './opportunities-data.service';
+import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, upgradeFlows, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
@@ -59,6 +60,11 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   // ---- load state ----
   loading = true;
+  /** Only the participants are in: the list shows, the counts still wait. */
+  partial = false;
+  /** Showing the copy saved in this browser while the live data loads. */
+  refreshing = false;
+  refreshFailed = false;
   progress = 0;
   progressLabel = 'Starting…';
   error = '';
@@ -77,6 +83,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   // ---- data ----
   private data: LoadedData | null = null;
+  private savedLogs: ContactLog[] = [];     // logged on this page; kept when fresh data replaces the old
   ix: Index | null = null;
   private up: UpgradeResult | null = null;
   private members: Record<Exclude<BoxKey, 'live'>, Map<string, GroupMember>> = {
@@ -112,24 +119,69 @@ export class OpportunitiesDashboardComponent implements OnInit {
       const t = localStorage.getItem('opd-theme');
       if (t === 'dark' || t === 'light') this.theme = t;
     } catch { /* private mode */ }
-    void this.resolveActor();
     try {
-      this.data = await this.svc.load((p, l) => { this.progress = Math.max(this.progress, p); this.progressLabel = l; });
-      this.warnings = this.data.warnings;
-      this.compute();
+      const u = await firstValueFrom(authState(this.auth).pipe(take(1)));
+      this.actor.uid = u?.uid ?? null;
+    } catch { /* leave null */ }
+    void this.resolveActor();
+    const key = this.actor.uid ? `${this.auth.app.options.projectId}|${this.actor.uid}` : null;
+    // Read both at once; whichever has something to show first shows it.
+    const fresh = this.svc.load(
+      (p, l) => { this.progress = Math.max(this.progress, p); this.progressLabel = l; },
+      people => { if (!this.data) this.showPeople(people); });
+    fresh.catch(() => { /* handled below */ });
+    const snapshot = key ? await readSnapshot(key) : null;
+    if (snapshot && (!this.data || this.partial)) {
+      this.refreshing = true;
+      this.apply(snapshot);
+    }
+    try {
+      const data = await fresh;
+      this.refreshing = false;
+      this.apply(data);
+      // a load with gaps must not replace a complete copy
+      if (key && !data.warnings.length) void writeSnapshot(key, data);
     } catch (e: any) {
       console.error('[opportunities] load failed', e);
-      this.error = 'Could not load the dashboard. Please check you are signed in. ' + (e?.message ?? '');
+      if (this.refreshing) { this.refreshing = false; this.refreshFailed = true; }
+      else {
+        this.partial = false;
+        this.error = 'Could not load the dashboard. Please check you are signed in. ' + (e?.message ?? '');
+      }
     } finally {
       this.loading = false;
     }
   }
 
+  /** When the data on screen was loaded. */
+  get asOf(): number { return this.data?.now ?? 0; }
+
+  private showPeople(people: Person[]): void {
+    const now = Date.now();
+    this.data = {
+      now, people: [...people].sort((a, b) => a.name.localeCompare(b.name)), touchpoints: [], plans: [], contacts: [], live: [],
+      plannedThisMonth: new Set(), referredBy: new Map(), salesperson: new Map(), coachNames: new Map(), warnings: [],
+    };
+    this.ix = buildIndex(now, this.data.people, [], [], []);
+    this.partial = true;
+    this.loading = false;
+    this.refreshRows();
+  }
+
+  /** Put a full data set on screen, keeping what the person has open. */
+  private apply(data: LoadedData): void {
+    const limit = this.tableLimit;
+    data.contacts.push(...this.savedLogs.filter(c => c.ts >= data.now));
+    this.data = data;
+    this.warnings = data.warnings;
+    this.compute();
+    this.tableLimit = limit;
+    if (this.selected) this.selected = this.ix!.people.get(this.selected.pid) ?? null;
+    this.partial = false;
+    this.loading = false;
+  }
+
   private async resolveActor(): Promise<void> {
-    try {
-      const u = await firstValueFrom(authState(this.auth).pipe(take(1)));
-      this.actor.uid = u?.uid ?? null;
-    } catch { /* leave null */ }
     try {
       const p: any = this.actor.uid ? await this.guard.username(this.actor.uid) : null;
       this.actor.name = p?.['name'] ?? '';
@@ -485,10 +537,12 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.saveError = '';
     try {
       await this.svc.addLog(p.pid, this.dialogTab, payload, this.actor);
-      this.data.contacts.push({
+      const log: ContactLog = {
         pid: p.pid, ts: Date.now(), type: this.dialogTab, dueTs: payload['dueDate']?.getTime?.() ?? payload['nextactiondate']?.getTime?.() ?? null,
         note: payload['note'] ?? '', who: payload['callWho'] ?? '', callFor: payload['callFor'] ?? '', actor: this.actor.name,
-      });
+      };
+      this.savedLogs.push(log);
+      this.data.contacts.push(log);
       const ix = this.ix!;
       ix.contacts.set(p.pid, this.data.contacts.filter(c => c.pid === p.pid));
       this.buildLive();

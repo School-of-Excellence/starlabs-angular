@@ -121,16 +121,37 @@ export function expectedUpgrades(ix: Index, candidates: Person[]): UpgradeResult
   // "Everyone else over the same dates": weight each distinct upgrade day by how many upgraded that day.
   const ends = new Map<number, number>();
   upPids.forEach(pid => ends.set(ups.get(pid)!, (ends.get(ups.get(pid)!) ?? 0) + 1));
-  const otherSets = new Map<number, Set<string>[]>();
-  ends.forEach((_, end) => otherSets.set(end, others.map(pid => typesIn(ix, pid, end - PATTERN_DAYS * DAY, end))));
+  // type → for each upgrade day, how many of the others had it in the PATTERN_DAYS before. A touchpoint counts for
+  // the days in (ts, ts + PATTERN_DAYS], so each one is visited once and marks a range (+1 at its start, -1 after
+  // its end; summed below). Checking every person again for every day froze the page for over a second.
+  const days = [...ends.keys()].sort((a, b) => a - b);
+  const firstAfter = (ts: number): number => {
+    let lo = 0, hi = days.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (days[m] > ts) hi = m; else lo = m + 1; }
+    return lo;
+  };
+  const dayIndex = new Map(days.map((d, i) => [d, i] as [number, number]));
+  const otherCounts = new Map<string, number[]>();
+  types.forEach((_, type) => otherCounts.set(type, new Array(days.length + 1).fill(0)));
+  for (const pid of others) {
+    const coveredTo = new Map<string, number>();     // so a person counts once per type per day
+    for (const t of ix.byPid.get(pid) ?? []) {       // oldest first
+      if (t.status === 'planned' || t.status === 'missed') continue;
+      const from = Math.max(firstAfter(t.ts), coveredTo.get(t.type) ?? 0), to = firstAfter(t.ts + PATTERN_DAYS * DAY);
+      if (from >= to) continue;
+      const marks = otherCounts.get(t.type)!;
+      marks[from]++; marks[to]--;
+      coveredTo.set(t.type, to);
+    }
+  }
+  otherCounts.forEach(marks => { for (let i = 1; i < marks.length; i++) marks[i] += marks[i - 1]; });
 
   const pattern: PatternType[] = [];
   types.forEach((own, type) => {
     const upShare = upPids.length ? upSets.filter(s => s.has(type)).length / upPids.length : 0;
     let otherShare = 0;
     ends.forEach((w, end) => {
-      const sets = otherSets.get(end)!;
-      otherShare += w * (sets.length ? sets.filter(s => s.has(type)).length / sets.length : 0);
+      otherShare += w * (others.length ? otherCounts.get(type)![dayIndex.get(end)!] / others.length : 0);
     });
     otherShare = upPids.length ? otherShare / upPids.length : 0;
     const lift = otherShare > 0 ? upShare / otherShare : (upShare > 0 ? null : 0);

@@ -35,16 +35,25 @@
     <div class="warn" data-testid="opd-warnings">Some data could not be read, so a few numbers may be low: {{ warnings.join('; ') }}</div>
   }
 
+  @if (partial) {
+    <div class="opd-card loading" data-testid="opd-loading-activity">
+      <div class="bar"><span [style.width.%]="progress"></span></div>
+      <div class="muted">{{ progressLabel }}</div>
+    </div>
+  }
+  @if (refreshing) { <div class="note-line" data-testid="opd-refreshing"><i class="dot blue pulse"></i>Showing data from {{ fmtDateTime(asOf) }}. Updating now…</div> }
+  @if (refreshFailed) { <div class="warn" data-testid="opd-refresh-failed">Could not update. Showing data from {{ fmtDateTime(asOf) }}. Reload the page to try again.</div> }
+
   <!-- ══════ KPI TILES ══════ -->
   <section class="tiles">
     @for (b of BOXES; track b.key) {
-      <button type="button" class="opd-card tile" [class.open]="openBox === b.key" (click)="toggleBox(b.key)"
+      <button type="button" class="opd-card tile" [class.open]="openBox === b.key" [disabled]="partial" (click)="toggleBox(b.key)"
               [attr.data-testid]="b.key === 'up' ? 'opd-tile-up' : b.key === 'down' ? 'opd-tile-down' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
         <div class="tile-top">
           <span class="cap" [class.live-cap]="b.key === 'live'">@if (b.key === 'live') {<i class="dot red pulse"></i>}{{ b.label }}</span>
           <span class="chev">›</span>
         </div>
-        <div class="num" [ngClass]="b.tone">{{ boxCount(b.key) | number }}</div>
+        <div class="num" [ngClass]="b.tone">@if (partial || (b.key === 'live' && (refreshing || refreshFailed))) {…} @else {{{ boxCount(b.key) | number }}}</div>
         @if (b.key !== 'live' && liveIn(b.key)) { <div class="live-note"><i class="dot red"></i>{{ liveIn(b.key) }} live now</div> }
         @if (b.key === 'quiet') { <div class="tiny muted">nothing of their own in {{ quietDays }} days</div> }
       </button>
@@ -147,7 +156,7 @@
             </div>
             <span class="box-tag" [class.none]="!r.box">{{ r.boxLabel }}</span>
           </div>
-        } @empty { <p class="muted">Nobody has played anything in the last 12 hours.</p> }
+        } @empty { <p class="muted">{{ refreshing ? 'Checking who is live…' : refreshFailed ? 'Not known: the update failed.' : 'Nobody has played anything in the last 12 hours.' }}</p> }
       </div>
     </section>
   }
@@ -162,6 +171,7 @@
     }
   </section>
 
+  @if (!partial) {
   <!-- ══════ PARTICIPANT DETAIL ══════ -->
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
@@ -283,6 +293,8 @@
     </section>
   }
 
+  }
+
   <details class="how" data-testid="opd-how">
     <summary>How this is worked out</summary>
     <p><b>Data:</b> the last {{ WINDOW_DAYS }} days from StarLabs — workshops enrolled, events attended / requested / missed, Video Logs, support tickets, appointments (JC calls, onboarding, CTD and other sessions), MyOperator calls, coach calls logged on Journey Coach Health, referrals, and approved upgrades / downgrades / cancellations in Sales leads. Live = EiFlix / Solar Voice play heartbeats. Sales CRM and Watson are separate systems and are not read here.</p>
@@ -290,7 +302,7 @@
     <p><b>Expected downgrades:</b> a Finance &amp; Accounts or downgrade / cancellation ticket in the last {{ PATTERN_DAYS }} days and no downgrade since. Strong when the ticket asks to cancel, refund, pause or stop EMI, downgrade or postpone, or says they cannot pay.</p>
     <p><b>Going quiet:</b> active, nothing they did themselves (event, workshop, Video Log, ticket, referral…) in the selected period, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity.</p>
     <p><b>No engagement planned:</b> active, with no appointment, event or scheduled call from today on, and no monthly plan this month.</p>
-    <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. MyOperator caller IDs are not linked to staff profiles yet, so sales calls made through MyOperator cannot be told apart and are counted too.</p>
+    <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. Sales calls made through MyOperator are not told apart yet, so they are counted too.</p>
     <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
   </details>
   }
@@ -302,7 +314,7 @@
         <thead><tr><th>Participant</th><th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Referrals</th></tr></thead>
         <tbody>
           @for (p of asPeople(rows) | slice:0:limit; track p.pid) {
-            <tr class="click" [class.sel]="selected?.pid === p.pid" (click)="select(p)">
+            <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
               <td><b>{{ p.name }}</b>
                 @if (liveBadge(p.pid); as lb) { <div class="tiny red-t"><i class="dot red"></i>{{ lb }}</div> }
                 @if (member(box, p.pid); as m) { <div class="tiny muted reason">@if (m.strength) {<span class="tag" [ngClass]="m.strength === 'Strong' ? 'red' : 'amber'">{{ m.strength }}</span> }{{ m.reason }}</div> }
@@ -311,10 +323,10 @@
               <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
               <td>
                 @if (scheduled(p.pid); as s) { <div class="tiny green-t">✓ Call scheduled · {{ fmtDateTime(s.dueTs) }}@if (s.who) { · {{ s.who }}}</div> }
-                <button type="button" class="btn-action" (click)="openDialog(p, $event)">Action</button>
+                <button type="button" class="btn-action" [disabled]="partial" (click)="openDialog(p, $event)">Action</button>
               </td>
-              <td>{{ thenText(p, !!box) }}</td>
-              <td class="r">{{ referrals(p.pid) }} ›</td>
+              <td>{{ partial ? '…' : thenText(p, !!box) }}</td>
+              <td class="r">{{ partial ? '…' : referrals(p.pid) + ' ›' }}</td>
             </tr>
           } @empty { <tr><td colspan="6" class="muted">Nobody here.</td></tr> }
         </tbody>

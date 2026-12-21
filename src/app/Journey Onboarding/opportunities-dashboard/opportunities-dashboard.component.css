@@ -44,6 +44,7 @@
 .loading .bar { height: 6px; background: var(--card-2); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
 .loading .bar span { display: block; height: 100%; background: var(--blue); transition: width .3s; }
 .error { color: var(--red); }
+.note-line { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 12px; padding: 0 4px; }
 .warn { background: var(--red-wash); color: var(--ink-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 12px; }
 
 /* tiles */

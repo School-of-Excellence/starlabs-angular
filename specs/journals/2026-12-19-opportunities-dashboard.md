@@ -52,3 +52,21 @@ first, then the ticket system's `teams`; neither → "No team set". Resolved at 
 caller's team today, not at the time of the call. Appointments (JC / onboarding) are not covered.
 Strict ngc compile clean. **Not yet checked on live data** (browser signed out): confirm the name field
 on `teams` docs (code tries team / name / teamname / title) and how many callers have a team.
+
+## 2026-12-21 — Faster first load
+
+Operator: the page works but takes too long to load. Causes: reads ran in three waves, nothing showed until
+all of it was done, every visit started from zero, and `expectedUpgrades` blocked the page for ~1.4 s.
+
+- All reads start at once; each 180-day read is six 30-day slices side by side (`docsSince`). Same documents,
+  same order, same read cost: the old and new loaders gave identical LoadedData on 3,528 generated
+  participants / ~51k docs.
+- The participant list shows as soon as `participant metadata` is in; tiles show "…" until the rest arrives.
+- `opportunities.cache.ts`: last complete load kept in IndexedDB (`opd-snapshot`), keyed project|uid, one user
+  at a time, 24 h, never the live plays. Shown at once, then replaced by fresh data. Not saved when a read
+  failed. It is personal data on the device and is NOT cleared at sign-out (another user cannot open it).
+- `expectedUpgrades` counts each touchpoint once as a range of upgrade days: ~0.1–0.2 s, identical results.
+
+UI states checked in the browser with mocked data. **Real load time not measured** (browser signed out).
+The web SDK always downloads whole documents, so the first visit is still bounded by data size. If that is
+still too slow: a scheduled function that writes a small daily summary for this page to read.

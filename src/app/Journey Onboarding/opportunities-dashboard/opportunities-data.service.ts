@@ -24,6 +24,7 @@ export interface LoadedData {
 
 interface Caller { name: string; team: string; }
 
+const SLICE_DAYS = 30;
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
 const toMs = (v: any): number | null => {
@@ -77,6 +78,18 @@ export class OpportunitiesDataService {
     return getDocs(w.length ? query(collection(this.firestore, col), ...w) : collection(this.firestore, col)).then(s => s.docs);
   }
 
+  /** Reads `field >= since` as 30-day slices side by side: same documents, same order as one query. */
+  private async docsSince(col: string, field: string, since: number, now: number) {
+    const slices: Array<Promise<any[]>> = [];
+    for (let from = since; from < now; from += SLICE_DAYS * DAY) {
+      const to = from + SLICE_DAYS * DAY;
+      const lower = where(field, '>=', new Date(from));
+      // the last slice stays open, so future dates (booked appointments) are included
+      slices.push(to < now ? this.docs(col, lower, where(field, '<', new Date(to))) : this.docs(col, lower));
+    }
+    return (await Promise.all(slices)).flat();
+  }
+
   private async namesOf(col: string, pick: (d: any) => any): Promise<Map<string, { name: string; start: number | null }>> {
     const m = new Map<string, { name: string; start: number | null }>();
     (await this.docs(col)).forEach(d => {
@@ -86,20 +99,11 @@ export class OpportunitiesDataService {
     return m;
   }
 
-  /**
-   * Who made each call, and their team. MyOperator calls carry the caller's MyOperator id
-   * (`profile_data.myoperatorid`); calls logged in the health screens carry the login uid
-   * (`profile_data.user_ref`). Teams list their members by profile id: `sales_teams` first, then `teams`.
-   */
-  private async callersOf(actorUids: string[], warnings: string[]): Promise<{ byOperator: Map<string, Caller>; byUid: Map<string, Caller> }> {
-    const refs = [...new Set(actorUids.filter(Boolean))].map(u => doc(this.firestore, 'user_data', u));
-    const chunks: any[][] = [];
-    for (let i = 0; i < refs.length; i += 30) chunks.push(refs.slice(i, i + 30));
-    const [salesTeams, teams, operators, ...actors] = await Promise.all([
+  /** Profile id → team name. Teams list their members by profile id: `sales_teams` first, then `teams`. */
+  private async teamsOf(warnings: string[]): Promise<Map<string, string>> {
+    const [salesTeams, teams] = await Promise.all([
       this.safe('sales_teams', warnings, () => this.docs('sales_teams'), []),
       this.safe('teams', warnings, () => this.docs('teams'), []),
-      this.safe('profile_data (callers)', warnings, () => this.docs('profile_data', where('myoperatorid', '!=', null)), []),
-      ...chunks.map(c => this.safe('profile_data (call loggers)', warnings, () => this.docs('profile_data', where('user_ref', 'in', c)), [])),
     ]);
     const teamOf = new Map<string, string>();
     for (const d of [...salesTeams, ...teams]) {
@@ -108,27 +112,68 @@ export class OpportunitiesDataService {
       const members = Array.isArray(x['members']) ? x['members'] : Array.isArray(x['memberIds']) ? x['memberIds'] : [];
       if (name) for (const id of members.map(refId)) if (id && !teamOf.has(id)) teamOf.set(id, name);
     }
-    const caller = (d: any): Caller => {
-      const x: any = d.data();
-      return { name: str(x['name']).trim(), team: teamOf.get(d.id) ?? teamOf.get(str(x['profileid'])) ?? '' };
-    };
-    return {
-      byOperator: new Map(operators.map(d => [str((d.data() as any)['myoperatorid']).trim(), caller(d)])),
-      byUid: new Map(actors.flat().map(d => [refId((d.data() as any)['user_ref']), caller(d)])),
-    };
+    return teamOf;
   }
 
-  async load(onProgress?: (pct: number, label: string) => void): Promise<LoadedData> {
+  /** Profiles of the people who logged calls in the health screens, by login uid (`profile_data.user_ref`). */
+  private async loggersOf(actorUids: string[], warnings: string[]): Promise<any[]> {
+    const refs = [...new Set(actorUids.filter(Boolean))].map(u => doc(this.firestore, 'user_data', u));
+    const chunks: any[][] = [];
+    for (let i = 0; i < refs.length; i += 30) chunks.push(refs.slice(i, i + 30));
+    return (await Promise.all(chunks.map(c =>
+      this.safe('profile_data (call loggers)', warnings, () => this.docs('profile_data', where('user_ref', 'in', c)), [])))).flat();
+  }
+
+  /**
+   * Starts every read at once. `onPeople` fires as soon as the participants are in, so the list can show
+   * while the rest is still coming.
+   */
+  async load(onProgress?: (pct: number, label: string) => void, onPeople?: (people: Person[]) => void): Promise<LoadedData> {
     const now = Date.now();
     const since = new Date(now - WINDOW_DAYS * DAY);
     const warnings: string[] = [];
     const step = (p: number, l: string) => onProgress?.(p, l);
+    let started = 0, finished = 0;
+    const read = <T>(label: string, f: () => Promise<T>, fallback: T): Promise<T> => {
+      started++;
+      return this.safe(label, warnings, f, fallback).then(r => {
+        finished++;
+        step(5 + 85 * finished / started, `Loading activity… ${finished} of ${started}`);
+        return r;
+      });
+    };
+    const from = since.getTime();
 
     step(5, 'Loading participants…');
-    const [meta, journeys] = await Promise.all([
+    const peopleReads = Promise.all([
       this.guard.getParticipantMetaMap(),
-      this.safe('journey', warnings, () => this.namesOf('journey', x => x['journey']), new Map()),
+      read('journey', () => this.namesOf('journey', x => x['journey']), new Map()),
     ]);
+    const month = new Date(now);
+    const reads = Promise.all([
+      read('salesleads', () => this.docs('salesleads', where('journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled'])), []),
+      read('clientissue', () => this.docsSince('clientissue', 'reporteddate', from, now), []),
+      read('appointments', () => this.docsSince('appointments', 'starttime', from, now), []),
+      read('appointmenttype', () => this.namesOf('appointmenttype', x => x['appointmenttype'] ?? x['name']), new Map()),
+      read('event collection', () => this.namesOf('event collection', x => x['name'] ?? x['eventname']), new Map()),
+    ]);
+    const moreReads = Promise.all([
+      read('myoperator calls', () => this.docsSince('myoperator calls', 'time', from, now), []),
+      read('event participation request', () => this.docsSince('event participation request', 'doccreateddate', from, now), []),
+      read('workshop participant enrolled', () => this.docsSince('workshop participant enrolled', 'enrollmentdate', from, now), []),
+      read('workshopconfiguration', () => this.namesOf('workshopconfiguration', x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
+      read('participantvideoask', () => this.docsSince('participantvideoask', 'uploaded', from, now), []),
+      read('healthtracker_activity', () => this.docs('healthtracker_activity'), []),
+      read('new_user_data', () => this.docs('new_user_data', where('refferedprofile', '!=', null)), []),
+      read('participantplanning', () => this.docs('participantplanning', where('monthstartdate', '>=', new Date(month.getFullYear(), month.getMonth(), 1))), []),
+      read('content analytics', () => this.docs('content analytics', where('logdate', '>=', new Date(now - 12 * 3600e3))), []),
+    ]);
+    const callerReads = Promise.all([
+      this.teamsOf(warnings),
+      read('profile_data (callers)', () => this.docs('profile_data', where('myoperatorid', '!=', null)), []),
+    ]);
+
+    const [meta, journeys] = await peopleReads;
     const docdata: Record<string, any> = (meta as any).docdata ?? {};
     const people: Person[] = [];
     const byPhone = new Map<string, string>();
@@ -151,18 +196,12 @@ export class OpportunitiesDataService {
         financeStatus: str(m?.['financialstatus']),
       });
     }
+    onPeople?.(people);
     const known = new Set(people.map(p => p.pid));
     const tps: Touchpoint[] = [];
     const add = (t: Touchpoint) => { if (t.pid && known.has(t.pid) && t.ts) tps.push(t); };
 
-    step(20, 'Loading sales, tickets and appointments…');
-    const [sales, tickets, appts, apptTypes, events] = await Promise.all([
-      this.safe('salesleads', warnings, () => this.docs('salesleads', where('journeytype', 'in', ['new', 'upgrade', 'downgrade', 'cancelled'])), []),
-      this.safe('clientissue', warnings, () => this.docs('clientissue', where('reporteddate', '>=', since)), []),
-      this.safe('appointments', warnings, () => this.docs('appointments', where('starttime', '>=', since)), []),
-      this.safe('appointmenttype', warnings, () => this.namesOf('appointmenttype', x => x['appointmenttype'] ?? x['name']), new Map()),
-      this.safe('event collection', warnings, () => this.namesOf('event collection', x => x['name'] ?? x['eventname']), new Map()),
-    ]);
+    const [sales, tickets, appts, apptTypes, events] = await reads;
 
     // plan changes + sales person
     const plans: PlanChange[] = [];
@@ -205,23 +244,19 @@ export class OpportunitiesDataService {
       });
     }
 
-    step(45, 'Loading calls, events and workshops…');
-    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, live] = await Promise.all([
-      this.safe('myoperator calls', warnings, () => this.docs('myoperator calls', where('time', '>=', since)), []),
-      this.safe('event participation request', warnings, () => this.docs('event participation request', where('doccreateddate', '>=', since)), []),
-      this.safe('workshop participant enrolled', warnings, () => this.docs('workshop participant enrolled', where('enrollmentdate', '>=', since)), []),
-      this.safe('workshopconfiguration', warnings, () => this.namesOf('workshopconfiguration', x => x?.['detailpage']?.['title'] ?? x['workshopname'] ?? x['name']), new Map()),
-      this.safe('participantvideoask', warnings, () => this.docs('participantvideoask', where('uploaded', '>=', since)), []),
-      this.safe('healthtracker_activity', warnings, () => this.docs('healthtracker_activity'), []),
-      this.safe('new_user_data', warnings, () => this.docs('new_user_data', where('refferedprofile', '!=', null)), []),
-      this.safe('participantplanning', warnings, () => {
-        const d = new Date(now); return this.docs('participantplanning', where('monthstartdate', '>=', new Date(d.getFullYear(), d.getMonth(), 1)));
-      }, []),
-      this.safe('content analytics', warnings, () => this.docs('content analytics', where('logdate', '>=', new Date(now - 12 * 3600e3))), []),
-    ]);
+    const [calls, evreq, ws, wsNames, vask, acts, refs, plan, live] = await moreReads;
 
-    const callers = await this.callersOf(
+    const [teamOf, operators] = await callerReads;
+    const loggers = await this.loggersOf(
       acts.map(d => d.data() as any).filter(x => x['type'] === 'call').map(x => str(x['actorUid'])), warnings);
+    const caller = (d: any): Caller => {
+      const x: any = d.data();
+      return { name: str(x['name']).trim(), team: teamOf.get(d.id) ?? teamOf.get(str(x['profileid'])) ?? '' };
+    };
+    const callers = {
+      byOperator: new Map(operators.map(d => [str((d.data() as any)['myoperatorid']).trim(), caller(d)] as [string, Caller])),
+      byUid: new Map(loggers.map(d => [refId((d.data() as any)['user_ref']), caller(d)] as [string, Caller])),
+    };
 
     for (const d of calls) {
       const x: any = d.data();
@@ -313,7 +348,7 @@ export class OpportunitiesDataService {
       });
     }
 
-    step(80, 'Resolving coach names…');
+    step(92, 'Resolving coach names…');
     const coachIds = [...new Set(people.flatMap(p => p.coachIds))];
     const coachNames = new Map<string, string>();
     for (const id of coachIds) if (docdata[id]?.['name']) coachNames.set(id, docdata[id]['name']);
@@ -324,7 +359,7 @@ export class OpportunitiesDataService {
       snap.forEach(d => coachNames.set(d.id, str((d.data() as any)['name'])));
     }
 
-    step(95, 'Working out patterns…');
+    step(97, 'Working out patterns…');
     return {
       now, people, touchpoints: tps, plans, contacts, live: plays, plannedThisMonth, referredBy,
       salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, warnings,
