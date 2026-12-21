@@ -72,7 +72,12 @@
         </div>
       </ng-container>
       <ng-template #noVideo>
-        <div class="vstate" data-testid="pvr-novideo">{{host.conversion(row).label}}: no video to play yet.</div>
+        <div class="vstate" data-testid="pvr-novideo">
+          <span>{{host.conversion(row).label}}: no video to play yet.</span>
+          <button *ngIf="host.isRetryVisible(row)" data-testid="pvr-retry" class="btn sm" type="button"
+                  [disabled]="host.isRetryDisabled(row)" (click)="host.requestRetry(row)">Retry</button>
+          <span *ngIf="host.retryError[row.docid]" class="retryerr">{{ host.retryError[row.docid] }}</span>
+        </div>
       </ng-template>
     </div>
     </div>

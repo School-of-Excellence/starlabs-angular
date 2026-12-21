@@ -57,6 +57,10 @@ h1 { font: 800 24px/1.1 var(--bt-font-display); letter-spacing: -.02em; flex: 1;
 .stats button[aria-pressed="true"] { background: var(--bt-primary-tint) !important; border-color: var(--bt-primary) !important; color: var(--bt-primary-deep) !important; }
 .stats button[aria-pressed="true"] b { color: var(--bt-primary-deep); }
 
+.stats .failedcard.has b { color: var(--late); }
+.stats .failedcard[aria-pressed="true"] { background: var(--late-tint) !important; border-color: var(--late) !important; color: var(--late) !important; }
+.failedbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--late-tint); color: var(--late); border-radius: 14px; padding: 10px 14px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.failedbar .linkbtn { margin-left: auto; }
 .viewpick { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .viewpick .lbl { font-size: 12.5px; font-weight: 700; color: var(--bt-ink-2); }
 
@@ -171,8 +175,19 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
 .media.v:hover { transform: scale(1.03); }
 .media .pl { width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--bt-ink); display: grid; place-items: center; font-size: 13px; padding-left: 2px; }
 .media.wait { background: #fff; border: 1.5px dashed rgba(15, 34, 54, .2); color: var(--bt-ink-2); padding: 8px 6px; }
+.inline { position: relative; width: 120px; height: 213px; border-radius: 12px; overflow: hidden; background: #0F2236; }
+.inline video.media { width: 100%; height: 100%; border-radius: 0; cursor: pointer; }
+.ipp { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 44px; height: 44px; border-radius: 50% !important;
+  background: rgba(255, 255, 255, .92) !important; color: var(--bt-ink) !important; display: grid; place-items: center; font-size: 15px;
+  opacity: 0; transition: opacity .15s; z-index: 2; padding: 0 !important; }
+.ipp .pz { font-size: 11px; letter-spacing: -2px; margin-left: -2px; }
+.inline:hover .ipp, .ipp.show { opacity: 1; }
+.ibar { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255, 255, 255, .25); cursor: pointer; z-index: 2; }
+.ibar i { display: block; height: 100%; background: #fff; }
 .xp { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; background: rgba(15, 34, 54, .55) !important; color: #fff !important; font-size: 14px; font-weight: 800; display: grid; place-items: center; z-index: 2; }
 .xp:hover { background: rgba(15, 34, 54, .85) !important; }
+.retry { margin-top: 6px; }
+.retryerr { font-size: 11.5px; color: var(--late); margin-top: 4px; max-width: 120px; }
 .hlsstatus { font-size: 11.5px; color: var(--bt-ink-3); margin-top: 4px; max-width: 120px; }
 
 /* tags: all six always shown; a ticked tag is green with an × to untag (several per answer, as before) */

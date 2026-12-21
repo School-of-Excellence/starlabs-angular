@@ -1,10 +1,10 @@
-import { Component, HostListener, inject, NgZone } from '@angular/core';
+import { Component, HostListener, inject, NgZone, OnInit } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { AuthguardService } from '../authguard.service';
 import {
   arrayRemove, arrayUnion, collection, collectionData, doc, documentId, DocumentReference,
-  Firestore, getCountFromServer, getDocs, limit, onSnapshot, orderBy, Query, query, setDoc,
+  Firestore, getCountFromServer, getDocs, limit, onSnapshot, orderBy, Query, query, runTransaction, setDoc,
   updateDoc, where
 } from '@angular/fire/firestore';
 import { debounceTime, Subject, takeUntil } from 'rxjs';
@@ -24,7 +24,8 @@ import {
   AnswerGroup, DATE_PRESETS, DatePreset, DEFAULT_DATE_PRESET, DEFAULT_GROUP_BY, DeliverySequenceInfo,
   GROUP_OPTIONS, GroupBy, GroupContext, StatusFilter, firstLetter, dateWindow, daysWaiting, deliverySequencesOf,
   eventRefs as rowEventRefs, groupRows, groupsOf, inWindow, isReviewed, matchesStatus, matchesTags,
-  primaryEventRef, queueQuestionOrder, stackAnswers, toCsv, toMillis
+  primaryEventRef, queueQuestionOrder, stackAnswers, toCsv, toMillis,
+  EVENT_TYPES, EventType, SeriesInfo, matchesType, productSeriesOf, queueSeriesOf, seriesName
 } from './va-model';
 import { VaReviewPlayerComponent } from './va-review-player/va-review-player.component';
 import { VaTagLogComponent } from './va-tag-log/va-tag-log.component';
@@ -56,6 +57,9 @@ const MAX_OPTIONS = 100
 
 /** Answers shown inside one opened group before "Show more". */
 const GROUP_PAGE = 25
+
+/** Answers to the same question this many days apart belong to the next series (Pre -> Post). */
+const SERIES_GAP_DAYS = 3
 
 /** Answers fetched per batch in the default view. */
 const LOAD_BATCH = 200
@@ -93,13 +97,17 @@ const REVIEW_POSITION_KEY = 'va-review-position'
   templateUrl: './participant-videoask.component.html',
   styleUrl: './participant-videoask.component.css'
 })
-export class ParticipantVideoaskComponent {
+export class ParticipantVideoaskComponent implements OnInit {
 
   readonly hlsUrl = videoAskHlsUrl
   readonly conversion = videoAskConversionState
+  /** Rows whose Retry was clicked here: keep the button visible (disabled) and watch the doc until done. */
+  private retryWatch = new Map<string, () => void>()
+  retryError: { [docid: string]: string } = {}
   readonly datePresets = DATE_PRESETS
   readonly groupOptions = GROUP_OPTIONS
   readonly eventKinds = EVENT_KINDS
+  readonly eventTypes = EVENT_TYPES
 
   form: FormGroup
 
@@ -127,6 +135,17 @@ export class ParticipantVideoaskComponent {
   private sequencesByQuestion = new Map<string, DeliverySequenceInfo[]>()
   /** queue generation path -> ordered arenavideoask ids */
   private queueOrder = new Map<string, string[]>()
+  /** queue / product path -> its series (Video Ask stages, DFU Video Asks); key -> series */
+  private seriesByOwner = new Map<string, SeriesInfo[]>()
+  private seriesIndex = new Map<string, SeriesInfo>()
+  /** Third filter's options: the picked queues' Video Ask stages, or the picked products' Video Asks. */
+  seriesOptions: SeriesInfo[] = []
+  /** answer docid -> its series, worked out from all of that participant's answers (see assignSeries) */
+  private seriesAssign = new Map<string, SeriesInfo>()
+  /** Summary card: conversions that failed, all time, server count; the list can show only them. */
+  failedCount: number | null = null
+  failedOnly = false
+  private failedTimer: any = null
 
   videoAskTags = []
   loggedInProfileid = null
@@ -229,7 +248,18 @@ export class ParticipantVideoaskComponent {
   pageIndex = 0
   pageSize = 25
 
-  playing = new Set<string>()
+  /**
+   * The one answer playing in the list (operator, 21 Dec: one video at a time; no replay when you
+   * come back to a page). Only this row renders a <video>; every other row shows its play button.
+   */
+  inlinePlaying: string | null = null
+  inlinePaused = false
+  inlineProgress = 0
+  private onAnyPlay = (event: Event) => {
+    // any video starting (row, question, panel, player) pauses every other one on the page
+    const started = event.target
+    document.querySelectorAll('video').forEach(v => { if (v !== started && !v.paused) v.pause() })
+  }
   expandedQuestion: string | null = null
   expandedQuestionVideo: string | null = null
 
@@ -248,6 +278,7 @@ export class ParticipantVideoaskComponent {
     private formbuilder: FormBuilder
   ) {
     this.form = this.formbuilder.group({
+      etype: [null],
       event: [[],],
       profileid: [[],],
       sequence: [[],],
@@ -275,11 +306,19 @@ export class ParticipantVideoaskComponent {
     this.bootstrap()
   }
 
+  ngOnInit() {
+    document.addEventListener('play', this.onAnyPlay, true)
+  }
+
   ngOnDestroy() {
+    document.removeEventListener('play', this.onAnyPlay, true)
     this.stopLive()
     clearTimeout(this.countTimer)
     clearTimeout(this.rebuildTimer)
     clearTimeout(this.groupCountTimer)
+    clearTimeout(this.failedTimer)
+    this.retryWatch.forEach(unsubscribe => unsubscribe())
+    this.retryWatch.clear()
     this.destroy$.next()
     this.destroy$.complete()
   }
@@ -316,7 +355,10 @@ export class ParticipantVideoaskComponent {
     this.eventLists['live'] = this.normalise(events, 'live', d => d['name'])
     this.eventLists['queue'] = this.normalise(queues, 'queue', d => d['queuename'])
     this.eventLists['workshop'] = this.normalise(workshops, 'workshop', d => d['detailpage']?.['title'])
-    this.eventLists['queue'].forEach(q => this.queueOrder.set(q.path, queueQuestionOrder(q.raw)))
+    this.eventLists['queue'].forEach(q => {
+      this.queueOrder.set(q.path, queueQuestionOrder(q.raw))
+      this.seriesByOwner.set(q.path, queueSeriesOf(q.path, q.raw))
+    })
 
     // Only products whose delivery sequence has a videoask step are offered.
     const productSnapshots = await Promise.all(
@@ -341,6 +383,16 @@ export class ParticipantVideoaskComponent {
       .map(d => ({ docid: d.id, title: (d.data()['title'] || d.id) + (d.data()['archived'] === true ? ' (archived)' : '') }))
       .sort((a, b) => a.title.localeCompare(b.title))
     this.filteredTemplateList = this.templateList
+
+    // DFU products: their Video Ask series from the delivery activities mapped to the product
+    const mappingsByProduct = new Map<string, any[]>()
+    deliverySequences.docs.forEach(d => {
+      const productId = d.data()['product']?.id
+      if (productId) mappingsByProduct.set(productId, [...(mappingsByProduct.get(productId) ?? []), d.data()])
+    })
+    mappingsByProduct.forEach((mappings, productId) =>
+      this.seriesByOwner.set('products/' + productId, productSeriesOf('products/' + productId, mappings, id => this.templateMap[id])))
+    this.seriesByOwner.forEach(list => list.forEach(x => this.seriesIndex.set(x.key, x)))
 
     // Arriving from the templates screen's answer count: that template, all time.
     const template = this.route.snapshot.queryParamMap.get('template')
@@ -386,7 +438,7 @@ export class ParticipantVideoaskComponent {
 
   private hasNonDateFilter(): boolean {
     const f = this.form.value
-    return !!(f.event.length || f.profileid.length || f.sequence.length || f.template.length)
+    return !!(f.event.length || f.profileid.length || f.template.length)
   }
 
   /**
@@ -395,10 +447,47 @@ export class ParticipantVideoaskComponent {
    * default 30 days.
    */
   private onFiltersChanged() {
+    this.refreshSeriesOptions()
     if (!this.dateTouched) this.datePreset = this.hasNonDateFilter() ? 'all' : DEFAULT_DATE_PRESET
+    // answers linked to nothing cannot be queried on their own: they are found inside a date range
+    if (this.form.value.etype === 'appaction' && this.datePreset === 'all') this.datePreset = '90d'
     if (this.datePreset === 'custom' && !this.customRangeSet()) return
     this.reload$.next()
   }
+
+  /** Type changed: the second and third filters start empty. */
+  onTypeChange() {
+    this.form.patchValue({ event: [], sequence: [] })
+  }
+
+  clearType() {
+    this.form.patchValue({ etype: null, event: [], sequence: [] })
+  }
+
+  /** Kind of the second filter's list for the picked type (none for App Action Pending). */
+  typeKind(): string | null {
+    const t: EventType | null = this.form.value.etype
+    return t && t !== 'appaction' ? t : null
+  }
+
+  typeLabel(): string {
+    return { live: 'Live event', queue: 'Queue', product: 'Product', workshop: 'Workshop' }[this.typeKind()] ?? ''
+  }
+
+  private refreshSeriesOptions() {
+    const t = this.form.value.etype
+    const owners = (this.form.value.event as string[])
+      .filter(v => (t === 'queue' && v.startsWith('queue:')) || (t === 'product' && v.startsWith('product:')))
+      .map(v => (v.startsWith('queue:') ? 'queue generation/' : 'products/') + v.split(':')[1])
+    const many = owners.length > 1
+    this.seriesOptions = owners.flatMap(path => (this.seriesByOwner.get(path) ?? []).map(x =>
+      many ? { ...x, label: (this.eventIndex[path]?.title ?? '') + ' · ' + x.label } : x))
+    const valid = new Set(this.seriesOptions.map(x => x.key))
+    const picked: string[] = this.form.value.sequence ?? []
+    if (picked.some(k => !valid.has(k))) this.form.get('sequence').setValue(picked.filter(k => valid.has(k)), { emitEvent: false })
+  }
+
+  seriesTitle = (key: string): string => this.seriesOptions.find(x => x.key === key)?.label ?? this.seriesIndex.get(key)?.label ?? key
 
   setDatePreset(preset: DatePreset) {
     this.datePreset = preset
@@ -440,6 +529,7 @@ export class ParticipantVideoaskComponent {
   }
 
   setGroupBy(by: GroupBy) {
+    this.stopInline()
     this.groupBy = by
     this.resetGroupCounts()
     if (by !== 'letter') this.selectedLetters = []
@@ -464,7 +554,8 @@ export class ParticipantVideoaskComponent {
   }
 
   onResetForm() {
-    this.form.setValue({ event: [], profileid: [], sequence: [], template: [], range: { start: null, end: null } }, { emitEvent: false })
+    this.form.setValue({ etype: null, event: [], profileid: [], sequence: [], template: [], range: { start: null, end: null } }, { emitEvent: false })
+    this.seriesOptions = []
     this.searchText = { profileid: '', template: '', event: '', sequence: '' }
     this.filteredParticipantList = this.participantList
     this.filteredTemplateList = this.templateList
@@ -472,6 +563,7 @@ export class ParticipantVideoaskComponent {
     EVENT_KINDS.forEach(k => this.filteredEventLists[k.kind] = this.eventLists[k.kind])
     this.selectedTags = []
     this.selectedLetters = []
+    this.failedOnly = false
     this.status = 'all'
     this.datePreset = DEFAULT_DATE_PRESET
     this.dateTouched = false
@@ -480,7 +572,7 @@ export class ParticipantVideoaskComponent {
 
   activeFilterCount(): number {
     const f = this.form.value
-    return f.event.length + f.profileid.length + f.sequence.length + f.template.length + this.selectedTags.length
+    return (f.etype ? 1 : 0) + f.event.length + f.profileid.length + f.sequence.length + f.template.length + this.selectedTags.length
       + this.selectedLetters.length
       + (this.datePreset !== DEFAULT_DATE_PRESET ? 1 : 0)
   }
@@ -497,13 +589,6 @@ export class ParticipantVideoaskComponent {
   }
 
   /** arenavideoask ids asked by the picked delivery sequences. */
-  private sequenceQuestions(): string[] {
-    const picked: string[] = this.form.value.sequence
-    const ids = new Set<string>()
-    this.sequenceList.filter(s => picked.includes(s.key)).forEach(s => s.questions.forEach(q => ids.add(q)))
-    return [...ids]
-  }
-
   /**
    * Loads the answers for the filters and the date window.
    *
@@ -517,13 +602,16 @@ export class ParticipantVideoaskComponent {
     const f = this.form.value
     const events = this.selectedEvents()
     const hasEvent = EVENT_KINDS.some(k => events[k.kind].length)
-    const seqQuestions = this.sequenceQuestions()
     const win = this.currentWindow()
     const col = collection(this.firestore, 'participantvideoask')
     const queries = []
     let axis = 'date'
 
-    if (hasEvent) {
+    if (this.failedOnly) {
+      // every failed conversion, all time (one field, no index); the other filters apply in memory
+      axis = 'failed'
+      queries.push(query(col, where('hlsstatus', '==', 'failed')))
+    } else if (hasEvent) {
       axis = 'event'
       EVENT_KINDS.forEach(k => this.chunk(events[k.kind]).forEach(c =>
         queries.push(query(col, where(k.field, 'in', this.refs(c, k.collection))))))
@@ -533,9 +621,12 @@ export class ParticipantVideoaskComponent {
     } else if (f.template.length) {
       axis = 'template'
       this.chunk(f.template).forEach(c => queries.push(query(col, where('videoaskid', 'in', c))))
-    } else if (f.sequence.length) {
-      axis = 'sequence'
-      this.chunk(seqQuestions).forEach(c => queries.push(query(col, where('videoaskid', 'in', c))))
+    } else if (f.etype) {
+      // a type alone: inside a date range, that range (whole, not in batches, then the type is
+      // applied in memory); for All time, the type's own field
+      const field = { live: 'arenaevent', queue: 'queueref', product: 'productref', workshop: 'workshopref' }[f.etype]
+      if (win.start && win.end) queries.push(query(col, where('uploaded', '>=', win.start), where('uploaded', '<=', win.end)))
+      else if (field) { axis = 'type'; queries.push(query(col, where(field, '!=', null))) }
     }
 
     this.startLive(queries, axis, win)
@@ -560,10 +651,11 @@ export class ParticipantVideoaskComponent {
     this.totalCount = null
     this.liveLimit = LOAD_BATCH
     this.extraRows.clear()
-    this.playing.clear()
+    this.inlinePlaying = null
     this.freshIds.clear()
     this.resetGroupCounts()
     this.pageIndex = 0
+    this.refreshFailedCount()
     const col = collection(this.firestore, 'participantvideoask')
 
     if (!queries.length) {
@@ -593,6 +685,7 @@ export class ParticipantVideoaskComponent {
         if (results.some(r => r === null)) return
         const merged = new Map<string, any>()
         results.forEach(list => list.forEach(r => merged.set(r.docid, r)))
+        this.assignSeries([...merged.values()])
         this.rows = [...merged.values()].filter(row => this.residual(row, axis, true))
         this.fetching = false
         this.live = true
@@ -620,6 +713,7 @@ export class ParticipantVideoaskComponent {
       const growing = first && limitNow > LOAD_BATCH
       first = false
       this.rows = snap.docs.map(d => this.upsert(d))
+      this.assignSeries(this.rows)
       if (!snap.metadata.fromCache) {
         this.hasMore = snap.size === limitNow && (this.totalCount === null || this.totalCount > snap.size)
       }
@@ -685,6 +779,7 @@ export class ParticipantVideoaskComponent {
 
   /** Highlights answers that arrive or change after the first snapshot. */
   private markFresh(snap: any) {
+    if (snap.docChanges().some(c => c.type !== 'removed')) this.refreshFailedCount(5000)
     // before upsert: rowCache still holds each answer as it was, so old and new groups are known
     snap.docChanges().forEach(c => this.touchCounts(this.rowCache.get(c.doc.id), c.type === 'removed' ? null : c.doc.data()))
     snap.docChanges().filter(c => c.type !== 'removed').forEach(c => {
@@ -730,15 +825,64 @@ export class ParticipantVideoaskComponent {
     }
     if (axis !== 'profileid' && f.profileid.length && !f.profileid.includes(row['profileid'])) return false
     if (axis !== 'template' && f.template.length && !f.template.includes(row['videoaskid'])) return false
-    if (f.sequence.length && !this.matchesSequence(row)) return false
-    if (withDate && axis !== 'date' && !inWindow(row, this.currentWindow())) return false
+    if (!matchesType(row, f.etype)) return false
+    if (f.sequence.length && !this.matchesSeries(row)) return false
+    if (withDate && axis !== 'date' && axis !== 'failed' && !inWindow(row, this.currentWindow())) return false
     return true
   }
 
-  private matchesSequence(row: any): boolean {
+  /** The picked queue stages / DFU Video Asks: the answer's question is in one, for its own queue or product. */
+  private matchesSeries(row: any): boolean {
     const picked: string[] = this.form.value.sequence
-    return this.sequenceList.some(s => picked.includes(s.key) && s.questions.includes(row.videoaskid)
-      && (!row.productref || !s.productId || row.productref.id === s.productId))
+    const x = this.rowSeries(row)
+    return !!x && picked.includes(x.key)
+  }
+
+  /** The queue or product an answer's series would belong to. */
+  private seriesOwner(row: any): string | null {
+    if (row.queueref) return 'queue generation/' + row.queueref.id
+    if (row.productref) return 'products/' + row.productref.id
+    return null
+  }
+
+  /** The series (queue Video Ask stage, DFU Video Ask) this answer is part of. */
+  rowSeries(row: any): SeriesInfo | null {
+    const assigned = this.seriesAssign.get(row.docid)
+    if (assigned) return assigned
+    const owner = this.seriesOwner(row)
+    if (!owner) return null
+    return (this.seriesByOwner.get(owner) ?? []).find(x => x.questions.includes(row.videoaskid)) ?? null
+  }
+
+  /**
+   * The same question can sit in two series of one product (CTD Pre and CTD Post ask the same
+   * questions), so the question alone cannot say which series an answer is in. Per participant and
+   * question, answers are taken in upload order: the first round goes to the earliest series in the
+   * delivery order, and a round more than SERIES_GAP_DAYS after the previous answer moves to the
+   * next one; retakes on the same days stay in the same series.
+   */
+  private assignSeries(rows: any[]) {
+    this.seriesAssign.clear()
+    const buckets = new Map<string, any[]>()
+    for (const r of rows) {
+      const owner = this.seriesOwner(r)
+      if (!owner) continue
+      const k = owner + '|' + r.profileid + '|' + r.videoaskid
+      const list = buckets.get(k)
+      if (list) list.push(r)
+      else buckets.set(k, [r])
+    }
+    buckets.forEach((list, k) => {
+      const owner = k.slice(0, k.indexOf('|'))
+      const candidates = (this.seriesByOwner.get(owner) ?? []).filter(x => x.questions.includes(list[0].videoaskid))
+      if (candidates.length < 2) return
+      list.sort((a, b) => toMillis(a.uploaded) - toMillis(b.uploaded))
+      let round = 0
+      list.forEach((r, i) => {
+        if (i > 0 && toMillis(r.uploaded) - toMillis(list[i - 1].uploaded) > SERIES_GAP_DAYS * 864e5) round++
+        this.seriesAssign.set(r.docid, candidates[Math.min(round, candidates.length - 1)])
+      })
+    })
   }
 
   /** Status + tags over the loaded rows, then grouping and paging. No Firestore read. */
@@ -796,6 +940,7 @@ export class ParticipantVideoaskComponent {
   }
 
   async onPage(event: PageEvent) {
+    this.stopInline()
     const target = event.pageIndex
     this.pageIndex = target
     this.pageSize = event.pageSize
@@ -813,6 +958,7 @@ export class ParticipantVideoaskComponent {
   // ------------------------------------------------------------------- groups
 
   readonly groupContext: GroupContext = {
+    series: row => this.rowSeries(row),
     participantName: id => this.participantName(id),
     templateTitle: id => this.templateTitle(id),
     eventLabel: ref => this.eventLabel(ref),
@@ -831,6 +977,8 @@ export class ParticipantVideoaskComponent {
 
   /** Position of an answer's question in its event's list: queue stage list, else delivery sequence. */
   questionOrder = (row: any): number | null => {
+    const series = this.rowSeries(row)
+    if (series) return series.questions.indexOf(row.videoaskid)
     const ref = primaryEventRef(row)
     if (ref?.parent?.id === 'queue generation') {
       const i = (this.queueOrder.get(ref.path) ?? []).indexOf(row.videoaskid)
@@ -1024,9 +1172,17 @@ export class ParticipantVideoaskComponent {
     if (prefix === 'q') plan = { eq: [where('videoaskid', '==', value)] }
     else if (prefix === 'p') plan = { eq: [where('profileid', '==', value)] }
     else if (prefix === 'pe') {
-      const [pid, part] = value.split('|')
-      const ev = part?.startsWith('e:') ? eventEq(part.slice(2)) : null
-      plan = ev ? { eq: [where('profileid', '==', pid), ev] } : null
+      const cut = value.indexOf('|')
+      const pid = value.slice(0, cut), part = value.slice(cut + 1)
+      if (part.startsWith('s:')) {
+        // a series row: counted from the loaded answers (a question can sit in two series, e.g.
+        // CTD Pre and Post, which a server count cannot tell apart); with a product or queue
+        // picked, every one of its answers is loaded
+        plan = null
+      } else {
+        const ev = part.startsWith('e:') ? eventEq(part.slice(2)) : null
+        plan = ev ? { eq: [where('profileid', '==', pid), ev] } : null
+      }
     }
     else if (prefix === 'e') { const ev = eventEq(value); plan = ev ? { eq: [ev] } : null }
     else if (prefix === 'g') plan = { eq: [where('tags', 'array-contains', value)] }
@@ -1181,26 +1337,49 @@ export class ParticipantVideoaskComponent {
   }
 
   isPlaying(docid: string): boolean {
-    return this.playing.has(docid)
+    return this.inlinePlaying === docid
   }
 
-  /** Videos are placeholders until clicked, so a page never opens N streams. */
+  /** Videos are placeholders until clicked, so a page never opens N streams; one plays at a time. */
   playVideo(row: any) {
-    this.playing.add(row['docid'])
+    this.inlinePlaying = row['docid']
+    this.inlinePaused = false
+    this.inlineProgress = 0
+  }
+
+  stopInline() {
+    this.inlinePlaying = null
+  }
+
+  toggleInline(video: HTMLVideoElement) {
+    if (video.paused) video.play().catch(() => {})
+    else video.pause()
+  }
+
+  onInlineTime(video: HTMLVideoElement) {
+    this.inlineProgress = video.duration ? video.currentTime / video.duration : 0
+  }
+
+  seekInline(event: MouseEvent, video: HTMLVideoElement) {
+    const bar = event.currentTarget as HTMLElement
+    const r = bar.getBoundingClientRect()
+    if (video.duration) video.currentTime = Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)) * video.duration
+  }
+
+  /** In a series row the next answer plays by itself; elsewhere the video just stops. */
+  onInlineEnded(row: any, group: AnswerGroup | null) {
+    if (group && this.stackIndex(group) < this.stack(group).length - 1) {
+      this.stepStack(group, 1)
+      const next = this.stackItem(group).row
+      if (this.hlsUrl(next)) { this.playVideo(next); return }
+    }
+    this.inlinePaused = true
   }
 
   question(row: any): { type: string, url: string } | null {
     const template = this.templateDoc[row['videoaskid']]
     if (!template?.['questionurl']) return null
     return { type: template['questiontype'], url: template['questionurl'] }
-  }
-
-  isQuestionPlaying(docid: string): boolean {
-    return this.playing.has('q:' + docid)
-  }
-
-  playQuestion(row: any) {
-    this.playing.add('q:' + row['docid'])
   }
 
   @HostListener('document:keydown.escape')
@@ -1232,6 +1411,86 @@ export class ParticipantVideoaskComponent {
     const at = this.stackIndex(group)
     const start = Math.max(0, Math.min(at - 2, n - 5))
     return Array.from({ length: Math.min(5, n) }, (_, i) => start + i)
+  }
+
+  // ---------------------------------------------------------- failed conversions
+
+  /** All-time count of failed conversions (hlsstatus == 'failed': one field, no index). */
+  refreshFailedCount(delay = 0) {
+    clearTimeout(this.failedTimer)
+    this.failedTimer = setTimeout(() => {
+      getCountFromServer(query(collection(this.firestore, 'participantvideoask'), where('hlsstatus', '==', 'failed')))
+        .then(c => this.zone.run(() => this.failedCount = c.data().count))
+        .catch(error => console.error('Video Ask failed count', error))
+    }, delay)
+  }
+
+  /** The card: show only failed conversions (each with Retry), or go back to the list. */
+  toggleFailed() {
+    this.failedOnly = !this.failedOnly
+    if (this.failedOnly) this.status = 'all'
+    this.load()
+  }
+
+  // ---------------------------------------------------------- conversion retry
+  // Same as the old screen (operator, 21 Dec: "we need the retry button same as before").
+
+  /** Retry stays visible (disabled) after a click until the Cloud Function finishes. */
+  isRetryVisible(row: any): boolean {
+    return this.conversion(row).showRetry || this.retryWatch.has(row['docid'])
+  }
+
+  isRetryDisabled(row: any): boolean {
+    return this.conversion(row).busy || this.retryWatch.has(row['docid'])
+  }
+
+  /**
+   * Writes ONLY hlsstatus: 'retry'. The transaction re-reads the record so a stale row, a second
+   * click or another admin can never queue a retry on something already queued, running or done.
+   * The videoAskHLS Cloud Function claims it (retry -> inprogress) and sets success / failed.
+   */
+  async requestRetry(row: any) {
+    const docid = row['docid']
+    if (!docid || this.isRetryDisabled(row)) return
+    delete this.retryError[docid]
+    const ref = doc(this.firestore, 'participantvideoask', docid)
+    this.retryWatch.set(docid, () => {})
+    try {
+      const queued = await runTransaction(this.firestore, async tx => {
+        const snap = await tx.get(ref)
+        if (!snap.exists()) return false
+        if (!this.conversion(snap.data()).showRetry) return false
+        tx.update(ref, { hlsstatus: 'retry' })
+        return true
+      })
+      if (!queued) {
+        this.stopWatching(docid)
+        this.retryError[docid] = 'Status changed — reload to see it'
+        return
+      }
+      row['hlsstatus'] = 'retry'
+      // Follow this one record until the function finishes, so the status updates in place
+      // (also for an older answer that sits outside the page's live listener).
+      const unsubscribe = onSnapshot(ref, snap => this.zone.run(() => {
+        const d: any = snap.data() || {}
+        Object.assign(row, {
+          hlsstatus: d.hlsstatus ?? null, hlserror: d.hlserror ?? null,
+          hls: d.hls ?? null, convertedtohls: d.convertedtohls === true,
+        })
+        if (d.hlsstatus === 'success' || d.hlsstatus === 'failed') { this.stopWatching(docid); this.refreshFailedCount(1000) }
+      }), () => this.stopWatching(docid))
+      this.retryWatch.set(docid, unsubscribe)
+    } catch (e) {
+      this.stopWatching(docid)
+      this.retryError[docid] = 'Retry failed — check your access and try again'
+      console.error('VideoAsk retry request failed', e)
+    }
+  }
+
+  private stopWatching(docid: string) {
+    const unsubscribe = this.retryWatch.get(docid)
+    if (unsubscribe) unsubscribe()
+    this.retryWatch.delete(docid)
   }
 
   // ------------------------------------------------------------ dropdown search

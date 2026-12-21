@@ -30,6 +30,10 @@
                 (click)="toggleStatus('reviewed')">
           <b>{{reviewedCount}}</b> Reviewed
         </button>
+        <button data-testid="pva-failed" type="button" class="failedcard" [class.has]="failedCount" [attr.aria-pressed]="failedOnly"
+                (click)="toggleFailed()" title="Videos whose conversion failed, all time. Click to see them with Retry.">
+          <b>{{failedCount ?? '…'}}</b> Conversion failed
+        </button>
       </div>
       <span class="sp"></span>
       <div class="viewpick">
@@ -70,25 +74,46 @@
     <form [formGroup]="form" class="frow">
       <div class="fgrid">
 
-        <div class="msel" [class.set]="selectedCount('event')">
+        <!-- step 1: what the answer belongs to -->
+        <div class="msel" [class.set]="form.value.etype">
+          <mat-select data-testid="pva-etype" class="pill" panelWidth="240px" formControlName="etype" panelClass="filterpanel"
+                      placeholder="Type" aria-label="Type" (selectionChange)="onTypeChange()">
+            <mat-option *ngFor="let t of eventTypes" [value]="t.value">{{t.label}}</mat-option>
+          </mat-select>
+          <button data-testid="pva-clear-etype" *ngIf="form.value.etype" class="mx" type="button"
+                  aria-label="Clear Type" (click)="clearType()">&times;</button>
+        </div>
+
+        <!-- step 2: the live events / queues / products / workshops of that type -->
+        <div *ngIf="typeKind() as kind" class="msel" [class.set]="selectedCount('event')">
           <mat-select data-testid="pva-event" class="pill" panelWidth="380px" formControlName="event" multiple panelClass="filterpanel"
-                      placeholder="Product or event" (closed)="onPanelClosed('event')" aria-label="Product or event">
+                      [placeholder]="typeLabel()" (closed)="onPanelClosed('event')" [attr.aria-label]="typeLabel()">
             <mat-select-trigger>{{selectedLabel('event', eventTitle)}}</mat-select-trigger>
             <div class="panelsearch">
               <input data-testid="pva-type-to-search" type="text" placeholder="Type to search"
                      [(ngModel)]="searchText.event" [ngModelOptions]="{standalone: true}"
                      (keydown)="$event.stopPropagation()" (input)="onOptionSearch('event')">
             </div>
-            <mat-optgroup *ngFor="let k of eventKinds" [label]="k.label">
-              <mat-option *ngFor="let option of visibleOptions(filteredEventLists[k.kind], eventLists[k.kind], 'event', 'docid', k.kind + ':')"
-                          [value]="k.kind + ':' + option.docid">{{option.title}}</mat-option>
-              <div *ngIf="hiddenCount(filteredEventLists[k.kind], 'event', 'docid', k.kind + ':')" class="panelhint">
-                +{{hiddenCount(filteredEventLists[k.kind], 'event', 'docid', k.kind + ':')}} more — keep typing to narrow
-              </div>
-            </mat-optgroup>
+            <mat-option *ngFor="let option of visibleOptions(filteredEventLists[kind], eventLists[kind], 'event', 'docid', kind + ':')"
+                        [value]="kind + ':' + option.docid">{{option.title}}</mat-option>
+            <div *ngIf="!filteredEventLists[kind]?.length" class="panelhint">No match</div>
+            <div *ngIf="hiddenCount(filteredEventLists[kind], 'event', 'docid', kind + ':')" class="panelhint">
+              +{{hiddenCount(filteredEventLists[kind], 'event', 'docid', kind + ':')}} more — keep typing to narrow
+            </div>
           </mat-select>
           <button data-testid="pva-clear-event" *ngIf="selectedCount('event')" class="mx" type="button"
-                  aria-label="Clear Product or event" (click)="clearControl('event')">&times;</button>
+                  [attr.aria-label]="'Clear ' + typeLabel()" (click)="clearControl('event')">&times;</button>
+        </div>
+
+        <!-- step 3: a queue's Video Ask stages / a DFU product's Video Asks -->
+        <div *ngIf="seriesOptions.length" class="msel" [class.set]="selectedCount('sequence')">
+          <mat-select data-testid="pva-series" class="pill" panelWidth="380px" formControlName="sequence" multiple panelClass="filterpanel"
+                      [placeholder]="form.value.etype === 'queue' ? 'Stage' : 'Video Ask'" aria-label="Stage or Video Ask">
+            <mat-select-trigger>{{selectedLabel('sequence', seriesTitle)}}</mat-select-trigger>
+            <mat-option *ngFor="let x of seriesOptions" [value]="x.key">{{x.label}} <span class="optcount">{{x.questions.length}} {{x.questions.length === 1 ? 'question' : 'questions'}}</span></mat-option>
+          </mat-select>
+          <button data-testid="pva-clear-series" *ngIf="selectedCount('sequence')" class="mx" type="button"
+                  aria-label="Clear Stage or Video Ask" (click)="clearControl('sequence')">&times;</button>
         </div>
 
         <div class="msel" [class.set]="selectedCount('profileid')">
@@ -109,23 +134,6 @@
           </mat-select>
           <button data-testid="pva-clear-profileid" *ngIf="selectedCount('profileid')" class="mx" type="button"
                   aria-label="Clear Participant" (click)="clearControl('profileid')">&times;</button>
-        </div>
-
-        <div class="msel" [class.set]="selectedCount('sequence')">
-          <mat-select data-testid="pva-sequence" class="pill" panelWidth="380px" formControlName="sequence" multiple panelClass="filterpanel"
-                      placeholder="Delivery sequence" (closed)="onPanelClosed('sequence')" aria-label="Delivery sequence">
-            <mat-select-trigger>{{selectedLabel('sequence', sequenceTitle)}}</mat-select-trigger>
-            <div class="panelsearch">
-              <input data-testid="pva-type-to-search-2" type="text" placeholder="Type to search"
-                     [(ngModel)]="searchText.sequence" [ngModelOptions]="{standalone: true}"
-                     (keydown)="$event.stopPropagation()" (input)="onOptionSearch('sequence')">
-            </div>
-            <mat-option *ngFor="let option of visibleOptions(filteredSequenceList, sequenceList, 'sequence', 'key')"
-                        [value]="option.key">{{option.label}}</mat-option>
-            <div *ngIf="filteredSequenceList.length === 0" class="panelhint">No match</div>
-          </mat-select>
-          <button data-testid="pva-clear-sequence" *ngIf="selectedCount('sequence')" class="mx" type="button"
-                  aria-label="Clear Delivery sequence" (click)="clearControl('sequence')">&times;</button>
         </div>
 
         <div class="msel" [class.set]="selectedCount('template')">
@@ -192,6 +200,11 @@
       </span>
     </form>
   </section>
+
+  <div *ngIf="failedOnly" class="failedbar" data-testid="pva-failed-bar">
+    Showing videos whose conversion failed (all time). Click <b>Retry</b> under a video to convert it again.
+    <button class="linkbtn" type="button" (click)="toggleFailed()">Back to all answers</button>
+  </div>
 
   <!-- -------------------------------------------------------------- results -->
   <section class="glass results">
@@ -322,13 +335,11 @@
       </td>
 
       <td class="c-tpl">
-        <ng-container *ngIf="deliverySequences(row) as seqs">
-          <ng-container *ngIf="seqs.length; else noSeq">
-            <span class="tpl">{{seqs[0].label}}</span>
-            <small *ngIf="seqs.length > 1">+{{seqs.length - 1}} more sequences</small>
-          </ng-container>
+        <ng-container *ngIf="rowSeries(row) as x; else noSeries">
+          <span class="tpl" data-testid="pva-series-name">{{x.label}}</span>
+          <small>Question {{x.questions.indexOf(row.videoaskid) + 1}} of {{x.questions.length}}</small>
         </ng-container>
-        <ng-template #noSeq><span class="muted">Not in a delivery sequence</span></ng-template>
+        <ng-template #noSeries><span class="muted">Not in a series</span></ng-template>
       </td>
 
       <td class="c-ev">
@@ -374,15 +385,25 @@
                       (click)="playVideo(row)" aria-label="Play the answer">
                 <span class="pl">&#9654;</span>
               </button>
-              <video *ngIf="isPlaying(row.docid)" class="media" controls autoplay preload="none">
-                <source [src]="videoUrl" type="video/mp4">
-              </video>
+              <div *ngIf="isPlaying(row.docid)" class="inline" data-testid="pva-inline">
+                <video #iv class="media" [src]="videoUrl" autoplay playsinline preload="metadata"
+                       (click)="toggleInline(iv)" (play)="inlinePaused = false" (pause)="inlinePaused = true"
+                       (timeupdate)="onInlineTime(iv)" (ended)="onInlineEnded(row, group)"></video>
+                <button data-testid="pva-inline-toggle" class="ipp" [class.show]="inlinePaused" type="button"
+                        [attr.aria-label]="inlinePaused ? 'Play' : 'Pause'" (click)="toggleInline(iv)">
+                  <span *ngIf="inlinePaused">&#9654;</span><span *ngIf="!inlinePaused" class="pz">&#10074;&#10074;</span>
+                </button>
+                <div class="ibar" (click)="seekInline($event, iv)"><i [style.width.%]="inlineProgress * 100"></i></div>
+              </div>
               <button data-testid="pva-expand" class="xp" type="button" aria-label="Open in the big player"
                       (click)="openWatch([row])">&#10530;</button>
             </ng-container>
             <ng-template #noVideo><div class="media wait">No video</div></ng-template>
             <div *ngIf="conversion(row).showStatus" class="hlsstatus" data-testid="pva-hlsstatus" [attr.data-status]="conversion(row).status || 'none'"
                  [matTooltip]="row.hlserror || ''" [matTooltipDisabled]="!row.hlserror">{{ conversion(row).label }}</div>
+            <button *ngIf="isRetryVisible(row)" data-testid="pva-retry" class="btn sm retry" type="button"
+                    [disabled]="isRetryDisabled(row)" (click)="requestRetry(row)">Retry</button>
+            <div *ngIf="retryError[row.docid]" class="retryerr" data-testid="pva-retry-error">{{ retryError[row.docid] }}</div>
           </div>
         </div>
       </td>

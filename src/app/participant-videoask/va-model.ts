@@ -93,7 +93,7 @@ export const DEFAULT_GROUP_BY: GroupBy = 'none'
 export const GROUP_OPTIONS: { value: GroupBy, label: string }[] = [
   { value: 'none', label: 'No grouping' },
   { value: 'question', label: 'Question' },
-  { value: 'participantEvent', label: 'Participant + event' },
+  { value: 'participantEvent', label: 'Participant + series' },
   { value: 'participant', label: 'Participant' },
   { value: 'letter', label: "Participant's first letter" },
   { value: 'event', label: 'Event' },
@@ -119,6 +119,8 @@ export interface GroupContext {
   conversionLabel: (row: any) => string
   /** Delivery sequences (key + label) that contain this answer's question, for its product if it has one. */
   deliverySequences: (row: any) => { key: string, label: string }[]
+  /** The series (queue stage or DFU Video Ask) this answer belongs to, if any. */
+  series: (row: any) => SeriesInfo | null
 }
 
 /**
@@ -162,6 +164,10 @@ export function groupsOf(row: any, by: GroupBy, ctx: GroupContext): { key: strin
       return [{ key: 'l:' + l, label: l === '#' ? 'Other (not A–Z)' : l }]
     }
     case 'participantEvent': {
+      // one row per participant per series (a queue's Video Ask stage, a DFU product's Video Ask);
+      // answers outside any series fall back to participant + event, as before
+      const series = ctx.series(row)
+      if (series) return [{ key: 'pe:' + row.profileid + '|s:' + series.key, label: ctx.participantName(row.profileid) + ' · ' + series.label }]
       const ref = primaryEventRef(row)
       // no event on the answer -> participant + recording date (Step 1 decision)
       const part = ref ? 'e:' + ref.path : 'd:' + (row.created ?? dayKey(row))
@@ -320,4 +326,112 @@ export function csvCell(value: any): string {
 
 export function toCsv(header: string[], rows: any[][]): string {
   return [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n')
+}
+
+// ------------------------------------------------------------------ type + series (round 2)
+
+/** First filter: what the answer belongs to (operator, 21 Dec). */
+export type EventType = 'live' | 'queue' | 'product' | 'workshop' | 'appaction'
+
+export const EVENT_TYPES: { value: EventType, label: string }[] = [
+  { value: 'live', label: 'Live Event' },
+  { value: 'queue', label: 'Queue Event' },
+  { value: 'product', label: 'DFU Product' },
+  { value: 'workshop', label: 'Workshop' },
+  { value: 'appaction', label: 'App Action Pending' },
+]
+
+/**
+ * Which type an answer is. The app writes a workshop answer's reference in both workshopref and
+ * arenaevent, so a live event is an arenaevent pointing at `event collection`. App Action Pending
+ * answers are linked to nothing: no event, queue, workshop or product.
+ */
+export function matchesType(row: any, type: EventType | null): boolean {
+  if (!type) return true
+  if (type === 'live') return !!row.arenaevent && refCollection(row.arenaevent) === 'event collection'
+  if (type === 'queue') return !!row.queueref
+  if (type === 'product') return !!row.productref
+  if (type === 'workshop') return !!row.workshopref || refCollection(row.arenaevent) === 'workshopconfiguration'
+  return !row.arenaevent && !row.queueref && !row.workshopref && !row.productref
+}
+
+function refCollection(ref: any): string | null {
+  if (!ref) return null
+  if (typeof ref === 'string') return ref.split('/').filter(Boolean).slice(-2, -1)[0] ?? null
+  return ref.parent?.id ?? null
+}
+
+/** A run of Video Ask questions shown together: a queue's Video Ask stage, or a DFU product's Video Ask. */
+export interface SeriesInfo {
+  key: string
+  label: string
+  /** Path of the queue or product it belongs to. */
+  ownerPath: string
+  /** arenavideoask ids, in the order the queue / delivery sequence asks them */
+  questions: string[]
+}
+
+/** "CTD Pre video ask - 01" → "CTD Pre video ask": a series name from a step label or a question title. */
+export function seriesName(text: string): string {
+  return (text ?? '').replace(/[\s\-–—_:#.]*\(?\d+\)?\s*$/, '').trim()
+}
+
+/** One series per Video Ask stage of a queue (stageproperty[stage].actiontype === 'videoask'). */
+export function queueSeriesOf(queuePath: string, queueDoc: any): SeriesInfo[] {
+  const out: SeriesInfo[] = []
+  const stages: string[] = Array.isArray(queueDoc?.stages) ? queueDoc.stages : Object.keys(queueDoc?.stageproperty ?? {})
+  for (const stage of stages) {
+    const prop = queueDoc?.stageproperty?.[stage]
+    if (!prop || prop.actiontype !== 'videoask') continue
+    const res = Array.isArray(prop.actionresource) ? prop.actionresource : [prop.actionresource]
+    const questions = res.map(refId).filter(Boolean)
+    if (!questions.length) continue
+    const label = String(prop.stagename ?? prop.name ?? prop.title ?? stage)
+    out.push({ key: queuePath + '~' + stage, label, ownerPath: queuePath, questions })
+  }
+  return out
+}
+
+/**
+ * A DFU product's series, from its delivery activities (productToDeliverySequence, every delivery
+ * option). A series is a run of Video Ask steps with no other activity between them (CTD: steps 4–6
+ * are the Pre questions, 9–12 the Post ones). It is named from its questions' titles without their
+ * number ("CTD Pre video ask - 01…03" → CTD Pre video ask) because step labels are not reliable
+ * (production, 21 Dec: CTD's 1st Cycle labels its Pre steps "CTD Post Video Ask"); the step label is
+ * used for the name's casing when it agrees, or when the titles do not share a name. Runs with the
+ * same name across delivery options are one series; questions keep the step order.
+ */
+export function productSeriesOf(productPath: string, mappings: any[], titleOf: (id: string) => string): SeriesInfo[] {
+  const byName = new Map<string, SeriesInfo>()
+  const addRun = (run: { id: string, label: string }[]) => {
+    if (!run.length) return
+    const titles = run.map(r => seriesName(titleOf(r.id) || '')).filter(Boolean)
+    const sameTitle = titles.length === run.length && titles.every(t => t.toLowerCase() === titles[0].toLowerCase())
+    const labels = run.map(r => seriesName(r.label || '')).filter(Boolean)
+    let name = sameTitle ? titles[0] : (labels[0] || titles[0] || 'Video Ask')
+    const label = labels.find(l => l.toLowerCase() === name.toLowerCase())
+    if (label) name = label
+    let series = byName.get(name.toLowerCase())
+    if (!series) {
+      series = { key: productPath + '~' + name, label: name, ownerPath: productPath, questions: [] }
+      byName.set(name.toLowerCase(), series)
+    }
+    // a later run with a matching label gives the name its label's casing ("CTD Pre Video Ask")
+    if (label && series.label !== label && series.label.toLowerCase() === label.toLowerCase()) series.label = label
+    run.forEach(r => { if (!series.questions.includes(r.id)) series.questions.push(r.id) })
+  }
+  for (const mapping of mappings) {
+    for (const option of mapping?.deliveryoptions ?? []) {
+      let run: { id: string, label: string }[] = []
+      for (const step of option?.deliverysequence ?? []) {
+        const a = step?.activity
+        const isVideoAsk = a && (typeof a === 'string' ? a.includes('arenavideoask/') : a?.parent?.id === 'arenavideoask')
+        const id = isVideoAsk ? refId(a) : null
+        if (id) run.push({ id, label: step?.label ?? '' })
+        else { addRun(run); run = [] }
+      }
+      addRun(run)
+    }
+  }
+  return [...byName.values()]
 }
