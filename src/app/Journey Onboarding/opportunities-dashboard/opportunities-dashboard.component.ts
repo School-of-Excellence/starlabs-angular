@@ -79,6 +79,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   /** The pattern row opened in the box: its people are listed under it. */
   openPath: string | null = null;
   tableLimit = 50;
+  /** Status pill picked in the strip: the participant list shows only these. */
+  statusFilter: PersonStatus | null = null;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
   liveBox: 'all' | BoxKey | 'none' = 'all';
   flowSort: 'rate' | 'most' = 'rate';
@@ -285,14 +287,20 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   // ───────────────────────── tables ─────────────────────────
 
-  /** All participants in scope, most recent touchpoint first. Cached: rebuilt on load and on journey change. */
+  /** Participants in scope (and with the picked status), most recent touchpoint first. Cached: rebuilt on load and on journey change. */
   allRows: Person[] = [];
   refreshRows(): void {
     if (!this.ix) { this.allRows = []; return; }
     const ix = this.ix;
     const last = new Map(this.scope.map(p => [p.pid, lastTouch(ix, p.pid)?.ts ?? 0]));
-    this.allRows = [...this.scope].sort((a, b) => last.get(b.pid)! - last.get(a.pid)!);
+    this.allRows = this.scope.filter(p => !this.statusFilter || p.status === this.statusFilter).sort((a, b) => last.get(b.pid)! - last.get(a.pid)!);
     this.tableLimit = 50;
+  }
+  /** Tapping the picked status again shows everyone. */
+  setStatus(s: PersonStatus | null): void {
+    this.statusFilter = this.statusFilter === s ? null : s;
+    this.refreshRows();
+    setTimeout(() => document.getElementById('opd-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
   setJourney(j: 'All' | JourneyGroup): void {
     this.journey = j;

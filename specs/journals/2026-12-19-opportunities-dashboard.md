@@ -87,3 +87,11 @@ In every box, tapping a pattern row (e.g. "uP! Live › Video Log › Workshop �
 counts, contacted or not, above "not contacted yet". Tapping again closes it. The row carries its own pids, so
 the list cannot disagree with the number. New hooks: `opd-path-row`, `opd-path-people`. Checked in the browser
 with generated people: every row's list matched its count.
+
+## 2026-12-21 — Status pills filter the participant list
+
+Tapping Active / Not active / Locked / Defaulted / Discontinued shows those people in the participant list
+(same button again, Total, or "Show everyone" clears it). Focus = Active. Works with the journey filter. Hooks:
+`opd-status-pill`, `opd-status-focus`, `opd-status-total`, `opd-status-clear`. Checked with generated people.
+Open point raised with the operator: EiFlix / Solar Voice plays do not count as "their own activity", so
+someone who is live now can also be in Going quiet.

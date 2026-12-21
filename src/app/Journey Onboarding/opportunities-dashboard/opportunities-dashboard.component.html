@@ -62,11 +62,11 @@
 
   <!-- ══════ STATUS STRIP ══════ -->
   <section class="opd-card strip" data-testid="opd-status-strip">
-    <span class="cap">Total</span><b class="big">{{ scope.length | number }}</b>
+    <button type="button" class="total" (click)="setStatus(null)" title="Show everyone" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ scope.length | number }}</b></button>
     @for (s of STATUSES; track s) {
-      <span class="pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</span>
+      <button type="button" class="pill" [class.on]="statusFilter === s" [attr.aria-pressed]="statusFilter === s" (click)="setStatus(s)" data-testid="opd-status-pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</button>
     }
-    <span class="pill focus">Focus <b>{{ statusCount('Active') | number }}</b></span>
+    <button type="button" class="pill focus" (click)="setStatus('Active')" data-testid="opd-status-focus">Focus <b>{{ statusCount('Active') | number }}</b></button>
   </section>
 
   <!-- ══════ DRILL-DOWN FOR A TILE ══════ -->
@@ -175,8 +175,11 @@
   }
 
   <!-- ══════ ALL PARTICIPANTS ══════ -->
-  <section class="opd-card" data-testid="opd-all">
-    <h2 class="cap">All participants</h2>
+  <section class="opd-card" id="opd-all" data-testid="opd-all">
+    <div class="panel-head">
+      <h2 class="cap">{{ statusFilter ? statusFilter + ' participants' : 'All participants' }}</h2>
+      @if (statusFilter) { <button type="button" class="chip" (click)="setStatus(null)" data-testid="opd-status-clear">Show everyone ×</button> }
+    </div>
     <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey.</p>
     <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
     @if (allRows.length > tableLimit) {
