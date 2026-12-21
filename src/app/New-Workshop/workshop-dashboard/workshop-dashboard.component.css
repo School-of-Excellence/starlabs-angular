@@ -1504,6 +1504,12 @@ div.wdx-menu.wdx-menu--wrap.mat-mdc-select-panel{min-width:220px;max-width:min(3
 .wdx-root .wdx-gl-tags>li:nth-child(5n+4){--tagc:#93560a;--tag-bg:#fff3e0;--tag-line:#f3d5a6;--bar:#e59a1c}
 .wdx-root .wdx-gl-tags>li:nth-child(5n+5){--tagc:#ad3360;--tag-bg:#fde9f0;--tag-line:#f5c3d4;--bar:#e05a87}
 .wdx-root .wdx-gl-tags .wdx-gl-tag-bar span{background:var(--bar,var(--accent))}
+/* Top tags → From affiliate (2026-12-18): one row under the tags, set apart by a hairline, in the card's teal. */
+.wdx-root .wdx-gl-aff{margin-top:6px;padding-top:6px;border-top:1px dashed var(--border-light)}
+.wdx-root .wdx-gl-aff .wdx-tag-aff{--tagc:#0b6b63;--tag-bg:#e3f4f2;--tag-line:#a9dcd5}
+.wdx-root .wdx-gl-aff .wdx-gl-tag-bar span{background:var(--gl-tags)}
+.wdx-root .wdx-pp-aff b{font-weight:600;color:var(--t1)}
+.wdx-root .wdx-pp-affcode{color:var(--t3);font-variant-numeric:tabular-nums}
 
 /* ---------- the sheet does not clip: a washed card in one of its rounded corners follows that corner
    (11px inside the 1px border). Top: the headline figures when no timeline sits above them. Bottom: the

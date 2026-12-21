@@ -1,457 +1,315 @@
-<main class="m-4">
-  <header class="header color-teal">
-    <h1 class="title">Notification</h1>
-    <button mat-icon-button mat-dialog-close class="close-button">
-      <mat-icon style="color:white">close</mat-icon>
-    </button>
+<!-- Notification dialog — redesign 2026-12-18 (mockup: specs/journals/2026-12-18-notification-dialog-redesign/).
+     Hooks: ahn-* only, all literal. Every class is ahn-* (Bootstrap + two Material themes are global). -->
+<section class="ahn-dialog" aria-label="Send a notification">
+
+  <!-- ══════════════ HEADER ══════════════ -->
+  <header class="ahn-head">
+    <div class="ahn-head-top">
+      <div class="ahn-head-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+      </div>
+      <div class="ahn-head-text">
+        <h2 class="ahn-title">Send a notification</h2>
+        <div class="ahn-head-sub">A push message to the people you selected, in the apps you choose.</div>
+      </div>
+      <!-- Closes with no result: `mat-dialog-close` returned "", which callers read as "send" (empty record). -->
+      <button type="button" class="ahn-close" aria-label="Close" data-testid="ahn-close" (click)="dialogRef.close()">×</button>
+    </div>
+
+    <div class="ahn-people" *ngIf="hasRecipientList">
+      <span class="ahn-people-pill" data-testid="ahn-people-count">
+        <span class="ahn-dot" [class.ahn-dot-off]="!sendableRecipients.length"></span>{{ peopleText(sendableRecipients.length) }} will get this
+      </span>
+      <span class="ahn-hold-pill" *ngIf="heldRecipients.length">{{ heldRecipients.length }} on hold — skipped</span>
+      <button type="button" class="ahn-link" data-testid="ahn-recipients-toggle" (click)="onShowRecipients()">
+        {{ showRecipients ? 'Hide list ▴' : 'See who ▾' }}
+      </button>
+    </div>
+
+    <nav class="ahn-tabs" role="tablist">
+      <button type="button" role="tab" class="ahn-tab" [class.ahn-on]="tab === 'compose'" [attr.aria-selected]="tab === 'compose'"
+        data-testid="ahn-tab-compose" (click)="tab = 'compose'">Compose</button>
+      <button type="button" role="tab" class="ahn-tab" [class.ahn-on]="tab === 'saved'" [attr.aria-selected]="tab === 'saved'"
+        data-testid="ahn-tab-saved" (click)="openSavedTab()">
+        Saved <span class="ahn-count">{{ savedCounts.all }}</span>
+        <span class="ahn-count ahn-count-bad" *ngIf="savedCounts.missed">{{ savedCounts.missed }} missed</span>
+      </button>
+    </nav>
   </header>
 
   <!-- ══════════════ RECIPIENTS ══════════════ -->
-  <div class="rc-bar" *ngIf="sendableRecipients.length || heldRecipients.length">
-    <button type="button" class="rc-toggle" (click)="onShowRecipients()">
-      <mat-icon>group</mat-icon>
-      <span>{{sendableRecipients.length + heldRecipients.length}} recipient(s)</span>
-      <span class="hold-count-badge" *ngIf="heldRecipients.length > 0"
-        [matTooltip]="heldRecipients.length + ' on delivery hold — will be skipped'">
-        <mat-icon>block</mat-icon>{{heldRecipients.length}}
-      </span>
-      <mat-icon>{{showRecipients ? 'expand_less' : 'expand_more'}}</mat-icon>
-    </button>
-
-    <div class="rc-panel" *ngIf="showRecipients">
-      <div class="rc-group-head rc-group-send" *ngIf="heldRecipients.length > 0">
-        <mat-icon>send</mat-icon>
-        <span>Will be notified</span>
-        <span class="rc-group-count">{{sendableRecipients.length}}</span>
+  <div class="ahn-recips" *ngIf="hasRecipientList && showRecipients" data-testid="ahn-recipients">
+    <div class="ahn-recips-head">Will get it · {{ sendableRecipients.length }}</div>
+    <div class="ahn-chips">
+      <div class="ahn-person" *ngFor="let r of sendableRecipients; trackBy: trackRecipient">
+        <b>{{ recipientName(r) }}</b><span>{{ recipientEmail(r) }}</span>
       </div>
-      <div class="rc-grid">
-        <div class="rc-chip" *ngFor="let r of sendableRecipients; trackBy: trackRecipient">
-          <span class="rc-name">{{r['name'] || 'Unknown'}}</span>
-          <span class="rc-email">{{r['email']}}</span>
-        </div>
-        <div class="rc-empty-note" *ngIf="sendableRecipients.length === 0">
-          No one to notify — every selected profile is on delivery hold.
-        </div>
-      </div>
-
-      <ng-container *ngIf="heldRecipients.length > 0">
-        <div class="rc-group-head rc-group-hold">
-          <mat-icon>block</mat-icon>
-          <span>On delivery hold — excluded from this notification</span>
-          <span class="rc-group-count">{{heldRecipients.length}}</span>
-        </div>
-        <div class="rc-grid">
-          <div class="rc-chip on-hold" *ngFor="let r of heldRecipients; trackBy: trackRecipient"
-            matTooltip="deliveryonhold is set on this profile — clear it in Update Profile to notify them again">
-            <span class="rc-name">{{r['name'] || 'Unknown'}}</span>
-            <span class="rc-email">{{r['email']}}</span>
-          </div>
-        </div>
-      </ng-container>
+      <div class="ahn-empty-note" *ngIf="!sendableRecipients.length">No one to notify — everyone selected is on hold.</div>
     </div>
+    <ng-container *ngIf="heldRecipients.length">
+      <div class="ahn-recips-head ahn-recips-head-gap">On hold · {{ heldRecipients.length }}</div>
+      <div class="ahn-chips">
+        <div class="ahn-person ahn-held" *ngFor="let r of heldRecipients; trackBy: trackRecipient">
+          <b>{{ recipientName(r) }}</b><span>{{ recipientEmail(r) }}</span>
+        </div>
+      </div>
+      <div class="ahn-recips-note">Delivery is paused for these people, so they are skipped. Turn it back on in Update Profile.</div>
+    </ng-container>
   </div>
 
-  <div class="mainscreen">
+  <!-- ══════════════ COMPOSE ══════════════ -->
+  <ng-container *ngIf="tab === 'compose'">
+    <div class="ahn-edit-banner" *ngIf="isEditMode" data-testid="ahn-edit-banner">
+      <span>Editing a saved notification<ng-container *ngIf="editingTitle">: <b>{{ editingTitle }}</b></ng-container></span>
+      <button type="button" class="ahn-link" data-testid="ahn-cancel-edit" (click)="cancelEdit()">Cancel edit</button>
+    </div>
 
-    <!-- <div class="row justify-content-center">
-      <button mat-raised-button (click)="view = 'select'" [ngStyle]="view == 'select' ? {'background-color':'green', 'color': 'white', 'font-weight': 'bold'} : {}">Template Message</button>
-        &nbsp;&nbsp;&nbsp;
-      <button mat-raised-button (click)="view = 'create'" [ngStyle]="view == 'create' ? {'background-color':'green', 'color': 'white', 'font-weight': 'bold'} : {}">Type & Send</button>
-    </div> -->
+    <div class="ahn-body">
+      <div class="ahn-form">
 
-    <div *ngIf="view == 'create'">
-      <!-- <div class="eventbox">
-        <label class="events">Available Events:</label>
-        <br>
-        <mat-checkbox class="checkbox" [(ngModel)]="allusers" (change)="selectAll($event.checked)">Select All</mat-checkbox>
-        <mat-checkbox class="checkbox" *ngFor="let event of eventLists; let i = index" [(ngModel)]="event.checked" (change)="onEventSelect(i, $event.checked)" [disabled]="allusers">{{event.eventname}}</mat-checkbox>
-      </div>
-      <div class="profilebox">
-        <mat-form-field appearance="fill">
-          <mat-label>Select Profile</mat-label>
-          <mat-select [(ngModel)]="selectedProfiles" multiple>
-            <mat-option *ngFor="let profile of profileList" [value]="profile">{{mapProfiles[profile]}}</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <div *ngIf="returnNameList().length != 0" class="selectednames">
-          <label><b>Sending To....</b> {{returnNameList()}}</label>
-        </div>
-      </div> -->
+        <!-- 1 · Apps (one, two or all three; stored as one text value, see receiving-apps.ts) -->
+        <section class="ahn-section">
+          <div class="ahn-section-head">
+            <span class="ahn-step">1</span><h3 class="ahn-section-title" id="ahn-apps-title">Send to</h3>
+            <span class="ahn-section-hint">Pick one or more apps</span>
+          </div>
+          <div class="ahn-apps" role="group" aria-labelledby="ahn-apps-title" data-testid="ahn-apps">
+            <label class="ahn-app" [class.ahn-ticked]="isAppTicked('breakthroughsapp')">
+              <input type="checkbox" class="ahn-app-input" data-testid="ahn-app-breakthroughs"
+                [checked]="isAppTicked('breakthroughsapp')" (change)="toggleApp('breakthroughsapp', $any($event.target).checked)">
+              <span class="ahn-app-logo ahn-logo-bt" aria-hidden="true">B</span>
+              <span class="ahn-app-text"><span class="ahn-app-name">Breakthroughs</span><span class="ahn-app-sub">Main app</span></span>
+              <span class="ahn-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            </label>
+            <label class="ahn-app" [class.ahn-ticked]="isAppTicked('eiflixapp')">
+              <input type="checkbox" class="ahn-app-input" data-testid="ahn-app-eiflix"
+                [checked]="isAppTicked('eiflixapp')" (change)="toggleApp('eiflixapp', $any($event.target).checked)">
+              <span class="ahn-app-logo ahn-logo-ef" aria-hidden="true">E</span>
+              <span class="ahn-app-text"><span class="ahn-app-name">EiFlix</span><span class="ahn-app-sub">Video app</span></span>
+              <span class="ahn-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            </label>
+            <label class="ahn-app" [class.ahn-ticked]="isAppTicked('solarvoiceapp')">
+              <input type="checkbox" class="ahn-app-input" data-testid="ahn-app-solarvoice"
+                [checked]="isAppTicked('solarvoiceapp')" (change)="toggleApp('solarvoiceapp', $any($event.target).checked)">
+              <span class="ahn-app-logo ahn-logo-sv" aria-hidden="true">S</span>
+              <span class="ahn-app-text"><span class="ahn-app-name">Solar Voice</span><span class="ahn-app-sub">Audio app</span></span>
+              <span class="ahn-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            </label>
+          </div>
+          <div class="ahn-error-line" data-testid="ahn-apps-error" *ngIf="!receivingApps.length">Choose at least one app.</div>
+        </section>
 
-      <!-- <form [formGroup]="templateForm">
-        <div class="d-flex flex-column">
-          <div class="d-flex flex-wrap flex-row justify-content-start">
-            <mat-form-field appearance="outline" class="col-md-3">  
-                <mat-label>Template Name</mat-label>
-                <input matInput placeholder="Enter Template Name" formControlName="templateName" required>
-                <mat-error *ngIf="templateForm.get('templateName').hasError('required')">
-                    Template Name Is Required
-                </mat-error>
-                <mat-error *ngIf="templateForm.get('templateName').hasError('duplicateName')">
-                    This template name already exists
-                </mat-error>                             
-            </mat-form-field>
-
-            <mat-form-field appearance="outline" class="col-md-3">  
-                <mat-label>Template Alias</mat-label>
-                <input matInput placeholder="Enter Template Alias" formControlName="templateAlias" required>
-                <mat-error *ngIf="!templateForm.controls['templateAlias'].valid">Template Alias Is Required</mat-error>
-                <mat-hint>Only a-z,'-','_','.' is allowed</mat-hint>
-            </mat-form-field>
-            
-            <div class="d-flex flex-row" class="col-md-3">
-                <mat-form-field appearance="outline" class="w-100">
-                    <mat-label>Select Category</mat-label>
-                    <mat-select formControlName="templateCategory" required>
-                        <mat-option>
-                            <ngx-mat-select-search [(ngModel)]="searchCategory" [ngModelOptions]="{standalone: true}" [placeholderLabel]="'Search'" [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
-                        </mat-option>
-                        <mat-option *ngFor="let option of onSearchCategory()" [value]="option">{{option}}</mat-option>
-                        <mat-option *ngIf="onSearchCategory().length == 0 && searchCategory != '' " (click)="addCategory()"><mat-icon>add</mat-icon>Add Category</mat-option>
-                    </mat-select>
-                    <mat-error *ngIf="!templateForm.controls['templateCategory'].valid">Template Category Is Required</mat-error>
-                </mat-form-field>
-                <button  *ngIf="onSearchCategory().length == 0 && searchCategory != ''" mat-mini-fab style="margin-top: 10px;" (click)="addCategory()"><mat-icon>add</mat-icon></button>
+        <!-- 2 · Message -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">2</span><h3 class="ahn-section-title">Message</h3></div>
+          <div class="ahn-grid-2">
+            <div class="ahn-field">
+              <label class="ahn-label" for="ahn-title-input">Title <span class="ahn-req">*</span>
+                <span class="ahn-counter" [class.ahn-over]="title.length > titleAdvice">{{ title.length }} / {{ titleAdvice }}</span></label>
+              <input id="ahn-title-input" class="ahn-input" data-testid="ahn-title" [(ngModel)]="title" required>
             </div>
-
-            <div class="d-flex flex-row" class="col-md-3">
-                <mat-form-field appearance="outline" class="w-100">
-                    <mat-label>Select Sub-Category</mat-label>
-                    <mat-select formControlName="templateSubCategory" required>
-                        <mat-option>
-                            <ngx-mat-select-search [(ngModel)]="searchSubCategory" [ngModelOptions]="{standalone: true}" [placeholderLabel]="'Search'" [noEntriesFoundLabel]="'No matching records found'" ngDefaultControl></ngx-mat-select-search>
-                        </mat-option>
-                        <mat-option *ngFor="let option of onSearchSubCategory()" [value]="option">{{option}}</mat-option>
-                        <mat-option *ngIf="onSearchSubCategory().length == 0 && searchSubCategory != ''" (click)="addSubCategory()"><mat-icon>add</mat-icon>Add Category</mat-option>
-                    </mat-select>
-                    <mat-error *ngIf="!templateForm.controls['templateSubCategory'].valid">Template Sub Category Is Required</mat-error>
-                </mat-form-field>
-                <button *ngIf="onSearchSubCategory().length == 0 && searchSubCategory != ''" mat-mini-fab style="margin-top: 10px;" (click)="addSubCategory()"><mat-icon>add</mat-icon></button>
+            <div class="ahn-field">
+              <label class="ahn-label" for="ahn-subtitle-input">Subtitle <span class="ahn-opt">optional</span></label>
+              <input id="ahn-subtitle-input" class="ahn-input" data-testid="ahn-subtitle" [(ngModel)]="subtitle">
             </div>
           </div>
-        </div>
-      </form> -->
-
-      <!-- Edit Mode Banner -->
-      <div *ngIf="isEditMode" class="edit-mode-banner">
-        <mat-icon>edit</mat-icon>
-        <span>Editing Notification</span>
-        <button mat-button color="warn" (click)="cancelEdit()">
-          <mat-icon>close</mat-icon> Cancel Edit
-        </button>
-      </div>
-
-      <div class="messagebox">
-        <div class="row">
-          <mat-form-field appearance="outline" class="col-md-6">
-            <mat-label>Title</mat-label>
-            <input matInput [(ngModel)]="title" required>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline" class="col-md-6">
-            <mat-label>Subtitle</mat-label>
-            <input matInput [(ngModel)]="subtitle">
-          </mat-form-field>
-        </div>
-
-        <textarea class="textbox" rows="10" cols="50" placeholder="You Message....." [(ngModel)]="message" required></textarea>
-
-        <div class="mt-3">
-          <mat-form-field appearance="outline" class="col-md-6">
-            <mat-label>Landing Page (Deeplink URL)</mat-label>
-            <input matInput [(ngModel)]="landingPage">
-          </mat-form-field>
-
-          <mat-form-field appearance="outline" class="col-md-6">
-            <mat-label>Choose the App to send notification</mat-label>
-            <mat-select [(ngModel)]="receivingApp">
-              <mat-option value="all">All</mat-option>
-              <mat-option value="breakthroughsapp">breakthroughsapp</mat-option>
-              <mat-option value="eiflixapp">eiflixapp</mat-option>
-              <mat-option value="solarvoiceapp">solarvoiceapp</mat-option>
-            </mat-select>
-          </mat-form-field>
-
-          <div>
-            <mat-checkbox class="checkbox" [(ngModel)]="sticky">
-              <label style="font-size: 16px;">Mark as Sticky Message (Displays as Pop-up when App opens)</label>
-            </mat-checkbox>
-
-            <br>
-
-            <mat-checkbox class="checkbox" [(ngModel)]="logged">
-              <label style="font-size: 16px;">Enable Log (Displays in App Notification Log)</label>
-            </mat-checkbox>
-            <!-- <br>
-            <mat-hint>Check for the InApp Message</mat-hint> -->
+          <div class="ahn-field ahn-gap">
+            <label class="ahn-label" for="ahn-message-input">Message <span class="ahn-req">*</span>
+              <span class="ahn-counter" [class.ahn-over]="message.length > messageAdvice">{{ message.length }} / {{ messageAdvice }}</span></label>
+            <textarea id="ahn-message-input" class="ahn-textarea" data-testid="ahn-message" [(ngModel)]="message" required
+              placeholder="What do you want to tell them?"></textarea>
+            <div class="ahn-help">Short messages read best on a lock screen; the full text shows when the person opens it.</div>
           </div>
-        </div>
-
-        <div class="mt-3">
-          <label>Image (Less than 1 MB)</label><br>
-          <input #fileInput type="file" multiple="false" accept=".png,.jpg,.jpeg" (change)="importImages(fileInput.files)">
-        </div>
-        <div *ngIf="isScheduleMode" class="mt-3" style="background: #f0f9ff; padding: 16px; border-radius: 8px; border-left: 4px solid #0284c7;">
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
-            <mat-icon style="color: #0284c7;">schedule</mat-icon>
-            <span style="font-weight: 600; color: #0284c7;">Schedule Notification</span>
-          </div>
-          <div class="row">
-            <mat-form-field appearance="outline" class="col-md-6">
-              <mat-label>Schedule Date</mat-label>
-              <input matInput [matDatepicker]="schedulePicker" [(ngModel)]="scheduleRowDate" [min]="minDate">
-              <mat-datepicker-toggle matIconSuffix [for]="schedulePicker"></mat-datepicker-toggle>
-              <mat-datepicker #schedulePicker></mat-datepicker>
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="col-md-6">
-              <mat-label>Schedule Time</mat-label>
-              <input matInput type="time" [(ngModel)]="scheduleRowTime">
-            </mat-form-field>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- <div class="mt-3">
-      <mat-checkbox class="checkbox" [(ngModel)]="scheduled">
-        <label style="font-size: 16px;">Schedule Notification</label>
-      </mat-checkbox>
-    </div> -->
-
-  <!-- <div class="mt-3" *ngIf="scheduled">
-    <div class="row">
-      <mat-form-field appearance="outline" class="col-md-6">
-        <mat-label>Schedule Date</mat-label>
-        <input 
-          matInput 
-          [matDatepicker]="picker" 
-          [(ngModel)]="scheduleDate" 
-          (ngModelChange)="onDateTimeChange()"
-          [min]="minDate"
-          required>
-        <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
-        <mat-datepicker #picker></mat-datepicker>
-        <mat-hint>Select the date</mat-hint>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="col-md-6">
-        <mat-label>Schedule Time</mat-label>
-        <input 
-          matInput 
-          type="time" 
-          [(ngModel)]="scheduleTime" 
-          (ngModelChange)="onDateTimeChange()"
-          required>
-        <mat-hint>Select the time (24-hour format)</mat-hint>
-      </mat-form-field>
-    </div>
-    
-    <div *ngIf="scheduleDateTime" class="mt-2">
-      <mat-hint style="color: #666;">
-        Scheduled for: {{ scheduleDateTime | date:'medium' }}
-      </mat-hint>
-    </div>
-  </div> -->
-
-
-
-
-
-
-
-
-
-
-
-
-    <!-- <div *ngIf="view == 'select' && templateArray.length == 0">
-      <div class="notemplate"><b >Oops! No Templates Found</b></div>
-      <div mat-stroked-button class="createTemplateBtn" type="button" >Need to Create a Template..? ></div>
-    </div> -->
-
-    <!-- <div *ngIf="view == 'select' && templateArray.length != 0">
-
-      <mat-form-field appearance="outline" class="col-md-12">
-        <mat-label>Broadcast Name</mat-label>
-        <input matInput type="text" [(ngModel)]="broadcastname">
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="col-md-12"  *ngIf="templateArray.length != 0">
-        <mat-label>Select Template</mat-label>
-        <mat-select (selectionChange)="onTemplateChange($event)">
-            <mat-option *ngFor="let template of templateArray" [value]="template">
-                {{template.templatename}}
-            </mat-option>
-        </mat-select>
-      </mat-form-field>
-
-      <div style="padding: 15px;" *ngIf="isTemplatePresent()">
-        <div style="padding: 15px;">
-          <div class="notificationcontainer">
-              <div class="row">
-                  <img src="./../../../assets/AH White Logo Only.png" width="35px" height="30px"/>
-                  <div class="col-md-10">
-                      <p>Breakthroughs</p>
-                      <h5><b>{{[null, undefined, ""].includes(selectedTemplate['title']) ? "Title" : selectedTemplate['title']}}</b></h5>
-                      <h6>{{[null, undefined, ""].includes(selectedTemplate['message']) ? "Message" : selectedTemplate['message']}}</h6>
-                      <img *ngIf="selectedTemplate['notificationimage'] != null" [src]="selectedTemplate['notificationimage']" width="400px" height="300px"/>
-                  </div>
+          <div class="ahn-grid-2 ahn-gap">
+            <div class="ahn-field">
+              <span class="ahn-label">Image <span class="ahn-opt">optional · PNG or JPG, under 1 MB</span></span>
+              <div class="ahn-drop">
+                <img class="ahn-drop-thumb" *ngIf="imageShown" [src]="imageShown" alt="">
+                <div class="ahn-drop-thumb ahn-drop-empty" *ngIf="!imageShown" aria-hidden="true"></div>
+                <div class="ahn-drop-text">
+                  <ng-container *ngIf="notificationimage; else noNewImage"><b>{{ notificationimage.name }}</b><span>{{ fileSize(notificationimage.size) }}</span></ng-container>
+                  <ng-template #noNewImage>
+                    <ng-container *ngIf="existingImageUrl; else noImage"><b>Current image</b><span>Choose a file to replace it</span></ng-container>
+                  </ng-template>
+                  <ng-template #noImage><b>No image</b><span>Shown under the message</span></ng-template>
+                </div>
+                <label class="ahn-btn-ghost-sm" for="ahn-image-input">{{ imageShown ? 'Change' : 'Choose' }}</label>
+                <input #fileInput id="ahn-image-input" class="ahn-file" type="file" accept=".png,.jpg,.jpeg" data-testid="ahn-image-input"
+                  (change)="importImages(fileInput.files); fileInput.value = ''">
+                <button type="button" class="ahn-btn-ghost-sm" *ngIf="imageShown" data-testid="ahn-image-remove" (click)="removeImage()">Remove</button>
               </div>
+              <div class="ahn-error-line" *ngIf="imageError" data-testid="ahn-image-error">{{ imageError }}</div>
+            </div>
+            <div class="ahn-field">
+              <label class="ahn-label" for="ahn-landing-input">Opens in the app <span class="ahn-opt">optional</span></label>
+              <input id="ahn-landing-input" class="ahn-input" data-testid="ahn-landing" [(ngModel)]="landingPage"
+                placeholder="Paste an app link, e.g. a session or a page">
+              <div class="ahn-help">Where the app goes when the person taps it. Leave empty to open the app's home.</div>
+            </div>
           </div>
-        </div>    
+        </section>
+
+        <!-- 3 · Options -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">3</span><h3 class="ahn-section-title">Options</h3></div>
+          <label class="ahn-switch-row">
+            <input type="checkbox" role="switch" class="ahn-switch" data-testid="ahn-sticky" [(ngModel)]="sticky">
+            <span class="ahn-switch-text"><b>Show as a pop-up when the app opens</b><span>It stays on screen until the person closes it. Use for must-read news.</span></span>
+          </label>
+          <label class="ahn-switch-row">
+            <input type="checkbox" role="switch" class="ahn-switch" data-testid="ahn-logged" [(ngModel)]="logged">
+            <span class="ahn-switch-text"><b>Keep it in the app's notification list</b><span>So people can find it again later.</span></span>
+          </label>
+        </section>
+
+        <!-- 4 · When -->
+        <section class="ahn-section">
+          <div class="ahn-section-head"><span class="ahn-step">4</span><h3 class="ahn-section-title">When</h3></div>
+          <div class="ahn-seg" role="radiogroup" aria-label="When">
+            <button type="button" role="radio" class="ahn-seg-opt" [class.ahn-on]="when === 'now'" [attr.aria-checked]="when === 'now'"
+              data-testid="ahn-when-now" (click)="when = 'now'">Now</button>
+            <button type="button" role="radio" class="ahn-seg-opt" [class.ahn-on]="when === 'later'" [attr.aria-checked]="when === 'later'"
+              data-testid="ahn-when-later" (click)="chooseLater()">Later</button>
+          </div>
+          <ng-container *ngIf="when === 'later'">
+            <div class="ahn-when-row">
+              <div class="ahn-field">
+                <label class="ahn-label" for="ahn-later-date">Date</label>
+                <input id="ahn-later-date" type="date" class="ahn-input" data-testid="ahn-later-date" [min]="todayText" [(ngModel)]="laterDate">
+              </div>
+              <div class="ahn-field">
+                <label class="ahn-label" for="ahn-later-time">Time</label>
+                <input id="ahn-later-time" type="time" class="ahn-input" data-testid="ahn-later-time" [(ngModel)]="laterTime">
+              </div>
+            </div>
+            <div class="ahn-error-line" *ngIf="laterError" data-testid="ahn-later-error">{{ laterError }}</div>
+            <div class="ahn-info-line">It goes out within 5 minutes after the time you pick. It is kept in <b>Saved</b> as “Scheduled” until then — you can change or cancel it there.</div>
+          </ng-container>
+        </section>
       </div>
-    </div> -->
 
-    <!-- <div class="d-flex flex-row justify-content-center">
-      <button mat-raised-button class="sendButton" type="button" [disabled]="title.trim().length == 0 || message.trim().length == 0" (click)="sendNotification(templateForm.value)">Send Notification</button>
-    </div> -->
-<div class="d-flex flex-row justify-content-center">
-  <button 
-    *ngIf="!isScheduleMode"
-    mat-raised-button 
-    class="saveButton" 
-    type="button" 
-    [disabled]="title.trim().length == 0 || message.trim().length == 0" 
-    (click)="saveNotification(templateForm.value)">
-    {{ isEditMode ? 'Update Notification' : 'Save Notification' }}
-  </button>
-  <button 
-    *ngIf="!isScheduleMode && !isEditMode"
-    mat-raised-button 
-    class="sendButton" 
-    type="button" 
-    [disabled]="title.trim().length == 0 || message.trim().length == 0" 
-    (click)="sendNotification(templateForm.value)">
-    Send Notification Now
-  </button>
-  <button 
-    *ngIf="isScheduleMode"
-    mat-raised-button 
-    class="sendButton" 
-    type="button" 
-    [disabled]="title.trim().length == 0 || message.trim().length == 0 || !scheduleRowDate || !scheduleRowTime" 
-    (click)="saveRowScheduleFromForm()">
-    Schedule Notification
-  </button>
-  <button 
-    *ngIf="isEditMode || isScheduleMode"
-    mat-raised-button 
-    class="cancelButton" 
-    type="button" 
-    (click)="cancelEdit()">
-    Cancel
-  </button>
-</div>
-
-  <!-- Search Filter -->
-  <div class="table-filter-container">
-    <mat-form-field appearance="outline" class="filter-field">
-      <mat-label>Search notifications</mat-label>
-      <input matInput (keyup)="applyFilter($event)" placeholder="Search by title, message, broadcast..." #filterInput>
-      <mat-icon matPrefix>search</mat-icon>
-      <button *ngIf="filterInput.value" matSuffix mat-icon-button aria-label="Clear" (click)="filterInput.value=''; applyFilter($event)">
-        <mat-icon>close</mat-icon>
-      </button>
-    </mat-form-field>
-  </div>
-
-  <div class="table-container">
-    <table mat-table [dataSource]="dataSource" matSort class="mat-elevation-z2 full-width">
-      
-      <!-- <ng-container matColumnDef="broadcastname">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Broadcast </th>
-        <td mat-cell *matCellDef="let row">{{ row.broadcastname?.trim() ? row.broadcastname : 'No Broadcast' }}</td>
-      </ng-container> -->
-
-      <ng-container matColumnDef="title">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Title </th>
-        <td mat-cell *matCellDef="let row">
-          {{ row.title || 'No Title' }}
-        </td>
-      </ng-container>
-
-      <ng-container matColumnDef="subtitle">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Subtitle </th>
-        <td mat-cell *matCellDef="let row">
-          {{ row.subtitle || 'No Subtitle' }}
-        </td>
-      </ng-container>
-
-      <ng-container matColumnDef="message">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Message </th>
-        <td mat-cell *matCellDef="let row" class="message-cell" [matTooltip]="row.message" matTooltipPosition="above">
-          {{ row.message }}
-        </td>
-      </ng-container>
-
-      <ng-container matColumnDef="landingpage">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Landing Page </th>
-        <td mat-cell *matCellDef="let row" class="landingpage-cell" [matTooltip]="row.landingpage">
-          {{ row.landingpage || 'No Landing Page' }}
-        </td>
-      </ng-container>
-
-      <ng-container matColumnDef="sticky">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Sticky </th>
-        <td mat-cell *matCellDef="let row">
-          <mat-icon color="primary" *ngIf="row.sticky" class="sticky-icon">push_pin</mat-icon>
-          <span *ngIf="!row.sticky" class="false-text">—</span>
-        </td>
-      </ng-container>
-
-      <ng-container matColumnDef="logged">
-        <th mat-header-cell *matHeaderCellDef mat-sort-header> Logged </th>
-        <td mat-cell *matCellDef="let row">
-          <mat-icon color="primary" *ngIf="row.logged" class="sticky-icon">push_pin</mat-icon>
-          <span *ngIf="!row.logged" class="false-text">—</span>
-        </td>
-      </ng-container>
-      
-      <ng-container matColumnDef="schedule">
-        <th mat-header-cell *matHeaderCellDef> Schedule </th>
-        <td mat-cell *matCellDef="let row">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button mat-icon-button (click)="scheduleFromTable(row)" matTooltip="Schedule notification">
-              <mat-icon [style.color]="row.schedule ? '#4caf50' : '#94a3b8'">schedule</mat-icon>
-            </button>
-            <mat-slide-toggle 
-              *ngIf="row.schedule === true" 
-              [checked]="row.schedule" 
-              (change)="toggleScheduleStatus(row)"
-              matTooltip="Turn off schedule">
-            </mat-slide-toggle>
+      <!-- Preview -->
+      <aside class="ahn-preview" aria-label="Preview">
+        <div class="ahn-preview-title">Preview</div>
+        <div class="ahn-phone">
+          <div class="ahn-notif" *ngFor="let app of previewApps">
+            <div class="ahn-notif-top">
+              <span class="ahn-notif-logo" [ngClass]="app.logoClass">{{ app.letter }}</span>{{ app.name }}
+              <em>{{ when === 'later' && laterAt ? (laterAt | date:'EEE h:mm a') : 'now' }}</em>
+            </div>
+            <div class="ahn-notif-title">{{ title.trim() || 'Your title' }}</div>
+            <div class="ahn-notif-sub" *ngIf="subtitle.trim()">{{ subtitle }}</div>
+            <div class="ahn-notif-msg">{{ message.trim() || 'Your message will show here.' }}</div>
+            <img class="ahn-notif-img" *ngIf="imageShown && app.first" [src]="imageShown" alt="">
           </div>
-        </td>
-      </ng-container>
-      <ng-container matColumnDef="actions">
-        <th mat-header-cell *matHeaderCellDef> Actions </th>
-        <td mat-cell *matCellDef="let row">
-          <button mat-icon-button color="primary" (click)="editNotification(row)" matTooltip="Edit notification">
-            <mat-icon>edit</mat-icon>
-          </button>
-          <button mat-icon-button color="accent" (click)="sendFromTable(row)" matTooltip="Send notification">
-            <mat-icon>send</mat-icon>
-          </button>
-          <button mat-icon-button color="warn" (click)="deleteTable(row)" matTooltip="Delete notification">
-            <mat-icon>delete</mat-icon>
-          </button>
-        </td>
-      </ng-container>
-
-      <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-      <tr mat-row *matRowDef="let row; columns: displayedColumns;" 
-          [class.editing-row]="editingDocId === row.id"></tr>
-    </table>
-
-    <div class="empty-state" *ngIf="dataSource.data.length === 0">
-      No notifications found
+        </div>
+        <div class="ahn-tags">
+          <span class="ahn-tag" *ngFor="let app of previewApps">{{ app.label }}</span>
+          <span class="ahn-tag" *ngIf="sticky">Pop-up</span>
+          <span class="ahn-tag" *ngIf="logged">In notification list</span>
+        </div>
+        <div class="ahn-preview-note">How it looks on most phones; each phone shows it slightly differently.</div>
+      </aside>
     </div>
 
-    <mat-paginator 
-      [pageSizeOptions]="[5, 10, 25, 50]"
-      [pageSize]="10"
-      showFirstLastButtons
-      aria-label="Select page of notifications">
-    </mat-paginator>
+    <footer class="ahn-foot">
+      <span class="ahn-foot-note" data-testid="ahn-foot-note">{{ footNote }}</span>
+      <button type="button" class="ahn-btn ahn-btn-quiet" data-testid="ahn-cancel" (click)="dialogRef.close()">Cancel</button>
+      <button type="button" class="ahn-btn ahn-btn-line" data-testid="ahn-save"
+        [disabled]="!contentReady" (click)="saveNotification(templateForm.value)">{{ isEditMode ? 'Save changes' : 'Save for later' }}</button>
+      <button type="button" class="ahn-btn ahn-btn-main" *ngIf="when === 'now'" data-testid="ahn-send-now"
+        [disabled]="!contentReady" (click)="sendNow()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+        {{ hasRecipientList ? 'Send now to ' + peopleText(sendableRecipients.length) : 'Send now' }}
+      </button>
+      <button type="button" class="ahn-btn ahn-btn-main" *ngIf="when === 'later'" data-testid="ahn-schedule"
+        [disabled]="!contentReady || !laterAt || !!laterError" (click)="scheduleFromCompose()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        {{ laterAt ? 'Schedule for ' + (laterAt | date:'EEE d MMM, h:mm a') : 'Schedule' }}
+      </button>
+    </footer>
+  </ng-container>
+
+  <!-- ══════════════ SAVED ══════════════ -->
+  <div class="ahn-saved" *ngIf="tab === 'saved'">
+    <div class="ahn-saved-tools">
+      <div class="ahn-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input class="ahn-input" data-testid="ahn-table-filter" placeholder="Search by title or message" aria-label="Search saved notifications"
+          [(ngModel)]="savedSearch" (ngModelChange)="savedPage = 0; refreshSaved()">
+      </div>
+      <div class="ahn-filters" role="group" aria-label="Show">
+        <button type="button" class="ahn-filter" [class.ahn-on]="savedFilter === 'all'" data-testid="ahn-filter-all" (click)="setSavedFilter('all')">All {{ savedCounts.all }}</button>
+        <button type="button" class="ahn-filter" [class.ahn-on]="savedFilter === 'scheduled'" data-testid="ahn-filter-scheduled" (click)="setSavedFilter('scheduled')">Scheduled {{ savedCounts.scheduled }}</button>
+        <button type="button" class="ahn-filter" [class.ahn-on]="savedFilter === 'missed'" data-testid="ahn-filter-missed" (click)="setSavedFilter('missed')">Missed {{ savedCounts.missed }}</button>
+        <button type="button" class="ahn-filter" [class.ahn-on]="savedFilter === 'sent'" data-testid="ahn-filter-sent" (click)="setSavedFilter('sent')">Sent {{ savedCounts.sent }}</button>
+        <button type="button" class="ahn-filter" [class.ahn-on]="savedFilter === 'saved'" data-testid="ahn-filter-saved" (click)="setSavedFilter('saved')">Saved {{ savedCounts.saved }}</button>
+      </div>
+    </div>
+
+    <div class="ahn-list" *ngIf="savedShown.length; else savedEmpty">
+      <div class="ahn-item" *ngFor="let item of savedShown; trackBy: trackSaved" data-testid="ahn-saved-row">
+        <div class="ahn-item-main">
+          <div class="ahn-item-title">{{ item.row.title || 'No title' }}</div>
+          <div class="ahn-item-msg" [title]="item.row.message || ''">{{ item.row.message }}</div>
+          <div class="ahn-item-meta">
+            <span class="ahn-mini" *ngFor="let label of item.appLabels">{{ label }}</span>
+            <span class="ahn-mini" *ngIf="item.row.notificationimage">Image</span>
+            <span class="ahn-mini" *ngIf="item.row.sticky">Pop-up</span>
+            <span class="ahn-mini" *ngIf="item.row.logged">In list</span>
+          </div>
+        </div>
+
+        <div class="ahn-status" [ngSwitch]="item.status.kind">
+          <div *ngSwitchCase="'scheduled'" class="ahn-st ahn-st-sched" data-testid="ahn-status-scheduled">
+            <b>Scheduled</b> <span>{{ item.status.at | date:'EEE d MMM, h:mm a' }}<ng-container *ngIf="item.people"> · {{ peopleText(item.people) }}</ng-container></span>
+          </div>
+          <div *ngSwitchCase="'missed'" class="ahn-st ahn-st-missed" data-testid="ahn-schedule-missed">
+            <b>Missed</b> <span>was due {{ item.status.at | date:'d MMM, h:mm a' }}</span>
+          </div>
+          <div *ngSwitchCase="'sent'" class="ahn-st ahn-st-sent" data-testid="ahn-status-sent">
+            <b>Sent</b> <span>{{ item.status.at ? (item.status.at | date:'d MMM, h:mm a') : '' }}</span>
+          </div>
+          <div *ngSwitchDefault class="ahn-st ahn-st-saved" data-testid="ahn-status-saved">
+            <b>Saved</b> <span>not sent yet</span>
+          </div>
+        </div>
+
+        <div class="ahn-actions">
+          <button type="button" class="ahn-icon-btn" data-testid="ahn-row-schedule" (click)="scheduleSaved(item.row)"
+            [attr.aria-label]="item.status.kind === 'scheduled' ? 'Change time' : (item.status.kind === 'missed' ? 'Schedule again' : 'Schedule')"
+            [title]="item.status.kind === 'scheduled' ? 'Change time' : (item.status.kind === 'missed' ? 'Schedule again' : 'Schedule')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </button>
+          <button type="button" class="ahn-icon-btn" *ngIf="item.status.kind === 'scheduled'" data-testid="ahn-row-cancel-schedule"
+            (click)="toggleScheduleStatus(item.row)" aria-label="Cancel the schedule" title="Cancel the schedule">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>
+          </button>
+          <button type="button" class="ahn-icon-btn" *ngIf="item.status.kind !== 'scheduled'" data-testid="ahn-row-send"
+            (click)="sendFromTable(item.row)" [attr.aria-label]="sendRowLabel" [title]="sendRowLabel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+          </button>
+          <button type="button" class="ahn-icon-btn" data-testid="ahn-row-edit" (click)="editNotification(item.row)" aria-label="Edit" title="Edit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          </button>
+          <button type="button" class="ahn-icon-btn ahn-danger" data-testid="ahn-row-delete" (click)="deleteTable(item.row)" aria-label="Delete" title="Delete">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <ng-template #savedEmpty>
+      <div class="ahn-empty" data-testid="ahn-saved-empty">
+        {{ savedRows.length ? 'Nothing matches this search or filter.' : 'No saved notifications yet. Use “Save for later” or “Later” in Compose.' }}
+      </div>
+    </ng-template>
+
+    <div class="ahn-pager" *ngIf="savedFiltered.length > savedPageSize">
+      <span>{{ savedPage * savedPageSize + 1 }}–{{ savedPageEnd }} of {{ savedFiltered.length }}</span>
+      <span class="ahn-pager-btns">
+        <button type="button" class="ahn-link" data-testid="ahn-saved-prev" [disabled]="savedPage === 0" (click)="savedPage = savedPage - 1; refreshSaved()">‹ Prev</button>
+        <button type="button" class="ahn-link" data-testid="ahn-saved-next" [disabled]="savedPageEnd >= savedFiltered.length" (click)="savedPage = savedPage + 1; refreshSaved()">Next ›</button>
+      </span>
+    </div>
   </div>
-  </div>
-</main>
+</section>
