@@ -95,3 +95,11 @@ Tapping Active / Not active / Locked / Defaulted / Discontinued shows those peop
 `opd-status-pill`, `opd-status-focus`, `opd-status-total`, `opd-status-clear`. Checked with generated people.
 Open point raised with the operator: EiFlix / Solar Voice plays do not count as "their own activity", so
 someone who is live now can also be in Going quiet.
+
+## 2026-12-21 — Route now checks roles
+
+Operator reported others could not open the page. Cause: the page is only on `manoja-development`; the menu
+entry lives in the shared live database, so the live site lists a page it does not have yet ("Invalid URL").
+Separately, the route had no guard, so its roles were ignored. Added `canActivate: [authGuard]`, same as the
+other screens. Checked: signed out goes to login with returnUrl. Not checked with real accounts per role.
+Still open: getting the page to `development` / `production` (whole-branch merge conflicts with both).
