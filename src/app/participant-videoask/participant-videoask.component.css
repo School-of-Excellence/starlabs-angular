@@ -263,6 +263,13 @@ table {
   width: 100%;
 }
 
+/* Event names run long — cap the column so it wraps instead of pushing the rest. */
+.mat-column-event {
+  width: 220px;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+
 .emptytext {
   text-align: center;
   color: grey;
@@ -293,6 +300,43 @@ table {
 
 .videoplaceholder:hover {
   background: #1f2937;
+}
+
+.questionmedia {
+  width: 170px;
+  height: 300px;
+  object-fit: contain;
+  background: #111827;
+  border-radius: 4px;
+}
+
+.zoomable {
+  cursor: zoom-in;
+}
+
+.questionoverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.8);
+  cursor: zoom-out;
+}
+
+.questionoverlay img {
+  max-width: min(420px, 90vw);
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.questionclose {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  color: #ffffff;
 }
 
 .playicon {

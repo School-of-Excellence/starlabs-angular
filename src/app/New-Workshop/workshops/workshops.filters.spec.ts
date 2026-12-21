@@ -1,4 +1,4 @@
-import { filterWorkshops, isActiveWorkshop, isLiveAnywhere, workshopTypeLabel } from './workshops.component';
+import { filterWorkshops, isActiveWorkshop, isLiveAnywhere, isTestModeWorkshop, workshopTypeLabel } from './workshops.component';
 
 describe('workshops list filters', () => {
   const w = (title: string, extra: any) => ({ title, workshopcompleted: false, ...extra });
@@ -53,5 +53,32 @@ describe('workshops list Active chip', () => {
     expect(isActiveWorkshop({ eiflixmobileactive: true })).toBeTrue();
     expect(isActiveWorkshop({ active: true, workshopcompleted: true })).withContext('completed is not active').toBeFalse();
     expect(isActiveWorkshop({ active: false, webactive: false, eiflixmobileactive: false })).toBeFalse();
+  });
+
+  describe('Test mode', () => {
+    const w = (title: string, extra: any) => ({ title, workshopcompleted: false, ...extra });
+    const titles = (r: any[]) => r.map(x => x.title);
+    const tm = [
+      w('liveTest', { active: true, testmode: true, workshoptype: 'liveworkshop' }),
+      w('offTest', { testmode: true, workshoptype: 'cpworkshop' }),
+      w('doneTest', { workshopcompleted: true, testmode: true, workshoptype: 'liveworkshop' }),
+      w('notTest', { active: true, testmode: false }),
+      w('noField', { active: true }),
+      w('stringTrue', { testmode: 'true' }),
+    ];
+    it('keeps only workshops in test mode, live, off or completed', () => {
+      expect(titles(filterWorkshops(tm, 'testmode', 'all'))).toEqual(['liveTest', 'offTest', 'doneTest']);
+    });
+    it('combines with the type filter', () => {
+      expect(titles(filterWorkshops(tm, 'testmode', 'Workshop'))).toEqual(['liveTest', 'doneTest']);
+    });
+    it('only a stored true counts', () => {
+      expect(isTestModeWorkshop({ testmode: true })).toBeTrue();
+      expect(isTestModeWorkshop({ testmode: 'true' })).toBeFalse();
+      expect(isTestModeWorkshop({})).toBeFalse();
+    });
+    it('does not change the other filters', () => {
+      expect(titles(filterWorkshops(tm, 'active', 'all'))).toEqual(['liveTest', 'notTest', 'noField']);
+    });
   });
 });

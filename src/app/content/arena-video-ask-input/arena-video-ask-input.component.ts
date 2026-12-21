@@ -68,10 +68,10 @@ videoAskForm = {
   private subscription = new Subject<void>();
   constructor(
     private firestore : Firestore,
-    private sanitizer:DomSanitizer, 
+    private sanitizer:DomSanitizer,
     private storage : Storage,
     private dialog : MatDialog
-    ) { 
+    ) {
       const eventcollectionRef = collection(this.firestore,'event collection')
       getDocs(eventcollectionRef).then(snap => {
       this.eventlist = snap.docs.map(e =>{
@@ -142,7 +142,7 @@ videoAskForm = {
 
 
   sanitize(url:string){
-    return this.sanitizer.bypassSecurityTrustUrl(url);
+    return this.sanitizer.bypassSecurityTrustResourceUrl(url);
   }
 
   async onSubmit(){

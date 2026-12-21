@@ -1,0 +1,339 @@
+<div class="mainscreen">
+
+  <!-- Header -->
+  <div class="page-header">
+    <div class="header-left">
+      <mat-icon class="header-icon">link</mat-icon>
+      <div>
+        <h2 class="page-title">Scope Enhancement ↔ ATC map</h2>
+        <p class="page-subtitle">
+          Episodes of ATCs (uP! / LYL: required authors · LFL: any author), the forms that put each participant
+          in scope, and the Scope Enhancement transcript mapped to each episode.
+        </p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button data-testid="sem-open-event-map" mat-stroked-button [disabled]="loading || importing || mapLoading || !rows.length"
+              (click)="openEventMap()"
+              matTooltip="Map Scope Enhancement events (event collection) to queues — videos are saved against events">
+        <mat-icon>event</mat-icon> Map SE events
+        <span class="unsaved-dot" *ngIf="loaded && !mapLoading && !mapSaved" data-testid="sem-event-map-unsaved"
+              matTooltip="Not saved yet — showing links from queue creation">•</span>
+      </button>
+      <button data-testid="sem-import" mat-stroked-button [disabled]="importing || loading" (click)="openImport()"
+              matTooltip="Import episodes_export.json from the reference project — metadata only; saved transcripts are never overwritten">
+        <mat-icon>upload_file</mat-icon> {{ rows.length ? 'Re-import' : 'Import episodes' }}
+      </button>
+      <button data-testid="sem-load" mat-flat-button color="primary" [disabled]="loading || importing" (click)="load()">
+        <mat-icon>refresh</mat-icon> Reload
+      </button>
+    </div>
+  </div>
+
+  <!-- Rules each imported export was built with (from the docs' `source` map) -->
+  <div class="rules-bar mat-elevation-z1" data-testid="sem-rules" *ngIf="sources.length || untagged">
+    <ng-container *ngFor="let s of sources">
+      <div class="rules-line">
+        <mat-icon>rule</mat-icon>
+        <span><strong>{{ s.source.products.join(' / ') }}</strong></span>
+        <span class="dot">·</span>
+        <span>{{ s.source.anyauthor ? 'any author' : 'required authors only' }}</span>
+        <span class="dot">·</span>
+        <span>prescribed on or before <strong>{{ lastRxDay(s.source.rxbefore) }}</strong></span>
+        <span class="dot">·</span>
+        <span>ATCs ≤ <strong>{{ s.source.gapdays }} d</strong> apart = one episode</span>
+        <span class="dot">·</span>
+        <span>forms <strong>0–{{ s.source.windowdays }} d</strong> before ({{ GROUP_DATE_LABEL[s.source.groupdate] || s.source.groupdate }})</span>
+        <span class="dot">·</span>
+        <span><strong>{{ s.count }}</strong> episode{{ s.count === 1 ? '' : 's' }}</span>
+        <span class="src" [matTooltip]="'export built ' + s.source.builtat">
+          built {{ s.source.builtat.slice(0, 10) }}<ng-container *ngIf="s.mixedBuilds"> · mixed builds — re-import</ng-container>
+        </span>
+      </div>
+    </ng-container>
+    <div class="rules-line warn-text" *ngIf="untagged" data-testid="sem-untagged">
+      <mat-icon>info_outline</mat-icon>
+      <span>{{ untagged }} episodes have no export info — re-import their file.</span>
+    </div>
+  </div>
+
+  <div class="err-box" *ngIf="loadError" data-testid="sem-load-error">
+    <mat-icon>error_outline</mat-icon><span>Load failed: {{ loadError }}</span>
+  </div>
+
+  <div class="progress-banner" *ngIf="loading || importing" data-testid="sem-progress">
+    <mat-spinner diameter="16" strokeWidth="2"></mat-spinner>
+    <span *ngIf="importing">Importing episodes — {{ importProgress }} / {{ importTotal }}…</span>
+    <span *ngIf="!importing">Loading episodes…</span>
+  </div>
+
+  <ng-container *ngIf="rows.length">
+
+    <!-- Tiles -->
+    <div class="tiles">
+      <div data-testid="sem-tile-episodes" class="tile clickable" (click)="clearFilters()" matTooltip="All episodes of the selected product — other filters cleared">
+        <span class="tnum">{{ tiles.episodes }}</span><span class="tlabel">episodes</span>
+      </div>
+      <div data-testid="sem-tile-first" class="tile clickable c-first" (click)="focusClass('first_cycle')"
+           matTooltip="Pre-ATC + uP! Life Aspiration Report">
+        <span class="tnum">{{ tiles.first_cycle }}</span><span class="tlabel">first cycle</span>
+      </div>
+      <div data-testid="sem-tile-second" class="tile clickable c-second" (click)="focusClass('second_cycle')"
+           matTooltip="Pre-ATC + B!G/Legacy or uP! Life Report">
+        <span class="tnum">{{ tiles.second_cycle }}</span><span class="tlabel">second cycle</span>
+      </div>
+      <div data-testid="sem-tile-standalone" class="tile clickable c-standalone" (click)="focusClass('standalone_preatc')"
+           matTooltip="Guided Pre-ATC alone (not a Self-ATC)">
+        <span class="tnum">{{ tiles.standalone_preatc }}</span><span class="tlabel">standalone Pre-ATC</span>
+      </div>
+      <div data-testid="sem-tile-has-tx" class="tile clickable ok" (click)="focusTranscript('yes')"
+           matTooltip="A Scope Enhancement transcript is saved on the episode">
+        <span class="tnum">{{ tiles.withTranscript }}</span><span class="tlabel">transcript ✔</span>
+      </div>
+      <div data-testid="sem-tile-no-tx" class="tile clickable need" (click)="focusTranscript('no')"
+           matTooltip="No transcript yet — paste one">
+        <span class="tnum">{{ tiles.withoutTranscript }}</span><span class="tlabel">transcript ✘</span>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="filter-bar mat-elevation-z1">
+      <mat-form-field appearance="outline" class="filter-field set-field">
+        <mat-label>Product</mat-label>
+        <mat-select data-testid="sem-filter-product" [(ngModel)]="filter.product" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let p of productOpts" [value]="p">{{ p }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="search-field">
+        <mat-label>Search participant name</mat-label>
+        <input data-testid="sem-search" matInput [(ngModel)]="filter.search" (ngModelChange)="applyView()" autocomplete="off">
+        <mat-icon matSuffix>search</mat-icon>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Specialist</mat-label>
+        <mat-select data-testid="sem-filter-specialist" [(ngModel)]="filter.specialist" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let a of specialistOpts" [value]="a.id">{{ a.name }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Class</mat-label>
+        <mat-select data-testid="sem-filter-class" [(ngModel)]="filter.cls" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let c of classOptions" [value]="c">{{ CLASS_LABEL[c] }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>Queue</mat-label>
+        <mat-select data-testid="sem-filter-queue" [(ngModel)]="filter.queue" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option *ngFor="let q of queueOptions" [value]="q.id">{{ q.name }}</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field">
+        <mat-label>SE transcript</mat-label>
+        <mat-select data-testid="sem-filter-transcript" [(ngModel)]="filter.transcript" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option value="yes">✔ Saved</mat-option>
+          <mat-option value="no">✘ Missing</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="filter-field video-field">
+        <mat-label>Video link</mat-label>
+        <mat-select data-testid="sem-filter-video" [(ngModel)]="filter.video" (ngModelChange)="applyView()">
+          <mat-option value="">All</mat-option>
+          <mat-option value="auto">★ Auto</mat-option>
+          <mat-option value="manual">✎ Manual</mat-option>
+          <mat-option value="missing">✘ Missing</mat-option>
+          <mat-option value="multiple">⧉ Multiple links</mat-option>
+          <mat-option value="outofdate">⚠ Out of date</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <button data-testid="sem-clear" mat-stroked-button class="clear-btn" (click)="resetAll()">
+        <mat-icon>filter_alt_off</mat-icon> Clear
+      </button>
+      <span class="result-count" data-testid="sem-count">
+        Showing <strong>{{ dataSource.data.length }}</strong> / <strong>{{ rows.length }}</strong>
+      </span>
+    </div>
+
+    <!-- Saved SE video links vs the current match -->
+    <div class="sync-banner" data-testid="sem-sync-banner" *ngIf="!syncing && (outOfDate.stale || outOfDate.conflict)">
+      <mat-icon>sync_problem</mat-icon>
+      <span>
+        <strong data-testid="sem-sync-stale">{{ outOfDate.stale }}</strong> row{{ outOfDate.stale === 1 ? '' : 's' }} to save from the event mapping
+        <ng-container *ngIf="outOfDate.conflict"> · <strong data-testid="sem-sync-conflict">{{ outOfDate.conflict }}</strong>
+          manual link{{ outOfDate.conflict === 1 ? '' : 's' }} differ (asks per participant)</ng-container>
+      </span>
+      <button mat-flat-button color="primary" data-testid="sem-sync-apply" (click)="syncVideos()">Apply</button>
+    </div>
+    <div class="sync-banner busy" data-testid="sem-sync-busy" *ngIf="syncing">
+      <mat-spinner diameter="16"></mat-spinner> Saving SE video links…
+    </div>
+
+    <!-- Table -->
+    <div class="body mat-elevation-z2">
+      <table mat-table [dataSource]="dataSource" matSort matSortActive="prescription" matSortDirection="asc">
+
+        <ng-container matColumnDef="participant">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Participant</th>
+          <td mat-cell *matCellDef="let r">
+            <div class="name-cell">
+              <div class="avatar">{{ (r.participantName || '?').charAt(0).toUpperCase() }}</div>
+              <div class="name-info">
+                <span class="name-text" data-testid="sem-row-name">{{ r.participantName || UNNAMED_PARTICIPANT }}
+                  <span class="product-chip" data-testid="sem-row-product" *ngIf="r.product">{{ r.product }}</span>
+                </span>
+              </div>
+            </div>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="specialist">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Specialist</th>
+          <td mat-cell *matCellDef="let r">
+            <span class="spec" *ngFor="let n of r.specialistNames">{{ n }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="prescription">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Prescription</th>
+          <td mat-cell *matCellDef="let r">
+            <div class="rx">{{ prescriptionLabel(r) }}</div>
+            <div class="sub">{{ r.atcIds.length }} ATC{{ r.atcIds.length === 1 ? '' : 's' }}</div>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="queue">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Queue</th>
+          <td mat-cell *matCellDef="let r">
+            <span>{{ r.queueName || '—' }}</span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="forms">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>Forms (why picked)</th>
+          <td mat-cell *matCellDef="let r">
+            <span class="cls-badge" [ngClass]="'cls-' + r.cls">{{ CLASS_LABEL[r.cls] }}</span>
+            <div class="sub">{{ r.formSummary }}</div>
+            <div class="sub" *ngIf="r.formDate !== null">{{ isoDay(r.formDate) }} · {{ r.formGapDays }} d before</div>
+            <button data-testid="sem-row-view-forms" mat-button class="link-btn" (click)="viewForms(r)">
+              <mat-icon>description</mat-icon> view forms
+            </button>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="videos">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header
+              matTooltip="All non-deleted videos for this participant in /participant_videos_mapping (read-only)">Mapped videos</th>
+          <td mat-cell *matCellDef="let r" data-testid="sem-row-pv">
+            <span *ngIf="videosLoading" class="sub" data-testid="sem-row-pv-loading">loading…</span>
+            <span *ngIf="!videosLoading && videosError" class="sub pv-error" data-testid="sem-row-pv-error">couldn't load</span>
+            <ng-container *ngIf="!videosLoading && !videosError">
+              <div class="saved-line" data-testid="sem-row-saved">
+                <span class="lbl" data-testid="sem-row-saved-label">
+                  Saved<ng-container *ngIf="r.videoLinks.length > 1"> ({{ r.videoLinks.length }} links)</ng-container>:
+                  <ng-container *ngIf="!r.videoLinks.length">no link</ng-container>
+                  <ng-container *ngIf="r.videoSource"> · {{ r.videoSource }}</ng-container>
+                </span>
+                <span *ngIf="r.videoStatus === 'stale'" class="stale" data-testid="sem-row-stale" matTooltip="The current match differs — Apply in the banner">⚠ out of date</span>
+                <span *ngIf="r.videoStatus === 'conflict'" class="stale" data-testid="sem-row-conflict" matTooltip="Manual links; the mapping now matches other videos">⚠ match differs</span>
+              </div>
+              <div *ngFor="let l of r.videoLinks; let i = index" class="saved-link" data-testid="sem-row-saved-link">
+                <span class="num">{{ i + 1 }}</span>
+                <a [href]="l.url" target="_blank" rel="noopener" data-testid="sem-row-saved-link-open">{{ linkLabel(r, l) }}</a>
+                <span *ngIf="!l.linkok" class="warn" data-testid="sem-row-saved-notdropbox"
+                      matTooltip="Not a Dropbox video file link — a downloader may not fetch it">⚠ not Dropbox</span>
+                <button mat-icon-button class="x" data-testid="sem-row-saved-remove" matTooltip="Remove this link"
+                        (click)="removeLink(r, i)"><mat-icon>close</mat-icon></button>
+              </div>
+              <div *ngIf="seMatch(r)?.count" class="se-match" data-testid="sem-row-se-match">
+                ★ SE match<span *ngIf="seMatch(r)!.count > 1" data-testid="sem-row-se-multi"> · {{ seMatch(r)!.count }} videos</span>
+              </div>
+              <div *ngIf="!seMatch(r)?.count && queueMapped(r)" class="se-none" data-testid="sem-row-se-none">no SE video on mapped events</div>
+              <div *ngIf="seMatch(r)?.noLink" class="se-none" data-testid="sem-row-se-nolink"
+                   matTooltip="Add the video link on /participant_videos_mapping, then Apply">
+                ⚠ {{ seMatch(r)!.noLink }} video{{ seMatch(r)!.noLink === 1 ? '' : 's' }} on a mapped event {{ seMatch(r)!.noLink === 1 ? 'has' : 'have' }} no link
+              </div>
+              <div *ngIf="!queueMapped(r) && !mapLoading" class="sub" data-testid="sem-row-se-unmapped">queue has no events mapped</div>
+              <div class="row-acts">
+                <button mat-button class="mini" data-testid="sem-row-clear-video" *ngIf="r.hasVideo || r.videoSource !== 'manual'"
+                        (click)="clearVideo(r)">{{ r.videoLinks.length > 1 ? 'Clear all' : r.hasVideo ? 'Clear link' : 'Mark no video' }}</button>
+                <button mat-button class="mini" data-testid="sem-row-back-auto" *ngIf="r.videoSource === 'manual'"
+                        (click)="backToAuto(r)">Back to auto</button>
+              </div>
+            </ng-container>
+            <span *ngIf="!videosLoading && !videosError && !videosFor(r).length" class="sub" data-testid="sem-row-pv-none">none mapped</span>
+            <div *ngFor="let v of orderedVideos(r)" class="pv-item" [class.pv-se]="isSeVideo(r, v)" data-testid="sem-row-pv-item">
+              <div class="pv-line">
+                <span *ngIf="seMatch(r)?.all?.includes(v)" class="pv-star" data-testid="sem-row-pv-se">★</span>
+                <span class="pv-date" data-testid="sem-row-pv-date">{{ isoDay(v.recordedDate) || '—' }}</span>
+                <span class="pv-type" data-testid="sem-row-pv-type">{{ v.type || '—' }}</span>
+              </div>
+              <a *ngIf="v.url" class="pv-title" data-testid="sem-row-pv-title" [href]="v.url" target="_blank" rel="noopener">{{ v.title || 'Untitled video' }}</a>
+              <span *ngIf="!v.url" class="pv-title" data-testid="sem-row-pv-title-nolink">{{ v.title || 'Untitled video' }}</span>
+              <div *ngIf="v.eventId" class="sub" data-testid="sem-row-pv-event">{{ eventName(v) }}</div>
+              <span *ngIf="isSavedVideo(r, v)" class="saved-chip" data-testid="sem-row-pv-saved">saved</span>
+              <button *ngIf="!isSavedVideo(r, v) && v.url" mat-button class="mini" data-testid="sem-row-pv-add"
+                      (click)="addVideo(r, v)">+ add</button>
+            </div>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="transcript">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header>SE transcript</th>
+          <td mat-cell *matCellDef="let r">
+            <span *ngIf="r.hasTranscript" class="yes-badge" data-testid="sem-row-tx-yes">
+              <mat-icon>check_circle</mat-icon> {{ kChars(r.chars) }} chars
+            </span>
+            <span *ngIf="!r.hasTranscript" class="no-badge" data-testid="sem-row-tx-no">
+              <mat-icon>cancel</mat-icon> missing
+            </span>
+            <a *ngIf="r.hasVideo" class="video-badge" data-testid="sem-row-video-yes" [href]="r.videoUrl" target="_blank"
+               rel="noopener" [matTooltip]="r.videoFileName || 'video'">
+              <mat-icon>movie</mat-icon> video
+            </a>
+            <span *ngIf="!r.hasVideo" class="novideo-badge" data-testid="sem-row-video-no">
+              <mat-icon>videocam_off</mat-icon> no video
+            </span>
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="action">
+          <th mat-header-cell *matHeaderCellDef></th>
+          <td mat-cell *matCellDef="let r">
+            <button data-testid="sem-row-paste" mat-stroked-button color="primary" *ngIf="!r.hasTranscript && !r.hasVideo" (click)="openTranscript(r)">
+              <mat-icon>content_paste</mat-icon> Paste
+            </button>
+            <button data-testid="sem-row-view-tx" mat-stroked-button *ngIf="r.hasTranscript || r.hasVideo" (click)="openTranscript(r)">
+              <mat-icon>visibility</mat-icon> View / edit
+            </button>
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
+        <tr mat-row *matRowDef="let r; columns: displayedColumns;" class="data-row" data-testid="sem-row"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="no-data-cell" [attr.colspan]="displayedColumns.length">
+            <mat-icon>search_off</mat-icon><p>No episodes match the current filters.</p>
+          </td>
+        </tr>
+      </table>
+      <mat-paginator [pageSizeOptions]="[25, 50, 100]" pageSize="25" showFirstLastButtons></mat-paginator>
+    </div>
+  </ng-container>
+
+  <div class="empty-hint" *ngIf="loaded && !loading && !importing && !rows.length" data-testid="sem-empty">
+    <mat-icon>upload_file</mat-icon>
+    <p>No episodes yet. <strong>Import episodes</strong> — once with <code>episodes_export_latest_before_rx.json</code> (uP! / LYL)
+       and once with <code>episodes_export_lfl_latest_before_rx.json</code> (LFL), from the reference project's <code>data/</code>.</p>
+  </div>
+</div>

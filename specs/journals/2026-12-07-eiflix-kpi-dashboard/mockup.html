@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EiFlix KPIs — mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  /* Mockup only (2026-12-07) — static HTML + CSS, no scripts. Numbers are the spec's samples, for layout. Classes are
+     kpi-* so none of them collide with Bootstrap / Material when this becomes the Angular screen. */
+  :root {
+    --primary:#1a3c5e; --primary-light:#2a5a8e; --primary-tint:#eef3f9; --primary-line:#b8c7d9;
+    --accent:#c8a96e; --accent-ink:#7d5f26; --accent-tint:#fbf7ee; --accent-line:#e6d6b2;
+    --bg:#f4f6f9; --surface:#fff; --head:#fafbfc;
+    --border:#dde3ec; --border-light:#edf0f5;
+    --t1:#1a2535; --t2:#56647b; --t3:#617086;
+    --web:#1a3c5e; --app:#c8a96e;
+    --success:#2e7d52; --success-bg:#e8f5ed; --danger:#c0392b; --danger-bg:#fdecea; --warn:#a8630f; --warn-bg:#fff4e0;
+    --shadow:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--t1); font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif; letter-spacing:0; }
+  .kpi-page { max-width:1280px; margin:0 auto; padding:28px 24px 56px; }
+
+  /* header */
+  .kpi-head { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:22px; }
+  .kpi-eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--accent-ink); }
+  .kpi-title { margin:4px 0 2px; font:700 30px/1.15 'Playfair Display',Georgia,serif; color:var(--primary); }
+  .kpi-lede { color:var(--t2); font-size:13.5px; }
+  .kpi-tools { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .kpi-seg { display:inline-flex; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:3px; box-shadow:var(--shadow); }
+  .kpi-seg span { padding:7px 14px; border-radius:7px; font-weight:600; font-size:13px; color:var(--t2); cursor:pointer; white-space:nowrap; }
+  .kpi-seg span.on { background:var(--primary); color:#fff; }
+  .kpi-updated { font-size:12px; color:var(--t3); }
+  .kpi-legend { display:flex; gap:14px; font-size:12px; color:var(--t2); align-items:center; }
+  .kpi-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+  .kpi-dot.web { background:var(--web); } .kpi-dot.app { background:var(--app); }
+
+  /* cards */
+  .kpi-grid { display:grid; gap:16px; margin-bottom:16px; }
+  .kpi-grid.four { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+  .kpi-grid.three { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  @media (max-width:1100px) { .kpi-grid.four { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  @media (max-width:720px) { .kpi-grid.four, .kpi-grid.three { grid-template-columns:minmax(0, 1fr); } }
+  .kpi-tile { position:relative; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 20px 16px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:10px; min-height:196px; }
+  .kpi-tile::before { content:""; position:absolute; left:20px; top:0; width:32px; border-top:2px solid var(--accent); }
+  .kpi-label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; font-weight:700; color:var(--t2); text-transform:uppercase; letter-spacing:.06em; }
+  .kpi-num { font:700 34px/1.05 'Playfair Display',Georgia,serif; color:var(--t1); }
+  .kpi-num small { font:600 15px/1 'DM Sans',sans-serif; color:var(--t2); margin-left:4px; }
+  .kpi-what { font-size:12.5px; color:var(--t3); }
+  .kpi-split { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--border-light); padding-top:10px; margin-top:auto; }
+  .kpi-split div { display:flex; flex-direction:column; gap:2px; }
+  .kpi-split div + div { border-left:1px solid var(--border-light); padding-left:14px; }
+  .kpi-split .k { font-size:11.5px; font-weight:600; color:var(--t3); }
+  .kpi-split .v { font-size:17px; font-weight:700; color:var(--t1); }
+  .kpi-bar { display:flex; height:6px; border-radius:3px; overflow:hidden; background:var(--border-light); }
+  .kpi-bar i { display:block; height:100%; }
+  .kpi-bar .web { background:var(--web); } .kpi-bar .app { background:var(--app); }
+  .kpi-extra { font-size:12px; color:var(--t2); background:var(--head); border:1px solid var(--border-light); border-radius:8px; padding:7px 10px; }
+  .kpi-extra b { color:var(--t1); }
+  .kpi-info { width:18px; height:18px; border-radius:50%; border:1px solid var(--border); color:var(--t3); font-size:11px; display:inline-grid; place-items:center; text-transform:none; letter-spacing:0; }
+
+  /* coming soon */
+  .kpi-tile.soon { background:repeating-linear-gradient(135deg,#fafbfc 0 10px,#f5f7fa 10px 20px); border-style:dashed; box-shadow:none; }
+  .kpi-tile.soon::before { border-top-color:var(--border); }
+  .kpi-soon-tag { font-size:11px; font-weight:700; color:var(--accent-ink); background:var(--accent-tint); border:1px solid var(--accent-line); border-radius:999px; padding:2px 9px; text-transform:none; letter-spacing:0; }
+  .kpi-soon-num { font:700 34px/1 'Playfair Display',Georgia,serif; color:#c4cdd9; }
+
+  /* top videos */
+  .kpi-sheet { background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); overflow:hidden; margin-bottom:16px; }
+  .kpi-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:16px 20px; border-bottom:1px solid var(--border-light); }
+  .kpi-h2 { margin:0; font:700 19px/1.2 'Playfair Display',Georgia,serif; color:var(--primary); }
+  .kpi-sub { font-size:12.5px; color:var(--t3); margin-top:2px; }
+  .kpi-seg.sm span { padding:5px 11px; font-size:12.5px; }
+  .kpi-table-wrap { overflow-x:auto; }
+  table.kpi-table { width:100%; border-collapse:collapse; min-width:760px; }
+  .kpi-table th { text-align:left; font-size:11.5px; font-weight:700; color:var(--t3); text-transform:uppercase; letter-spacing:.06em; padding:10px 14px; background:var(--head); border-bottom:1px solid var(--border-light); white-space:nowrap; }
+  .kpi-table td { padding:11px 14px; border-bottom:1px solid var(--border-light); vertical-align:middle; }
+  .kpi-table tr:last-child td { border-bottom:0; }
+  .kpi-table .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .kpi-rank { width:26px; height:26px; border-radius:50%; display:inline-grid; place-items:center; font-weight:700; font-size:12.5px; background:var(--primary-tint); color:var(--primary); }
+  .kpi-rank.top { background:var(--accent-tint); color:var(--accent-ink); border:1px solid var(--accent-line); }
+  .kpi-vid { display:flex; align-items:center; gap:12px; min-width:0; }
+  .kpi-thumb { width:64px; height:38px; border-radius:6px; flex-shrink:0; background:linear-gradient(135deg,#2a5a8e,#1a3c5e); position:relative; }
+  .kpi-thumb::after { content:""; position:absolute; left:27px; top:12px; border-left:11px solid rgba(255,255,255,.85); border-top:7px solid transparent; border-bottom:7px solid transparent; }
+  .kpi-vname { font-weight:600; color:var(--t1); }
+  .kpi-vmeta { font-size:12px; color:var(--t3); }
+  .kpi-mini { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+  .kpi-mini .kpi-bar { width:70px; }
+  .kpi-splittxt { font-size:11.5px; color:var(--t3); display:block; }
+  .kpi-pct { display:inline-flex; align-items:center; gap:8px; justify-content:flex-end; }
+  .kpi-meter { width:60px; height:6px; border-radius:3px; background:var(--border-light); overflow:hidden; }
+  .kpi-meter i { display:block; height:100%; background:var(--success); }
+
+  /* notes + states */
+  .kpi-notes { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 20px; box-shadow:var(--shadow); margin-bottom:24px; }
+  .kpi-notes h3 { margin:0 0 8px; font-size:13px; font-weight:700; color:var(--t1); }
+  .kpi-notes ul { margin:0; padding-left:18px; color:var(--t2); font-size:12.5px; display:grid; gap:4px; }
+  .kpi-mock-label { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--t3); margin:28px 0 10px; }
+  .kpi-skel { border-radius:6px; background:linear-gradient(90deg,#eef1f5 25%,#f6f8fa 50%,#eef1f5 75%); background-size:200% 100%; }
+  .kpi-state-msg { font-size:12.5px; color:var(--t2); display:flex; gap:8px; align-items:flex-start; }
+  .kpi-state-msg.err { color:var(--danger); }
+  .kpi-retry { margin-top:6px; align-self:flex-start; font:600 12.5px 'DM Sans',sans-serif; color:var(--primary); background:var(--surface); border:1px solid var(--primary-line); border-radius:8px; padding:6px 12px; }
+  .kpi-mocknote { background:var(--warn-bg); color:var(--warn); border:1px solid #f0d7ab; border-radius:8px; padding:8px 12px; font-size:12.5px; margin-bottom:18px; }
+
+  @media (max-width:640px) {
+    .kpi-page { padding:18px 16px 40px; }
+    .kpi-title { font-size:24px; }
+    .kpi-seg span { padding:7px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="kpi-page">
+
+  <div class="kpi-mocknote">Mockup for sign-off. The numbers are the samples from the data spec (Last 30 days, as of 7 Dec), shown for layout only.</div>
+
+  <!-- ═════ header ═════ -->
+  <div class="kpi-head">
+    <div>
+      <div class="kpi-eyebrow">EiFlix · Marketing</div>
+      <h1 class="kpi-title">EiFlix KPIs</h1>
+      <div class="kpi-lede">Website and app, together and side by side.</div>
+    </div>
+    <div class="kpi-tools">
+      <div class="kpi-legend"><span><i class="kpi-dot web"></i>Website</span><span><i class="kpi-dot app"></i>App</span></div>
+      <div class="kpi-seg" role="tablist" aria-label="Period">
+        <span>Today</span><span>Last 7 days</span><span class="on">Last 30 days</span>
+      </div>
+      <span class="kpi-updated">Updated 10:42</span>
+    </div>
+  </div>
+
+  <!-- ═════ row 1: the four headline numbers ═════ -->
+  <div class="kpi-grid four">
+    <div class="kpi-tile">
+      <div class="kpi-label">Sign-ups <span class="kpi-info" title="New EiFlix accounts created in the period">i</span></div>
+      <div class="kpi-num">357</div>
+      <div class="kpi-what">New accounts in the last 30 days</div>
+      <div class="kpi-bar"><i class="web" style="width:93%"></i><i class="app" style="width:7%"></i></div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v">331</span></div><div><span class="k">App</span><span class="v">26</span></div></div>
+    </div>
+
+    <div class="kpi-tile">
+      <div class="kpi-label">First video within 24 h <span class="kpi-info" title="Of the people who signed up in the period, how many watched a video within a day of signing up">i</span></div>
+      <div class="kpi-num">10.4<small>%</small></div>
+      <div class="kpi-what">37 of 357 sign-ups watched within a day</div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v">9.4%</span></div><div><span class="k">App</span><span class="v">23.1%</span></div></div>
+    </div>
+
+    <div class="kpi-tile">
+      <div class="kpi-label">Avg watch time per user <span class="kpi-info" title="Total time watched in the period, divided by the people who watched at least one video in it">i</span></div>
+      <div class="kpi-num">62<small>min</small></div>
+      <div class="kpi-extra"><b>1,240</b> active users · watched at least one video</div>
+      <div class="kpi-split"><div><span class="k">Website · 1,050 users</span><span class="v">58 min</span></div><div><span class="k">App · 190 users</span><span class="v">71 min</span></div></div>
+    </div>
+
+    <div class="kpi-tile">
+      <div class="kpi-label">Video completion <span class="kpi-info" title="Share of plays that reached 90% or more of the video">i</span></div>
+      <div class="kpi-num">37<small>%</small></div>
+      <div class="kpi-what">of plays reached 90% of the video · median 60%</div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v">35%</span></div><div><span class="k">App</span><span class="v">44%</span></div></div>
+    </div>
+  </div>
+
+  <!-- ═════ row 2: retention + the two coming-soon cards ═════ -->
+  <div class="kpi-grid three">
+    <div class="kpi-tile">
+      <div class="kpi-label">Day-7 retention <span class="kpi-info" title="People who signed up 7 days before the period: how many watched a video again 7 to 13 days after signing up">i</span></div>
+      <div class="kpi-num">12<small>%</small></div>
+      <div class="kpi-what">came back and watched 7–13 days after signing up · 41 of 342</div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v">11%</span></div><div><span class="k">App</span><span class="v">19%</span></div></div>
+    </div>
+
+    <div class="kpi-tile soon">
+      <div class="kpi-label">Installs <span class="kpi-soon-tag">Coming soon</span></div>
+      <div class="kpi-soon-num">—</div>
+      <div class="kpi-what">Official Play Store and App Store install numbers will appear here once the store reports are connected.</div>
+      <div class="kpi-split"><div><span class="k">Android</span><span class="v" style="color:#c4cdd9">—</span></div><div><span class="k">iPhone</span><span class="v" style="color:#c4cdd9">—</span></div></div>
+    </div>
+
+    <div class="kpi-tile soon">
+      <div class="kpi-label">Top cities <span class="kpi-soon-tag">Coming soon</span></div>
+      <div class="kpi-soon-num">—</div>
+      <div class="kpi-what">Cities are not recorded yet. This card fills in once sign-ups capture a city.</div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v" style="color:#c4cdd9">—</span></div><div><span class="k">App</span><span class="v" style="color:#c4cdd9">—</span></div></div>
+    </div>
+  </div>
+
+  <!-- ═════ top videos ═════ -->
+  <div class="kpi-sheet">
+    <div class="kpi-sheet-head">
+      <div>
+        <h2 class="kpi-h2">Top videos</h2>
+        <div class="kpi-sub">Last 30 days · top 10</div>
+      </div>
+      <div class="kpi-seg sm" role="tablist" aria-label="Rank by"><span class="on">By watch time</span><span>By completion</span></div>
+    </div>
+    <div class="kpi-table-wrap">
+      <table class="kpi-table">
+        <thead><tr>
+          <th style="width:52px">#</th><th>Video</th><th class="num">Watch time</th><th class="num">Viewers</th><th class="num">Plays</th><th class="num">Completion</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="kpi-rank top">1</span></td>
+            <td><div class="kpi-vid"><span class="kpi-thumb"></span><div><div class="kpi-vname">The Breakthrough Morning Ritual</div><div class="kpi-vmeta">Daily Rituals · Episode 1</div></div></div></td>
+            <td class="num"><div class="kpi-mini"><span>212 h</span><span class="kpi-bar"><i class="web" style="width:88%"></i><i class="app" style="width:12%"></i></span></div><span class="kpi-splittxt">Website 187 h · App 25 h</span></td>
+            <td class="num">410</td><td class="num">1,032</td>
+            <td class="num"><span class="kpi-pct">48%<span class="kpi-meter"><i style="width:48%"></i></span></span></td>
+          </tr>
+          <tr>
+            <td><span class="kpi-rank top">2</span></td>
+            <td><div class="kpi-vid"><span class="kpi-thumb"></span><div><div class="kpi-vname">Rewiring Fear into Fuel</div><div class="kpi-vmeta">Mindset Mastery · Episode 4</div></div></div></td>
+            <td class="num"><div class="kpi-mini"><span>164 h</span><span class="kpi-bar"><i class="web" style="width:91%"></i><i class="app" style="width:9%"></i></span></div><span class="kpi-splittxt">Website 149 h · App 15 h</span></td>
+            <td class="num">322</td><td class="num">780</td>
+            <td class="num"><span class="kpi-pct">41%<span class="kpi-meter"><i style="width:41%"></i></span></span></td>
+          </tr>
+          <tr>
+            <td><span class="kpi-rank top">3</span></td>
+            <td><div class="kpi-vid"><span class="kpi-thumb"></span><div><div class="kpi-vname">Legendary Leadership — Session 2</div><div class="kpi-vmeta">Workshop video</div></div></div></td>
+            <td class="num"><div class="kpi-mini"><span>131 h</span><span class="kpi-bar"><i class="web" style="width:79%"></i><i class="app" style="width:21%"></i></span></div><span class="kpi-splittxt">Website 103 h · App 28 h</span></td>
+            <td class="num">198</td><td class="num">455</td>
+            <td class="num"><span class="kpi-pct">63%<span class="kpi-meter"><i style="width:63%"></i></span></span></td>
+          </tr>
+          <tr>
+            <td><span class="kpi-rank">4</span></td>
+            <td><div class="kpi-vid"><span class="kpi-thumb"></span><div><div class="kpi-vname">Metabolism Reset: Day One</div><div class="kpi-vmeta">SuP!r Metabolism · Episode 1</div></div></div></td>
+            <td class="num"><div class="kpi-mini"><span>97 h</span><span class="kpi-bar"><i class="web" style="width:95%"></i><i class="app" style="width:5%"></i></span></div><span class="kpi-splittxt">Website 92 h · App 5 h</span></td>
+            <td class="num">176</td><td class="num">301</td>
+            <td class="num"><span class="kpi-pct">35%<span class="kpi-meter"><i style="width:35%"></i></span></span></td>
+          </tr>
+          <tr>
+            <td><span class="kpi-rank">5</span></td>
+            <td><div class="kpi-vid"><span class="kpi-thumb"></span><div><div class="kpi-vname">Winning Hearts, Daily</div><div class="kpi-vmeta">Leadership Shorts · Episode 7</div></div></div></td>
+            <td class="num"><div class="kpi-mini"><span>71 h</span><span class="kpi-bar"><i class="web" style="width:86%"></i><i class="app" style="width:14%"></i></span></div><span class="kpi-splittxt">Website 61 h · App 10 h</span></td>
+            <td class="num">143</td><td class="num">266</td>
+            <td class="num"><span class="kpi-pct">52%<span class="kpi-meter"><i style="width:52%"></i></span></span></td>
+          </tr>
+          <tr>
+            <td colspan="6" style="text-align:center; color:var(--t3); font-size:12.5px; padding:10px">… 5 more rows (top 10)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═════ how it is counted ═════ -->
+  <div class="kpi-notes">
+    <h3>How these are counted</h3>
+    <ul>
+      <li><b>Website | App</b>: where the account was created (sign-ups) or where the video was watched (everything else). App = Android, iPhone and Android TV.</li>
+      <li><b>Active user</b>: someone who watched at least one video in the period.</li>
+      <li><b>Watch time</b>: time actually played, not time the page was open.</li>
+      <li><b>Completion</b>: a play counts as finished when it reached 90% of the video.</li>
+      <li><b>Day-7 retention</b>: uses "watched again" for both website and app, so the two are measured the same way.</li>
+      <li><b>Today</b>: counts from midnight (India time) up to now.</li>
+    </ul>
+  </div>
+
+  <!-- ═════ card states (for sign-off; not part of the screen) ═════ -->
+  <div class="kpi-mock-label">Card states — each card loads on its own, the page never waits for all of them</div>
+  <div class="kpi-grid three">
+    <div class="kpi-tile">
+      <div class="kpi-label">Sign-ups</div>
+      <div class="kpi-skel" style="height:34px;width:46%"></div>
+      <div class="kpi-skel" style="height:12px;width:70%"></div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="kpi-skel" style="height:18px;width:50%"></span></div><div><span class="k">App</span><span class="kpi-skel" style="height:18px;width:50%"></span></div></div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-label">First video within 24 h</div>
+      <div class="kpi-num" style="color:#c4cdd9">—</div>
+      <div class="kpi-state-msg">No sign-ups in this period yet.</div>
+      <div class="kpi-split"><div><span class="k">Website</span><span class="v" style="color:#c4cdd9">—</span></div><div><span class="k">App</span><span class="v" style="color:#c4cdd9">—</span></div></div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-label">Avg watch time per user</div>
+      <div class="kpi-state-msg err">This card could not be loaded.</div>
+      <span class="kpi-retry">Try again</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

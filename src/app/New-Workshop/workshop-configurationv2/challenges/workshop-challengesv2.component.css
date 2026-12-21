@@ -112,3 +112,6 @@ section.set.open { border-color: var(--primary); }
   .insert { opacity: .9; }
   .pop.menu.right { left: 0; right: auto; }
 }
+
+/* zoom call popup: the popup second as the recording's clock, inside the seconds input */
+.input .clock { flex-shrink: 0; font-size: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }

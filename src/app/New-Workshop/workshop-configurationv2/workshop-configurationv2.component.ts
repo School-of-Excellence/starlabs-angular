@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, AfterViewInit, HostListener, NgZone, Elem
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
-  FormBuilder, FormGroup, FormArray, FormControl, AbstractControl, Validators,
+  FormBuilder, FormGroup, FormArray, FormControl, AbstractControl, Validators, ValidatorFn, ValidationErrors,
   ReactiveFormsModule, FormsModule
 } from '@angular/forms';
 import {
@@ -40,6 +40,12 @@ interface SectionDef {
 }
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'blocked' | 'saved' | 'error';
+
+/** HTML page on (detailpage.htmlpage) needs a page link (detailpage.pagelink.link) — operator 2026-12-03. */
+const pageLinkRequired: ValidatorFn = (g: AbstractControl): ValidationErrors | null =>
+  g.get('htmlpage')?.value === true && !(g.get(['pagelink', 'link'])?.value || '').toString().trim()
+    ? { pageLinkRequired: true }
+    : null;
 
 /**
  * Workshop Configuration v2 — Enrollment Page.
@@ -134,6 +140,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
 
   sections: SectionDef[] = [
     { id: 'workshoptype', title: 'Workshop type', group: 'Basics', controls: [] },
+    { id: 'htmlpage', title: 'HTML page', group: 'Basics', controls: ['htmlpage', 'pagelink'] },
     { id: 'info', title: 'Workshop information', group: 'Basics', controls: ['title', 'shortdescription', 'whyworkshop', 'thumbnailImage', 'titleVideo'] },
     { id: 'pricing', title: 'Pricing & CTA', group: 'Basics', controls: ['day', 'enrollbuttonname', 'pricestriked', 'price'] },
     { id: 'schedule', title: 'Schedule', group: 'Basics', controls: ['registrationStartDate', 'registrationStartTime', 'registrationEndDate', 'registrationEndTime', 'workshopStartDate', 'workshopStartTime', 'workshopEndDate', 'workshopEndTime'] },
@@ -323,7 +330,10 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
       outcome: this.fb.array([]),
       hometags: this.fb.array([]),
       dynamicenrollment: this.fb.array([]),
-    });
+      // HTML page (operator 2026-12-03): detailpage.htmlpage, and detailpage.pagelink { link, showenrollbutton, showtop }.
+      htmlpage: [false],
+      pagelink: this.fb.group({ link: [''], showenrollbutton: [false], showtop: [false] }),
+    }, { validators: [pageLinkRequired] });
     this.detailPageForm.get('selectedTestimonials')?.valueChanges
       .pipe(takeUntil(this.destroy$))
       .subscribe((selectedIds: string[]) => this.onTestimonialSelect(selectedIds || []));
@@ -437,6 +447,12 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
       ...richTextPatches,
       thumbnailImage: dp.thumbnailImage || '',
       titleVideo: dp.titleVideo || '',
+      htmlpage: dp.htmlpage === true,
+      pagelink: {
+        link: (dp.pagelink?.link ?? '').toString(),
+        showenrollbutton: dp.pagelink?.showenrollbutton === true,
+        showtop: dp.pagelink?.showtop === true,
+      },
       registrationStartDate: this.convertTimestamp(dp.registrationStartDate),
       registrationEndDate: this.convertTimestamp(dp.registrationEndDate),
       workshopStartDate: this.convertTimestamp(dp.workshopStartDate),
@@ -510,6 +526,13 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
 
     delete data.selectedTestimonials;
     data.testimonialmap = this.testimonialMap;
+    // Always the same shape, whether HTML page is on or off (off keeps the link for when it is turned on again).
+    data.htmlpage = formValue.htmlpage === true;
+    data.pagelink = {
+      link: (formValue.pagelink?.link || '').toString().trim(),
+      showenrollbutton: formValue.pagelink?.showenrollbutton === true,
+      showtop: formValue.pagelink?.showtop === true,
+    };
     const merge = (date: Date, time: Date) => { const d = this.mergeDateTime(date, time); return d ? Timestamp.fromDate(d) : null; };
     data.registrationStartDate = merge(data.registrationStartDate, data.registrationStartTime);
     data.registrationEndDate = merge(data.registrationEndDate, data.registrationEndTime);
@@ -553,7 +576,13 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
   }
   get blockedReason(): string {
     if (this.workshoptypeCtrl.invalid) return 'Workshop type is required';
+    if (this.pageLinkMissing) return 'Page link is required while HTML page is on';
     return 'Description is required';
+  }
+  /** HTML page is on but the page link is empty (pageLinkRequired). */
+  get pageLinkMissing(): boolean { return !!this.detailPageForm?.hasError('pageLinkRequired'); }
+  pageLinkCtrl(key: 'link' | 'showenrollbutton' | 'showtop'): FormControl {
+    return this.detailPageForm.get(['pagelink', key]) as FormControl;
   }
   setWorkshopType(value: string): void {
     this.workshoptypeCtrl.setValue(value); this.workshoptypeCtrl.markAsDirty();
@@ -575,6 +604,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
     this.submitAttempted = true;
     if (this.detailPageForm.invalid || this.workshoptypeCtrl.invalid) {
       this.detailPageForm.get('description')?.markAsTouched();
+      this.pageLinkCtrl('link')?.markAsTouched();
       this.workshoptypeCtrl.markAsTouched();
       return;
     }
@@ -726,6 +756,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
 
   sectionNeedsAttention(s: SectionDef): boolean {
     if (s.id === 'workshoptype') return this.workshoptypeCtrl.invalid;
+    if (s.id === 'htmlpage') return this.pageLinkMissing;
     if (!s.required) return false;
     return !this.plainText(this.detailPageForm.get(s.required)?.value);
   }
@@ -760,6 +791,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
       this.getFormArray(key).controls.map(c => pick(c.value)).filter(Boolean).slice(0, n).join(' · ');
     switch (s.id) {
       case 'workshoptype': return this.workshopTypeLabel(this.workshoptypeCtrl.value) || 'Not chosen';
+      case 'htmlpage': return f.get('htmlpage')?.value ? (this.pageLinkCtrl('link')?.value || '').trim() || 'No link yet' : 'Off';
       case 'info': return f.get('title')?.value || 'Empty';
       case 'pricing': return [f.get('price')?.value, f.get('enrollbuttonname')?.value].filter(Boolean).join(' · ') || 'Empty';
       case 'schedule': {

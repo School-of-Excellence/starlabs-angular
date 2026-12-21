@@ -1,0 +1,577 @@
+<!-- EiFlix Daily Question (2026-12-08). Approved mockup B: specs/journals/2026-12-08-eiflix-daily-question-config/mockup-b.html.
+     Hook prefix: edq (one component; the question dialog is part of it). Every data-testid is a literal.
+     The page-level load state is edq-loading / edq-load-error / edq-retry; the month's own is edq-month-*.
+     Answers (2026-12-10, mockup specs/journals/2026-12-10-eiflix-daily-question-responses/mockup.html, Option A): edq-day-count
+     in the calendar; the Responses tab edq-tab-responses: its list edq-resp-list / edq-resp-q* / edq-resp-month*, the picked
+     question's answers edq-resp*.
+     Streaks (2026-12-10, approved mockup specs/journals/2026-12-10-eiflix-daily-question-streaks/mockup.html): edq-tab-streaks,
+     edq-streak-*. -->
+<div class="edq-root" data-testid="edq-page">
+  <div class="edq-page">
+
+    <!-- ═════ header: master switch, save state, Save (settings only) ═════ -->
+    <header class="edq-head">
+      <div>
+        <div class="edq-eyebrow">EiFlix</div>
+        <h1 class="edq-title">Daily Question</h1>
+      </div>
+      <div class="edq-tools">
+        <label class="edq-master">Show in app
+          <button class="edq-switch" [class.is-on]="form.enabled" type="button" role="switch" [attr.aria-checked]="form.enabled" aria-label="Show in app" [disabled]="load !== 'ready' || saving" (click)="toggleShow()" data-testid="edq-show-switch"></button>
+        </label>
+        @if (load === 'ready') {
+          @switch (saveState) {
+            @case ('saving') { <span class="edq-pill edq-pill--warn" data-testid="edq-save-state">Saving…</span> }
+            @case ('dirty') { <span class="edq-pill edq-pill--warn" data-testid="edq-save-state">Unsaved changes</span> }
+            @case ('saved') { <span class="edq-pill edq-pill--ok" data-testid="edq-save-state"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Saved just now</span> }
+            @default { <span class="edq-pill edq-pill--mute" data-testid="edq-save-state">No changes</span> }
+          }
+        }
+        <button class="edq-primary" type="button" [disabled]="!canSave" (click)="saveSettings()" data-testid="edq-save">@if (saving) {<span class="edq-spin"></span>}Save</button>
+      </div>
+    </header>
+
+    <div class="edq-tabs" role="tablist">
+      <button class="edq-tab" [class.is-on]="tab === 'questions'" type="button" role="tab" [attr.aria-selected]="tab === 'questions'" (click)="setTab('questions')" data-testid="edq-tab-questions">Questions</button>
+      <button class="edq-tab" [class.is-on]="tab === 'responses'" type="button" role="tab" [attr.aria-selected]="tab === 'responses'" (click)="setTab('responses')" data-testid="edq-tab-responses">Responses</button>
+      <button class="edq-tab" [class.is-on]="tab === 'streaks'" type="button" role="tab" [attr.aria-selected]="tab === 'streaks'" (click)="setTab('streaks')" data-testid="edq-tab-streaks">Streaks</button>
+      <button class="edq-tab" [class.is-on]="tab === 'settings'" type="button" role="tab" [attr.aria-selected]="tab === 'settings'" (click)="setTab('settings')" data-testid="edq-tab-settings">Settings</button>
+    </div>
+
+    @if (load === 'loading') {
+      <section class="edq-sheet">
+        <div class="edq-loading" data-testid="edq-loading"><span class="edq-spin"></span>Loading…</div>
+      </section>
+    } @else if (load === 'failed') {
+      <section class="edq-sheet">
+        <div class="edq-msg" data-testid="edq-load-error">
+          <span class="edq-msg-ic"><svg class="edq-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></span>
+          <h2 class="edq-msg-title">Could not load the daily question</h2>
+          <button class="edq-tool edq-tool--sm" type="button" (click)="retry()" data-testid="edq-retry">Try again</button>
+        </div>
+      </section>
+    } @else if (tab === 'questions') {
+
+      <!-- ═════ Questions: the month calendar ═════ -->
+      <section class="edq-sheet">
+        <div class="edq-sheet-head">
+          <div class="edq-monthnav">
+            <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Previous month" (click)="shiftMonth(-1)" data-testid="edq-month-prev"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+            <h2 class="edq-h2 edq-month">{{ monthLabel }}</h2>
+            <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Next month" (click)="shiftMonth(1)" data-testid="edq-month-next"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+            <button class="edq-tool edq-tool--sm" type="button" (click)="goToday()" data-testid="edq-month-today">Today</button>
+          </div>
+          <button class="edq-primary" type="button" (click)="openNew()" data-testid="edq-add-question"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add question</button>
+        </div>
+
+        @if (monthLoad === 'loading') {
+          <div class="edq-loading" data-testid="edq-month-loading"><span class="edq-spin"></span>Loading…</div>
+        } @else if (monthLoad === 'failed') {
+          <div class="edq-msg" data-testid="edq-month-load-error">
+            <span class="edq-msg-ic"><svg class="edq-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></span>
+            <h2 class="edq-msg-title">Could not load the daily question</h2>
+            <button class="edq-tool edq-tool--sm" type="button" (click)="retryMonth()" data-testid="edq-month-retry">Try again</button>
+          </div>
+        } @else {
+          <div class="edq-cal" data-testid="edq-calendar">
+            @for (w of weekdays; track w) { <div class="edq-wd">{{ w }}</div> }
+            @for (c of cells; track c.key) {
+              @switch (c.kind) {
+                @case ('out') {
+                  <div class="edq-day is-out"><span class="edq-day-top"><span class="edq-day-n">{{ c.day }}</span></span></div>
+                }
+                @case ('past') {
+                  <div class="edq-day is-past"><span class="edq-day-top"><span class="edq-day-n">{{ c.day }}</span></span></div>
+                }
+                @case ('question') {
+                  <div class="edq-day is-has" [class.is-past]="c.isPast" [class.is-today]="c.isToday" [class.is-off]="c.allOff" [class.is-multi]="c.questions.length > 1" data-testid="edq-day">
+                    <span class="edq-day-top">
+                      <span class="edq-day-n">{{ c.day }}</span>
+                      @if (c.isToday) { <span class="edq-today">Today</span> }
+                      @if (c.allOff) { <span class="edq-tag edq-tag--off">Off</span> }
+                    </span>
+                    @for (q of c.questions; track q.id) {
+                      <button class="edq-dq" [class.is-off]="!q.enabled" type="button" (click)="openQuestion(q)" data-testid="edq-day-question">
+                        <span class="edq-dq-tags">
+                          <span class="edq-type" [class.edq-type--text]="q.type === 'text'" [class.edq-type--radio]="q.type === 'radio'" [class.edq-type--checkbox]="q.type === 'checkbox'">{{ typeLabel[q.type] }}</span>
+                          @if (c.mixed && !q.enabled) { <span class="edq-tag edq-tag--off">Off</span> }
+                          @if (countFor(q); as n) {
+                            <span class="edq-dq-count" [attr.aria-label]="n === '—' ? null : n + ' answers'" data-testid="edq-day-count"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>{{ n }}</span>
+                          }
+                        </span>
+                        <span class="edq-day-q">{{ q.question }}</span>
+                      </button>
+                    }
+                  </div>
+                }
+                @case ('gap') {
+                  <button class="edq-day is-gap" [class.is-today]="c.isToday" type="button" (click)="openNew(c.key)" data-testid="edq-day">
+                    <span class="edq-day-top"><span class="edq-day-n">{{ c.day }}</span>@if (c.isToday) { <span class="edq-today">Today</span> }</span>
+                    <span class="edq-day-empty">No question</span>
+                  </button>
+                }
+                @default {
+                  <button class="edq-day is-empty" [class.is-today]="c.isToday" type="button" (click)="openNew(c.key)" data-testid="edq-day">
+                    <span class="edq-day-top"><span class="edq-day-n">{{ c.day }}</span>@if (c.isToday) { <span class="edq-today">Today</span> }</span>
+                    <span class="edq-day-empty"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+                  </button>
+                }
+              }
+            }
+          </div>
+        }
+      </section>
+
+    } @else if (tab === 'responses') {
+
+      <!-- ═════ Responses: the month's questions dated today or before (left), the picked one's answers (right) ═════ -->
+      <!-- its own size container: the two columns stack when the block gets narrow (side menu or not) -->
+      <div class="edq-rs-wrap">
+        <div class="edq-resp">
+          <section class="edq-sheet edq-rl" data-testid="edq-resp-list">
+            <div class="edq-sheet-head edq-rl-head">
+              <div class="edq-monthnav">
+                <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Previous month" (click)="shiftRespMonth(-1)" data-testid="edq-resp-month-prev"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <h2 class="edq-h2 edq-month" data-testid="edq-resp-month">{{ respMonthLabel }}</h2>
+                <button class="edq-iconbtn edq-iconbtn--b" type="button" aria-label="Next month" [disabled]="!canNextRespMonth" (click)="shiftRespMonth(1)" data-testid="edq-resp-month-next"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+              </div>
+            </div>
+            @switch (respList?.state) {
+              @case ('failed') {
+                <div class="edq-msg" data-testid="edq-resp-list-error">
+                  <span class="edq-msg-ic"><svg class="edq-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></span>
+                  <h2 class="edq-msg-title">Could not load the daily question</h2>
+                  <button class="edq-tool edq-tool--sm" type="button" (click)="retryRespList()" data-testid="edq-resp-list-retry">Try again</button>
+                </div>
+              }
+              @case ('ready') {
+                @if (respList?.questions?.length) {
+                  <div class="edq-rl-list">
+                    @for (q of respList?.questions; track q.id) {
+                      <button class="edq-rq" [class.is-on]="q.id === pickedId" [class.is-off]="!q.enabled" type="button" [attr.aria-current]="q.id === pickedId ? 'true' : null" (click)="pickQuestion(q)" data-testid="edq-resp-q">
+                        <span class="edq-rq-top">
+                          <span class="edq-rq-date" data-testid="edq-resp-q-date">{{ rowDay(q.date) }}</span>
+                          @if (q.date === today) { <span class="edq-today">Today</span> }
+                          @if (!q.enabled) { <span class="edq-tag edq-tag--off">Off</span> }
+                          @if (listCount(q); as n) {
+                            <span class="edq-rq-n" [attr.aria-label]="n === '—' ? null : n + ' answers'" data-testid="edq-resp-q-count"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>{{ n }}</span>
+                          }
+                        </span>
+                        <span class="edq-rq-q">
+                          <span class="edq-type" [class.edq-type--text]="q.type === 'text'" [class.edq-type--radio]="q.type === 'radio'" [class.edq-type--checkbox]="q.type === 'checkbox'">{{ typeLabel[q.type] }}</span>
+                          <span class="edq-rq-text" data-testid="edq-resp-q-text">{{ q.question }}</span>
+                        </span>
+                      </button>
+                    }
+                  </div>
+                } @else {
+                  <div class="edq-sheet-body"><div class="edq-rd-empty" data-testid="edq-resp-list-empty">No question</div></div>
+                }
+              }
+              @default {
+                <div class="edq-loading" data-testid="edq-resp-list-loading"><span class="edq-spin"></span>Loading…</div>
+              }
+            }
+          </section>
+
+          @if (resp; as r) {
+            <!-- the picked question's answers (read on each pick) -->
+            <section class="edq-sheet edq-rd" data-testid="edq-resp">
+              <div class="edq-rd-head">
+                <div class="edq-eyebrow" data-testid="edq-resp-date">{{ dateFace(r.question.date) }}</div>
+                <h2 class="edq-h2 edq-rd-q" data-testid="edq-resp-question">{{ r.question.question }}</h2>
+                <div class="edq-rd-tags">
+                  <span class="edq-type" [class.edq-type--text]="r.question.type === 'text'" [class.edq-type--radio]="r.question.type === 'radio'" [class.edq-type--checkbox]="r.question.type === 'checkbox'">{{ typeLabel[r.question.type] }}</span>
+                  @if (!r.question.enabled) { <span class="edq-tag edq-tag--off">Off</span> }
+                </div>
+              </div>
+              <div class="edq-sheet-body edq-rd-body">
+                @switch (r.state) {
+                @case ('failed') {
+                <div class="edq-msg" data-testid="edq-resp-error">
+                  <span class="edq-msg-ic"><svg class="edq-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></span>
+                  <h2 class="edq-msg-title">Could not load the daily question</h2>
+                  <button class="edq-tool edq-tool--sm" type="button" (click)="retryResponses()" data-testid="edq-resp-retry">Try again</button>
+                </div>
+                }
+                @case ('ready') {
+                @if (!r.views.length) {
+                  <div class="edq-rd-empty" data-testid="edq-resp-empty">No answers yet</div>
+                } @else {
+                  <div class="edq-stats">
+                    <div class="edq-stat"><span class="edq-flabel">Answers</span><b data-testid="edq-resp-total">{{ r.summary.total }}</b></div>
+                    <div class="edq-stat"><span class="edq-flabel">On time</span><b data-testid="edq-resp-ontime">{{ r.summary.onTime }}</b></div>
+                    <div class="edq-stat"><span class="edq-flabel">Restored</span><b data-testid="edq-resp-restored">{{ r.summary.restored }}</b></div>
+                  </div>
+                  @if (r.bars.length) {
+                    <div class="edq-bars">
+                      @for (b of r.bars; track $index) {
+                        <div class="edq-bar" data-testid="edq-resp-bar">
+                          <span class="edq-bar-l">{{ b.label }}</span>
+                          <span class="edq-bar-t"><span class="edq-bar-f" [style.width.%]="b.pct"></span></span>
+                          <span class="edq-bar-n"><b>{{ b.count }}</b> · {{ b.pct }}%</span>
+                        </div>
+                      }
+                    </div>
+                  }
+                  <div class="edq-rt-tools">
+                    <span class="edq-search edq-rt-search">
+                      <svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                      <input class="edq-input" type="text" placeholder="Search name or email" aria-label="Search name or email" autocomplete="off"
+                             [ngModel]="r.search" (ngModelChange)="onRespSearch($event)" data-testid="edq-resp-search">
+                    </span>
+                    <span class="edq-sortbar">
+                      <select class="edq-select edq-select--sm" aria-label="Sort by" [ngModel]="respSort.col" (ngModelChange)="sortRespBy($event)" data-testid="edq-resp-sort-by">
+                        @for (c of respColumns; track c.col) { <option [value]="c.col">{{ c.label }}</option> }
+                      </select>
+                      <button class="edq-iconbtn edq-iconbtn--b" type="button" [attr.aria-label]="dirLabel(respSort.dir)" (click)="flipRespSort()" data-testid="edq-resp-sort-dir"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="dirIcon(respSort.dir)"/></svg></button>
+                    </span>
+                  </div>
+                  <div class="edq-rt-wrap">
+                    <table class="edq-rt">
+                      <colgroup><col class="c-who"><col><col class="c-on"><col class="c-via"></colgroup>
+                      <thead><tr>
+                        <th scope="col" [attr.aria-sort]="ariaSort(respSort, 'name')"><button class="edq-sort" [class.is-on]="respSort.col === 'name'" type="button" (click)="sortResp('name')" data-testid="edq-resp-sort-name">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(respSort, 'name')"/></svg></button></th>
+                        <th scope="col" [attr.aria-sort]="ariaSort(respSort, 'answer')"><button class="edq-sort" [class.is-on]="respSort.col === 'answer'" type="button" (click)="sortResp('answer')" data-testid="edq-resp-sort-answer">Answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(respSort, 'answer')"/></svg></button></th>
+                        <th scope="col" [attr.aria-sort]="ariaSort(respSort, 'answered')"><button class="edq-sort" [class.is-on]="respSort.col === 'answered'" type="button" (click)="sortResp('answered')" data-testid="edq-resp-sort-answered">Answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(respSort, 'answered')"/></svg></button></th>
+                        <th scope="col" [attr.aria-sort]="ariaSort(respSort, 'from')"><button class="edq-sort" [class.is-on]="respSort.col === 'from'" type="button" (click)="sortResp('from')" data-testid="edq-resp-sort-from">From<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(respSort, 'from')"/></svg></button></th>
+                      </tr></thead>
+                      <tbody>
+                        @for (v of respRows; track v.profileId) {
+                          <tr data-testid="edq-resp-row">
+                            <td class="edq-rt-who"><span class="edq-who-top"><b [class.is-id]="v.isId" data-testid="edq-resp-name">{{ v.main }}</b>@if (v.isNew) { <span class="edq-new" data-testid="edq-resp-new">New</span> }</span>@if (v.sub) { <small>{{ v.sub }}</small> }</td>
+                            <td class="edq-rt-ans" data-testid="edq-resp-answer">
+                              @if (v.kind === 'choice') {
+                                @if (v.choices.length) {
+                                  <span class="edq-achips">@for (c of v.choices; track $index) { <span class="edq-achip">{{ c }}</span> }</span>
+                                }
+                              } @else if (v.text) {
+                                <span class="edq-atext" [class.is-clamped]="v.long && !r.expanded.has(v.profileId)">{{ v.text }}</span>
+                                @if (v.long && !r.expanded.has(v.profileId)) {
+                                  <button class="edq-link edq-amore" type="button" (click)="expandAnswer(v.profileId)" data-testid="edq-resp-text-more">Show more</button>
+                                }
+                              }
+                            </td>
+                            <td class="edq-rt-on"><span class="edq-rt-date" data-testid="edq-resp-time">{{ v.time }}</span>@if (v.restored) { <span class="edq-tag edq-tag--late" data-testid="edq-resp-restored-tag">Restored</span> }</td>
+                            <td class="edq-rt-via" data-testid="edq-resp-from">{{ v.from }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                  @if (respShowsPager) {
+                    <div class="edq-pager" data-testid="edq-resp-pager">
+                      <label class="edq-pager-size">Items per page
+                        <select class="edq-select edq-select--sm" [ngModel]="respPageSize" (ngModelChange)="setRespPageSize($event)" data-testid="edq-resp-page-size">
+                          @for (n of pageSizes; track n) { <option [ngValue]="n">{{ n }}</option> }
+                        </select>
+                      </label>
+                      <span class="edq-pager-range" aria-live="polite" data-testid="edq-resp-range">{{ respRange }}</span>
+                      <span class="edq-pager-nav">
+                        <button class="edq-iconbtn" type="button" aria-label="First page" [disabled]="respAtFirst" (click)="moveRespPage('first')" data-testid="edq-resp-page-first"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 18l-6-6 6-6"/></svg></button>
+                        <button class="edq-iconbtn" type="button" aria-label="Previous page" [disabled]="respAtFirst" (click)="moveRespPage('prev')" data-testid="edq-resp-page-prev"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                        <button class="edq-iconbtn" type="button" aria-label="Next page" [disabled]="respAtLast" (click)="moveRespPage('next')" data-testid="edq-resp-page-next"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+                        <button class="edq-iconbtn" type="button" aria-label="Last page" [disabled]="respAtLast" (click)="moveRespPage('last')" data-testid="edq-resp-page-last"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 18l6-6-6-6"/></svg></button>
+                      </span>
+                    </div>
+                  }
+                }
+                }
+                @default {
+                  <div class="edq-loading" data-testid="edq-resp-loading"><span class="edq-spin"></span>Loading…</div>
+                }
+                }
+              </div>
+            </section>
+          }
+        </div>
+      </div>
+
+    } @else if (tab === 'streaks') {
+
+      <!-- ═════ Streaks: only the people with a streak record (ciquestions/_streaks/responses) ═════ -->
+      <!-- its own size container: the cards and the table follow the width they actually get (side menu or not) -->
+      <div class="edq-sk-wrap">
+      @if (streaks?.state === 'ready' && streaks; as s) {
+        @if (!s.views.length) {
+          <section class="edq-sheet"><div class="edq-sheet-body"><div class="edq-rd-empty" data-testid="edq-streak-empty">No streaks yet</div></div></section>
+        } @else {
+      <div class="edq-sc-row">
+        <button class="edq-sc" [class.is-on]="streakFilter === 'all'" type="button" [attr.aria-pressed]="streakFilter === 'all'" (click)="setStreakFilter('all')" data-testid="edq-streak-card-all">
+          <span class="edq-sc-l"><span class="edq-sc-t">People</span></span><b>{{ s.counts.all }}</b>
+        </button>
+        <button class="edq-sc" [class.is-on]="streakFilter === 'done'" type="button" [attr.aria-pressed]="streakFilter === 'done'" (click)="setStreakFilter('done')" data-testid="edq-streak-card-done">
+          <span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--done"></span><span class="edq-sc-t">Answered today</span></span><b>{{ s.counts.done }}</b>
+        </button>
+        <button class="edq-sc" [class.is-on]="streakFilter === 'todo'" type="button" [attr.aria-pressed]="streakFilter === 'todo'" (click)="setStreakFilter('todo')" data-testid="edq-streak-card-todo">
+          <span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--todo"></span><span class="edq-sc-t">Not answered yet</span></span><b>{{ s.counts.todo }}</b>
+        </button>
+        <button class="edq-sc" [class.is-on]="streakFilter === 'restore'" type="button" [attr.aria-pressed]="streakFilter === 'restore'" (click)="setStreakFilter('restore')" data-testid="edq-streak-card-restore">
+          <span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--restore"></span><span class="edq-sc-t">Can restore</span></span><b>{{ s.counts.restore }}</b>
+        </button>
+        <button class="edq-sc" [class.is-on]="streakFilter === 'lost'" type="button" [attr.aria-pressed]="streakFilter === 'lost'" (click)="setStreakFilter('lost')" data-testid="edq-streak-card-lost">
+          <span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--lost"></span><span class="edq-sc-t">Streak lost</span></span><b>{{ s.counts.lost }}</b>
+        </button>
+        <button class="edq-sc" [class.is-on]="streakFilter === 'new'" type="button" [attr.aria-pressed]="streakFilter === 'new'" (click)="setStreakFilter('new')" data-testid="edq-streak-card-new">
+          <span class="edq-sc-l"><span class="edq-sc-dot edq-sc-dot--new"></span><span class="edq-sc-t">New users</span></span><b>{{ s.counts['new'] }}</b>
+        </button>
+      </div>
+      <section class="edq-sheet">
+        <div class="edq-sheet-body">
+          <div class="edq-sk-tools">
+            <span class="edq-search edq-rt-search">
+              <svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+              <input class="edq-input" type="text" placeholder="Search name or email" aria-label="Search name or email" autocomplete="off"
+                     [ngModel]="streakSearch" (ngModelChange)="onStreakSearch($event)" data-testid="edq-streak-search">
+            </span>
+            <span class="edq-sortbar">
+              <select class="edq-select edq-select--sm" aria-label="Sort by" [ngModel]="streakSort.col" (ngModelChange)="sortStreaksBy($event)" data-testid="edq-streak-sort-by">
+                @for (c of streakColumns; track c.col) { <option [value]="c.col">{{ c.label }}</option> }
+              </select>
+              <button class="edq-iconbtn edq-iconbtn--b" type="button" [attr.aria-label]="dirLabel(streakSort.dir)" (click)="flipStreakSort()" data-testid="edq-streak-sort-dir"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="dirIcon(streakSort.dir)"/></svg></button>
+            </span>
+          </div>
+          <div class="edq-rt-wrap">
+            <table class="edq-rt edq-sk">
+              <colgroup><col class="c-who"><col class="c-st"><col class="c-streak"><col class="c-best"><col class="c-last"><col class="c-ans"><col class="c-first"><col class="c-rest"></colgroup>
+              <thead><tr>
+                <th scope="col" [attr.aria-sort]="ariaSort(streakSort, 'name')"><button class="edq-sort" [class.is-on]="streakSort.col === 'name'" type="button" (click)="sortStreaks('name')" data-testid="edq-streak-sort-name">Name<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'name')"/></svg></button></th>
+                <th scope="col" [attr.aria-sort]="ariaSort(streakSort, 'status')"><button class="edq-sort" [class.is-on]="streakSort.col === 'status'" type="button" (click)="sortStreaks('status')" data-testid="edq-streak-sort-status">Status<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'status')"/></svg></button></th>
+                <th scope="col" class="edq-num" [attr.aria-sort]="ariaSort(streakSort, 'streak')"><button class="edq-sort" [class.is-on]="streakSort.col === 'streak'" type="button" (click)="sortStreaks('streak')" data-testid="edq-streak-sort-streak">Streak<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'streak')"/></svg></button></th>
+                <th scope="col" class="edq-num" [attr.aria-sort]="ariaSort(streakSort, 'best')"><button class="edq-sort" [class.is-on]="streakSort.col === 'best'" type="button" (click)="sortStreaks('best')" data-testid="edq-streak-sort-best">Best<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'best')"/></svg></button></th>
+                <th scope="col" [attr.aria-sort]="ariaSort(streakSort, 'last')"><button class="edq-sort" [class.is-on]="streakSort.col === 'last'" type="button" (click)="sortStreaks('last')" data-testid="edq-streak-sort-last">Last answered<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'last')"/></svg></button></th>
+                <th scope="col" class="edq-num" [attr.aria-sort]="ariaSort(streakSort, 'answers')"><button class="edq-sort" [class.is-on]="streakSort.col === 'answers'" type="button" (click)="sortStreaks('answers')" data-testid="edq-streak-sort-answers">Answers<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'answers')"/></svg></button></th>
+                <th scope="col" [attr.aria-sort]="ariaSort(streakSort, 'first')"><button class="edq-sort" [class.is-on]="streakSort.col === 'first'" type="button" (click)="sortStreaks('first')" data-testid="edq-streak-sort-first">First answer<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'first')"/></svg></button></th>
+                <th scope="col" class="edq-num" [attr.aria-sort]="ariaSort(streakSort, 'restores')"><button class="edq-sort" [class.is-on]="streakSort.col === 'restores'" type="button" (click)="sortStreaks('restores')" data-testid="edq-streak-sort-restores">Restores<svg class="edq-ic edq-sort-ic" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sortIcon(streakSort, 'restores')"/></svg></button></th>
+              </tr></thead>
+              <tbody>
+                @for (v of streakRows; track v.profileId) {
+                  <tr [class.is-lost]="v.status === 'lost'" data-testid="edq-streak-row">
+                    <td class="edq-rt-who">
+                      <span class="edq-who-top"><b [class.is-id]="v.isId" data-testid="edq-streak-name">{{ v.main }}</b>@if (v.isNew) { <span class="edq-new" data-testid="edq-streak-new">New</span> }</span>
+                      @if (v.sub) { <small>{{ v.sub }}</small> }
+                    </td>
+                    <td class="edq-st-cell">
+                      <span class="edq-st" [class.edq-st--done]="v.status === 'done'" [class.edq-st--todo]="v.status === 'todo'" [class.edq-st--restore]="v.status === 'restore'" [class.edq-st--lost]="v.status === 'lost'" data-testid="edq-streak-status">{{ v.statusLabel }}</span>
+                      @if (v.missedText) { <small class="edq-st-sub" data-testid="edq-streak-missed">{{ v.missedText }}</small> }
+                    </td>
+                    <td class="edq-num edq-streak" [class.is-zero]="v.shown === 0" data-label="Streak" data-testid="edq-streak-current">{{ v.shown }}</td>
+                    <td class="edq-num" data-label="Best" data-testid="edq-streak-best">{{ v.best }}</td>
+                    <td class="edq-day-c" data-label="Last answered" data-testid="edq-streak-last">{{ v.last }}</td>
+                    <td class="edq-num" data-label="Answers" data-testid="edq-streak-answers">{{ v.answers }}</td>
+                    <td class="edq-day-c" data-label="First answer" data-testid="edq-streak-first">{{ v.first }}</td>
+                    <td class="edq-num" [class.is-full]="v.full" data-label="Restores" data-testid="edq-streak-restores">{{ v.restores }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (streakShowsPager) {
+            <div class="edq-pager" data-testid="edq-streak-pager">
+              <label class="edq-pager-size">Items per page
+                <select class="edq-select edq-select--sm" [ngModel]="streakPageSize" (ngModelChange)="setStreakPageSize($event)" data-testid="edq-streak-page-size">
+                  @for (n of pageSizes; track n) { <option [ngValue]="n">{{ n }}</option> }
+                </select>
+              </label>
+              <span class="edq-pager-range" aria-live="polite" data-testid="edq-streak-range">{{ streakRange }}</span>
+              <span class="edq-pager-nav">
+                <button class="edq-iconbtn" type="button" aria-label="First page" [disabled]="streakAtFirst" (click)="moveStreakPage('first')" data-testid="edq-streak-page-first"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 18l-6-6 6-6"/></svg></button>
+                <button class="edq-iconbtn" type="button" aria-label="Previous page" [disabled]="streakAtFirst" (click)="moveStreakPage('prev')" data-testid="edq-streak-page-prev"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <button class="edq-iconbtn" type="button" aria-label="Next page" [disabled]="streakAtLast" (click)="moveStreakPage('next')" data-testid="edq-streak-page-next"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+                <button class="edq-iconbtn" type="button" aria-label="Last page" [disabled]="streakAtLast" (click)="moveStreakPage('last')" data-testid="edq-streak-page-last"><svg class="edq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 18l6-6-6-6"/></svg></button>
+              </span>
+            </div>
+          }
+        </div>
+      </section>
+        }
+      } @else if (streaks?.state === 'failed') {
+        <section class="edq-sheet">
+          <div class="edq-msg" data-testid="edq-streak-error">
+            <span class="edq-msg-ic"><svg class="edq-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></span>
+            <h2 class="edq-msg-title">Could not load the daily question</h2>
+            <button class="edq-tool edq-tool--sm" type="button" (click)="retryStreaks()" data-testid="edq-streak-retry">Try again</button>
+          </div>
+        </section>
+      } @else {
+        <section class="edq-sheet">
+          <div class="edq-loading" data-testid="edq-streak-loading"><span class="edq-spin"></span>Loading…</div>
+        </section>
+      }
+      </div>
+
+    } @else {
+
+      <!-- ═════ Settings ═════ -->
+      <div class="edq-setgrid">
+        <section class="edq-sheet">
+          <div class="edq-sheet-head"><h2 class="edq-h2">Day start</h2></div>
+          <div class="edq-sheet-body">
+            <label class="edq-field"><span class="edq-flabel">Time zone</span>
+              <select class="edq-select" [(ngModel)]="form.utcoffsetminutes" [disabled]="saving" data-testid="edq-timezone">
+                @for (z of zones; track z.value) { <option [ngValue]="z.value">{{ z.label }}</option> }
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="edq-sheet">
+          <div class="edq-sheet-head">
+            <h2 class="edq-h2">Restore</h2>
+            <button class="edq-switch" [class.is-on]="form.restoreEnabled" type="button" role="switch" [attr.aria-checked]="form.restoreEnabled" aria-label="Restore missed days" [disabled]="saving" (click)="toggleRestore()" data-testid="edq-restore-switch"></button>
+          </div>
+          <div class="edq-sheet-body">
+            <div class="edq-pair" [class.is-disabled]="!form.restoreEnabled">
+              <label class="edq-field"><span class="edq-flabel">Max missed days</span>
+                <input class="edq-input edq-input--num" [class.is-error]="!settingsCheck.maxMissedOk" type="number" min="1" placeholder="2" [(ngModel)]="form.maxmisseddays" [disabled]="!form.restoreEnabled || saving" data-testid="edq-restore-max">
+              </label>
+              <label class="edq-field"><span class="edq-flabel">Restores per month</span>
+                <input class="edq-input edq-input--num" [class.is-error]="!settingsCheck.perMonthOk" type="number" min="0" placeholder="5" [(ngModel)]="form.permonth" [disabled]="!form.restoreEnabled || saving" data-testid="edq-restore-month">
+              </label>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="edq-sheet">
+        <div class="edq-sheet-head"><h2 class="edq-h2">Restore any day</h2></div>
+        <div class="edq-sheet-body">
+          @if (chips.length) {
+            <div class="edq-people">
+              @for (c of chips; track c.id) {
+                <span class="edq-chip" data-testid="edq-anyday-chip">
+                  @if (peopleState === 'loading') { <span class="edq-spin"></span> } @else { {{ c.main }}@if (c.sub) { <span class="edq-chip-id">· {{ c.sub }}</span> } }
+                  <button class="edq-chip-x" type="button" aria-label="Remove" [disabled]="saving" (click)="removePerson(c.id)" data-testid="edq-anyday-remove"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                </span>
+              }
+            </div>
+          }
+          <div class="edq-field edq-searchfield"><span class="edq-flabel" id="edq-anyday-l">Add person</span>
+            <span class="edq-search">
+              <svg class="edq-ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+              <input class="edq-input" type="text" placeholder="Search name or email" aria-labelledby="edq-anyday-l" autocomplete="off"
+                     [ngModel]="search" (ngModelChange)="onSearchInput($event)" (focus)="onSearchFocus()" (blur)="searchOpen = false" (keydown)="onSearchKey($event)" [disabled]="saving"
+                     data-testid="edq-anyday-search">
+              @if (searchOpen && results.length) {
+                <span class="edq-pop" role="listbox">
+                  @for (p of results; track p.id; let i = $index) {
+                    <button class="edq-pop-row" [class.is-hot]="i === hot" type="button" role="option" [attr.aria-selected]="i === hot" (mousedown)="$event.preventDefault()" (click)="pickPerson(p)" data-testid="edq-anyday-option"><b>{{ p.name || p.email }}</b>@if (p.name && p.email) { <small>{{ p.email }}</small> }</button>
+                  }
+                </span>
+              }
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="edq-sheet">
+        <div class="edq-sheet-head"><h2 class="edq-h2">Wording</h2></div>
+        <div class="edq-sheet-body">
+          <div class="edq-group-h">App</div>
+          <div class="edq-words">
+            <label class="edq-field"><span class="edq-flabel">Title</span><input class="edq-input" type="text" [placeholder]="defaults.title" [(ngModel)]="form.texts.title" [disabled]="saving" data-testid="edq-text-title"></label>
+            <label class="edq-field"><span class="edq-flabel">Today</span><input class="edq-input" type="text" [placeholder]="defaults.today" [(ngModel)]="form.texts.today" [disabled]="saving" data-testid="edq-text-today"></label>
+            <label class="edq-field"><span class="edq-flabel">Answer</span><input class="edq-input" type="text" [placeholder]="defaults.answer" [(ngModel)]="form.texts.answer" [disabled]="saving" data-testid="edq-text-answer"></label>
+            <label class="edq-field"><span class="edq-flabel">Streak</span><input class="edq-input" type="text" [placeholder]="defaults.streak" [(ngModel)]="form.texts.streak" [disabled]="saving" data-testid="edq-text-streak"></label>
+            <label class="edq-field"><span class="edq-flabel">History</span><input class="edq-input" type="text" [placeholder]="defaults.history" [(ngModel)]="form.texts.history" [disabled]="saving" data-testid="edq-text-history"></label>
+            <label class="edq-field"><span class="edq-flabel">Sign in</span><input class="edq-input" type="text" [placeholder]="defaults.signin" [(ngModel)]="form.texts.signin" [disabled]="saving" data-testid="edq-text-signin"></label>
+            <label class="edq-field"><span class="edq-flabel">Answered</span><input class="edq-input" type="text" [placeholder]="defaults.answered" [(ngModel)]="form.texts.answered" [disabled]="saving" data-testid="edq-text-answered"></label>
+            <label class="edq-field"><span class="edq-flabel">Skip</span><input class="edq-input" type="text" [placeholder]="defaults.skip" [(ngModel)]="form.texts.skip" [disabled]="saving" data-testid="edq-text-skip"></label>
+            <label class="edq-field"><span class="edq-flabel">Submit</span><input class="edq-input" type="text" [placeholder]="defaults.submit" [(ngModel)]="form.texts.submit" [disabled]="saving" data-testid="edq-text-submit"></label>
+            <label class="edq-field"><span class="edq-flabel">Restore title</span><input class="edq-input" type="text" [placeholder]="defaults.restoretitle" [(ngModel)]="form.texts.restoretitle" [disabled]="saving" data-testid="edq-text-restoretitle"></label>
+            <label class="edq-field is-wide"><span class="edq-flabel">Error</span><input class="edq-input" type="text" [placeholder]="defaults.error" [(ngModel)]="form.texts.error" [disabled]="saving" data-testid="edq-text-error"></label>
+            <label class="edq-field is-full"><span class="edq-flabel">Restore message</span><input class="edq-input" type="text" [placeholder]="defaults.restoremessage" [(ngModel)]="form.texts.restoremessage" [disabled]="saving" data-testid="edq-text-restoremessage"></label>
+          </div>
+          <div class="edq-group-h">Widget</div>
+          <div class="edq-words">
+            <label class="edq-field"><span class="edq-flabel">Prompt</span><input class="edq-input" type="text" [placeholder]="defaults.widgetopen" [(ngModel)]="form.texts.widgetopen" [disabled]="saving" data-testid="edq-text-widgetopen"></label>
+            <label class="edq-field"><span class="edq-flabel">No question</span><input class="edq-input" type="text" [placeholder]="defaults.widgetnone" [(ngModel)]="form.texts.widgetnone" [disabled]="saving" data-testid="edq-text-widgetnone"></label>
+            <label class="edq-field"><span class="edq-flabel">Saving</span><input class="edq-input" type="text" [placeholder]="defaults.widgetsaving" [(ngModel)]="form.texts.widgetsaving" [disabled]="saving" data-testid="edq-text-widgetsaving"></label>
+            <label class="edq-field"><span class="edq-flabel">Load</span><input class="edq-input" type="text" [placeholder]="defaults.widgetload" [(ngModel)]="form.texts.widgetload" [disabled]="saving" data-testid="edq-text-widgetload"></label>
+            <label class="edq-field"><span class="edq-flabel">Loading</span><input class="edq-input" type="text" [placeholder]="defaults.widgetloading" [(ngModel)]="form.texts.widgetloading" [disabled]="saving" data-testid="edq-text-widgetloading"></label>
+          </div>
+        </div>
+      </section>
+    }
+  </div>
+
+  <!-- ═════ the question dialog (New question / Edit question) ═════ -->
+  @if (editor; as ed) {
+    <div class="edq-scrim" (keydown.escape)="closeEditor()">
+      <div #editorEl class="edq-dialog" role="dialog" aria-modal="true" [attr.aria-label]="ed.original ? 'Edit question' : 'New question'" tabindex="-1" cdkTrapFocus cdkTrapFocusAutoCapture data-testid="edq-editor">
+        <div class="edq-dialog-head">
+          <h2 class="edq-dialog-title">{{ ed.original ? 'Edit question' : 'New question' }}</h2>
+          <button class="edq-iconbtn" type="button" aria-label="Close" [disabled]="ed.saving || ed.deleting" (click)="closeEditor()" data-testid="edq-editor-close"><svg class="edq-ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+        <div class="edq-dialog-body">
+          <div class="edq-row2">
+            <label class="edq-field"><span class="edq-flabel">Date</span>
+              <span class="edq-dateinput">
+                <input class="edq-input edq-date-native" [class.is-error]="!!check?.clash || !!check?.pastBlocked" [attr.aria-invalid]="!!check?.clash || !!check?.pastBlocked" type="date" [min]="today"
+                       [ngModel]="ed.draft.date" (ngModelChange)="onDate($event)" [disabled]="closed || dateLocked || ed.saving || ed.deleting" data-testid="edq-q-date">
+                <span class="edq-date-face" aria-hidden="true">{{ dateFace(ed.draft.date) }}</span>
+                <svg class="edq-ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              </span>
+            </label>
+            <div class="edq-field"><span class="edq-flabel">Type</span>
+              <div class="edq-seg" role="radiogroup" aria-label="Type">
+                <button [class.is-on]="ed.draft.type === 'text'" type="button" role="radio" [attr.aria-checked]="ed.draft.type === 'text'" [disabled]="closed || ed.saving || ed.deleting" (click)="setType('text')" data-testid="edq-q-type-text">Text</button>
+                <button [class.is-on]="ed.draft.type === 'radio'" type="button" role="radio" [attr.aria-checked]="ed.draft.type === 'radio'" [disabled]="closed || ed.saving || ed.deleting" (click)="setType('radio')" data-testid="edq-q-type-radio">Single choice</button>
+                <button [class.is-on]="ed.draft.type === 'checkbox'" type="button" role="radio" [attr.aria-checked]="ed.draft.type === 'checkbox'" [disabled]="closed || ed.saving || ed.deleting" (click)="setType('checkbox')" data-testid="edq-q-type-checkbox">Multiple choice</button>
+              </div>
+            </div>
+          </div>
+          @if (check?.clash; as clash) {
+            <div class="edq-err" role="alert" data-testid="edq-q-date-error">
+              <svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+              {{ clashDay(clash) }} already has a question.
+              <button class="edq-link" type="button" [disabled]="ed.saving || ed.deleting" (click)="openQuestion(clash)" data-testid="edq-q-open-existing">Open it</button>
+            </div>
+          }
+          <label class="edq-field"><span class="edq-flabel">Question</span>
+            <textarea class="edq-textarea" rows="2" [(ngModel)]="ed.draft.question" [disabled]="closed || ed.saving || ed.deleting" data-testid="edq-q-question"></textarea>
+          </label>
+          <label class="edq-field"><span class="edq-flabel">Description <em>Optional</em></span>
+            <input class="edq-input" type="text" [(ngModel)]="ed.draft.description" [disabled]="closed || ed.saving || ed.deleting" data-testid="edq-q-description">
+          </label>
+          @if (ed.draft.type === 'text') {
+            <label class="edq-field"><span class="edq-flabel">Max length</span>
+              <input class="edq-input edq-input--num" [class.is-error]="!check?.maxLengthOk" type="number" min="1" max="5000" placeholder="500" [(ngModel)]="ed.draft.maxlength" [disabled]="closed || ed.saving || ed.deleting" data-testid="edq-q-maxlength">
+            </label>
+          } @else {
+            <div class="edq-field"><span class="edq-flabel">Options</span>
+              <div class="edq-opts">
+                @for (o of ed.draft.options; track $index; let i = $index) {
+                  <div class="edq-opt">
+                    <span class="edq-opt-mark" [class.edq-opt-mark--sq]="ed.draft.type === 'checkbox'"></span>
+                    <input class="edq-input" type="text" [ngModel]="o" (ngModelChange)="setOption(i, $event)" [disabled]="closed || ed.saving || ed.deleting" data-testid="edq-q-option">
+                    <button class="edq-iconbtn" type="button" aria-label="Remove option" [disabled]="closed || ed.draft.options.length <= 1 || ed.saving || ed.deleting" (click)="removeOption(i)" data-testid="edq-q-option-remove"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                  </div>
+                }
+                <button class="edq-link" type="button" [disabled]="closed || ed.saving || ed.deleting" (click)="addOption()" data-testid="edq-q-option-add"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add option</button>
+              </div>
+            </div>
+          }
+          <div class="edq-switches">
+            <div class="edq-switchrow">Required <button class="edq-switch" [class.is-on]="ed.draft.required" type="button" role="switch" [attr.aria-checked]="ed.draft.required" aria-label="Required" [disabled]="closed || ed.saving || ed.deleting" (click)="toggleRequired()" data-testid="edq-q-required"></button></div>
+            <div class="edq-switchrow">Show this question <button class="edq-switch" [class.is-on]="ed.draft.enabled" type="button" role="switch" [attr.aria-checked]="ed.draft.enabled" aria-label="Show this question" [disabled]="closed || ed.saving || ed.deleting" (click)="toggleEnabled()" data-testid="edq-q-enabled"></button></div>
+          </div>
+          @if (ed.deleteBlocked) {
+            <div class="edq-banner edq-banner--danger" role="alert" data-testid="edq-q-delete-blocked">
+              <span><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Answered questions can't be deleted.</span>
+              <button class="edq-tool edq-tool--sm" type="button" [disabled]="closed || ed.saving || ed.deleting" (click)="switchOffInstead()" data-testid="edq-q-switch-off">Switch off instead</button>
+            </div>
+          }
+        </div>
+        <div class="edq-dialog-foot">
+          @if (ed.original && !closed) {
+            <button class="edq-danger" [class.is-pressed]="ed.deleteBlocked" type="button" [disabled]="ed.saving || ed.deleting" (click)="deleteCurrent()" data-testid="edq-q-delete"><svg class="edq-ic edq-ic--sm" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Delete</button>
+          }
+          <span class="edq-spacer"></span>
+          <button class="edq-tool" type="button" [disabled]="ed.saving || ed.deleting" (click)="closeEditor()" data-testid="edq-q-cancel">Cancel</button>
+          <button class="edq-primary" type="button" [disabled]="!check?.canSave || ed.saving || ed.deleting" (click)="saveQuestion()" data-testid="edq-q-save">@if (ed.saving) {<span class="edq-spin"></span>}Save question</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

@@ -34,6 +34,9 @@ function makeComponent(): any {
   c.journeyProductMap = {};
   c.mapMetaData = {};
   c.allMatchedProductsRaw = [];
+  // ongoingParallelFor() (added by the WiSH parallel-products fix) reads this; Object.create() skips the
+  // field initializer, so the bare instance must carry it explicitly.
+  c.recordsByProfile = new Map<string, any[]>();
   c.currentPage = 1;
   c.calculatePagination = () => { /* pagination is exercised by the e2e, not here */ };
 

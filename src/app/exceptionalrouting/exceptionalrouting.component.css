@@ -57,11 +57,112 @@ h1 {
   justify-content: center;
 }
 
-/* Each QR block */
+/* Each QR block (a link to its store) */
 .qr-box {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.qr-box:hover img {
+  box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+}
+
+/* ---- Desktop vs phone/tablet ----
+   Android and iOS devices (phones AND tablets, detected from the user agent →
+   .device) and any narrow screen get a tappable store button instead of the
+   QR codes, since a visitor can't scan a QR code on their own screen. */
+.mobile-only {
+  display: none;
+}
+
+.full-page.device .desktop-only {
+  display: none !important;
+}
+
+.full-page.device .mobile-only {
+  display: revert;
+}
+
+.full-page.device .store-buttons.mobile-only {
+  display: flex;
+}
+
+@media (max-width: 600px) {
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: revert;
+  }
+
+  .store-buttons.mobile-only {
+    display: flex;
+  }
+
+  .full-page {
+    gap: 24px;
+    padding: 0 16px;
+    box-sizing: border-box;
+  }
+}
+
+/* Store buttons */
+.store-buttons.mobile-only {
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.store-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: #fff;
+  color: #111;
+  border: 1px solid #d0d4dc;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.store-btn:active {
+  transform: scale(0.98);
+}
+
+.store-btn.primary {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.store-btn .material-icons {
+  font-size: 28px;
+}
+
+.store-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.store-text small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.store-text strong {
+  font-size: 18px;
+  font-weight: 600;
 }
 
 /* QR image */

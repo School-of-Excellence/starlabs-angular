@@ -8,11 +8,11 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   Firestore, CollectionReference, collection, collectionData, collectionSnapshots, doc, getDocs,
   query, where, orderBy, getDoc, setDoc, updateDoc, serverTimestamp, arrayRemove, arrayUnion, deleteField,
-  startAt, endAt, startAfter, limit,
+  startAt, endAt, startAfter, limit, docSnapshots,
 } from '@angular/fire/firestore';
-import { writeBatch } from 'firebase/firestore';
+import { writeBatch, FieldPath, increment } from 'firebase/firestore';
 import { Storage } from '@angular/fire/storage';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject, UploadTask } from 'firebase/storage';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { AuthguardService } from '../../../authguard.service';
@@ -33,6 +33,16 @@ export interface PendingFile {
   type: Attachment['type'];
   /** Object URL for image/video previews; revoked when the file is removed or sent. */
   previewUrl?: string;
+  /** Upload progress 0–100. The upload starts as soon as the file is picked, not on Send. */
+  progress?: number;
+  /** Resolves with the stored file record once uploaded (live groups only). */
+  upload?: Promise<any>;
+  /** The running upload, so removing the file can cancel it. */
+  task?: UploadTask;
+  /** The stored record, once the upload finished. */
+  record?: any;
+  /** Why the upload failed, shown on the preview. */
+  error?: string;
 }
 
 export interface Attachment {
@@ -43,11 +53,14 @@ export interface Attachment {
   duration?: number;
   /** Original filetype/mediatype as stored, so <audio>/<video> can be given a type hint. */
   mime?: string;
+  /** `filethumbnail` — the small preview (image) or first frame (video) the uploader stored. */
+  thumbUrl?: string;
 }
 
 export interface Receipt { name: string; at: string; }
 
-export interface Seg { kind: 'text' | 'bold' | 'italic' | 'link' | 'mention'; text: string; href?: string; }
+/** `b` / `i`: the bold / italic the piece sits inside — both can be on ("*_word_*"). */
+export interface Seg { kind: 'text' | 'bold' | 'italic' | 'link' | 'mention'; text: string; href?: string; b?: boolean; i?: boolean; }
 /** `gap` is a deliberately blank line — it is what keeps paragraph spacing in a sent message. */
 export interface Block { type: 'p' | 'ul' | 'ol' | 'gap'; segs?: Seg[]; items?: Seg[][]; }
 export interface Cta { label: string; href: string; }
@@ -74,7 +87,18 @@ export interface ChatMessage {
     thumbUrl?: string;
     isMedia?: boolean;
   };
+  /**
+   * Live messages: `reactions` exactly as stored — { emoji: [uid, …] }, shared with the Flutter app.
+   * Demo rows: { emoji: [display name, …] }. `_reactionsByUid` says which one this is.
+   */
   reactions?: { [emoji: string]: string[] };
+  _reactionsByUid?: boolean;
+  /** The stored doc as read — needed to soft-delete it the way the Flutter app does. */
+  _raw?: any;
+  /** Set on a deleted message (`deleted: true`), which only the A&H team sees: "Deleted today, 2:31 PM". */
+  _deleted?: string;
+  /** Files a phone is still uploading (`attachments` minus the `files` already landed). */
+  _uploading?: number;
   mentions?: string[];
   readBy?: Receipt[];
   deliveredTo?: Receipt[];
@@ -145,10 +169,12 @@ export interface ChatItem {
   archived?: boolean;
   /** `pinned` on the supportchat doc — chat-screen's existing chat-pin flag. */
   pinned?: boolean;
-  /** `group_admin` — uids (same identifier as `members`) allowed to administer the group. */
-  adminUids?: string[];
   _coll?: string;
   _kind?: 'group' | 'channel';
+  /** The newest message is an announcement — the chat list shows a megaphone before the preview. */
+  lastIsAnnouncement?: boolean;
+  /** Which group stream delivered this row — each stream only replaces its own rows. */
+  _bucket?: GroupBucket;
   /** True for a group backed by Firestore (`supportchat`), false for the static demo rows. */
   _live?: boolean;
   /** Firestore doc ref for a live group. */
@@ -189,6 +215,8 @@ export interface ParticipantEvent {
 export interface EventRef { id: string; title: string; }
 
 type TabKey = 'groups' | 'channels' | 'archived';
+/** The three group lists, each backed by its own Firestore listener that starts on first open. */
+type GroupBucket = 'mine' | 'others' | 'archived';
 
 interface Features {
   sender: boolean; reply: boolean; react: boolean;
@@ -222,12 +250,24 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   readonly TEAM_NAME = 'A&H Team';
   /** Display name for "me" — the signed-in profile on live groups, the demo team otherwise. */
   get selfName(): string { return this.currentProfile?.['name'] || this.TEAM_NAME; }
-  readonly QUICK_EMOJIS = ['👍', '❤️', '😂', '🙏', '🎉', '👏'];
+  /** The Flutter app's reaction set, in its order (msgThread.dart `_emoji`). */
+  readonly QUICK_EMOJIS = ['👍', '🙌', '❤️', '🔥', '🙏'];
   readonly AVATAR_EMOJIS = ['💬', '🎪', '🧠', '✨', '⚡', '📣', '🌟', '🔥', '🎯', '🤝'];
   readonly TABS: { k: TabKey; label: string }[] = [
     { k: 'groups', label: 'Groups' },
     { k: 'channels', label: 'Channels' },
     { k: 'archived', label: 'Archived' },
+  ];
+
+  /**
+   * Groups split by membership. "My groups" are the ones whose `members` holds my uid — I can post
+   * there. "Other groups" are visible only to A&H members (and platform admins) and are view-only:
+   * to reply, an A&H member who IS in that group has to add you.
+   */
+  groupsSub: 'mine' | 'others' = 'mine';
+  readonly GROUP_TABS: { k: 'mine' | 'others'; label: string }[] = [
+    { k: 'mine', label: 'My groups' },
+    { k: 'others', label: 'Other groups' },
   ];
 
   /** Archived is split in two: deleted groups and deleted channels. */
@@ -290,8 +330,10 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   person: { name: string; doc: Person | null } | null = null;
   lightbox: string | null = null;
   attachError = '';
-  /** True while staged attachments are uploading. */
-  uploadingFiles = false;
+  /** Chats whose files are being sent right now (a send carries on if you switch away mid-way). */
+  private sendingIn = new Set<string>();
+  /** The open chat is sending its files — Send waits, the preview says "Sending…". */
+  get uploadingFiles(): boolean { return !!this.active && this.sendingIn.has(this.active.id); }
   attachMenu = false;
   linkForm: { label: string; url: string } | null = null;
   announceMode = false;
@@ -305,6 +347,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   msgSearchUser = 'all';
   showMsgSearch = false;
   confirmDelete: { group?: boolean; msgs?: ChatMessage[] } | null = null;
+  /** The participant whose Remove was clicked — asked about first, as the app does (QA, Nov 2026). */
+  confirmRemove: string | null = null;
   toastMsg: string | null = null;
   hoverId: string | null = null;
   pickerId: string | null = null;
@@ -323,10 +367,18 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   cEmoji = '💬';
   /** No description input any more — demo rows just carry an empty one. */
   readonly cDesc = '';
+  /** Event picked in the create dialog (an `event collection` doc id) — saved as `linked_event_ref`. */
   cEventId = '';
+  /** The create dialog's event list is open (QA item 1: the field opens it, a pick closes it). */
+  cEventOpen = false;
+  /**
+   * QA item 3: with an event picked, Members lists only participants approved for it — the same rule
+   * the B!G cohort screens use: an `event participation request` for the event with status approved or
+   * attended. Uids of those with an app account; null while no event is picked (everyone is listed).
+   */
+  cApprovedUids: Set<string> | null = null;
+  cApprovedLoading = false;
   cSaving = false;
-  /** Everyone in one list — no team/participants split in the create dialog. */
-  cAdminIds: string[] = [];
   cImageFile: File | null = null;
   cImagePreview: string | null = null;
   cSearch = '';
@@ -513,6 +565,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   currentProfileDocId = '';
   chatAdmin = false;
   adminRole = false;
+  /** `ahmember` on the roles doc — every A&H member is an admin of the groups they are in. */
+  ahMember = false;
   /** `developer` on the roles doc — the escape hatch that can appoint the first admin. */
   developerRole = false;
   /** True once `profile_data` resolved and the group subscriptions are attached. */
@@ -572,9 +626,17 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   ngOnDestroy(): void {
     this.stashDraft();            // leaving the screen keeps what was typed
+    // Picked files can't be sent once the screen is gone: stop their uploads and delete what landed.
+    this.clearPendingFiles();
+    this.parkedFiles.forEach(files => files.forEach(p => {
+      this.discardUpload(p);
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    }));
+    this.parkedFiles.clear();
     this.media.pauseAll();
     this.discardRecording();          // revokes the preview object URL
     clearInterval(this.recTimer);
+    this.stopLevels();
     clearTimeout(this.toastTimer);
     this.resizeObserver?.disconnect();
     this.messagesSub?.unsubscribe();
@@ -607,6 +669,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       this.chatAdmin = roles?.['chatxadmin'] ?? false;
       this.adminRole = roles?.['admin'] ?? false;
       this.developerRole = roles?.['developer'] ?? false;
+      this.ahMember = roles?.['ahmember'] ?? false;
 
       const userRef = doc(this.firestore, 'user_data', this.guard.uid);
       const profileSnap = await getDocs(query(collection(this.firestore, 'profile_data'), where('user_ref', '==', userRef)));
@@ -671,6 +734,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
           if (!uid || !data['name']) return;
           const profileId = data['profileid'] || data['profile_id'] || d.id;
           data['_profileId'] = profileId;
+          data['_docId'] = d.id;
           this.profileByDocId[d.id] = { name: data['name'], photoUrl: data['profile'] || null, uid };
           this.profilesByUid[uid] = data;
           this.profileIdToName[profileId] = data['name'];
@@ -702,9 +766,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const team: Person[] = [];
     const participants: Person[] = [];
     this.livePeople.forEach(p => {
-      const profile = this.profilesByUid[p.id];
-      const role = profile ? this.rolesByProfileId[profile['_profileId']] : null;
-      const isTeam = !!(role?.['admin'] || role?.['chatxadmin']);
+      const role = this.roleOfUid(p.id);
+      const isTeam = !!(role?.['ahmember'] || role?.['admin'] || role?.['chatxadmin']);
       const person: Person = { ...p, source: isTeam ? 'team' : 'participant', role: role?.['name'] || undefined };
       this.directory[person.name] = person;
       (isTeam ? team : participants).push(person);
@@ -715,6 +778,19 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   private nameOfUid(uid: string): string { return this.profilesByUid[uid]?.['name'] || 'Unknown User'; }
 
+  /**
+   * users_roles doc for a uid. `profile_ref` points at the profile_data DOC id, so that is tried first;
+   * the `profileid` field is the fallback for profiles where the two happen to match.
+   */
+  private roleOfUid(uid: string): any {
+    const p = this.profilesByUid[uid];
+    if (!p) return null;
+    return this.rolesByProfileId[p['_docId']] || this.rolesByProfileId[p['_profileId']] || null;
+  }
+
+  /** True when this uid belongs to an A&H member — the only kind of group admin there is. */
+  isAhMemberUid(uid?: string): boolean { return !!uid && !!this.roleOfUid(uid)?.['ahmember']; }
+
   /** Same query shape as chat-screen: admins see every group, everyone else only their own. */
   /** The paging control only belongs under a channel list that actually has another page. */
   get showChannelPaging(): boolean {
@@ -723,57 +799,204 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     return false;
   }
 
-  /** Same query shape as chat-screen: admins see every group, everyone else only their own. */
+  /* ── Group streams, one per list, started only when that list is opened ──
+     Loading used to open two listeners up front — every active group and every archived group. For
+     an A&H member that is every group in the system on first paint. Now:
+       mine      members array-contains me              started at load (default tab, unread badge)
+       others    every active group, minus mine         started on first "Other groups" click, paged
+       archived  isdelete == true (mine, or all for     started on first Archived › Groups click;
+                 A&H/admins)                            paged when it is "all"
+     Firestore has no "not array-contains", so Other groups is the all-groups query with mine dropped
+     client-side. The paged queries reuse the (type, isdelete, last_modification desc) index the
+     channel list already needs. */
+
+  private groupSubs: { [b in GroupBucket]?: Subscription } = {};
+  private readonly GROUP_PAGE = 30;
+  private groupLimit: { others: number; archived: number } = { others: 30, archived: 30 };
+  hasMoreGroups: { others: boolean; archived: boolean } = { others: false, archived: false };
+  /** True until a lazily started stream delivers its first snapshot. */
+  groupsLoading: { [b in GroupBucket]: boolean } = { mine: false, others: false, archived: false };
+
   private loadGroups(): void {
-    const baseFilter = (this.chatAdmin || this.adminRole)
-      ? []
-      : [where('members', 'array-contains', this.currentUid)];
+    this.ensureGroupStream('mine');
+  }
 
-    const groupQuery = (isdelete: boolean) => query(
-      this.supportchat, ...baseFilter, where('type', '==', 'group'), where('isdelete', '==', isdelete));
+  /** Start a bucket's listener the first time its list is shown; later visits reuse it. */
+  private ensureGroupStream(b: GroupBucket): void {
+    if (!this.currentUid || this.groupSubs[b]) return;
+    if (b === 'others' && !this.seesAllGroups) return;
+    this.startGroupStream(b);
+  }
 
-    this.loading = true;
-    collectionSnapshots(groupQuery(false)).pipe(takeUntil(this.destroy$)).subscribe({
-      next: docs => { this.mergeGroups(docs, false); this.loading = false; },
-      error: e => { console.error('active groups', e); this.loading = false; },
-    });
-    collectionSnapshots(groupQuery(true)).pipe(takeUntil(this.destroy$)).subscribe({
-      next: docs => this.mergeGroups(docs, true),
-      error: e => console.error('archived groups', e),
+  private isPagedBucket(b: GroupBucket): b is 'others' | 'archived' {
+    return b === 'others' || (b === 'archived' && this.seesAllGroups);
+  }
+
+  private startGroupStream(b: GroupBucket): void {
+    this.groupSubs[b]?.unsubscribe();
+    const archived = b === 'archived';
+    const ownOnly = b === 'mine' || (archived && !this.seesAllGroups);
+    const paged = this.isPagedBucket(b);
+    const parts: any[] = [
+      ...(ownOnly ? [where('members', 'array-contains', this.currentUid)] : []),
+      where('type', '==', 'group'),
+      where('isdelete', '==', archived),
+    ];
+    if (paged) parts.push(orderBy('last_modification', 'desc'), limit(this.groupLimit[b]));
+
+    this.groupsLoading[b] = true;
+    if (b === 'mine') this.loading = true;
+    this.groupSubs[b] = collectionSnapshots(query(this.supportchat, ...parts))
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: docs => {
+          if (paged) this.hasMoreGroups[b] = docs.length >= this.groupLimit[b];
+          const keep = b === 'others'
+            ? docs.filter(d => !((d.data() as any)['members'] || []).includes(this.currentUid))
+            : docs;
+          this.mergeGroups(keep, b);
+          this.groupsLoading[b] = false;
+          if (b === 'mine') this.loading = false;
+        },
+        error: e => {
+          console.error(`${b} groups`, e);
+          this.groupsLoading[b] = false;
+          if (b === 'mine') this.loading = false;
+        },
+      });
+  }
+
+  /* ── Unread, counted exactly as the Flutter app counts it (MessagesService._listenGroupPending) ──
+     Per group I am in: the messages whose `pending` still lists me, not counting my own or deleted
+     ones (up to 100). Until that listener answers, my `pendingcount` entry stands in.
+
+     The web used to read `last_pending` on the group doc instead. That field is written by the
+     ChatxNotification function from the NEWEST message's `pending`, and the installed phone app never
+     removes you from it when you read — so after reading on the phone the web kept a badge the app
+     no longer showed. Message-level `pending` is cleared by both apps, so both now agree. */
+  private unreadSubs = new Map<string, Subscription>();
+  private unreadByGroup: { [groupId: string]: number } = {};
+
+  private pendingCountOf(data: any): number {
+    const n = parseInt(`${data?.['pendingcount']?.[this.currentUid] ?? 0}`, 10);
+    return n > 0 ? n : 0;
+  }
+
+  private syncUnreadListeners(groupIds: string[]): void {
+    const keep = new Set(groupIds);
+    for (const [id, sub] of this.unreadSubs) {
+      if (keep.has(id)) continue;
+      sub.unsubscribe();
+      this.unreadSubs.delete(id);
+      delete this.unreadByGroup[id];
+    }
+    groupIds.forEach(id => {
+      if (this.unreadSubs.has(id)) return;
+      const sub = collectionSnapshots(query(
+        collection(this.supportchat, id, 'messages'),
+        where('pending', 'array-contains', this.currentUid),
+        limit(100),
+      )).pipe(takeUntil(this.destroy$)).subscribe({
+        next: docs => {
+          // My own messages never count (an older build may have listed the sender), nor deleted ones.
+          const n = docs.filter(m => {
+            const x: any = m.data();
+            return x['sender_uid'] !== this.currentUid && x['deleted'] !== true;
+          }).length;
+          this.unreadByGroup[id] = n;
+          const g = this.groups.find(x => x.id === id);
+          if (g) g.unread = n;
+        },
+        error: e => console.error('group-chat: unread count', id, e),
+      });
+      this.unreadSubs.set(id, sub);
     });
   }
 
-  /** Replace the demo groups with live ones, keeping any messages already streamed in. */
-  private mergeGroups(docs: any[], archived: boolean): void {
-    const mapped = docs.map(d => this.mapGroupDoc(d, archived));
-    // Keep the other bucket (active vs archived) as it is; demo groups drop out once live data lands.
-    const kept = this.groups.filter(g => g._live && !!g.archived !== archived);
-    this.groups = [...kept, ...mapped].sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || ''));
+  /** The group bucket behind the list on screen, or null when a channel list is showing. */
+  get currentGroupBucket(): GroupBucket | null {
+    if (this.tab === 'groups') return this.groupsSub === 'mine' ? 'mine' : 'others';
+    if (this.tab === 'archived' && this.archivedSub === 'groups') return 'archived';
+    return null;
+  }
+
+  get showGroupPaging(): boolean {
+    const b = this.currentGroupBucket;
+    return !!b && this.isPagedBucket(b) && this.hasMoreGroups[b];
+  }
+
+  get currentGroupsLoading(): boolean {
+    const b = this.currentGroupBucket;
+    return !!b && this.groupsLoading[b];
+  }
+
+  /** Widen the listener by one page; the snapshot that follows replaces this bucket's rows. */
+  loadMoreGroups(): void {
+    const b = this.currentGroupBucket;
+    if (!b || !this.isPagedBucket(b)) return;
+    this.groupLimit[b] += this.GROUP_PAGE;
+    this.startGroupStream(b);
+  }
+
+  /** Replace one bucket's rows, keeping the others and any messages already streamed in. */
+  private mergeGroups(docs: any[], b: GroupBucket): void {
+    const mapped = docs.map(d => ({ ...this.mapGroupDoc(d, b === 'archived'), _bucket: b }));
+    // Only groups I am in can be unread for me: one count listener per group in My groups.
+    if (b === 'mine') this.syncUnreadListeners(docs.map(d => d.id));
+    // Demo groups drop out once live data lands; other buckets stay as they are.
+    const kept = this.groups.filter(g => g._live && g._bucket !== b);
+    // Mine and others can overlap for one snapshot while a membership change propagates — keep one row.
+    const byId = new Map<string, ChatItem>();
+    [...kept, ...mapped].forEach(g => {
+      const prev = byId.get(g.id);
+      if (!prev || g._bucket === 'mine') byId.set(g.id, g);
+    });
+    this.groups = [...byId.values()].sort((a, b2) => (b2.lastAt || '').localeCompare(a.lastAt || ''));
+    // Being added to (or removed from) the open group moves it between My / Other groups. Follow it,
+    // so the thread does not vanish from under the reader mid-read.
+    const open = this.groups.find(g => g.id === this.activeIds.groups && !g.archived);
+    if (open && this.isLive(open)) this.groupsSub = this.isMine(open) ? 'mine' : 'others';
+  }
+
+  /**
+   * Same test as the Flutter app: sending an announcement stamps `last_announcement_at` with the same
+   * time as `last_modification`, and any later message moves `last_modification` on. Compared within a
+   * millisecond, because a backend rewrite of last_modification rounds to the millisecond.
+   */
+  private latestIsAnnouncement(data: any): boolean {
+    const ms = (v: any): number | null =>
+      v?.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : null;
+    const at = ms(data['last_announcement_at']);
+    const last = ms(data['last_modification']);
+    return at !== null && last !== null && Math.abs(at - last) < 1;
   }
 
   private mapGroupDoc(d: any, archived: boolean): ChatItem {
     const data: any = d.data();
     const uids: string[] = data['members'] || [];
     const existing = this.groups.find(g => g.id === d.id);
-    const pending: string[] = data['last_pending'] || [];
     return {
       id: d.id,
       name: data['group_name'] || 'Untitled group',
       photoUrl: this.imageUrl(data['group_profile']),
-      // No emoji/description/category field exists in supportchat — these stay UI-only defaults.
+      // `description` and `linked_event_ref` are the app's Group settings fields (msgChatInfo.dart).
+      // No emoji/category field exists in supportchat — those stay UI-only defaults.
       emoji: '💬',
-      description: '',
+      description: `${data['description'] ?? ''}`.trim(),
       category: null,
-      eventId: null,
-      eventName: null,
+      // Only the event's reference is stored; its name is read live from the event (watchEventName).
+      eventId: this.linkedEventId(data),
+      eventName: this.eventNameOf(this.linkedEventId(data)),
       createdBy: this.nameOfUid(data['creator_uid']),
       members: uids.map(uid => ({ id: uid, name: this.nameOfUid(uid), journey: null })),
       messages: existing?.messages || [],
-      lastMessage: data['last_message'] || '',
+      lastMessage: this.previewOfLast(data['last_message'] || ''),
       lastAt: this.tsToIso(data['last_modification']),
-      unread: pending.includes(this.currentUid) ? 1 : 0,
-      pinned: !!data['pinned'],
-      adminUids: data['group_admin'] || [],
+      lastIsAnnouncement: this.latestIsAnnouncement(data),
+      // Counted the way the Flutter app counts it (see syncUnreadListeners), not from `last_pending`.
+      unread: this.unreadByGroup[d.id] ?? this.pendingCountOf(data),
+      // Pinning is per person (`pinnedat.<uid>`), as in the Flutter app — not one flag for everyone.
+      pinned: !!data['pinnedat']?.[this.currentUid],
       deletedLog: existing?.deletedLog || [],
       archived,
       _live: true,
@@ -866,7 +1089,6 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       lastAt: this.tsToIso(data['last_modification']),
       unread: 0,
       pinned: !!data['pinned'],
-      adminUids: [],
       deletedLog: [],
       archived,
       _live: true,
@@ -1054,10 +1276,12 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         // viewport, and only when the reader is already at the bottom.
         const wasAtBottom = this.isNearBottom();
         // One malformed doc must not take the whole thread down with it.
-        target.messages = docs.map(d => {
+        target.messages = (docs.map(d => {
           try { return this.mapMessageDoc(d); }
           catch (e) { console.error('group-chat: skipped a message', d?.id, e); return null; }
-        }).filter(Boolean) as ChatMessage[];
+        }).filter(Boolean) as ChatMessage[])
+          // A deleted message disappears for everyone except the A&H team, as in the Flutter app.
+          .filter(m => !m._deleted || this.isTeamViewer);
         this.messagesLoading = false;
         // Anything that lands while this thread is open counts as read.
         this.markArrivalsRead(docs);
@@ -1080,7 +1304,12 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   }
 
   private mapMessageDoc(d: any): ChatMessage {
-    const data: any = d.data();
+    const raw: any = d.data();
+    const deleted = raw['deleted'] === true;
+    // Deletes leave the message as it was (Nov 2026). Ones deleted before that were emptied with what they
+    // said kept in `deleted_content`: laid back over the doc for display, as the Flutter app's `_asSent` does.
+    const data: any = deleted && raw['deleted_content'] && typeof raw['deleted_content'] === 'object'
+      ? { ...raw, ...raw['deleted_content'] } : raw;
     const uid = data['sender_uid'];
     const files: any[] = data['files'] || [];
     const attachments = files.map(f => this.fileRecordToAttachment(f));
@@ -1089,6 +1318,10 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       id: data['messageid'] || d.id,
       from: uid === this.currentUid ? 'team' : 'member',
       senderName: this.nameOfUid(uid),
+      reactions: this.mapReactions(data['reactions']),
+      _reactionsByUid: true,
+      // `announcement: true` — written by the Flutter app's "Send as announcement" and by this screen.
+      kind: data['announcement'] === true ? 'announcement' : undefined,
       text: this.expandMentions(data['message'] || '', data['mentions'] || []),
       at: this.tsToIso(data['time']),
       pinned: !!data['pinned'],
@@ -1099,12 +1332,27 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       deliveredTo: [],
       buttons: this.parseButtons(data['buttons']),
       replyTo: this.mapReplyTo(data['reply_to']),
+      edited: data['edited'] === true,
+      _deleted: deleted ? this.deletedLabel(raw) : undefined,
+      _uploading: Math.max(0, (Number(data['attachments']) || 0) - files.length) || undefined,
+      _raw: raw,
       _ref: d.ref,
       _rawMessage: data['message'] || '',
       _files: files,
       _senderUid: uid,
       _readerUids: readers,
     };
+  }
+
+  /** `reactions` as stored: { emoji: [uid, …] }. Empty lists (everyone un-reacted) are dropped. */
+  private mapReactions(raw: any): { [emoji: string]: string[] } {
+    const out: { [emoji: string]: string[] } = {};
+    if (!raw || typeof raw !== 'object') return out;
+    Object.entries(raw).forEach(([emoji, uids]) => {
+      const list = Array.isArray(uids) ? uids.filter(u => typeof u === 'string') : [];
+      if (list.length) out[emoji] = list;
+    });
+    return out;
   }
 
   /**
@@ -1116,11 +1364,15 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     if (!raw) return undefined;
     const files: any[] = raw['files'] || [];
     const first = files[0];
-    const mime: string = first?.['filetype'] || first?.['mediatype'] || '';
-    const isMedia = /^image\/|^video\/|^(image|video)$/.test(mime);
+    // Through the same classifier as attachments: the app stores `filetype: "jpg"`, `mediatype: "image"`.
+    const firstType = first ? this.fileRecordToAttachment(first).type : null;
+    // A quote of a deleted message keeps its copy but is marked `deleted`: show neither words nor picture.
+    const gone = raw['deleted'] === true;
+    const isMedia = !gone && (firstType === 'image' || firstType === 'video');
     return {
       senderName: this.nameOfUid(raw['sender_uid']),
-      text: this.plainPreview(this.expandMentions(raw['message'] || '')),
+      text: gone ? 'Deleted message'
+        : this.plainPreview(this.expandMentions(raw['message'] || '')),
       messageId: raw['messageid'] || undefined,
       senderUid: raw['sender_uid'],
       // Flutter prefers filethumbnail and falls back to fileurl — match that.
@@ -1179,7 +1431,11 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     // A webm can be either; treat it as video only when the record says so.
     if (ext === 'webm' && /audio/.test(raw)) type = 'voice';
 
-    return { type, dataUrl: f?.fileurl || '', name: f?.filename || '', mime: f?.filetype || f?.mediatype || '' };
+    const mime = [f?.filetype, f?.mediatype].find(v => typeof v === 'string' && v.includes('/')) || '';
+    return {
+      type, dataUrl: f?.fileurl || '', name: (f?.filename || '').replace(/^\d{13}_/, ''), mime,
+      thumbUrl: f?.filethumbnail || undefined,
+    };
   }
 
   /** Stored as `@profileid` (chat-screen convention) — shown as `@Name`. */
@@ -1285,26 +1541,48 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     batch.commit().catch(e => console.error('mark arrivals read', e));
   }
 
+  /**
+   * The message doc and group update the Flutter app writes (msgThread.dart `_sendDraft`), plus the
+   * web-only `type`, `message_search` and `buttons`.
+   *
+   * One CLIENT time for `time`, `last_modification` and `last_announcement_at`, as the app does. The
+   * ChatxNotification Cloud Function copies the message `time` into `last_modification`, and the chat
+   * list's announcement check compares that with `last_announcement_at` to the millisecond — two separate
+   * serverTimestamp()s (the old web write) are tens of ms apart, so the megaphone never showed.
+   */
   private async writeMessage(group: ChatItem, body: string, files: any[], replyTarget?: ChatMessage | null,
-                             buttons: Cta[] = []): Promise<void> {
+                             buttons: Cta[] = [], announcement = false,
+                             voice?: { seconds: number; wave: number[] | null }): Promise<void> {
     const messageId = doc(collection(this.firestore, 'temp')).id;
     const { message, mentions } = this.collapseMentions(body, group);
     const pending = this.otherMembers(group);
+    const now = new Date();
+    const links = this.youtubeLinks(message);
     const payload: any = {
       messageid: messageId,
       message,
       sender_uid: this.currentUid,
-      time: serverTimestamp(),
+      sender_email: `${this.currentProfile?.['email'] ?? ''}`,
+      time: now,
       type: files.length > 0 ? 'media' : 'text',
       files,
       message_search: this.normalizeForSearch(message),
-      // Same {label,url} shape channel broadcasts store, so one renderer serves both.
-      buttons: buttons.map(b => ({ label: b.label, url: b.href })),
-      links: [],
+      links: links.length ? links : null,
       read_by: [this.currentUid],
       pending,
-      mentions,
+      mentions: mentions.length ? mentions : null,
     };
+    // A voice note: the app decides "voice bubble" by `voice_seconds`, and draws `voice_wave`.
+    if (voice) {
+      payload.voice_seconds = voice.seconds;
+      if (voice.wave?.length) payload.voice_wave = voice.wave;
+    }
+    // Link buttons only exist when the web author added some (the app shows them but can't add them),
+    // so the field is written only then — a message without buttons looks the same from either app.
+    // Same {label,url} shape channel broadcasts store, so one renderer serves both.
+    if (buttons.length) payload.buttons = buttons.map(b => ({ label: b.label, url: b.href }));
+    // Exactly the Flutter app's flag: present and true on an announcement, absent otherwise.
+    if (announcement) payload.announcement = true;
     if (replyTarget) {
       // Exactly the Flutter app's reply_to shape — no extra keys.
       payload.reply_to = {
@@ -1315,21 +1593,169 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       };
     }
     await setDoc(doc(collection(this.supportchat, group.id, 'messages'), messageId), payload);
-    await updateDoc(group._ref, {
-      last_message: body.trim() || (files.length ? '📎 Attachment' : ''),
+    const update: any = {
+      // The app's rule: the text, or the first file's kind ("image") — the chat lists label kinds.
+      last_message: body.trim() || (files[0]?.['mediatype'] ?? 'application'),
       last_sender_uid: this.currentUid,
-      last_modification: serverTimestamp(),
+      last_modification: now,
       last_pending: pending,
+    };
+    if (announcement) update.last_announcement_at = now;
+    // The app-icon badge and the mobile chat-icon dot count chats by `pendingcount` only.
+    pending.forEach(u => { update[`pendingcount.${u}`] = increment(1); });
+    await updateDoc(group._ref, update);
+  }
+
+  /** YouTube links in the text — the app's `msgYoutubeLinks`, stored as `links`. */
+  private static readonly LINK_RE = /(?:(?:https?|ftp):\/\/)?[\w/\-?=%.]+\.[\w/\-?=%.]+/g;
+  private static readonly YOUTUBE_RE =
+    /^((?:https?:)?\/\/)?((?:www|m)\.)?((?:youtube(-nocookie)?\.com|youtu.be))(\/(?:[\w\-]+\?v=|embed\/|v\/)?)([\w\-]+)(\S+)?$/;
+
+  private youtubeLinks(text: string): string[] {
+    return (text.match(GroupChatScreenComponent.LINK_RE) || []).filter(l => GroupChatScreenComponent.YOUTUBE_RE.test(l));
+  }
+
+  /** What the chat list shows for a message: its text, or the first file's kind (the app's `_lastMessageOf`). */
+  private lastMessageOf(raw: any): string {
+    const text = `${raw?.['message'] ?? ''}`.trim();
+    if (text) return text;
+    const files: any[] = raw?.['files'] || [];
+    return files.length && files[0] && typeof files[0] === 'object' ? `${files[0]['mediatype'] ?? 'application'}` : 'application';
+  }
+
+  /** The app's chat-list labels for a `last_message` that is a media kind ("image" → "Photo"). */
+  private static readonly MEDIA_LABELS: { [kind: string]: string } = {
+    image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice note', application: '📎 File',
+  };
+
+  private previewOfLast(last: string): string {
+    const t = (last || '').trim();
+    if (/^[a-z]+(\/\S*)?$/.test(t)) {
+      const label = GroupChatScreenComponent.MEDIA_LABELS[t.split('/')[0]];
+      if (label) return label;
+    }
+    return t;
+  }
+
+  /** "Deleted today, 2:31 PM" — and who, when it wasn't the sender (the app's `_deletedLabel`). */
+  private deletedLabel(raw: any): string {
+    const by = `${raw?.['deleted_by'] ?? ''}`;
+    const who = !by || by === `${raw?.['sender_uid'] ?? ''}` ? '' : ` by ${this.nameOfUid(by)}`;
+    const iso = this.tsToIso(raw?.['deleted_at']);
+    const at = iso ? new Date(iso) : null;
+    if (!at || isNaN(at.getTime())) return `Deleted${who}`;
+    const today = new Date(); const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
+    const day = at.toDateString() === today.toDateString() ? 'today'
+      : at.toDateString() === yesterday.toDateString() ? 'yesterday'
+      : at.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    return `Deleted${who} ${day}, ${this.clockTime(iso)}`;
+  }
+
+  /** The A&H team, as the Flutter app defines it (`chatxadmin` or `ahmember`) — it alone sees deleted messages. */
+  get isTeamViewer(): boolean { return this.ahMember || this.chatAdmin; }
+
+  /**
+   * Uploads one file and returns the Flutter app's file record (AppService.uploadMedia):
+   *   filename · filetype (extension, "jpg") · fileurl · mediatype (kind, "image") · filethumbnail
+   * The preview is a ~480px JPEG for images and the first frame for videos, so phones load the small
+   * one in the chat. Storage path stays chat-screen's, so the old web screen still serves the files.
+   */
+  private async uploadToStorage(groupId: string, file: File | Blob, filename: string, mime: string,
+                                track?: { onProgress: (pct: number) => void; onTask: (t: UploadTask) => void }): Promise<any> {
+    const kind = this.mediaKind(mime, filename);
+    const storageRef = ref(this.storage, `chat-files/${groupId}/${Date.now()}_${filename}`);
+    // Resumable, so the composer can show progress while the file uploads (QA item 9).
+    const task = uploadBytesResumable(storageRef, file, {
+      contentType: mime || undefined,
+      // Opened in a browser, it downloads as "report.pdf", not as the storage path (as the app does).
+      contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    });
+    track?.onTask(task);
+    if (track) {
+      task.on('state_changed', s => track.onProgress(s.totalBytes ? Math.round(100 * s.bytesTransferred / s.totalBytes) : 0));
+    }
+    const snapshot = await task;
+    const fileurl = await getDownloadURL(snapshot.ref);
+    let filethumbnail: string | null = null;
+    try {
+      const preview = kind === 'image' ? await this.imagePreview(file)
+        : kind === 'video' ? await this.videoFrame(file) : null;
+      if (preview) {
+        const base = filename.replace(/\.[^.]+$/, '');
+        const previewRef = ref(this.storage, `chat-files/${groupId}/${Date.now()}_preview_${base}.jpg`);
+        await uploadBytes(previewRef, preview, { contentType: 'image/jpeg' });
+        filethumbnail = await getDownloadURL(previewRef);
+      }
+    } catch (e) {
+      console.warn('group-chat: preview not made', e);   // the full file is up; the preview is optional
+    }
+    return { filename, filetype: this.extOf(filename, mime), fileurl, mediatype: kind, filethumbnail };
+  }
+
+  /** The app's four kinds: image · video · audio · application. */
+  private mediaKind(mime: string, filename: string): 'image' | 'video' | 'audio' | 'application' {
+    const m = (mime || '').toLowerCase();
+    if (m.startsWith('image/')) return 'image';
+    if (m.startsWith('video/')) return 'video';
+    if (m.startsWith('audio/')) return 'audio';
+    const t = this.fileRecordToAttachment({ filename }).type;
+    return t === 'image' ? 'image' : t === 'video' ? 'video' : t === 'voice' ? 'audio' : 'application';
+  }
+
+  private extOf(filename: string, mime: string): string {
+    const fromName = /\.([a-z0-9]+)$/i.exec(filename || '')?.[1];
+    if (fromName) return fromName.toLowerCase();
+    return ((mime || '').split('/')[1] || '').split(';')[0].toLowerCase();
+  }
+
+  /** ~480px on the short side, JPEG at 60% — the app's image preview. Null when the browser can't decode it. */
+  private imagePreview(file: Blob): Promise<Blob | null> {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const short = Math.min(img.naturalWidth, img.naturalHeight);
+          const scale = short > 480 ? 480 / short : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob(b => { URL.revokeObjectURL(url); resolve(b); }, 'image/jpeg', 0.6);
+        } catch { URL.revokeObjectURL(url); resolve(null); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
     });
   }
 
-  /** Storage path matches chat-screen so both screens serve the same files. */
-  private async uploadToStorage(groupId: string, file: File | Blob, filename: string, mime: string): Promise<any> {
-    const storageRef = ref(this.storage, `chat-files/${groupId}/${Date.now()}_${filename}`);
-    const snapshot = await uploadBytes(storageRef, file);
-    const fileurl = await getDownloadURL(snapshot.ref);
-    // Exactly chat-screen's file record — filename / filetype / fileurl / mediatype, nothing more.
-    return { filename, filetype: mime, fileurl, mediatype: mime };
+  /** A video's first frame as a JPEG poster (the app's VideoThumbnail, quality 50). */
+  private videoFrame(file: Blob): Promise<Blob | null> {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement('video');
+      let settled = false;
+      const done = (b: Blob | null) => {
+        if (settled) return;
+        settled = true; clearTimeout(timer); URL.revokeObjectURL(url); resolve(b);
+      };
+      const timer = setTimeout(() => done(null), 8000);
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.onloadeddata = () => { v.currentTime = Math.min(0.1, (v.duration || 1) / 2); };
+      v.onseeked = () => {
+        try {
+          const short = Math.min(v.videoWidth, v.videoHeight) || 480;
+          const scale = short > 480 ? 480 / short : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(v.videoWidth * scale));
+          c.height = Math.max(1, Math.round(v.videoHeight * scale));
+          c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+          c.toBlob(b => done(b), 'image/jpeg', 0.5);
+        } catch { done(null); }
+      };
+      v.onerror = () => done(null);
+      v.src = url;
+    });
   }
 
   private notify(msg: string): void { this.snackBar.open(msg, 'Close', { duration: 2000 }); }
@@ -1425,10 +1851,26 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   isTeamMember(name: string): boolean { return this.directory[name]?.source === 'team'; }
 
+  /**
+   * The chat list's preview line, built the way the app's msgGroupPreview builds it: `@<profileid>` turned
+   * into `@Name`, formatting marks dropped, first line only.
+   *
+   * `last_message` can still hold raw ids: the app writes `@<profileid>` and the ChatxNotification function
+   * rewrites it to names about a second later, but on a slow connection the app's write lands last.
+   * Resolved here at display time rather than when the group loads, so names that arrive after the
+   * group (profile_data loads separately) still apply.
+   */
+  listPreview(text?: string): string {
+    const named = (text || '').replace(/@([A-Za-z0-9]{20})\b/g, (whole, id) =>
+      this.profileIdToName[id] ? `@${this.profileIdToName[id]}` : whole);
+    return this.plainPreview(named).split('\n').map(l => l.trim()).find(Boolean) || '';
+  }
+
   plainPreview(text?: string): string {
     return (text || '')
       .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/g, '$1')
       .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, '$1')
       .replace(/^\s*[-•]\s+/gm, '')
       .replace(/^\s*\d+[.)]\s+/gm, '');
   }
@@ -1453,23 +1895,27 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       'g');
   }
 
-  private renderInline(text: string, names: string[]): Seg[] {
+  /** A bold or italic run is read again inside, so the two stack: Bold then Italic on one word
+   *  ("*_word_*" or "_*word*_") comes out bold AND italic, not one style with the other's markers
+   *  left showing (QA, Nov 2026). Same in the app's MsgRichText. */
+  private renderInline(text: string, names: string[], b = false, i = false): Seg[] {
     const out: Seg[] = [];
     const src = text || '';
     const re = this.inlineTokenRe(names);
+    const fmt = { ...(b ? { b } : {}), ...(i ? { i } : {}) };
     let last = 0;
     for (const m of Array.from(src.matchAll(re))) {
       const idx = m.index ?? 0;
-      if (idx > last) out.push({ kind: 'text', text: src.slice(last, idx) });
+      if (idx > last) out.push({ kind: 'text', text: src.slice(last, idx), ...fmt });
       const [, label, href, bold, italic, url, mention] = m;
-      if (href) out.push({ kind: 'link', text: label, href });
-      else if (bold) out.push({ kind: 'bold', text: bold });
-      else if (italic) out.push({ kind: 'italic', text: italic });
-      else if (url) out.push({ kind: 'link', text: url, href: url });
-      else if (mention) out.push({ kind: 'mention', text: mention });
+      if (href) out.push({ kind: 'link', text: label, href, ...fmt });
+      else if (bold) out.push(...this.renderInline(bold, names, true, i));
+      else if (italic) out.push(...this.renderInline(italic, names, b, true));
+      else if (url) out.push({ kind: 'link', text: url, href: url, ...fmt });
+      else if (mention) out.push({ kind: 'mention', text: mention, ...fmt });
       last = idx + m[0].length;
     }
-    if (last < src.length) out.push({ kind: 'text', text: src.slice(last) });
+    if (last < src.length) out.push({ kind: 'text', text: src.slice(last), ...fmt });
     return out;
   }
 
@@ -1531,7 +1977,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   get lists(): { [k in TabKey]: ChatItem[] } {
     return {
-      groups: this.groups.filter(g => !g.archived),
+      groups: this.groups.filter(g => !g.archived && (this.groupsSub === 'mine') === this.isMine(g)),
       channels: this.channels.filter(c => !c.archived),
       archived: (this.archivedSub === 'channels'
         ? this.channels.filter(c => c.archived)
@@ -1596,7 +2042,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const hits: { group: ChatItem; msg: ChatMessage }[] = [];
 
     await Promise.all(groups.map(async g => {
-      const loaded = (g.messages || []).filter(m => this.normalizeForSearch(this.plainPreview(m.text)).includes(q));
+      const loaded = (g.messages || [])
+        .filter(m => !m._deleted && this.normalizeForSearch(this.plainPreview(m.text)).includes(q));
       loaded.forEach(m => hits.push({ group: g, msg: m }));
       if (!this.isLive(g)) return;
 
@@ -1645,59 +2092,90 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     }, attempt === 0 ? 60 : 150);
   }
 
-  /* ── Group admins (`group_admin`) ────────────────────────────────────
-     Stored as UIDs, exactly like `members` (profile_data.user_ref.id = the user_data doc id).
-     profileid is a different identifier, used only for mentions and roles. */
+  /* ── Group access ─────────────────────────────────────────────────────
+     There is no per-group admin list any more — `group_admin` on old docs is ignored. Two facts decide
+     everything:
+       · `members` (uids)            → you can read AND post. Not in it → view-only.
+       · users_roles.ahmember = true → you are an admin. A&H members see every group, and in a group
+                                       they belong to they add/remove members, rename, re-picture,
+                                       archive and restore. */
 
-  /**
-   * Membership of `group_admin` is the only thing that makes someone an admin — the creator is not
-   * implicitly one. (They are seeded into `group_admin` at creation, so they appear through the array
-   * like everyone else, and can be demoted.)
-   */
+  /** Who gets every group (My + Other) rather than only their own. */
+  get seesAllGroups(): boolean { return this.ahMember || this.chatAdmin || this.adminRole; }
+
+  /** The Groups tab only splits for people who can see groups they are not in. */
+  get showGroupSubtabs(): boolean { return this.liveMode && this.seesAllGroups; }
+
+  /** My uid is in the group's `members`. Demo rows always count as mine. */
+  isMine(g?: ChatItem | null): boolean {
+    if (!g) return false;
+    if (!this.isLive(g)) return true;
+    return (g._memberUids || []).includes(this.currentUid);
+  }
+
+  /** An open group I can read but not take part in. */
+  get viewOnly(): boolean {
+    const a = this.active;
+    return !!a && !this.isChannel(a) && !this.isMine(a);
+  }
+
+  /** A member is an admin when they are an A&H member; demo rows fall back to the team directory. */
   isGroupAdmin(mem: Member): boolean {
-    const a = this.active;
-    if (!a || !mem.id) return false;
-    return (a.adminUids || []).includes(mem.id);
+    if (!mem.id) return false;
+    return this.isLive(this.active) ? this.isAhMemberUid(mem.id) : this.isTeamMember(mem.name);
   }
 
-  /** True when the signed-in user is an admin of the open group. */
-  get isSelfGroupAdmin(): boolean {
+  /** Managing a group takes both: being an A&H member, and being in that group's `members`. */
+  canManageGroupOf(g?: ChatItem | null): boolean {
+    if (!g || this.isChannel(g)) return false;
+    if (!this.isLive(g)) return true;               // demo rows stay fully editable
+    // The app's "team" (MessagesService.isTeam): `ahmember` OR `chatxadmin` — both manage the groups they are in.
+    return (this.ahMember || this.chatAdmin) && this.isMine(g);
+  }
+
+  get canManageGroup(): boolean { return this.canManageGroupOf(this.active); }
+
+  /**
+   * Adding people (QA, Nov 2026): a Chat Admin (`chatxadmin`) can add to ANY group, member or not;
+   * everyone else needs canManageGroup (an A&H member in the group). Archived groups don't change.
+   */
+  get canAddMembers(): boolean {
     const a = this.active;
-    return !!a && (a.adminUids || []).includes(this.currentUid);
+    if (!a || this.isChannel(a) || a.archived) return false;
+    return this.canManageGroup || (this.isLive(a) && this.chatAdmin);
   }
 
   /**
-   * Only a group admin assigns other admins — with the `developer` role as the escape hatch, since a
-   * group whose `group_admin` is still empty would otherwise have nobody able to appoint the first one.
+   * Announcing is for the A&H team, as in the Flutter app (`chatxadmin` or `ahmember`), and only where
+   * they can post at all.
    */
-  get canManageAdmins(): boolean {
+  get canAnnounce(): boolean {
     const a = this.active;
-    if (!a) return false;
-    // Channel membership and admins are owned by the broadcast flow, not edited from this panel.
-    if (this.isChannel(a)) return false;
-    if (!this.isLive(a)) return true;               // demo rows stay fully editable
-    return this.isSelfGroupAdmin || this.developerRole;
+    if (!a || !this.canMessage) return false;
+    if (!this.isLive(a)) return true;
+    return this.ahMember || this.chatAdmin;
   }
 
-  /**
-   * Posting requires BOTH: being in `members`, and being in `group_admin`. The `developer` role does
-   * not grant it — a developer can appoint admins (see canManageAdmins) but cannot post unless they
-   * are a member and an admin themselves. Platform chatxadmin/admin see every group via loadGroups(),
-   * which is exactly why membership is checked here rather than assumed.
-   * There is NO exemption for a group with an empty `group_admin`. That allowance existed so groups
-   * created before the field would not freeze, but it meant any member could post in one — which is
-   * the opposite of the rule. Such a group is now read-only until someone is made an admin; a
-   * `developer` can always do that (see canManageAdmins), so no group is stuck.
-   */
+  /** Why the draft can't go as an announcement, or null when it can: an announcement is words only. */
+  get notAnAnnouncement(): string | null {
+    if (this.editing) return 'Not while editing a message';
+    if (this.pendingFiles.length) return `Text only: remove the attachment${this.pendingFiles.length === 1 ? '' : 's'}`;
+    if (this.replyTo) return 'Not as a reply';
+    return null;
+  }
+
+  toggleAnnounce(): void {
+    if (!this.announceMode && this.notAnAnnouncement) { this.notify(this.notAnAnnouncement); return; }
+    this.announceMode = !this.announceMode;
+  }
+
+  /** Posting needs membership, nothing else. Not a member → the thread is view-only. */
   get canMessage(): boolean {
     const a = this.active;
     if (!a) return false;
     // A channel is one-way — the composer is replaced by the broadcast bar, not gated by access.
     if (this.isChannel(a)) return false;
-    if (!this.isLive(a)) return true;
-    const isMember = (a._memberUids || []).includes(this.currentUid);
-    if (!isMember) return false;
-    return this.isSelfGroupAdmin;
+    return this.isMine(a);
   }
 
   /**
@@ -1737,39 +2215,16 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   /** One gate for the info panel, whichever kind of chat is open. */
   get canEditChat(): boolean {
-    return this.isChannel(this.active) ? this.canManageChannel : this.canManageAdmins;
+    // An archived (inactive) group can't be edited, as in the app; restoring it is a separate action.
+    return this.isChannel(this.active) ? this.canManageChannel : (this.canManageGroup && !this.active?.archived);
   }
 
-  toggleGroupAdmin(mem: Member, event?: Event): void {
-    event?.stopPropagation();
-    const a = this.active;
-    if (!a || !mem.id || !this.canManageAdmins) return;
-
-    const isAdmin = this.isGroupAdmin(mem);
-    // Never leave a group with no admin at all — nobody could appoint one again.
-    if (isAdmin && (a.adminUids || []).length <= 1) {
-      this.notify('A group needs at least one admin');
-      return;
-    }
-    if (this.isLive(a)) {
-      updateDoc(a._ref, { group_admin: isAdmin ? arrayRemove(mem.id) : arrayUnion(mem.id) })
-        .then(() => this.notify(isAdmin ? `${mem.name} is no longer an admin` : `${mem.name} is now an admin`))
-        .catch(e => { console.error('group admin', e); this.notify('Error updating admins'); });
-      return;
-    }
-    const src = this.sourceOf(a);
-    const list = src.adminUids || [];
-    src.adminUids = isAdmin ? list.filter(id => id !== mem.id) : [...list, mem.id];
-  }
-
-  /** Only a group admin — someone listed in `group_admin` — posts on behalf of the team. */
+  /** A&H members post on behalf of the team. */
   isAdminSender(name?: string, uid?: string): boolean {
     const a = this.active;
     if (!name || name === this.TEAM_NAME || !a) return false;
-    const admins = a.adminUids || [];
-    if (!admins.length) return false;
     const id = uid || (a.members || []).find(m => m.name === name)?.id;
-    return !!id && admins.includes(id);
+    return this.isAhMemberUid(id);
   }
 
   /**
@@ -1788,13 +2243,23 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     return this.labelFor(name, uid);
   }
 
-  get groupAdminCount(): number {
-    return (this.active?.members || []).filter(m => this.isGroupAdmin(m)).length;
+  setGroupsSub(k: 'mine' | 'others'): void {
+    if (this.groupsSub === k) return;
+    this.stashDraft();                 // the open chat's draft, before its id is cleared
+    this.editing = null;
+    this.blankComposer();
+    this.groupsSub = k;
+    this.ensureGroupStream(k);
+    this.activeIds = { ...this.activeIds, groups: null };
+    this.showInfo = false; this.infoMsg = null; this.person = null;
+    this.replyTo = null; this.exitSelect();
+    this.search = ''; this.messageHits = [];
   }
 
   setArchivedSub(k: 'groups' | 'channels'): void {
     if (this.archivedSub === k) return;
     this.archivedSub = k;
+    if (k === 'groups') this.ensureGroupStream('archived');
     this.activeIds = { ...this.activeIds, archived: null };
     this.showInfo = false; this.infoMsg = null; this.person = null;
   }
@@ -1803,6 +2268,12 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   togglePinChat(item: ChatItem, event: Event): void {
     event.stopPropagation();
     const next = !item.pinned;
+    if (this.isLive(item) && !this.isChannel(item)) {
+      updateDoc(item._ref, { [`pinnedat.${this.currentUid}`]: next ? serverTimestamp() : deleteField() })
+        .then(() => this.notify(next ? 'Chat pinned' : 'Chat unpinned'))
+        .catch(e => { console.error('pin chat', e); this.notify('Error updating pin status'); });
+      return;
+    }
     if (this.isLive(item)) {
       updateDoc(item._ref, { pinned: next })
         .then(() => this.notify(next ? 'Chat pinned' : 'Chat unpinned'))
@@ -1812,7 +2283,11 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.sourceOf(item).pinned = next;
   }
 
-  unread(k: TabKey): number { return this.lists[k].reduce((a, c) => a + (c.unread || 0), 0); }
+  unread(k: TabKey): number {
+    // The Groups badge counts both sub-tabs; only "My groups" can ever be unread anyway.
+    const items = k === 'groups' ? this.groups.filter(g => !g.archived) : this.lists[k];
+    return items.reduce((a, c) => a + (c.unread || 0), 0);
+  }
 
   get totalUnread(): number { return this.unread('groups') + this.unread('channels'); }
 
@@ -1822,7 +2297,9 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   get features(): Features {
     return {
-      groups:   { sender: true,  reply: true,  react: true,  oneWay: false, info: true,  attach: true,  readOnly: false },
+      // A group I am not a member of is view-only: no reply, reaction or attachment.
+      groups:   { sender: true,  reply: !this.viewOnly, react: !this.viewOnly, oneWay: false, info: true,
+                  attach: !this.viewOnly, readOnly: false },
       // A broadcast has no reactions, replies or per-message read receipts to render — its
       // delivery panel (sent / read / pending) replaces all of that.
       channels: { sender: false, reply: false, react: false, oneWay: true,  info: true,  attach: false, readOnly: false },
@@ -1846,12 +2323,13 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   openItem(c: ChatItem): void {
     if (this.activeIds[this.tab] === c.id) return;   // already open — nothing to stash or reload
     this.stashDraft();
+    this.parkPendingFiles();
     this.editing = null;                             // an edit belongs to the chat being left
     this.activeIds = { ...this.activeIds, [this.tab]: c.id };
     this.restoreDraft(c.id);
-    this.replyTo = null; this.showInfo = false; this.infoMsg = null;
+    this.unparkPendingFiles(c.id);
+    this.replyTo = null; this.showInfo = false; this.infoMsg = null; this.announceMode = false;
     this.person = null; this.attachError = ''; this.pinnedOpen = false;
-    this.clearPendingFiles();
     this.messagesError = '';
     this.memberSearch = ''; this.editingName = false;
     this.broadcastInfo = null; this.audienceOpen = false;
@@ -1887,10 +2365,13 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   switchTab(t: TabKey): void {
     this.stashDraft();                 // before `tab` moves — activeIds is keyed by it
+    this.parkPendingFiles();
     this.editing = null;
     this.blankComposer();
     this.tab = t;
+    if (this.activeIds[t]) this.unparkPendingFiles(this.activeIds[t]!);
     this.archivedSub = 'groups';
+    if (t === 'archived') this.ensureGroupStream('archived');
     this.search = ''; this.catFilter = 'all';
     this.replyTo = null; this.showInfo = false; this.infoMsg = null;
     this.person = null; this.attachError = ''; this.selectMode = false; this.selectedIds = [];
@@ -1992,8 +2473,18 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     else if (p.type === 'video') this.openVideo(p.previewUrl);
   }
 
+  /** The open profile was reached from Group Info, so it offers Back to it (QA item 5). */
+  personFromInfo = false;
+
+  backToInfo(): void {
+    this.person = null;
+    this.personFromInfo = false;
+    this.showInfo = true;
+  }
+
   openPerson(name: string): void {
     if (!name || name === this.TEAM_NAME) return;
+    this.personFromInfo = this.showInfo;
     this.person = { name, doc: this.directory[name] || null };
     this.showInfo = false; this.infoMsg = null;
     this.loadPersonTickets(name);
@@ -2198,6 +2689,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   /** Newest first — ISO timestamps sort lexicographically, so no Date parsing needed. */
   get threadAttachments(): (Attachment & { mid: string; at: string; sender: string })[] {
     return (this.active?.messages || [])
+      // A deleted message keeps its files, but they're not shared any more (the team still sees it in the thread).
+      .filter(m => !m._deleted)
       .flatMap(m => {
         const own = this.attachmentsOf(m);
         // A broadcast keeps its files under _broadcast, so surface those in the Docs list too.
@@ -2258,6 +2751,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const urlRe = /(https?:\/\/[^\s<>"')]+)/g;
 
     for (const m of (this.active?.messages || [])) {
+      if (m._deleted) continue;           // a deleted message keeps its links; they're not shared any more
       const sender = m.from === 'team' ? this.selfName : m.senderName;
       const push = (label: string, href: string) => {
         const key = `${m.id}|${href}`;
@@ -2312,14 +2806,21 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     return this.adminsFirst(list, m => this.isGroupAdmin(m));
   }
 
-  /** Live groups have no team/participant split in `supportchat` — everyone is a participant. */
+  /**
+   * The info panel lists A&H members apart from everyone else. `supportchat` has no split of its own,
+   * so a live group's members are sorted by the `ahmember` role; demo rows use the team directory.
+   */
   get teamMembers(): Member[] {
-    if (this.isLive(this.active)) return [];
-    return (this.active?.members || []).filter(m => this.isTeamMember(m.name));
+    const all = this.active?.members || [];
+    return this.isLive(this.active)
+      ? all.filter(m => this.isAhMemberUid(m.id))
+      : all.filter(m => this.isTeamMember(m.name));
   }
   get participantMembers(): Member[] {
-    if (this.isLive(this.active)) return this.active?.members || [];
-    return (this.active?.members || []).filter(m => !this.isTeamMember(m.name));
+    const all = this.active?.members || [];
+    return this.isLive(this.active)
+      ? all.filter(m => !this.isAhMemberUid(m.id))
+      : all.filter(m => !this.isTeamMember(m.name));
   }
 
   get deletedLogReversed(): DeletedEntry[] { return [...(this.active?.deletedLog || [])].reverse(); }
@@ -2341,7 +2842,13 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   reactionEntries(m: ChatMessage): { emoji: string; users: string[]; mine: boolean }[] {
     return Object.entries(m.reactions || {})
       .filter(([, v]) => (v || []).length)
-      .map(([emoji, users]) => ({ emoji, users, mine: users.includes(this.TEAM_NAME) }));
+      .map(([emoji, ids]) => m._reactionsByUid
+        ? {
+            emoji,
+            users: ids.map(u => u === this.currentUid ? 'You' : this.nameOfUid(u)),
+            mine: ids.includes(this.currentUid),
+          }
+        : { emoji, users: ids, mine: ids.includes(this.TEAM_NAME) });
   }
 
   bubbleWho(m: ChatMessage): string {
@@ -2368,21 +2875,49 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         { k: 'delivered', label: 'Delivery',  icon: 'fact_check',   show: true,     danger: false },
       ].filter(o => o.show);
     }
+    // A deleted message (team only) can be copied, nothing else — as in the app.
+    if (m._deleted) {
+      return [{ k: 'copy', label: 'Copy', icon: 'content_copy', show: !!m.text, danger: false }].filter(o => o.show);
+    }
+    // A view-only reader (not in `members`) can copy and raise a ticket — nothing that changes the chat.
+    const can = !this.viewOnly;
     return [
-      { k: 'copy',   label: 'Copy',                     icon: 'content_copy',   show: !!m.text,                  danger: false },
-      { k: 'react',  label: 'React',                    icon: 'add_reaction',   show: f.react,                   danger: false },
-      { k: 'reply',  label: 'Reply',                    icon: 'reply',          show: f.reply,                   danger: false },
-      { k: 'edit',   label: 'Edit',                     icon: 'edit',           show: isTeam && !m.attachment,   danger: false },
-      { k: 'pin',    label: m.pinned ? 'Unpin' : 'Pin', icon: 'push_pin',       show: true,                      danger: false },
-      { k: 'ticket', label: 'Raise ticket',             icon: 'support',        show: !isTeam || f.oneWay,       danger: false },
-      { k: 'info',   label: 'Message info',             icon: 'info',           show: f.info && isTeam,          danger: false },
-      { k: 'delete', label: 'Delete',                   icon: 'delete_outline', show: true,                      danger: true  },
+      { k: 'copy',   label: 'Copy',                     icon: 'content_copy',   show: !!m.text,                       danger: false },
+      { k: 'react',  label: 'React',                    icon: 'add_reaction',   show: f.react,                        danger: false },
+      { k: 'reply',  label: 'Reply',                    icon: 'reply',          show: f.reply,                        danger: false },
+      { k: 'edit',   label: 'Edit',                     icon: 'edit',           show: can && isTeam && !m.attachment, danger: false },
+      { k: 'pin',    label: m.pinned ? 'Unpin' : 'Pin', icon: 'push_pin',       show: can,                            danger: false },
+      { k: 'ticket', label: 'Raise ticket',             icon: 'support',        show: !isTeam || f.oneWay,            danger: false },
+      { k: 'info',   label: 'Message info',             icon: 'info',           show: f.info && isTeam,               danger: false },
+      { k: 'delete', label: 'Delete',                   icon: 'delete_outline', show: can,                            danger: true  },
     ].filter(o => o.show);
+  }
+
+  /**
+   * The hover strip opens from the card's top-right corner and grows left. On a short incoming message
+   * ("Hiiiii") that ran it past the thread pane's left edge, where it was clipped. After it renders, if
+   * it starts left of the pane it is flipped to open from the card's left corner instead. Measured
+   * rather than guessed, because the strip's width depends on which actions the message offers.
+   */
+  hoverFlip = false;
+
+  onBubbleEnter(id: string, line: HTMLElement): void {
+    this.hoverId = id;
+    this.hoverFlip = false;
+    requestAnimationFrame(() => {
+      if (this.hoverId !== id) return;
+      const strip = line.querySelector('.wc-hover') as HTMLElement | null;
+      const pane = this.messagePane?.nativeElement;
+      if (!strip || !pane) return;
+      this.hoverFlip = strip.getBoundingClientRect().left < pane.getBoundingClientRect().left + 4;
+    });
   }
 
   onBubbleDblClick(m: ChatMessage): void {
     // Broadcasts are an archive — there is nothing here that bulk-deletes one.
     if (m._broadcast) return;
+    if (m._deleted) return;             // already deleted
+    if (this.viewOnly) return;          // multi-select only leads to bulk delete
     if (this.selectMode) return;
     this.selectMode = true;
     this.selectedIds = [m.id];
@@ -2441,6 +2976,9 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     // The Send BUTTON is [disabled] while files upload, but Enter reaches this directly — without
     // this guard, holding Enter during an upload queues the same message several times.
     if (this.uploadingFiles) return;
+    // Announcement mode was switched on, then a file or a reply was added — refuse rather than quietly
+    // send a normal message the author meant as an announcement.
+    if (this.announceMode && this.notAnAnnouncement) { this.notify(this.notAnAnnouncement); return; }
 
     if (this.pendingFiles.length) {
       this.sendPendingFiles(active, text);
@@ -2450,14 +2988,14 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.clearDraft();
 
     if (this.isLive(active)) {
-      // Announcement framing still has no field behind it; the reply does — see reply_to above.
+      const announcement = this.announceMode && this.canAnnounce;
       this.announceMode = false;
       const replyTarget = this.replyTo;
       const buttons = this.pendingButtons;
       this.replyTo = null;
       this.pendingButtons = [];
       this.justSent = true;
-      this.writeMessage(active, text, [], replyTarget, buttons)
+      this.writeMessage(active, text, [], replyTarget, buttons, announcement)
         .catch(e => { console.error('send', e); this.notify('Error sending message'); });
       return;
     }
@@ -2489,9 +3027,17 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.clearDraft(); this.editing = null;
     if (!text) return;
     if (this.isLive(active)) {
-      // Only the `message` field is written — chat-screen has no edit marker to set.
+      // The app's edit (msgThread.dart `_saveEdit`): edited + edited_at, and the chat list's preview
+      // when it is the newest message. `message_search` is kept in step for the web search.
       const { message, mentions } = this.collapseMentions(text, active);
-      updateDoc(editing._ref, { message, mentions, message_search: this.normalizeForSearch(message) })
+      const msgs = this.sourceOf(active).messages;
+      const wasLatest = msgs[msgs.length - 1]?.id === editing.id;
+      updateDoc(editing._ref, {
+        message, mentions: mentions.length ? mentions : null,
+        message_search: this.normalizeForSearch(message),
+        edited: true, edited_at: new Date(),
+      })
+        .then(() => wasLatest ? updateDoc(active._ref, { last_message: text }) : undefined)
         .catch(e => { console.error('edit', e); this.notify('Error editing message'); });
       return;
     }
@@ -2677,6 +3223,22 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   /* These three all go through replaceRange() rather than assigning `draft`, so each stays a
      single undoable step — see replaceRange() for why that matters. */
 
+  /* ── Emoji (QA item 8) — a small picker on the composer toolbar; an emoji goes in at the caret ── */
+  emojiOpen = false;
+  readonly EMOJI_SETS: { label: string; emojis: string[] }[] = [
+    { label: 'Smileys', emojis: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤩', '🥳', '😋', '🤔', '🤗', '😮', '😢', '😭', '😤', '😴', '🙏'] },
+    { label: 'Gestures', emojis: ['👍', '👎', '👏', '🙌', '👋', '🤝', '✌️', '🤞', '👌', '💪', '👉', '👀', '🫶'] },
+    { label: 'Hearts', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💖', '💯'] },
+    { label: 'Things', emojis: ['🎉', '🎊', '🔥', '⭐', '✨', '🌟', '🏆', '🎯', '📣', '📅', '⏰', '✅', '❌', '⚠️', '💡', '📌', '🚀', '🎁', '☕'] },
+  ];
+
+  insertEmoji(emoji: string): void {
+    const el = this.composerRef?.nativeElement;
+    const start = el?.selectionStart ?? this.draft.length;
+    const end = el?.selectionEnd ?? start;
+    this.replaceRange(start, end, emoji, start + emoji.length);
+  }
+
   insertMention(token: string): void {
     const at = this.composerRef?.nativeElement?.selectionStart ?? this.draft.length;
     this.replaceRange(at, at, token + ' ', at + token.length + 1);
@@ -2774,6 +3336,56 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   pendingFiles: PendingFile[] = [];
 
   /**
+   * QA (Nov 2026): switching chats no longer cancels uploads. Each chat's picked files are parked here
+   * by chat id while another chat is open — their uploads keep running — and come back with the chat,
+   * the way drafts do. They're dropped only when removed, sent, or the screen is left.
+   */
+  private parkedFiles = new Map<string, PendingFile[]>();
+
+  private parkPendingFiles(): void {
+    const id = this.activeIds[this.tab];
+    if (id && this.pendingFiles.length) this.parkedFiles.set(id, this.pendingFiles);
+    this.pendingFiles = [];
+  }
+
+  private unparkPendingFiles(id: string): void {
+    this.pendingFiles = this.parkedFiles.get(id) ?? [];
+    this.parkedFiles.delete(id);
+  }
+
+  /**
+   * What the chat list shows for a chat with parked files: the first photo's thumbnail (or an icon for
+   * the kind) and "Uploading 2 files · 45%", "Photo ready to send" or "… upload failed".
+   */
+  parkedOf(id: string): { thumb?: string; icon: string; label: string; failed: boolean } | null {
+    const files = this.parkedFiles.get(id);
+    if (!files?.length) return null;
+    const busy = files.filter(p => !p.record && !p.error && (p.progress ?? 100) < 100);
+    const failed = files.some(p => !!p.error);
+    const first = files[0];
+    const kind = { image: 'Photo', video: 'Video', voice: 'Audio', file: 'File' }[first.type] || 'File';
+    const what = files.length === 1 ? kind : `${files.length} files`;
+    const pct = busy.length ? Math.round(busy.reduce((n, p) => n + (p.progress ?? 0), 0) / busy.length) : 100;
+    return {
+      thumb: files.find(p => p.type === 'image' && p.previewUrl)?.previewUrl,
+      icon: { video: 'videocam', voice: 'mic' }[first.type as 'video' | 'voice'] || 'attach_file',
+      label: failed ? `${what} — upload failed` : busy.length ? `Uploading ${what} · ${pct}%` : `${what} ready to send`,
+      failed,
+    };
+  }
+
+  /** A chat's files that are parked (not open) or showing (open) — what a send in progress cleans up. */
+  private dropPendingOf(chatId: string, files: PendingFile[], sent: boolean): void {
+    files.forEach(p => {
+      if (!sent) this.discardUpload(p);
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
+    if (this.active?.id === chatId) this.pendingFiles = this.pendingFiles.filter(p => !files.includes(p));
+    const parked = (this.parkedFiles.get(chatId) || []).filter(p => !files.includes(p));
+    if (parked.length) this.parkedFiles.set(chatId, parked); else this.parkedFiles.delete(chatId);
+  }
+
+  /**
    * Attaching no longer sends. The file is staged with a preview so the caption can be typed and the
    * attachment reviewed (or removed) first; send() does the upload.
    */
@@ -2794,17 +3406,59 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     // Object URLs render image/video previews without reading the whole file into memory.
     const previewUrl = (type === 'image' || type === 'video' || type === 'voice')
       ? URL.createObjectURL(file) : undefined;
-    this.pendingFiles = [...this.pendingFiles, { file, name: file.name, size: file.size, type, mime, previewUrl }];
+    const pending: PendingFile = { file, name: file.name, size: file.size, type, mime, previewUrl, progress: 0 };
+    this.pendingFiles = [...this.pendingFiles, pending];
+    this.startUpload(this.active, pending);
+  }
+
+  /**
+   * QA item 9: the upload starts the moment a file is picked, with its progress on the preview, so Send
+   * usually finds it already done. Send still waits for any upload in flight. Demo rows don't upload.
+   */
+  private startUpload(group: ChatItem, p: PendingFile): void {
+    if (!this.isLive(group)) { p.progress = 100; return; }
+    p.upload = this.uploadToStorage(group.id, p.file, p.name, p.mime, {
+      onProgress: pct => { p.progress = pct; },
+      onTask: t => { p.task = t; },
+    }).then(record => {
+      p.record = record;
+      p.progress = 100;
+      return record;
+    }, err => {
+      if (err?.code !== 'storage/canceled') {
+        console.error('upload', err);
+        p.error = 'Upload failed — remove it and try again';
+      }
+      throw err;
+    });
+    // A failure is shown on the preview; Send surfaces it again. Never an unhandled rejection.
+    p.upload.catch(() => {});
+  }
+
+  /** True while any picked file is still uploading — drives the composer's hint. */
+  get filesUploading(): boolean { return this.pendingFiles.some(p => !p.record && !p.error && (p.progress ?? 100) < 100); }
+
+  /** An abandoned upload: cancel it if running, delete what already landed (file and preview). */
+  private discardUpload(p: PendingFile): void {
+    if (p.task && !p.record) { try { p.task.cancel(); } catch { /* already finished */ } }
+    for (const url of [p.record?.['fileurl'], p.record?.['filethumbnail']]) {
+      if (url) deleteObject(ref(this.storage, url)).catch(() => { /* best effort */ });
+    }
   }
 
   removePendingFile(i: number): void {
     const gone = this.pendingFiles[i];
+    if (gone) this.discardUpload(gone);
     if (gone?.previewUrl) URL.revokeObjectURL(gone.previewUrl);
     this.pendingFiles = this.pendingFiles.filter((_, idx) => idx !== i);
   }
 
-  private clearPendingFiles(): void {
-    this.pendingFiles.forEach(p => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); });
+  /** `sent` = the files went out with a message, so their uploads are kept; otherwise they're discarded. */
+  private clearPendingFiles(sent = false): void {
+    this.pendingFiles.forEach(p => {
+      if (!sent) this.discardUpload(p);
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
     this.pendingFiles = [];
   }
 
@@ -2815,12 +3469,15 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const buttons = this.pendingButtons;
     this.justSent = true;
     this.clearDraft(); this.replyTo = null; this.pendingButtons = [];
-    this.uploadingFiles = true;
+    this.sendingIn.add(active.id);
     try {
       if (this.isLive(active)) {
+        // Uploads started when the files were picked; wait for any still running. A file whose upload
+        // failed is retried here once, so one bad moment on the network doesn't lose the message.
         const records: any[] = [];
         for (const p of staged) {
-          records.push(await this.uploadToStorage(active.id, p.file, p.name, p.mime));
+          records.push(p.record ?? await (p.upload ?? Promise.reject()).catch(() =>
+            this.uploadToStorage(active.id, p.file, p.name, p.mime)));
         }
         await this.writeMessage(active, text, records, replyTarget, buttons);
       } else {
@@ -2836,13 +3493,15 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         src.messages = [...src.messages, msg];
         this.touch(active, text || this.attachmentSummary(attachments), at);
       }
-      this.clearPendingFiles();
-      this.scrollToBottomSoon();
+      // The chat may not be the open one any more: take these files off wherever they are now.
+      this.dropPendingOf(active.id, staged, true);
+      if (this.active?.id === active.id) this.scrollToBottomSoon();
     } catch (err: any) {
       console.error('attach', err);
-      this.attachError = err?.message || 'Could not send attachment.';
+      if (this.active?.id === active.id) this.attachError = err?.message || 'Could not send attachment.';
+      else this.notify(`Couldn't send the files to ${active.name}`);
     } finally {
-      this.uploadingFiles = false;
+      this.sendingIn.delete(active.id);
     }
   }
 
@@ -2863,7 +3522,56 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   /** True while the recorder is paused — still armed, not capturing. */
   recPaused = false;
   /** The finished clip awaiting review. Null while recording and after it is sent or discarded. */
-  recReview: { blob: Blob; url: string; secs: number } | null = null;
+  recReview: { blob: Blob; url: string; secs: number; wave: number[] | null } | null = null;
+
+  /*
+   * Loudness while recording, sampled every 100 ms as the Flutter app does (record's onAmplitudeChanged):
+   * the peak in dBFS mapped to 0..1 by (dB + 50) / 50, then squeezed into 64 bars for `voice_wave`.
+   */
+  private recLevels: number[] = [];
+  private recAudio: AudioContext | null = null;
+  private recLevelTimer: any = null;
+
+  private startLevels(stream: MediaStream): void {
+    this.stopLevels();
+    this.recLevels = [];
+    try {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return;
+      const ctx: AudioContext = new AC();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      this.recAudio = ctx;
+      this.recLevelTimer = setInterval(() => {
+        if (this.recPaused) return;
+        analyser.getFloatTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+        const db = peak > 0 ? 20 * Math.log10(peak) : -160;
+        this.recLevels.push(Math.min(1, Math.max(0, (db + 50) / 50)));
+      }, 100);
+    } catch (e) { console.warn('group-chat: no waveform', e); }
+  }
+
+  private stopLevels(): void {
+    clearInterval(this.recLevelTimer);
+    this.recLevelTimer = null;
+    this.recAudio?.close().catch(() => {});
+    this.recAudio = null;
+  }
+
+  /** The app's `msgWaveBars`: 64 bars, each the loudest moment in its slice, 0..100. */
+  private waveBars(levels: number[], bars = 64): number[] | null {
+    if (!levels.length) return null;
+    return Array.from({ length: bars }, (_, i) => {
+      const from = Math.floor(i * levels.length / bars);
+      const to = Math.min(levels.length, Math.max(from + 1, Math.floor((i + 1) * levels.length / bars)));
+      if (from >= levels.length) return 0;
+      return Math.round(Math.max(...levels.slice(from, to)) * 100);
+    });
+  }
   /** True while a reviewed clip is uploading, so Send cannot be pressed twice. */
   sendingRecording = false;
 
@@ -2891,7 +3599,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const blob = new Blob(this.recChunks, { type: mime });
     this.recChunks = [];
     if (blob.size === 0) { this.discardRecording(); return; }
-    this.recReview = { blob, url: URL.createObjectURL(blob), secs };
+    this.recReview = { blob, url: URL.createObjectURL(blob), secs, wave: this.waveBars(this.recLevels) };
+    this.recLevels = [];
   }
 
   /** Throw the clip away; an object URL left unrevoked holds the audio in memory. */
@@ -2901,6 +3610,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.recPaused = false;
     this.recSecs = 0;
     this.recChunks = [];
+    this.recLevels = [];
   }
 
   /** Discard what was recorded and start again from zero. */
@@ -2920,6 +3630,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       rec.ondataavailable = e => { if (e.data.size) this.recChunks.push(e.data); };
       rec.addEventListener('stop', () => stream.getTracks().forEach(t => t.stop()), { once: true });
       rec.start();
+      this.startLevels(stream);
       this.mediaRecorder = rec;
       this.recSecs = 0;
       this.recPaused = false;
@@ -2932,6 +3643,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   private stopRecorder(): Promise<void> {
     clearInterval(this.recTimer);
+    this.stopLevels();
     this.recording = false;
     this.recPaused = false;
     return new Promise(res => {
@@ -2953,7 +3665,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const target = this.active;
     const review = this.recReview;
     if (!target || !review || this.sendingRecording) return;
-    const { blob, secs } = review;
+    const { blob, secs, wave } = review;
 
     this.sendingRecording = true;
     // Cleared up front: the composer returns to normal immediately, and a second Send during the
@@ -2970,7 +3682,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         const replyTarget = this.replyTo;
         this.replyTo = null;
         this.justSent = true;
-        await this.writeMessage(target, '', [record], replyTarget);
+        await this.writeMessage(target, '', [record], replyTarget, [], false, { seconds: secs, wave });
         return;
       }
 
@@ -3260,9 +3972,24 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     src.messages = src.messages.map(x => x.id === m.id ? { ...x, pinned: !x.pinned } : x);
   }
 
+  /**
+   * Same write as the Flutter app's `_react`: one field per emoji (`reactions.<emoji>`), and only my uid
+   * is added or removed with arrayUnion/arrayRemove — so two people reacting at once never overwrite
+   * each other. FieldPath, not a dotted string, because the key is an emoji.
+   */
   toggleReaction(msgId: string, emoji: string): void {
     const active = this.active;
-    if (!active) return;
+    this.pickerId = null;
+    if (!active || !this.features.react) return;     // view-only and archived threads show, never write
+    if (this.isLive(active)) {
+      const m = this.sourceOf(active).messages.find(x => x.id === msgId);
+      if (!m?._ref || m._deleted) return;
+      const reacted = (m.reactions?.[emoji] || []).includes(this.currentUid);
+      updateDoc(m._ref, new FieldPath('reactions', emoji),
+                reacted ? arrayRemove(this.currentUid) : arrayUnion(this.currentUid))
+        .catch(e => { console.error('react', e); this.notify('Couldn’t react. Try again.'); });
+      return;
+    }
     const src = this.sourceOf(active);
     src.messages = src.messages.map(m => {
       if (m.id !== msgId) return m;
@@ -3284,11 +4011,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const ids = msgs.map(m => m.id);
 
     if (this.isLive(active)) {
-      const batch = writeBatch(this.firestore);
-      msgs.forEach(m => batch.delete(doc(this.supportchat, active.id, 'messages', m.id)));
-      batch.commit()
-        .then(() => this.notify(`${msgs.length} message${msgs.length === 1 ? '' : 's'} deleted`))
-        .catch(e => { console.error('delete messages', e); this.notify('Error deleting messages'); });
+      this.softDelete(active, msgs.filter(m => !m._deleted));
       this.exitSelect();
       this.infoMsg = null;
       return;
@@ -3315,28 +4038,122 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.infoMsg = null;
   }
 
+  /**
+   * The Flutter app's delete (msgThread.dart `_delete`), so both apps agree on what a deleted message is:
+   *   message → deleted, deleted_at, deleted_by; message, files, … stay exactly as they were
+   *             (Nov 2026: no more emptying into `deleted_content`); message_search removed so it
+   *             can't be found; pinned false, pending [] (nobody is waiting to read it any more)
+   *   group   → pendingcount down for those still waiting; when it was the newest message standing,
+   *             last_message / last_sender_uid from the one before, and last_announcement_at removed
+   *   replies → their quote of it marked deleted (kept, shown as "Deleted message")
+   * It disappears for participants; the A&H team still sees it, marked deleted.
+   * Not a hard delete any more: that lost the team's copy and left phones with no "deleted" marker.
+   */
+  private async softDelete(group: ChatItem, msgs: ChatMessage[]): Promise<void> {
+    if (!msgs.length) return;
+    const ids = new Set(msgs.map(m => m.id));
+    const now = new Date();
+    const batch = writeBatch(this.firestore);
+    const waiting: { [uid: string]: number } = {};
+    msgs.forEach(m => {
+      const raw = m._raw || {};
+      batch.update(m._ref, {
+        deleted: true, deleted_at: now, deleted_by: this.currentUid,
+        message_search: deleteField(),
+        pinned: false, pending: [],
+      });
+      (raw['pending'] || []).forEach((u: string) => { waiting[u] = (waiting[u] || 0) + 1; });
+    });
+
+    const update: any = {};
+    // Counted down, but never below zero: messages sent before the web kept `pendingcount` never added to it.
+    try {
+      const counts = (await getDoc(group._ref)).data()?.['pendingcount'] || {};
+      Object.entries(waiting).forEach(([u, n]) => {
+        const left = (parseInt(`${counts[u] ?? 0}`, 10) || 0) - n;
+        update[`pendingcount.${u}`] = left > 0 ? left : deleteField();
+      });
+    } catch (e) { console.error('delete: pendingcount', e); }
+
+    // The chat list shows the newest message still standing.
+    const standing = this.sourceOf(group).messages.filter(m => !m._deleted);
+    const newest = standing[standing.length - 1];
+    if (newest && ids.has(newest.id)) {
+      const previous = [...standing].reverse().find(m => !ids.has(m.id));
+      update.last_message = previous ? this.lastMessageOf(previous._raw) : '';
+      update.last_sender_uid = previous?._senderUid ?? null;
+      update.last_announcement_at = deleteField();
+    }
+    if (Object.keys(update).length) batch.update(group._ref, update);
+
+    try {
+      await batch.commit();
+      this.notify(`${msgs.length} message${msgs.length === 1 ? '' : 's'} deleted`);
+    } catch (e) {
+      console.error('delete messages', e);
+      this.notify('Error deleting messages');
+      return;
+    }
+    // Replies carry a copy of what they quote: kept, and marked so the quote reads "Deleted message".
+    for (const id of ids) {
+      try {
+        const quoting = await getDocs(query(collection(this.supportchat, group.id, 'messages'),
+                                            where('reply_to.messageid', '==', id)));
+        for (const r of quoting.docs) {
+          await updateDoc(r.ref, { 'reply_to.deleted': true });
+        }
+      } catch (e) { console.error('delete: marking quotes', e); }
+    }
+  }
+
   confirmDeleteNow(): void {
     if (!this.confirmDelete) return;
     if (this.confirmDelete.group) this.deleteGroup();
     else { this.deleteMessages(this.confirmDelete.msgs || []); this.confirmDelete = null; }
   }
 
+  /** Why this person can't be removed, or null when they can. */
+  private removeBlocked(name: string): string | null {
+    const active = this.active;
+    if (!active) return '';
+    if (!this.canManageGroup) return 'Only an A&H member in this group can remove people';
+    if (!this.isLive(active)) return null;
+    const uid = (active.members || []).find(m => m.name === name)?.id;
+    if (!uid) return '';
+    // Only an A&H member inside the group can add people, so removing the last one would leave the
+    // group with nobody able to add anyone ever again.
+    const ahLeft = (active._memberUids || []).filter(u => u !== uid && this.isAhMemberUid(u));
+    if (this.isAhMemberUid(uid) && !ahLeft.length) return 'A group needs at least one A&H member';
+    return null;
+  }
+
+  /** The Remove button: says why not, or asks "Remove <name>?" before anything changes. */
+  askRemoveMember(name: string): void {
+    const blocked = this.removeBlocked(name);
+    if (blocked !== null) { if (blocked) this.notify(blocked); return; }
+    this.confirmRemove = name;
+  }
+
+  confirmRemoveNow(): void {
+    const name = this.confirmRemove;
+    this.confirmRemove = null;
+    if (name) this.removeMember(name);
+  }
+
   removeMember(name: string): void {
     const active = this.active;
     if (!active) return;
+    const blocked = this.removeBlocked(name);
+    if (blocked !== null) { if (blocked) this.notify(blocked); return; }
     if (this.isLive(active)) {
       const uid = (active.members || []).find(m => m.name === name)?.id;
       if (!uid) return;
-      // Strip the admin grant too — otherwise the uid lingers in group_admin and canManageAdmins
-      // would still hand an ex-member permission over the group.
-      updateDoc(active._ref, { members: arrayRemove(uid), group_admin: arrayRemove(uid) })
+      updateDoc(active._ref, { members: arrayRemove(uid) })
         .catch(e => { console.error('remove member', e); this.notify('Error removing member'); });
       return;
     }
     const src = this.sourceOf(active);
-    const goneUid = (src.members || []).find(m => m.name === name)?.id;
     src.members = (src.members || []).filter(m => m.name !== name);
-    if (goneUid) src.adminUids = (src.adminUids || []).filter(id => id !== goneUid);
   }
 
   /**
@@ -3347,9 +4164,12 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   restoreGroup(): void {
     const active = this.active;
     if (!active) return;
+    if (!this.isChannel(active) && !this.canManageGroupOf(active)) return;
     if (this.isLive(active)) {
       const isChan = this.isChannel(active);
-      updateDoc(active._ref, { isdelete: false })
+      // A group reopened clears who/when it was made inactive, as the app's Reopen does (msgChatInfo `_setInactive`).
+      updateDoc(active._ref, isChan ? { isdelete: false }
+        : { isdelete: false, inactive_at: deleteField(), inactive_by: deleteField() })
         .then(() => {
           this.notify(isChan ? 'Channel restored to Active' : 'Group restored to Active');
           // Channels have no listener, so nothing would move between the lists on its own.
@@ -3366,10 +4186,13 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   deleteGroup(): void {
     const active = this.active;
     if (!active) return;
+    if (!this.isChannel(active) && !this.canManageGroupOf(active)) return;
     if (this.isLive(active)) {
       // chat-screen never hard-deletes a chat — it sets isdelete, which lands it in Archived.
       const isChan = this.isChannel(active);
-      updateDoc(active._ref, { isdelete: true })
+      // A group also records when and by whom, exactly as the app's Make inactive does (`_setInactive`).
+      updateDoc(active._ref, isChan ? { isdelete: true }
+        : { isdelete: true, inactive_at: serverTimestamp(), inactive_by: this.currentUid })
         .then(() => {
           this.notify(isChan ? 'Channel moved to Archived' : 'Group moved to Archived');
           if (isChan) this.reloadChannels();
@@ -3394,9 +4217,11 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   openCreate(): void {
     if (this.tab === 'channels') { this.openChannelCreate(); return; }
     this.createOpen = true;
-    this.cName = ''; this.cEventId = '';
+    this.cName = ''; this.cEventId = ''; this.cEventSearch = '';
+    this.cEventOpen = false; this.cApprovedUids = null; this.cApprovedLoading = false;
+    this.loadLinkEvents();
     this.cSearch = ''; this.cSelected = [];
-    this.cAdminIds = []; this.cImageFile = null; this.cImagePreview = null;
+    this.cImageFile = null; this.cImagePreview = null; this.createNameError = '';
     this.importReport = null;
   }
 
@@ -3408,16 +4233,6 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
       seen.add(p.id);
       return true;
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  isCreateAdmin(id: string): boolean { return this.cAdminIds.includes(id); }
-
-  toggleCreateAdmin(p: Person, event: Event): void {
-    event.stopPropagation();
-    if (!this.isPicked(p.id)) this.togglePerson(p);      // marking an admin implies membership
-    this.cAdminIds = this.isCreateAdmin(p.id)
-      ? this.cAdminIds.filter(id => id !== p.id)
-      : [...this.cAdminIds, p.id];
   }
 
   onGroupImagePicked(event: Event): void {
@@ -3434,9 +4249,19 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   clearGroupImage(): void { this.cImageFile = null; this.cImagePreview = null; }
 
   /** Search matches name OR email — an import list keys off email, so both have to be findable. */
+  /**
+   * Who the create dialog's Members list offers: everyone, or — once an event is picked — the A&H team
+   * plus participants approved for that event. People already ticked stay listed either way.
+   */
+  get createCandidates(): Person[] {
+    const approved = this.cApprovedUids;
+    if (!this.cEventId || !approved) return this.createPool;
+    return this.createPool.filter(p => p.source === 'team' || approved.has(p.id) || this.isPicked(p.id));
+  }
+
   get createShown(): Person[] {
     const q = this.cSearch.trim().toLowerCase();
-    const pool = this.createPool.filter(p =>
+    const pool = this.createCandidates.filter(p =>
       !q || p.name.toLowerCase().includes(q) || (this.emailOf(p.id) || '').toLowerCase().includes(q));
     // Picked people float to the top, so a long selection is never lost behind the cap below.
     const picked = pool.filter(p => this.isPicked(p.id));
@@ -3446,8 +4271,8 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   get createMatchCount(): number {
     const q = this.cSearch.trim().toLowerCase();
-    if (!q) return this.createPool.length;
-    return this.createPool.filter(p =>
+    if (!q) return this.createCandidates.length;
+    return this.createCandidates.filter(p =>
       p.name.toLowerCase().includes(q) || (this.emailOf(p.id) || '').toLowerCase().includes(q)).length;
   }
 
@@ -3464,7 +4289,6 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     if (allPicked) {
       const ids = new Set(shown.map(p => p.id));
       this.cSelected = this.cSelected.filter(s => !ids.has(s.id));
-      this.cAdminIds = this.cAdminIds.filter(id => !ids.has(id));
     } else {
       shown.filter(p => !this.isPicked(p.id)).forEach(p => this.togglePerson(p));
     }
@@ -3589,7 +4413,6 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   togglePerson(p: Person): void {
     if (this.isPicked(p.id)) {
       this.cSelected = this.cSelected.filter(s => s.id !== p.id);
-      this.cAdminIds = this.cAdminIds.filter(id => id !== p.id);
     } else {
       this.cSelected = [...this.cSelected, { id: p.id, name: p.name, journey: p.journey || null }];
     }
@@ -3609,14 +4432,13 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     const existingIds = this.list.map(c => c.id);
     let id = this.slugify(this.cName.trim()) || `${this.tab}-${Date.now().toString(36)}`;
     while (existingIds.includes(id)) id += '-2';
-    const ev = this.events.find(e => e.id === this.cEventId);
     const item: ChatItem = {
       id,
       name: this.cName.trim(),
       emoji: this.cEmoji,
       description: this.cDesc.trim(),
-      eventId: ev ? ev.id : null,
-      eventName: ev ? ev.title : null,
+      eventId: this.cEventId || null,
+      eventName: this.linkEvents?.find(e => e.id === this.cEventId)?.name || null,
       createdBy: this.TEAM_NAME,
       messages: [], lastMessage: '', lastAt: this.stamp(), unread: 0, deletedLog: [],
       category: null,
@@ -3646,14 +4468,50 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     this.editingName = true;
   }
 
-  cancelEditName(): void { this.editingName = false; this.nameDraft = ''; }
+  cancelEditName(): void { this.editingName = false; this.nameDraft = ''; this.nameError = ''; }
 
-  saveGroupName(): void {
+  /** Shown under the name field when the name is already used by another chat. */
+  nameError = '';
+  createNameError = '';
+  private checkingName = false;
+
+  /**
+   * Group names must be unique, as in the app (msgChatInfo `_save`, which checks every `supportchat`
+   * doc). The web keeps the name's case as typed (operator, 2026-10-29), so the comparison ignores
+   * case and repeated spaces — otherwise "Test 123" here and the app's lower-case "test 123" would both
+   * exist. Every chat counts, active or archived, group or channel, except the one being renamed.
+   * Reads the whole collection: only on create/rename, and supportchat is a few hundred small docs.
+   */
+  private async groupNameTaken(name: string, exceptId?: string): Promise<boolean> {
+    const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const want = key(name);
+    const snap = await getDocs(this.supportchat);
+    return snap.docs.some(d => d.id !== exceptId && key(`${d.data()['group_name'] ?? ''}`) === want);
+  }
+
+  async saveGroupName(): Promise<void> {
     const active = this.active;
     const name = this.nameDraft.trim();
+    this.nameError = '';
     if (!active || !name || name === active.name) { this.cancelEditName(); return; }
-    this.editingName = false;
     const isChan = this.isChannel(active);
+    if (this.isLive(active) && !isChan) {
+      if (this.checkingName) return;
+      this.checkingName = true;
+      try {
+        if (await this.groupNameTaken(name, active.id)) {
+          this.nameError = 'Another chat already has this name.';
+          return;                                   // stay in the field so the name can be changed
+        }
+      } catch (e) {
+        console.error('group name check', e);
+        this.nameError = 'Couldn’t check the name. Try again.';
+        return;
+      } finally {
+        this.checkingName = false;
+      }
+    }
+    this.editingName = false;
     if (this.isLive(active)) {
       // Channels have no listener, so the local copy is updated too or the change would not show.
       updateDoc(active._ref, { group_name: name })
@@ -3672,23 +4530,188 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
   editingDesc = false;
   descDraft = '';
 
+  /** The app's limit (Group settings sheet) for the description. */
+  readonly DESC_MAX = 300;
+
   startEditDesc(): void {
-    if (!this.canManageChannel) { this.notify('Only a channel admin can edit the description'); return; }
+    if (!this.canEditChat) {
+      this.notify(this.isChannel(this.active) ? 'Only a channel admin can edit the description'
+                                              : 'Only the A&H team in this group can edit the description');
+      return;
+    }
     this.descDraft = this.active?.description || '';
     this.editingDesc = true;
   }
 
   cancelEditDesc(): void { this.editingDesc = false; this.descDraft = ''; }
 
-  saveChannelDesc(): void {
+  /**
+   * Channels and groups share `description`. For a group, a cleared description is REMOVED, as the app
+   * does, so the old About Group screen still says "No Description Added".
+   */
+  saveDescription(): void {
     const active = this.active;
-    const desc = this.descDraft.trim();
+    const desc = this.descDraft.trim().slice(0, this.DESC_MAX);
     if (!active || desc === (active.description || '')) { this.cancelEditDesc(); return; }
     this.editingDesc = false;
     if (!this.isLive(active)) { this.sourceOf(active).description = desc; return; }
-    updateDoc(active._ref, { description: desc })
-      .then(() => { this.sourceOf(active).description = desc; this.notify('Description updated'); })
-      .catch(e => { console.error('channel description', e); this.notify('Error saving description'); });
+    const isChan = this.isChannel(active);
+    updateDoc(active._ref, { description: !desc && !isChan ? deleteField() : desc })
+      // Channels have no listener, so their local copy is updated by hand; groups stream it back.
+      .then(() => { if (isChan) this.sourceOf(active).description = desc; this.notify('Description updated'); })
+      .catch(e => { console.error('description', e); this.notify('Error saving description'); });
+  }
+
+  /* ── Linked event (groups) ─────────────────────────────────────────────
+     `linked_event_ref` on the group: a reference into `event collection`, exactly what the app's Group
+     settings writes. ONLY the reference is stored — never the name (operator, 2026-10-29) — and the name
+     shown is read live from the event, so a renamed event shows its new name everywhere. The old
+     free-text `linked_event` is removed whenever the link is saved. */
+  editingEvent = false;
+  eventDraftId = '';
+  /** Search boxes over the event list — Info's and the create dialog's (the app's picker has one too). */
+  eventSearch = '';
+  cEventSearch = '';
+  /** Picker list: every event, newest first (the app's picker shows the same). Loaded on first use. */
+  linkEvents: { id: string; name: string; dates: string }[] | null = null;
+  private loadingLinkEvents = false;
+  private eventNames: { [eventId: string]: string } = {};
+  private eventSubs = new Map<string, Subscription>();
+
+  private linkedEventId(data: any): string | null {
+    const ref = data?.['linked_event_ref'];
+    return ref && typeof ref.path === 'string' && ref.path.startsWith('event collection/') ? ref.id : null;
+  }
+
+  /** The event's current name; starts a live read the first time an event is seen. */
+  private eventNameOf(eventId: string | null): string | null {
+    if (!eventId) return null;
+    if (!this.eventSubs.has(eventId)) {
+      this.eventSubs.set(eventId, docSnapshots(doc(this.firestore, 'event collection', eventId))
+        .pipe(takeUntil(this.destroy$))
+        .subscribe({
+          next: snap => {
+            const name = snap.exists() ? `${snap.data()?.['name'] ?? ''}`.trim() || 'Untitled event' : 'Event not found';
+            this.eventNames[eventId] = name;
+            this.groups.filter(g => g.eventId === eventId).forEach(g => { g.eventName = name; });
+          },
+          error: e => console.error('group-chat: linked event', eventId, e),
+        }));
+    }
+    return this.eventNames[eventId] ?? null;
+  }
+
+  private async loadLinkEvents(): Promise<void> {
+    if (this.linkEvents || this.loadingLinkEvents) return;
+    this.loadingLinkEvents = true;
+    try {
+      const snap = await getDocs(query(collection(this.firestore, 'event collection'), orderBy('start_date', 'desc')));
+      this.linkEvents = snap.docs.map(d => {
+        const x: any = d.data();
+        return { id: d.id, name: `${x['name'] ?? ''}`.trim() || 'Untitled event', dates: this.eventDates(x) };
+      });
+    } catch (e) {
+      console.error('group-chat: events', e);
+      this.linkEvents = [];
+    } finally {
+      this.loadingLinkEvents = false;
+    }
+  }
+
+  /** Events whose name or dates contain the search, in list order. */
+  eventsMatching(q: string): { id: string; name: string; dates: string }[] {
+    const s = (q || '').trim().toLowerCase();
+    const all = this.linkEvents || [];
+    return s ? all.filter(e => e.name.toLowerCase().includes(s) || e.dates.toLowerCase().includes(s)) : all;
+  }
+
+  /** "21 Aug – 24 Aug" this year, with the year otherwise — the app's msgShortDate. */
+  private eventDates(x: any): string {
+    const d = (v: any): Date | null => v?.toDate ? v.toDate() : null;
+    const short = (t: Date) => t.toLocaleDateString('en-GB', t.getFullYear() === new Date().getFullYear()
+      ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    const start = d(x?.['start_date']), end = d(x?.['end_date']);
+    if (!start) return '';
+    return !end || short(end) === short(start) ? short(start) : `${short(start)} – ${short(end)}`;
+  }
+
+  /** An event's name from the picker list (the create dialog's field label). */
+  eventNameById(id: string): string {
+    return this.linkEvents?.find(e => e.id === id)?.name || '';
+  }
+
+  toggleCreateEventPicker(): void {
+    this.cEventOpen = !this.cEventOpen;
+    if (this.cEventOpen) { this.cEventSearch = ''; this.loadLinkEvents(); }
+  }
+
+  /** A pick sets the event and closes the list, then narrows Members to the event's approved participants. */
+  pickCreateEvent(id: string): void {
+    this.cEventId = id;
+    this.cEventOpen = false;
+    this.cEventSearch = '';
+    this.loadApprovedFor(id);
+  }
+
+  private async loadApprovedFor(eventId: string): Promise<void> {
+    this.cApprovedUids = null;
+    if (!eventId) { this.cApprovedLoading = false; return; }
+    this.cApprovedLoading = true;
+    try {
+      const snap = await getDocs(query(
+        collection(this.firestore, 'event participation request'),
+        where('eventref', '==', doc(this.firestore, 'event collection', eventId)),
+        where('status', 'in', ['approved', 'attended']),
+      ));
+      if (this.cEventId !== eventId) return;          // the pick changed while this was loading
+      const uids = new Set<string>();
+      snap.docs.forEach(d => {
+        const pid = d.get('profileid') || d.get('participantid');
+        const uid = pid ? this.profileByDocId[pid]?.uid : null;
+        if (uid) uids.add(uid);
+      });
+      this.cApprovedUids = uids;
+    } catch (e) {
+      console.error('group-chat: approved participants', e);
+      this.notify('Could not load the event\'s approved participants — showing everyone');
+    } finally {
+      if (this.cEventId === eventId) this.cApprovedLoading = false;
+    }
+  }
+
+  /** Info: the Linked event field opens the list; a pick saves straight away and closes it (QA item 1). */
+  pickInfoEvent(id: string): void {
+    this.eventDraftId = id;
+    this.saveLinkedEvent();
+  }
+
+  startEditEvent(): void {
+    if (!this.canEditChat || this.isChannel(this.active)) return;
+    this.loadLinkEvents();
+    this.eventDraftId = this.active?.eventId || '';
+    this.eventSearch = '';
+    this.editingEvent = true;
+  }
+
+  cancelEditEvent(): void { this.editingEvent = false; this.eventDraftId = ''; this.eventSearch = ''; }
+
+  saveLinkedEvent(): void {
+    const active = this.active;
+    const id = this.eventDraftId;
+    if (!active || id === (active.eventId || '')) { this.cancelEditEvent(); return; }
+    this.editingEvent = false;
+    if (!this.isLive(active)) {
+      const src = this.sourceOf(active);
+      src.eventId = id || null;
+      src.eventName = this.linkEvents?.find(e => e.id === id)?.name || null;
+      return;
+    }
+    updateDoc(active._ref, {
+      linked_event_ref: id ? doc(this.firestore, 'event collection', id) : deleteField(),
+      linked_event: deleteField(),
+    })
+      .then(() => this.notify(id ? 'Linked event updated' : 'Linked event removed'))
+      .catch(e => { console.error('linked event', e); this.notify('Error saving linked event'); });
   }
 
   /** Admin picker — the same directory the audience picker uses, keyed by profile doc id. */
@@ -3796,6 +4819,19 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
     if (members.length < 2) { this.notify('Select at least 2 members to create a group'); return; }
 
     this.cSaving = true;
+    this.createNameError = '';
+    try {
+      if (await this.groupNameTaken(this.cName)) {
+        this.createNameError = 'Another chat already has this name.';
+        this.cSaving = false;
+        return;
+      }
+    } catch (e) {
+      console.error('group name check', e);
+      this.createNameError = 'Couldn’t check the name. Try again.';
+      this.cSaving = false;
+      return;
+    }
     const docId = doc(collection(this.firestore, 'temp')).id;
     try {
       // Same Storage path shape chat-screen's buildGroup uses, so both screens read one picture.
@@ -3806,7 +4842,6 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         const uploaded = await uploadBytes(imgRef, f);
         groupProfile = await getDownloadURL(uploaded.ref);
       }
-      const admins = [this.currentUid, ...this.cAdminIds.filter(id => id !== this.currentUid)];
       await setDoc(doc(this.firestore, 'supportchat', docId), {
         isdelete: false,
         type: 'group',
@@ -3815,13 +4850,15 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
         last_message: '',
         last_pending: [],
         group_profile: groupProfile,
-        group_admin: admins,
         last_modification: serverTimestamp(),
         created_on: serverTimestamp(),
         creator_uid: this.currentUid,
         id: docId,
+        // The picked event's reference only — the app's `linked_event_ref`; nothing when none was picked.
+        ...(this.cEventId ? { linked_event_ref: doc(this.firestore, 'event collection', this.cEventId) } : {}),
       }, { merge: true });
       this.createOpen = false;
+      this.groupsSub = 'mine';                     // the creator is always a member
       this.activeIds = { ...this.activeIds, groups: docId };
       this.notify('Group created');
     } catch (e) {
@@ -3886,7 +4923,7 @@ export class GroupChatScreenComponent implements OnInit, AfterViewInit, OnDestro
 
   saveAddMembers(): void {
     const active = this.active;
-    if (!active || !this.aPicked.length) return;
+    if (!active || !this.aPicked.length || !this.canAddMembers) return;
     const n = this.aPicked.length;
     if (this.isLive(active)) {
       updateDoc(active._ref, { members: arrayUnion(...this.aPicked.map(p => p.id)) })

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshops — redesign mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
+<style>
+/* ==========================================================================
+   /workshops — "Heritage Ledger" redesign mockup (2026-12-01)
+   Plain HTML + CSS for sign-off. Every class is prefixed wsx-; tokens live on
+   .wsx-root (never :root) so the port cannot leak them. Same tokens as the
+   workshop dashboard (navy + gold, DM Sans, Playfair Display headings).
+   ========================================================================== */
+html,body{margin:0;background:#e9edf2}
+.gal{max-width:1360px;margin:0 auto;padding:24px 16px 80px;font:400 13px/1.5 'DM Sans',sans-serif;color:#56647b}
+.gal-cap{margin:36px 0 10px;font:600 12px/1.2 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#7d5f26}
+.gal-note{margin:0 0 12px;max-width:110ch}
+.gal-frame{border-radius:14px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(14,32,52,.35);border:1px solid #d5dce6}
+
+.wsx-root{
+  --primary:#1a3c5e;--primary-light:#2a5a8e;--primary-deep:#14304b;--primary-tint:#eef3f9;--primary-line:#b8c7d9;
+  --accent:#c8a96e;--accent-ink:#7d5f26;--accent-tint:#fbf7ee;--accent-line:#e6d6b2;--accent-on-navy:#dcc391;
+  --bg:#f4f6f9;--surface:#fff;--head:#fafbfc;--picked:#f1f5fa;
+  --border:#dde3ec;--border-light:#edf0f5;
+  --t1:#1a2535;--t2:#56647b;--t3:#617086;
+  --live:#2e7d52;--live-bg:#e8f5ed;--live-line:#bfe0cb;
+  --off:#5a6172;--off-bg:#e9ebf1;--off-line:#d3d8e2;
+  --done:#1258a8;--done-bg:#e1edfb;--done-line:#bcd3f0;
+  --test:#a8630f;--test-bg:#fff4e0;--test-line:#f0d7ab;
+  --danger:#c0392b;--danger-bg:#fdecea;
+  --ring:0 0 0 3px rgba(42,90,142,.2);
+  --shadow-sheet:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);
+  --shadow-lift:0 2px 4px rgba(26,37,53,.05),0 18px 36px -22px rgba(26,37,53,.35);
+  font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--t1);
+  background:var(--bg);font-variant-numeric:lining-nums tabular-nums;
+}
+.wsx-root *,.wsx-root *::before,.wsx-root *::after{box-sizing:border-box}
+.wsx-root :is(h1,h2,h3,p){margin:0}
+:where(.wsx-root) :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.wsx-ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.wsx-ic--sm{width:15px;height:15px}
+.wsx-page{padding:28px 32px 56px}
+
+/* ---------- header ---------- */
+.wsx-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px 32px;flex-wrap:wrap;margin-bottom:22px}
+.wsx-pill-gold{display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid var(--accent-line);border-radius:999px;background:var(--accent-tint);color:var(--accent-ink);font-size:12.5px;font-weight:600;letter-spacing:.04em}
+.wsx-title{margin-top:12px;font:600 34px/1.12 'Playfair Display',Georgia,serif;color:var(--primary)}
+.wsx-rule{display:block;width:40px;border-top:1.5px solid var(--accent);margin:13px 0 11px}
+.wsx-lede{color:var(--t2);font-size:14.5px}
+.wsx-actions{display:flex;gap:8px;flex-wrap:wrap}
+.wsx-primary{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border:1px solid var(--primary);border-radius:9px;background:var(--primary);color:#fff!important;font-size:13.5px;font-weight:600;white-space:nowrap}
+.wsx-primary .wsx-ic{color:var(--accent-on-navy)}
+.wsx-primary--sm{height:34px;padding:0 13px;font-size:13px;border-radius:8px}
+.wsx-tool{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 15px;border:1px solid var(--border)!important;border-radius:9px;background:var(--surface)!important;font-size:13.5px;font-weight:500;white-space:nowrap}
+.wsx-tool .wsx-ic{color:var(--t2)}
+.wsx-tool--sm{height:34px;padding:0 12px;font-size:13px;border-radius:8px}
+.wsx-iconbtn{display:inline-grid;place-items:center;width:34px;height:34px;border:1px solid transparent!important;border-radius:8px;color:var(--t2)}
+.wsx-iconbtn:hover{border-color:var(--border)!important;background:#fff;color:var(--primary)}
+
+/* ---------- at a glance ---------- */
+.wsx-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.wsx-kpi{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px 18px 16px;border:1px solid var(--border)!important;border-radius:12px;background:var(--surface)!important;box-shadow:var(--shadow-sheet);text-align:left;transition:box-shadow .15s,border-color .15s}
+.wsx-kpi::before{content:"";position:absolute;left:18px;top:0;width:28px;border-top:2px solid var(--tone)}
+.wsx-kpi:hover{border-color:var(--primary-line)!important;box-shadow:var(--shadow-lift)}
+.wsx-kpi.is-on{border-color:var(--primary)!important;box-shadow:0 0 0 1px var(--primary),var(--shadow-lift)}
+.wsx-kpi-k{display:flex;align-items:center;gap:8px;color:var(--t2);font-size:13px;font-weight:500}
+.wsx-kpi-k .wsx-ic{width:16px;height:16px;color:var(--tone)}
+.wsx-kpi-n{font:600 32px/1.05 'DM Sans',sans-serif;letter-spacing:-.015em}
+.wsx-kpi-s{color:var(--t3);font-size:12.5px}
+
+/* ---------- needs attention ---------- */
+.wsx-attn{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:28px;padding:10px 14px;border:1px solid var(--test-line);border-radius:10px;background:var(--test-bg);color:var(--test);font-size:13px}
+.wsx-attn b{font-weight:700}
+.wsx-attn-i{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--test-line)!important;border-radius:999px;background:#fff!important;color:var(--t1);font-size:12.5px;font-weight:500}
+.wsx-attn-i .n{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--test);color:#fff;font-size:11.5px;font-weight:700}
+
+/* ---------- section heads ---------- */
+.wsx-sh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin:0 0 14px}
+.wsx-h2{font:600 24px/1.2 'Playfair Display',Georgia,serif;color:var(--primary)}
+.wsx-sub{margin-top:4px;color:var(--t2);font-size:13.5px}
+.wsx-link{display:inline-flex;align-items:center;gap:6px;color:var(--primary-light);font-size:13px;font-weight:600;text-decoration:underline;text-decoration-color:rgba(42,90,142,.35);text-underline-offset:3px}
+
+/* ---------- live now spotlight ---------- */
+.wsx-spot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:36px}
+.wsx-lc{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-sheet);overflow:hidden;transition:box-shadow .15s,transform .15s}
+.wsx-lc:hover{box-shadow:var(--shadow-lift);transform:translateY(-1px)}
+.wsx-lc-band{height:6px;background:linear-gradient(90deg,var(--primary),var(--primary-light) 70%,var(--accent))}
+.wsx-lc-body{display:flex;flex-direction:column;gap:12px;padding:16px 18px 14px;flex:1}
+.wsx-lc-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wsx-type{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:var(--primary-tint);color:var(--primary);font-size:12px;font-weight:600}
+.wsx-tag{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid;font-size:11.5px;font-weight:600;white-space:nowrap}
+.wsx-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.wsx-tag--live{color:var(--live);background:var(--live-bg);border-color:var(--live-line)}
+.wsx-tag--off{color:var(--off);background:var(--off-bg);border-color:var(--off-line)}
+.wsx-tag--done{color:var(--done);background:var(--done-bg);border-color:var(--done-line)}
+.wsx-tag--test{color:var(--test);background:var(--test-bg);border-color:var(--test-line)}
+.wsx-chan{margin-left:auto;display:inline-flex;gap:4px}
+.wsx-chan span{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;background:#f1f3f6;color:#8b96a7;font-size:10.5px;font-weight:700;letter-spacing:.04em}
+.wsx-chan span.on{background:var(--live-bg);color:var(--live)}
+.wsx-lc-title{font:600 20px/1.25 'Playfair Display',Georgia,serif;color:var(--primary)}
+.wsx-dates{display:flex;align-items:center;gap:7px;color:var(--t2);font-size:13px}
+.wsx-dates .wsx-ic{color:var(--accent-ink);width:15px;height:15px}
+.wsx-prog{display:flex;flex-direction:column;gap:6px}
+.wsx-prog-row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--t2)}
+.wsx-prog-row b{color:var(--t1);font-weight:600}
+.wsx-bar{height:6px;border-radius:999px;background:#e6ebf2;overflow:hidden}
+.wsx-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--primary-light),var(--accent))}
+.wsx-stats{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border-light);border-radius:10px;background:var(--head)}
+.wsx-stat{padding:9px 10px;border-right:1px solid var(--border-light)}
+.wsx-stat:last-child{border-right:0}
+.wsx-stat-n{display:block;font:600 18px/1.1 'DM Sans',sans-serif;color:var(--t1)}
+.wsx-stat-k{display:block;margin-top:2px;color:var(--t3);font-size:11.5px}
+.wsx-lc-foot{display:flex;align-items:center;gap:6px;padding:12px 18px 14px;border-top:1px solid var(--border-light)}
+.wsx-lc-foot .wsx-primary{flex:1;justify-content:center}
+
+/* ---------- all workshops ---------- */
+.wsx-sheet{border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-sheet)}
+.wsx-tb{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid var(--border)}
+.wsx-search{position:relative;flex:1 1 260px;max-width:340px}
+.wsx-search .wsx-ic{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--t3)}
+.wsx-search input{width:100%;height:38px;padding:0 12px 0 36px;border:1px solid var(--border);border-radius:9px;font:inherit;font-size:13.5px}
+.wsx-seg{display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:10px;background:#f4f6f9;gap:2px}
+.wsx-seg button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:7px;color:var(--t2);font-size:13px;font-weight:500;white-space:nowrap}
+.wsx-seg button .c{color:var(--t3);font-size:12px;font-weight:500}
+.wsx-seg button.on{background:#fff;color:var(--primary);font-weight:600;box-shadow:0 1px 2px rgba(26,37,53,.12)}
+.wsx-seg button .d{width:7px;height:7px;border-radius:50%}
+.wsx-sel{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border:1px solid var(--border)!important;border-radius:9px;background:#fff!important;font-size:13px;color:var(--t2)}
+.wsx-sel b{color:var(--t1);font-weight:600}
+.wsx-tb-end{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+.wsx-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:18px}
+.wsx-wc{position:relative;display:flex;flex-direction:column;gap:10px;padding:14px 14px 12px 18px;border:1px solid var(--border);border-radius:12px;background:#fff;transition:box-shadow .15s,border-color .15s}
+.wsx-wc::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--stripe,var(--off))}
+.wsx-wc:hover{border-color:var(--primary-line);box-shadow:var(--shadow-lift)}
+.wsx-wc-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wsx-wc-title{font-weight:600;font-size:14.5px;line-height:1.35;color:var(--t1)}
+.wsx-wc-meta{display:flex;flex-direction:column;gap:4px;color:var(--t2);font-size:12.5px}
+.wsx-wc-meta span{display:flex;align-items:center;gap:6px}
+.wsx-wc-meta .wsx-ic{width:14px;height:14px;color:var(--accent-ink)}
+.wsx-wc-note{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:7px;background:var(--test-bg);color:var(--test);font-size:12px;font-weight:500}
+.wsx-wc-foot{display:flex;align-items:center;gap:4px;margin-top:auto;padding-top:8px;border-top:1px solid var(--border-light)}
+.wsx-wc-foot .grow{flex:1}
+.wsx-mini{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--border)!important;border-radius:8px;background:#fff!important;font-size:12.5px;font-weight:600;color:var(--primary)}
+.wsx-more{display:flex;justify-content:center;padding:4px 0 18px}
+
+/* list view */
+.wsx-table{width:100%;border-collapse:separate;border-spacing:0}
+.wsx-table th{height:42px;padding:0 16px;background:var(--head);border-bottom:1px solid var(--border);font:600 11.5px/1.2 'DM Sans',sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--t2);text-align:left;white-space:nowrap}
+.wsx-table td{padding:12px 16px;border-bottom:1px solid var(--border-light);font-size:13.5px;vertical-align:middle}
+.wsx-table tr:hover td{background:#f8fafd}
+.wsx-table .t{font-weight:600}
+.wsx-table .s{display:block;color:var(--t3);font-size:12px}
+.wsx-end{text-align:right;white-space:nowrap}
+
+/* menu (shown open in one frame) */
+.wsx-menu{position:absolute;right:0;top:44px;z-index:5;width:250px;padding:6px;border:1px solid var(--border);border-radius:12px;background:#fff;box-shadow:0 24px 48px -20px rgba(26,37,53,.34),0 2px 6px rgba(26,37,53,.06)}
+.wsx-menu a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:var(--t1);font-size:13.5px;text-decoration:none}
+.wsx-menu a:hover{background:var(--picked)}
+.wsx-menu a .wsx-ic{color:var(--t2)}
+.wsx-menu hr{border:0;border-top:1px solid var(--border-light);margin:6px 4px}
+
+/* empty */
+.wsx-empty{display:flex;flex-direction:column;align-items:center;padding:52px 24px;text-align:center}
+.wsx-empty-ic{display:grid;place-items:center;width:56px;height:56px;margin-bottom:16px;border:1px solid var(--border);border-radius:50%;background:#f7f9fb;color:var(--primary);box-shadow:0 0 0 6px #fff,0 0 0 7px var(--accent-line)}
+.wsx-empty h3{font:600 21px/1.25 'Playfair Display',Georgia,serif}
+.wsx-empty p{margin-top:8px;color:var(--t2)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1200px){.wsx-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.wsx-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:980px){.wsx-spot{grid-template-columns:1fr 1fr}.wsx-grid{grid-template-columns:1fr 1fr}}
+@media (max-width:640px){
+  .wsx-page{padding:20px 16px 40px}.wsx-title{font-size:28px}
+  .wsx-kpis{grid-template-columns:1fr 1fr}.wsx-spot,.wsx-grid{grid-template-columns:1fr}
+  .wsx-tb-end{margin-left:0}.wsx-seg{overflow-x:auto;max-width:100%}
+}
+</style>
+</head>
+<body>
+<div class="gal">
+
+<p class="gal-cap">State A — default (opens on Active), cards view</p>
+<p class="gal-note">Top to bottom: header with one Create button and a More menu for the five extra actions · five at-a-glance cards that are also filters · a "Needs attention" line · <b>Live now</b>, the live workshops newest first as large cards · <b>All workshops</b> with search, status, type, sort and a Cards / List switch. The Completed switch moves into each card's ⋯ menu ("Mark completed", with the same confirm).</p>
+<div class="gal-frame">
+<div class="wsx-root"><main class="wsx-page">
+
+  <header class="wsx-head">
+    <div>
+      <span class="wsx-pill-gold">Workshop programme</span>
+      <h1 class="wsx-title">Workshops</h1>
+      <span class="wsx-rule"></span>
+      <p class="wsx-lede">Configure, monitor and manage every workshop.</p>
+    </div>
+    <div class="wsx-actions" style="position:relative">
+      <button class="wsx-tool"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>More</button>
+      <button class="wsx-primary"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Create workshop</button>
+    </div>
+  </header>
+
+  <!-- at a glance: every card is a filter -->
+  <section class="wsx-kpis">
+    <button class="wsx-kpi is-on" style="--tone:var(--live)">
+      <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"/></svg>Live now</span>
+      <span class="wsx-kpi-n">3</span><span class="wsx-kpi-s">on the app, web or EiFlix</span>
+    </button>
+    <button class="wsx-kpi" style="--tone:var(--primary-light)">
+      <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17M8 3v4M16 3v4"/></svg>Running today</span>
+      <span class="wsx-kpi-n">2</span><span class="wsx-kpi-s">between start and end</span>
+    </button>
+    <button class="wsx-kpi" style="--tone:var(--accent)">
+      <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Starting soon</span>
+      <span class="wsx-kpi-n">1</span><span class="wsx-kpi-s">in the next 14 days</span>
+    </button>
+    <button class="wsx-kpi" style="--tone:var(--test)">
+      <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M9 3.5h6M10 3.5v6L4.8 18a1.8 1.8 0 0 0 1.6 2.7h11.2a1.8 1.8 0 0 0 1.6-2.7L14 9.5v-6"/></svg>Test mode</span>
+      <span class="wsx-kpi-n">2</span><span class="wsx-kpi-s">visible to test viewers only</span>
+    </button>
+    <button class="wsx-kpi" style="--tone:var(--done)">
+      <span class="wsx-kpi-k"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Completed</span>
+      <span class="wsx-kpi-n">6</span><span class="wsx-kpi-s">1 in the last 30 days</span>
+    </button>
+  </section>
+
+  <div class="wsx-attn">
+    <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>
+    <b>Needs attention</b>
+    <button class="wsx-attn-i"><span class="n">2</span>Ended, not marked completed</button>
+    <button class="wsx-attn-i"><span class="n">1</span>Live but still in test mode</button>
+  </div>
+
+  <!-- live now -->
+  <div class="wsx-sh">
+    <div><h2 class="wsx-h2">Live now</h2><p class="wsx-sub">Newest first · 3 live workshops</p></div>
+    <a class="wsx-link" href="#">See all live <svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg></a>
+  </div>
+  <section class="wsx-spot">
+    <article class="wsx-lc">
+      <div class="wsx-lc-band"></div>
+      <div class="wsx-lc-body">
+        <div class="wsx-lc-top"><span class="wsx-type">Workshop</span><span class="wsx-tag wsx-tag--live">Live</span>
+          <span class="wsx-chan"><span class="on">APP</span><span class="on">WEB</span><span>EIFLIX</span></span></div>
+        <h3 class="wsx-lc-title">Winning Heart for Legendary Leadership</h3>
+        <span class="wsx-dates"><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17M8 3v4M16 3v4"/></svg>19 Nov – 03 Dec 2026</span>
+        <div class="wsx-prog"><div class="wsx-prog-row"><span><b>Day 13</b> of 15</span><span>ends in 2 days</span></div><div class="wsx-bar"><i style="width:87%"></i></div></div>
+        <div class="wsx-stats"><span class="wsx-stat"><span class="wsx-stat-n">642</span><span class="wsx-stat-k">Enrolled</span></span><span class="wsx-stat"><span class="wsx-stat-n">613</span><span class="wsx-stat-k">Started</span></span><span class="wsx-stat"><span class="wsx-stat-n">28</span><span class="wsx-stat-k">Joined this week</span></span></div>
+      </div>
+      <div class="wsx-lc-foot">
+        <button class="wsx-primary wsx-primary--sm"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="4" rx="1"/><rect x="13" y="10" width="7" height="10" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/></svg>Open dashboard</button>
+        <button class="wsx-iconbtn" title="Live feed"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg></button>
+        <button class="wsx-iconbtn" title="Edit"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button>
+        <button class="wsx-iconbtn" title="More"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+      </div>
+    </article>
+
+    <article class="wsx-lc">
+      <div class="wsx-lc-band"></div>
+      <div class="wsx-lc-body">
+        <div class="wsx-lc-top"><span class="wsx-type">Evergreen</span><span class="wsx-tag wsx-tag--live">Live</span><span class="wsx-tag wsx-tag--test">Test mode</span>
+          <span class="wsx-chan"><span class="on">APP</span><span class="on">WEB</span><span class="on">EIFLIX</span></span></div>
+        <h3 class="wsx-lc-title">Launch Your Legacy — Evergreen</h3>
+        <span class="wsx-dates"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4.5V9h4.5"/></svg>Evergreen · 21 days per participant</span>
+        <div class="wsx-prog"><div class="wsx-prog-row"><span>Always open</span><span><b>Live in test mode</b></span></div><div class="wsx-bar"><i style="width:100%;background:linear-gradient(90deg,#e8c88f,#c8a96e)"></i></div></div>
+        <div class="wsx-stats"><span class="wsx-stat"><span class="wsx-stat-n">118</span><span class="wsx-stat-k">Enrolled</span></span><span class="wsx-stat"><span class="wsx-stat-n">97</span><span class="wsx-stat-k">Started</span></span><span class="wsx-stat"><span class="wsx-stat-n">9</span><span class="wsx-stat-k">Joined this week</span></span></div>
+      </div>
+      <div class="wsx-lc-foot">
+        <button class="wsx-primary wsx-primary--sm"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="4" rx="1"/><rect x="13" y="10" width="7" height="10" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/></svg>Open dashboard</button>
+        <button class="wsx-iconbtn" title="Live feed"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/></svg></button>
+        <button class="wsx-iconbtn" title="Edit"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button>
+        <button class="wsx-iconbtn" title="More"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+      </div>
+    </article>
+
+    <article class="wsx-lc">
+      <div class="wsx-lc-band"></div>
+      <div class="wsx-lc-body">
+        <div class="wsx-lc-top"><span class="wsx-type">CP Workshop</span><span class="wsx-tag wsx-tag--live">Live</span>
+          <span class="wsx-chan"><span class="on">APP</span><span>WEB</span><span>EIFLIX</span></span></div>
+        <h3 class="wsx-lc-title">CTD Workshop – Pivot to Pivot (Jan 2027)</h3>
+        <span class="wsx-dates"><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17M8 3v4M16 3v4"/></svg>13 Dec 2026 – 02 Jan 2027</span>
+        <div class="wsx-prog"><div class="wsx-prog-row"><span><b>Starts in 12 days</b></span><span>opt-in open</span></div><div class="wsx-bar"><i style="width:0%"></i></div></div>
+        <div class="wsx-stats"><span class="wsx-stat"><span class="wsx-stat-n">74</span><span class="wsx-stat-k">Enrolled</span></span><span class="wsx-stat"><span class="wsx-stat-n">—</span><span class="wsx-stat-k">Started</span></span><span class="wsx-stat"><span class="wsx-stat-n">31</span><span class="wsx-stat-k">Joined this week</span></span></div>
+      </div>
+      <div class="wsx-lc-foot">
+        <button class="wsx-primary wsx-primary--sm"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="4" rx="1"/><rect x="13" y="10" width="7" height="10" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/></svg>Open dashboard</button>
+        <button class="wsx-iconbtn" title="Live feed"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/></svg></button>
+        <button class="wsx-iconbtn" title="Edit"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button>
+        <button class="wsx-iconbtn" title="More"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+      </div>
+    </article>
+  </section>
+
+  <!-- all workshops -->
+  <div class="wsx-sh">
+    <div><h2 class="wsx-h2">All workshops</h2><p class="wsx-sub">10 workshops · newest first</p></div>
+  </div>
+  <section class="wsx-sheet">
+    <div class="wsx-tb">
+      <label class="wsx-search"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg><input placeholder="Search workshops"></label>
+      <div class="wsx-seg">
+        <button class="on"><span class="d" style="background:var(--live)"></span>Active <span class="c">3</span></button>
+        <button>All <span class="c">10</span></button>
+        <button><span class="d" style="background:var(--danger)"></span>Inactive <span class="c">1</span></button>
+        <button><span class="d" style="background:var(--done)"></span>Completed <span class="c">6</span></button>
+        <button><span class="d" style="background:var(--test)"></span>Test mode <span class="c">2</span></button>
+      </div>
+      <div class="wsx-tb-end">
+        <button class="wsx-sel">Type: <b>All</b><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></button>
+        <button class="wsx-sel">Sort: <b>Newest</b><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></button>
+        <div class="wsx-seg"><button class="on" title="Cards"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button><button title="List"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button></div>
+      </div>
+    </div>
+
+    <div class="wsx-grid">
+      <article class="wsx-wc" style="--stripe:var(--live)">
+        <div class="wsx-wc-top"><span class="wsx-type">Workshop</span><span class="wsx-tag wsx-tag--live">Live</span></div>
+        <div class="wsx-wc-title">Winning Heart for Legendary Leadership</div>
+        <div class="wsx-wc-meta"><span><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17"/></svg>19 Nov – 03 Dec 2026</span><span><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Day 13 of 15</span></div>
+        <div class="wsx-wc-foot"><button class="wsx-mini">Dashboard</button><span class="grow"></span><button class="wsx-iconbtn" title="Live feed"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/></svg></button><button class="wsx-iconbtn" title="Edit"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button><button class="wsx-iconbtn" title="More"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+      </article>
+      <article class="wsx-wc" style="--stripe:var(--live)">
+        <div class="wsx-wc-top"><span class="wsx-type">Evergreen</span><span class="wsx-tag wsx-tag--live">Live</span><span class="wsx-tag wsx-tag--test">Test mode</span></div>
+        <div class="wsx-wc-title">Launch Your Legacy — Evergreen</div>
+        <div class="wsx-wc-meta"><span><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4.5V9h4.5"/></svg>Evergreen · 21 days each</span><span><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Created 06 Nov 2026</span></div>
+        <div class="wsx-wc-note"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.3v.2"/></svg>Live, but only test viewers see it</div>
+        <div class="wsx-wc-foot"><button class="wsx-mini">Dashboard</button><span class="grow"></span><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+      </article>
+      <article class="wsx-wc" style="--stripe:var(--live)">
+        <div class="wsx-wc-top"><span class="wsx-type">CP Workshop</span><span class="wsx-tag wsx-tag--live">Live</span></div>
+        <div class="wsx-wc-title">CTD Workshop – Pivot to Pivot (Jan 2027)</div>
+        <div class="wsx-wc-meta"><span><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17"/></svg>13 Dec 2026 – 02 Jan 2027</span><span><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Starts in 12 days</span></div>
+        <div class="wsx-wc-foot"><button class="wsx-mini">Dashboard</button><span class="grow"></span><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+      </article>
+      <article class="wsx-wc" style="--stripe:var(--test)">
+        <div class="wsx-wc-top"><span class="wsx-type">Workshop</span><span class="wsx-tag wsx-tag--off">Off</span><span class="wsx-tag wsx-tag--test">Test mode</span></div>
+        <div class="wsx-wc-title">Testing ****(Winning Heart for Legendary Leadership)</div>
+        <div class="wsx-wc-meta"><span><svg class="wsx-ic" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.8h17"/></svg>19 Nov – 03 Dec 2026</span><span><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Created 18 Nov 2026</span></div>
+        <div class="wsx-wc-foot"><button class="wsx-mini">Dashboard</button><span class="grow"></span><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg></button><button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div>
+      </article>
+    </div>
+    <div class="wsx-more"><button class="wsx-tool wsx-tool--sm">Show all 10 (switch to All)</button></div>
+  </section>
+
+</main></div>
+</div>
+
+<p class="gal-cap">State B — All, list view, with a card's ⋯ menu open</p>
+<p class="gal-note">The same data as a dense list for people who prefer rows. Clicking a row opens the dashboard; the ⋯ menu holds the rest: Edit, Duplicate, Live feed, Mark completed (or Mark not completed), with the same confirms as today. Ended-but-not-completed workshops carry an amber note so they get closed off.</p>
+<div class="gal-frame">
+<div class="wsx-root"><main class="wsx-page">
+  <section class="wsx-sheet">
+    <div class="wsx-tb">
+      <label class="wsx-search"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg><input placeholder="Search workshops"></label>
+      <div class="wsx-seg">
+        <button><span class="d" style="background:var(--live)"></span>Active <span class="c">3</span></button>
+        <button class="on">All <span class="c">10</span></button>
+        <button><span class="d" style="background:var(--danger)"></span>Inactive <span class="c">1</span></button>
+        <button><span class="d" style="background:var(--done)"></span>Completed <span class="c">6</span></button>
+        <button><span class="d" style="background:var(--test)"></span>Test mode <span class="c">2</span></button>
+      </div>
+      <div class="wsx-tb-end">
+        <button class="wsx-sel">Type: <b>All</b><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></button>
+        <button class="wsx-sel">Sort: <b>Newest</b><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg></button>
+        <div class="wsx-seg"><button title="Cards"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button><button class="on" title="List"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button></div>
+      </div>
+    </div>
+    <table class="wsx-table">
+      <thead><tr><th>Workshop</th><th>Type</th><th>Dates</th><th>Status</th><th class="wsx-end">Actions</th></tr></thead>
+      <tbody>
+        <tr><td><span class="t">Winning Heart for Legendary Leadership</span><span class="s">Created 06 Nov 2026 · Day 13 of 15</span></td><td><span class="wsx-type">Workshop</span></td><td>19 Nov – 03 Dec 2026</td><td><span class="wsx-tag wsx-tag--live">Live</span></td><td class="wsx-end"><button class="wsx-mini">Dashboard</button> <button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></td></tr>
+        <tr><td><span class="t">sathya Testing CTD Mastermind</span><span class="s" style="color:var(--test)">Ended yesterday — not marked completed</span></td><td><span class="wsx-type">Workshop</span></td><td>02 Nov – 30 Nov 2026</td><td><span class="wsx-tag wsx-tag--off">Off</span></td><td class="wsx-end" style="position:relative"><button class="wsx-mini">Dashboard</button> <button class="wsx-iconbtn" style="border-color:var(--border)!important;background:#fff"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+          <div class="wsx-menu" style="text-align:left">
+            <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4L9 19H5v-4z"/></svg>Edit workshop</a>
+            <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Duplicate</a>
+            <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/></svg>Live feed</a>
+            <hr>
+            <a href="#" style="color:var(--done)"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24" style="color:var(--done)"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Mark completed…</a>
+          </div></td></tr>
+        <tr><td><span class="t">Testing CTD Mastermind</span><span class="s" style="color:var(--test)">Ended yesterday — not marked completed</span></td><td><span class="wsx-type">Workshop</span></td><td>24 Oct – 30 Nov 2026</td><td><span class="wsx-tag wsx-tag--off">Off</span></td><td class="wsx-end"><button class="wsx-mini">Dashboard</button> <button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></td></tr>
+        <tr><td><span class="t">CTD Mastermind</span><span class="s">Created 14 Oct 2026</span></td><td><span class="wsx-type">Workshop</span></td><td>24 Oct – 25 Oct 2026</td><td><span class="wsx-tag wsx-tag--done">Completed</span></td><td class="wsx-end"><button class="wsx-mini">Dashboard</button> <button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></td></tr>
+        <tr><td><span class="t">SuP!r Metabolism Program For Impact Creators</span><span class="s">Created 08 Sep 2026</span></td><td><span class="wsx-type">Workshop</span></td><td>15 Sep – 05 Oct 2026</td><td><span class="wsx-tag wsx-tag--done">Completed</span></td><td class="wsx-end"><button class="wsx-mini">Dashboard</button> <button class="wsx-iconbtn"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main></div>
+</div>
+
+<p class="gal-cap">State C — More menu (header) and an empty filter</p>
+<p class="gal-note">The five extra actions that sit in today's Actions menu move to "More"; Create workshop gets its own button. A search or filter with no match says so and offers to clear.</p>
+<div class="gal-frame">
+<div class="wsx-root"><main class="wsx-page" style="padding-bottom:28px">
+  <header class="wsx-head" style="margin-bottom:280px">
+    <div><span class="wsx-pill-gold">Workshop programme</span><h1 class="wsx-title">Workshops</h1></div>
+    <div class="wsx-actions" style="position:relative">
+      <button class="wsx-tool" style="border-color:var(--primary-line)!important"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>More</button>
+      <button class="wsx-primary"><svg class="wsx-ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Create workshop</button>
+      <div class="wsx-menu" style="right:auto;left:0">
+        <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 15l5-4 4 3 3-2 5 4"/></svg>Popup banner</a>
+        <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3 19.5c.6-3.3 3-5 6.5-5M18 13.5v6M15 16.5h6"/></svg>New users</a>
+        <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Referral codes</a>
+        <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M10 9.5l4.5 2.5-4.5 2.5z"/></svg>EiFlix banner</a>
+        <a href="#"><svg class="wsx-ic wsx-ic--sm" viewBox="0 0 24 24"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>Products</a>
+      </div>
+    </div>
+  </header>
+  <section class="wsx-sheet">
+    <div class="wsx-empty">
+      <span class="wsx-empty-ic"><svg class="wsx-ic" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg></span>
+      <h3>No workshops match “mastermind 2027”</h3>
+      <p>Try another word, or look in All instead of Active.</p>
+      <div style="margin-top:18px;display:flex;gap:8px"><button class="wsx-tool wsx-tool--sm">Clear search</button><button class="wsx-primary wsx-primary--sm">Show All</button></div>
+    </div>
+  </section>
+</main></div>
+</div>
+
+</div>
+</body>
+</html>

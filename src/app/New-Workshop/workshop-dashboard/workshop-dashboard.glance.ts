@@ -453,14 +453,21 @@ export interface NewSignup {
 
 /**
  * Everyone in new_user_data (the map the dashboard already holds, by doc id) whose `created` moment falls inside
- * the window, both ends included — moved-to-existing people too, and whether or not they enrolled anywhere.
- * A doc with no `created`, or one that cannot be read as a date, is left out. Newest sign-up first; equal moments
- * by name, then id, so the order never depends on the map's key order. Empty without a set window.
+ * the window, both ends included — moved-to-existing people too. With `enrolledIds` (operator 2026-11-26: "only
+ * enrolled users, not all users"), only people enrolled in THIS workshop: the doc id is the person's profileid,
+ * matched against the workshop's enrolled profileids. A doc with no `created`, or one that cannot be read as a date,
+ * is left out. Newest sign-up first; equal moments by name, then id, so the order never depends on the map's key
+ * order. Empty without a set window.
  */
-export function newSignups(newUserMap: Record<string, any> | null | undefined, w: SignupWindow | null | undefined): NewSignup[] {
+export function newSignups(
+  newUserMap: Record<string, any> | null | undefined,
+  w: SignupWindow | null | undefined,
+  enrolledIds?: ReadonlySet<string> | null,
+): NewSignup[] {
   if (!isSignupWindowSet(w) || !newUserMap) return [];
   const out: NewSignup[] = [];
   for (const id of Object.keys(newUserMap)) {
+    if (enrolledIds && !enrolledIds.has(id)) continue;
     const doc = newUserMap[id];
     if (!doc || typeof doc !== 'object') continue;
     const created = readMs(doc['created']);   // a 'yyyy-mm-dd' created is that local day's midnight, like the bounds
