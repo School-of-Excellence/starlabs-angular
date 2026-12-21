@@ -2,11 +2,11 @@
   <div class="pp-head">
     <h2>{{host.participantName(profileid)}}</h2>
     <button data-testid="pvp-close" class="pp-x" type="button" (click)="close()" aria-label="Close (Esc)">&times;</button>
-    <div class="row" *ngIf="!loading">
+    <div class="pp-row" *ngIf="!loading">
       <span><b>{{answers.length}}</b> {{answers.length === 1 ? 'answer' : 'answers'}} sent, oldest first</span>
     </div>
     <div *ngIf="host.isNewUser(profileid)" class="nuinfo">New user: joined through a workshop only, no full profile yet.</div>
-    <div class="row">
+    <div class="pp-row">
       <button data-testid="pvp-watchall" class="btn" type="button" (click)="watchAll()" [disabled]="!answers.length">Watch all</button>
     </div>
   </div>

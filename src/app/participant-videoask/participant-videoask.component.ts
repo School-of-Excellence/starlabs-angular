@@ -58,6 +58,9 @@ const MAX_OPTIONS = 100
 /** Answers shown inside one opened group before "Show more". */
 const GROUP_PAGE = 25
 
+/** Phone layout: narrow screens, and phones held sideways. Keep in step with the CSS @media. */
+const PHONE_QUERY = '(max-width: 720px), (max-height: 480px) and (max-width: 1000px)'
+
 /** Answers to the same question this many days apart belong to the next series (Pre -> Post). */
 const SERIES_GAP_DAYS = 3
 
@@ -253,6 +256,8 @@ export class ParticipantVideoaskComponent implements OnInit {
    * come back to a page). Only this row renders a <video>; every other row shows its play button.
    */
   inlinePlaying: string | null = null
+  /** Phone: the extra filters (Stage / Video Ask, Template, Tags, Date, Group by, Sort, Export) are folded away. */
+  moreOpen = false
   inlinePaused = false
   inlineProgress = 0
   private onAnyPlay = (event: Event) => {
@@ -1340,8 +1345,42 @@ export class ParticipantVideoaskComponent implements OnInit {
     return this.inlinePlaying === docid
   }
 
+  /** Phone layout (same breakpoint as the CSS): cards, folded filters, full-screen player. */
+  isPhone(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches
+  }
+
+  /** How many of the folded filters are set (shown on the More filters button). */
+  advancedCount(): number {
+    const f = this.form.value
+    return f.sequence.length + f.template.length + this.selectedTags.length
+      + (this.datePreset !== DEFAULT_DATE_PRESET ? 1 : 0) + (this.groupBy !== 'none' ? 1 : 0)
+  }
+
+  /**
+   * Phone: tapping an answer card opens the full-screen player on it (series rows: on that series,
+   * at the answer shown). Taps on the card's own buttons, tags, links and question do their own thing.
+   */
+  onCardTap(event: Event, row: any, group: AnswerGroup | null) {
+    if (!this.isPhone()) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, a, input, label, .tags, .acts, .step, .qthumb')) return
+    this.phonePlay(row, group)
+  }
+
+  private phonePlay(row: any, group: AnswerGroup | null) {
+    if (group) {
+      const rows = this.stack(group).map(x => x.row)
+      this.openWatch(rows, Math.max(0, rows.indexOf(row)))
+    } else {
+      const i = this.viewRows.indexOf(row)
+      this.openWatch(i >= 0 ? this.viewRows : [row], Math.max(0, i))
+    }
+  }
+
   /** Videos are placeholders until clicked, so a page never opens N streams; one plays at a time. */
-  playVideo(row: any) {
+  playVideo(row: any, group: AnswerGroup | null = null) {
+    if (this.isPhone()) { this.phonePlay(row, group); return }
     this.inlinePlaying = row['docid']
     this.inlinePaused = false
     this.inlineProgress = 0
@@ -1625,18 +1664,30 @@ export class ParticipantVideoaskComponent implements OnInit {
   }
 
   private openPlayer(rows: any[], index: number, mode: 'review' | 'watch') {
+    this.stopInline()
+    const phone = this.isPhone()
     this.dialog.open(VaReviewPlayerComponent, {
       data: { rows, index, mode, host: this },
-      width: '1280px', maxWidth: '97vw', height: 'min(860px, 95vh)', panelClass: 'va-player-panel', autoFocus: false
+      ...(phone
+        ? { width: '100vw', maxWidth: '100vw', height: '100dvh', maxHeight: '100dvh', panelClass: ['va-player-panel', 'va-phone-panel'] }
+        : { width: '1280px', maxWidth: '97vw', height: 'min(860px, 95vh)', panelClass: 'va-player-panel' }),
+      autoFocus: false
     }).afterClosed().subscribe(() => this.rebuild())
   }
 
+  /** Sizes for the notes and log dialogs: full screen on a phone. */
+  private dialogSize(width: string) {
+    return this.isPhone()
+      ? { width: '100vw', maxWidth: '100vw', height: '100dvh', maxHeight: '100dvh', panelClass: 'va-phone-panel' }
+      : { width, maxWidth: '96vw' }
+  }
+
   openLog(row: any) {
-    this.dialog.open(VaTagLogComponent, { data: { row, host: this }, width: '640px', maxWidth: '96vw', autoFocus: false })
+    this.dialog.open(VaTagLogComponent, { data: { row, host: this }, ...this.dialogSize('640px'), autoFocus: false })
   }
 
   openNotes(row: any) {
-    this.dialog.open(VaNotesComponent, { data: { row, host: this }, width: '560px', maxWidth: '96vw', autoFocus: false })
+    this.dialog.open(VaNotesComponent, { data: { row, host: this }, ...this.dialogSize('560px'), autoFocus: false })
   }
 
   openParticipant(profileid: string) {
@@ -1650,10 +1701,13 @@ export class ParticipantVideoaskComponent implements OnInit {
   // -------------------------------------------------------------------- tagging
 
   /** Tags work exactly as before (several per answer, confirm, three writes); the log now names the answer. */
-  async updateVideoAsk(row: any, tagId: string) {
+  async updateVideoAsk(row: any, tagId: string, skipConfirm = false) {
     const isRemoving = row.tags?.includes(tagId)
-    const check = confirm(isRemoving ? 'Are you sure want to remove this tag?' : 'Are you sure want to add this tag?')
-    if (!check) return false
+    // the phone player's one-tap Good to go (and its Undo) skips the pop-up (operator, 21 Dec)
+    if (!skipConfirm) {
+      const check = confirm(isRemoving ? 'Are you sure want to remove this tag?' : 'Are you sure want to add this tag?')
+      if (!check) return false
+    }
 
     try {
       await updateDoc(doc(this.firestore, 'participantvideoask', row.docid), {

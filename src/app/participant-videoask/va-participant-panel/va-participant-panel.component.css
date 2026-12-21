@@ -14,7 +14,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .pp-box { height: 100%; background: #fff; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .pp-head { padding: 20px 22px 16px; border-bottom: 1px solid var(--bt-hair); display: grid; gap: 10px; position: relative; }
 .pp-head h2 { margin: 0; font: 800 22px/1.2 'Bricolage Grotesque', system-ui, sans-serif; letter-spacing: -.02em; padding-right: 48px; }
-.pp-head .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--bt-ink-2); }
+.pp-head .pp-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--bt-ink-2); }
 .pp-x { position: absolute; top: 14px; right: 16px; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--bt-primary-deep); background: #fff; font-size: 20px; font-weight: 700; display: grid; place-items: center; }
 .nuinfo { font-size: 12.5px; color: var(--bt-ink-2); background: #F3F7FA; border-radius: 12px; padding: 8px 12px; }
 .btn { height: 34px; padding: 0 14px; border-radius: 999px; font-weight: 700; background: #fff; border: 1px solid rgba(15, 34, 54, .14); font-size: 13px; }

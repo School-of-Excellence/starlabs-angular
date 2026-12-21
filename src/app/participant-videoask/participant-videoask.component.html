@@ -18,7 +18,7 @@
   </div>
 
   <!-- -------------------------------------------- status, then filter pills -->
-  <section class="glass filters" aria-label="Filters">
+  <section class="glass filters" [class.more]="moreOpen" aria-label="Filters">
     <div class="barrow">
       <div class="stats" role="group" aria-label="Status" data-testid="pva-ontagfilterchange">
         <button data-testid="pva-status-toreview" type="button" [attr.aria-pressed]="status === 'toreview'"
@@ -36,7 +36,7 @@
         </button>
       </div>
       <span class="sp"></span>
-      <div class="viewpick">
+      <div class="viewpick adv">
         <span class="lbl">Group by</span>
         <mat-select data-testid="pva-groupby" class="pill" panelWidth="260px" [value]="groupBy" (selectionChange)="setGroupBy($event.value)"
                     panelClass="filterpanel" aria-label="Group by">
@@ -59,7 +59,7 @@
           <button data-testid="pva-collapseall" class="linkbtn" type="button" (click)="collapseAll()" [disabled]="!expanded.size">Close all</button>
         </ng-container>
       </div>
-      <div class="viewpick sortpick">
+      <div class="viewpick sortpick adv">
         <span class="lbl">Sort</span>
         <mat-select data-testid="pva-sort" class="pill" panelWidth="200px" [value]="newestFirst" (selectionChange)="setSort($event.value)"
                     panelClass="filterpanel" aria-label="Sort">
@@ -67,7 +67,7 @@
           <mat-option [value]="false">Oldest first</mat-option>
         </mat-select>
       </div>
-      <button data-testid="pva-export" class="btn" type="button" (click)="exportCsv()"
+      <button data-testid="pva-export" class="btn adv" type="button" (click)="exportCsv()"
               [disabled]="bootstrapping || fetching || !viewRows.length">Export</button>
     </div>
 
@@ -106,7 +106,7 @@
         </div>
 
         <!-- step 3: a queue's Video Ask stages / a DFU product's Video Asks -->
-        <div *ngIf="seriesOptions.length" class="msel" [class.set]="selectedCount('sequence')">
+        <div *ngIf="seriesOptions.length" class="msel adv" [class.set]="selectedCount('sequence')">
           <mat-select data-testid="pva-series" class="pill" panelWidth="380px" formControlName="sequence" multiple panelClass="filterpanel"
                       [placeholder]="form.value.etype === 'queue' ? 'Stage' : 'Video Ask'" aria-label="Stage or Video Ask">
             <mat-select-trigger>{{selectedLabel('sequence', seriesTitle)}}</mat-select-trigger>
@@ -136,7 +136,7 @@
                   aria-label="Clear Participant" (click)="clearControl('profileid')">&times;</button>
         </div>
 
-        <div class="msel" [class.set]="selectedCount('template')">
+        <div class="msel adv" [class.set]="selectedCount('template')">
           <mat-select data-testid="pva-template" class="pill" panelWidth="380px" formControlName="template" multiple panelClass="filterpanel"
                       placeholder="Template" (closed)="onPanelClosed('template')" aria-label="Template">
             <mat-select-trigger>{{selectedLabel('template', templateTitle)}}</mat-select-trigger>
@@ -156,7 +156,7 @@
                   aria-label="Clear Template" (click)="clearControl('template')">&times;</button>
         </div>
 
-        <div class="msel" [class.set]="selectedTags.length">
+        <div class="msel adv" [class.set]="selectedTags.length">
           <mat-select data-testid="pva-any-tag" class="pill" panelWidth="260px" multiple panelClass="filterpanel" placeholder="Tags"
                       [ngModel]="selectedTags" [ngModelOptions]="{standalone: true}" (ngModelChange)="onTagsChange($event)"
                       aria-label="Tags">
@@ -169,15 +169,15 @@
                   aria-label="Clear Tags" (click)="onTagsChange([])">&times;</button>
         </div>
 
-        <div class="msel" [class.set]="datePreset !== 'all'">
+        <div class="msel adv" [class.set]="datePreset !== 'all'">
           <mat-select data-testid="pva-date" class="pill" panelWidth="240px" [value]="datePreset" (selectionChange)="setDatePreset($event.value)"
-                      panelClass="filterpanel" aria-label="Date">
-            <mat-select-trigger>Date: {{dateLabel()}}</mat-select-trigger>
+                      panelClass="filterpanel" aria-label="Date" [disabled]="failedOnly">
+            <mat-select-trigger>Date: {{failedOnly ? 'All time' : dateLabel()}}</mat-select-trigger>
             <mat-option *ngFor="let p of datePresets" [value]="p.value">{{p.label}}</mat-option>
           </mat-select>
         </div>
 
-        <div *ngIf="datePreset === 'custom'" class="rangepill">
+        <div *ngIf="datePreset === 'custom'" class="rangepill adv">
           <mat-date-range-input formGroupName="range" [rangePicker]="picker">
             <input data-testid="pva-start" matStartDate formControlName="start" placeholder="From">
             <input data-testid="pva-end" matEndDate formControlName="end" placeholder="To">
@@ -187,7 +187,10 @@
         </div>
       </div>
 
-      <button data-testid="pva-onresetform" class="linkbtn" type="button"
+      <button data-testid="pva-more" class="btn morebtn" type="button" (click)="moreOpen = !moreOpen" [attr.aria-expanded]="moreOpen">
+        {{moreOpen ? 'Fewer filters' : 'More filters'}}<span *ngIf="advancedCount()" class="morecount">{{advancedCount()}}</span>
+      </button>
+      <button data-testid="pva-onresetform" class="linkbtn adv" type="button"
               (click)="onResetForm()" [disabled]="bootstrapping || fetching || !activeFilterCount()">Clear filters</button>
       <span class="count" data-testid="pva-statusline" aria-live="polite">
         <ng-container *ngIf="bootstrapping">Loading events, workshops and templates…</ng-container>
@@ -270,9 +273,9 @@
                   </div>
                 </td>
                 <ng-container *ngIf="st.source !== 'loading'; else counting">
-                  <td class="num" data-testid="pva-group-answers">{{st.answers}}<span *ngIf="st.source === 'loaded' && olderCount(group) > 0" class="muted"> (+{{olderCount(group)}} older)</span><span *ngIf="st.source === 'loaded' && serverCounted()" class="thnote" title="This group has no field the server can count by, so these numbers are from the loaded answers"> loaded</span></td>
-                  <td class="num"><span [class.waiting]="st.toReview">{{st.toReview}}</span></td>
-                  <td class="num">{{st.reviewed}}</td>
+                  <td class="num" data-label="Answers" data-testid="pva-group-answers">{{st.answers}}<span *ngIf="st.source === 'loaded' && olderCount(group) > 0" class="muted"> (+{{olderCount(group)}} older)</span><span *ngIf="st.source === 'loaded' && serverCounted()" class="thnote" title="This group has no field the server can count by, so these numbers are from the loaded answers"> loaded</span></td>
+                  <td class="num" data-label="To review"><span [class.waiting]="st.toReview">{{st.toReview}}</span></td>
+                  <td class="num" data-label="Reviewed">{{st.reviewed}}</td>
                 </ng-container>
                 <ng-template #counting>
                   <td class="num muted">…</td><td class="num muted">…</td><td class="num muted">…</td>
@@ -325,7 +328,7 @@
 
   <!-- one answer row, shared by every view; `group` is set on Participant + event rows -->
   <ng-template #answerRow let-row let-group="group">
-    <tr class="answerrow" [class.fresh]="freshIds.has(row.docid)">
+    <tr class="answerrow" [class.fresh]="freshIds.has(row.docid)" (click)="onCardTap($event, row, group)">
       <td class="c-who">
         <button data-testid="pva-participant" class="whob" type="button" (click)="openParticipant(row.profileid)">{{participantName(row.profileid)}}</button>
         <ng-container *ngIf="isNewUser(row.profileid)">
@@ -382,7 +385,7 @@
           <div class="ans">
             <ng-container *ngIf="hlsUrl(row) as videoUrl; else noVideo">
               <button data-testid="pva-playvideo" *ngIf="!isPlaying(row.docid)" class="media v" type="button"
-                      (click)="playVideo(row)" aria-label="Play the answer">
+                      (click)="playVideo(row, group)" aria-label="Play the answer">
                 <span class="pl">&#9654;</span>
               </button>
               <div *ngIf="isPlaying(row.docid)" class="inline" data-testid="pva-inline">

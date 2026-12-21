@@ -1,3 +1,120 @@
+<!-- phone: the same player, full screen, made for one hand -->
+<div *ngIf="phone; else desktop" class="ph" data-testid="pvr-phone">
+  <div class="ph-stage" (pointerdown)="onDown($event)" (pointerup)="onUp($event)" (pointercancel)="onCancel()"
+       (contextmenu)="$event.preventDefault()">
+    <ng-container *ngIf="row">
+      <ng-container *ngIf="videoUrl() as url; else phNoVideo">
+        <ng-container *ngFor="let a of [attempt]">
+          <ng-container *ngFor="let d of [row.docid]">
+            <video #player data-testid="pvr-video" [src]="url" [autoplay]="!showHint" playsinline
+                   [defaultPlaybackRate]="speed" [playbackRate]="speed" (play)="paused = false" (pause)="paused = true"
+                   (loadedmetadata)="onLoaded()" (timeupdate)="onTime()" (ended)="onEnded()" (error)="onError()"></video>
+          </ng-container>
+        </ng-container>
+        <div *ngIf="failed" class="vstate" data-testid="pvr-failed">
+          <span>This video did not load.</span>
+          <button data-testid="pvr-tryagain" class="btn sm" type="button" (click)="tryAgain()">Try again</button>
+        </div>
+      </ng-container>
+      <ng-template #phNoVideo>
+        <div class="vstate" data-testid="pvr-novideo">
+          <span>{{host.conversion(row).label}}: no video to play yet.</span>
+          <button *ngIf="host.isRetryVisible(row)" data-testid="pvr-retry" class="btn sm" type="button"
+                  [disabled]="host.isRetryDisabled(row)" (click)="host.requestRetry(row)">Retry</button>
+          <span *ngIf="host.retryError[row.docid]" class="retryerr">{{ host.retryError[row.docid] }}</span>
+        </div>
+      </ng-template>
+      <span *ngIf="paused && !failed && videoUrl()" class="ph-paused" aria-hidden="true">&#9654;</span>
+    </ng-container>
+  </div>
+
+  <div class="ph-top" *ngIf="row">
+    <div class="segs"><i *ngFor="let i of segments()" [class.on]="i <= index"></i></div>
+    <div class="who">
+      <button data-testid="pvr-participant" class="name" type="button" (click)="openParticipant()">{{host.participantName(row.profileid)}}</button>
+      <small>{{index + 1}} / {{rows.length}}<ng-container *ngIf="isReview"> to review</ng-container> · {{uploaded() | date: 'd MMM'}}</small>
+    </div>
+    <button data-testid="pvr-question" class="qq" type="button" (click)="questionOpen = true">
+      <span>{{host.templateTitle(row.videoaskid)}}</span>
+    </button>
+  </div>
+  <button data-testid="pvr-close" class="ph-close" type="button" (click)="close()" aria-label="Close">&times;</button>
+
+  <div class="ph-ctrl">
+    <div class="ph-bar" (click)="seekTo($event)"><i [style.width.%]="progress * 100"></i></div>
+    <div class="ph-row">
+      <button data-testid="pvr-playpause" type="button" (click)="playPause()" [attr.aria-label]="paused ? 'Play' : 'Pause'">
+        <span *ngIf="paused">&#9654;</span><span *ngIf="!paused" class="pz">&#10074;&#10074;</span>
+      </button>
+      <span class="pos" data-testid="pvr-position-bar">{{index + 1}} / {{rows.length}}</span>
+      <span class="sp"></span>
+      <button data-testid="pvr-speed" type="button" (click)="nextSpeed()">{{speed}}x</button>
+    </div>
+  </div>
+
+  <div class="ph-dec">
+    <button data-testid="pvr-othertag" type="button" (click)="sheetOpen = true">Other tag</button>
+    <button data-testid="pvr-good" class="pri" type="button" (click)="goodToGo()">{{hasGoodToGo() ? 'Good to go ✓' : 'Good to go'}}</button>
+  </div>
+
+  <div *ngIf="reachedEnd" class="ph-end" data-testid="pvr-end">
+    <span>That was the last answer.</span>
+    <button class="btn sm" type="button" (click)="close()">Close</button>
+  </div>
+
+  <div *ngIf="undo" class="ph-undo" role="status" data-testid="pvr-undo">
+    <span>Good to go saved</span>
+    <button type="button" (click)="undoGoodToGo()">Undo</button>
+  </div>
+
+  <!-- tags and notes -->
+  <div *ngIf="sheetOpen && row" class="ph-sheetwrap" (click)="sheetOpen = false">
+    <div class="ph-sheet" (click)="$event.stopPropagation()">
+      <div class="sechead">
+        <h3>Tags</h3>
+        <button data-testid="pvr-viewlog" class="linkbtn" type="button" (click)="openLog()">View log</button>
+      </div>
+      <div class="tags">
+        <ng-container *ngFor="let tag of host.videoAskTags">
+          <span *ngIf="hasTag(tag.id); else phUntagged" class="tag on" data-testid="pvr-tagged">
+            {{tag.name}}
+            <button data-testid="pvr-untag" class="rm" type="button" [attr.aria-label]="'Remove ' + tag.name"
+                    (click)="toggleTag(tag.id)">&times;</button>
+          </span>
+          <ng-template #phUntagged>
+            <button data-testid="pvr-tag" type="button" class="tag" (click)="toggleTag(tag.id)">{{tag.name}}</button>
+          </ng-template>
+        </ng-container>
+      </div>
+      <app-va-notes [row]="row" [host]="host"></app-va-notes>
+      <button class="btn pri" type="button" (click)="sheetOpen = false">Done</button>
+    </div>
+  </div>
+
+  <!-- the question, big -->
+  <div *ngIf="questionOpen && row" class="ph-q" (click)="questionOpen = false">
+    <p>{{host.templateTitle(row.videoaskid)}}</p>
+    <ng-container *ngIf="host.question(row) as q">
+      <img *ngIf="q.type === 'image'" [src]="q.url" alt="Video Ask question">
+      <video *ngIf="q.type === 'video'" [src]="q.url" controls playsinline (click)="$event.stopPropagation()"></video>
+    </ng-container>
+    <span class="hint">Tap to close</span>
+  </div>
+
+  <!-- first time only -->
+  <div *ngIf="showHint" class="ph-hint" data-testid="pvr-hint">
+    <h3>How to watch</h3>
+    <dl>
+      <dt>Tap right</dt><dd>Next answer</dd>
+      <dt>Tap left</dt><dd>Answer before</dd>
+      <dt>Swipe</dt><dd>Next participant</dd>
+      <dt>Hold</dt><dd>Pause</dd>
+    </dl>
+    <button type="button" (click)="closeHint()">Start</button>
+  </div>
+</div>
+
+<ng-template #desktop>
 <div class="fs-box">
   <button data-testid="pvr-close" class="fs-close" type="button" (click)="close()" aria-label="Close (Esc)">&times;</button>
 
@@ -99,3 +216,5 @@
     <div *ngIf="reachedEnd" class="done" data-testid="pvr-end">That was the last answer.</div>
   </div>
 </div>
+
+</ng-template>

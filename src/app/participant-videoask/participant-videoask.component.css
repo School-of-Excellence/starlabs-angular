@@ -61,6 +61,8 @@ h1 { font: 800 24px/1.1 var(--bt-font-display); letter-spacing: -.02em; flex: 1;
 .stats .failedcard[aria-pressed="true"] { background: var(--late-tint) !important; border-color: var(--late) !important; color: var(--late) !important; }
 .failedbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--late-tint); color: var(--late); border-radius: 14px; padding: 10px 14px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 .failedbar .linkbtn { margin-left: auto; }
+.morebtn { display: none !important; }
+.morecount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; border-radius: 9px; background: var(--bt-primary); color: #fff; font-size: 11px; padding: 0 5px; }
 .viewpick { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
 .viewpick .lbl { font-size: 12.5px; font-weight: 700; color: var(--bt-ink-2); }
 
@@ -225,3 +227,80 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
   .frow { flex-wrap: wrap; }
   .frow .count { margin-left: 0; }
 }
+
+/* ------------------------------------------------------------------ phone
+   The same page on a phone (operator, 21 Dec: no Desktop / Mobile switch, it adapts by itself):
+   counters as chips, Type + its list + Participant up front and the rest under More filters,
+   one card per answer (tap it to play full screen), review buttons fixed at the bottom.
+   Same query as isPhone(): narrow screens, and phones held sideways (short and not too wide). */
+@media (max-width: 720px), (max-height: 480px) and (max-width: 1000px) {
+  .va { padding: 10px 10px 96px; }
+  h1 { font-size: 20px; }
+  .titlerow { margin-bottom: 10px; }
+
+  .go { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 8px;
+        padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: rgba(243, 247, 250, .96);
+        border-top: 1px solid var(--bt-hair); }
+  .go .btn { flex: 1; height: 48px; font-size: 14.5px; padding: 0 10px; }
+  .go .btn.pri { order: -1; flex: 1.7; }
+
+  .filters { padding: 10px; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+  .barrow { gap: 8px; }
+  .barrow .sp { display: none; }
+  .stats { width: 100%; gap: 6px; flex-wrap: wrap; }
+  .stats button { height: 36px; padding: 0 8px; font-size: 11.5px; gap: 4px; border-radius: 12px; }
+  .stats b { font-size: 15px; }
+  .stats small { display: none; }
+
+  .filters .adv { display: none !important; }
+  .filters.more .adv { display: flex !important; }
+  .morebtn { display: inline-flex !important; height: 38px; }
+  .frow { flex-wrap: wrap; gap: 8px; }
+  .fgrid { width: 100%; }
+  .fgrid > .msel { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .msel .pill, .msel:first-child .pill { width: 100%; min-width: 0; max-width: none; }
+  .viewpick { flex-wrap: wrap; width: 100%; }
+  .viewpick .pill, .viewpick .pill[data-testid="pva-groupby"] { flex: 1; width: auto; }
+  .sortpick { border-left: 0; padding-left: 0; margin-left: 0; }
+  .rangepill { width: 100%; }
+  .frow .count { width: 100%; margin: 0; white-space: normal; font-size: 12.5px; }
+  .failedbar { font-size: 12.5px; }
+  .failedbar .linkbtn { margin-left: 0; }
+
+  /* answer cards */
+  .tw { overflow: visible; }
+  table.answers, .answers tbody { display: block; }
+  .answers thead { display: none; }
+  tr.answerrow { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+                 grid-template-areas: "who ans" "tpl ans" "ev ans" "qa ans" "up ans" "tags tags";
+                 align-items: start; gap: 4px 12px; padding: 14px 12px; border-bottom: 1px solid var(--bt-hair); cursor: pointer; }
+  tr.answerrow:active { background: rgba(10, 111, 176, .05); }
+  tr.answerrow td { display: block; padding: 0; border: 0; background: none !important; min-width: 0; max-width: none; }
+  .c-who { grid-area: who; font-size: 15px; }
+  .c-tpl { grid-area: tpl; }
+  .c-ev { grid-area: ev; }
+  .c-qa, .qa { display: contents !important; }
+  .qtext { grid-area: qa; margin-top: 2px; }
+  .qtext p { font-size: 13.5px; -webkit-line-clamp: 2; }
+  .qthumb { width: 54px; height: 72px; }
+  .ans { grid-area: ans; }
+  .xp { display: none !important; }
+  .c-up { grid-area: up; font-size: 12px; color: var(--bt-ink-3); }
+  .c-tags { grid-area: tags; margin-top: 8px; }
+  .tags { max-width: none; }
+
+  /* group cards */
+  tr.grouphead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 10px 12px; background: #F3F7FA; border-bottom: 1px solid var(--bt-hair); }
+  tr.grouphead.open { background: var(--bt-primary-tint); }
+  tr.grouphead td { display: block; padding: 0; border: 0; background: none !important; }
+  tr.grouphead td:first-child { width: 100%; }
+  tr.grouphead td.num[data-label]::before { content: attr(data-label) ' '; font-weight: 600; color: var(--bt-ink-3); font-size: 12px; }
+  tr.grouphead td.c-up { display: none; }
+  tr.grouphead .ghact { margin-left: auto; }
+  tr.subhead { display: none; }
+  tr.morerow { display: block; }
+  tr.morerow td { display: block; padding: 10px; }
+}
+
+/* phone dialogs fill the screen (player, notes, log) */
+::ng-deep .va-phone-panel .mat-mdc-dialog-surface { border-radius: 0 !important; }
