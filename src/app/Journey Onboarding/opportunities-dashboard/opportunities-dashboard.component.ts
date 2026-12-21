@@ -18,6 +18,7 @@ import {
 } from './opportunities.types';
 
 interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'live'; }
+interface PathRow { key: string; steps: string[]; n: number; pids: string[]; }
 interface LiveRow {
   pid: string; live: boolean; mode: 'Watching' | 'Listening'; title: string; platform: string;
   since: number; last: number; box: BoxKey | null; boxLabel: string; action: string; priority: string; contacted: boolean;
@@ -75,6 +76,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   journey: 'All' | JourneyGroup = 'All';
   quietDays = 25;
   openBox: BoxKey | null = null;
+  /** The pattern row opened in the box: its people are listed under it. */
+  openPath: string | null = null;
   tableLimit = 50;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
   liveBox: 'all' | BoxKey | 'none' = 'all';
@@ -271,6 +274,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   toggleBox(key: BoxKey): void {
     this.openBox = this.openBox === key ? null : key;
+    this.openPath = null;
     this.peopleList = null;
   }
 
@@ -304,16 +308,26 @@ export class OpportunitiesDashboardComponent implements OnInit {
     return out;
   }
 
-  boxPaths(key: BoxKey): Array<{ steps: string[]; n: number }> {
-    const agg = new Map<string, { steps: string[]; n: number }>();
+  boxPaths(key: BoxKey): PathRow[] {
+    const agg = new Map<string, PathRow>();
     for (const pid of this.boxMembers(key)) {
       const steps = pathOf(this.ix!, pid).slice(-3).map(s => s.type);
       const k = steps.join('›');
-      const a = agg.get(k) ?? { steps, n: 0 };
+      const a = agg.get(k) ?? { key: k, steps, n: 0, pids: [] };
       a.n++;
+      a.pids.push(pid);
       agg.set(k, a);
     }
     return [...agg.values()].sort((a, b) => b.n - a.n).slice(0, 5);
+  }
+  togglePath(k: string): void {
+    this.openPath = this.openPath === k ? null : k;
+    if (this.openPath != null) setTimeout(() => document.getElementById('opd-path-people')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 0);
+  }
+  /** The opened pattern row with its people, or null when none is open or it is no longer in the list. */
+  openedPath(key: BoxKey): { row: PathRow; people: Person[] } | null {
+    const row = this.openPath == null ? undefined : this.boxPaths(key).find(p => p.key === this.openPath);
+    return row ? { row, people: row.pids.map(pid => this.ix!.people.get(pid)!).filter(Boolean) } : null;
   }
   maxPath(key: BoxKey): number { return Math.max(1, ...this.boxPaths(key).map(p => p.n)); }
 

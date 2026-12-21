@@ -80,3 +80,10 @@ as participant-directory-light.ts does; each read falls back to the SDK if it fa
 field, add it to that read's field list, or it is silently missing.**
 Checked on a local emulator (demo project): light and whole-document loads gave identical LoadedData, 49 light
 reads, 0 fallbacks. Each load prints seconds per read in the browser console. Real time not yet measured.
+
+## 2026-12-21 — Pattern rows open their people
+
+In every box, tapping a pattern row (e.g. "uP! Live › Video Log › Workshop · 18") lists exactly the people it
+counts, contacted or not, above "not contacted yet". Tapping again closes it. The row carries its own pids, so
+the list cannot disagree with the number. New hooks: `opd-path-row`, `opd-path-people`. Checked in the browser
+with generated people: every row's list matched its count.

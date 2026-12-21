@@ -102,8 +102,10 @@
         <p class="note">From tickets: a Finance &amp; Accounts or cancellation ticket in the last {{ PATTERN_DAYS }} days, and no downgrade since. Strong = the ticket asks to cancel, refund, pause or stop EMI, downgrade, postpone, or says they cannot pay.</p>
       }
       <div class="paths">
-        @for (p of boxPaths(openBox); track $index) {
-          <div class="path-row">
+        <p class="tiny muted">Tap a row to see the people on it.</p>
+        @for (p of boxPaths(openBox); track p.key) {
+          <div class="path-row click" [class.on]="openPath === p.key" role="button" tabindex="0" [attr.aria-expanded]="openPath === p.key"
+               (click)="togglePath(p.key)" (keydown.enter)="togglePath(p.key)" data-testid="opd-path-row">
             <span class="path">
               @if (!p.steps.length) { <span class="muted">No key touchpoint yet</span> }
               @for (s of p.steps; track $index; let last = $last) { <i class="dot" [ngClass]="keyTypeTone(s)"></i>{{ s }}@if (!last) {<span class="sep">›</span>} }
@@ -114,6 +116,17 @@
         }
       </div>
     </section>
+
+    @if (openedPath(openBox); as op) {
+      <section class="opd-card" id="opd-path-people" data-testid="opd-path-people">
+        <div class="panel-head">
+          <h2 class="cap">{{ op.row.steps.length ? op.row.steps.join(' › ') : 'No key touchpoint yet' }}</h2>
+          <button type="button" class="icon-btn" (click)="openPath = null" aria-label="Close">×</button>
+        </div>
+        <p class="sub">{{ op.people.length }} participants in {{ boxLabel(openBox) }} on this pattern, contacted or not. Tap one to see their journey.</p>
+        <ng-container *ngTemplateOutlet="ptable; context: { rows: op.people, box: openBox, limit: op.people.length }"></ng-container>
+      </section>
+    }
 
     <section class="opd-card" data-testid="opd-not-contacted">
       <h2 class="cap">{{ openBox === 'up' ? 'Expected upgrade' : openBox === 'down' ? 'Expected downgrade' : openBox === 'quiet' ? 'Going quiet' : 'No engagement planned' }} · not contacted yet</h2>
