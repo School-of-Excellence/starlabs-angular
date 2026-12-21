@@ -1,4 +1,5 @@
 import { ChangeDetectorRef, Component, HostListener, ViewChild, TemplateRef, OnInit, OnDestroy, runInInjectionContext, Injector, NgZone } from '@angular/core'; // getFireStore
+import { lightAppointments, lightEnrolments, lightParticipants } from './participant-light-read';
 import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule, DatePipe } from '@angular/common';
@@ -1220,18 +1221,16 @@ export class DeliveryDashboardClone2Component {
     }
 
     async ngOnInit() {
-        const roles = await this.guard.getRoles();
-        const adminRole = roles.admin != null ? roles.admin : false;
-        const schedulerRole = roles.scheduler != null ? roles.scheduler : false;
-        const ahRole = roles.ah != null ? roles.ah : false;
-        this.superRole = adminRole || schedulerRole || ahRole;
-
         this.startLastUpdatedTimer();
         this.setCurrentMonth();
         this.initializeMonthFilter();
         try {
-            // Fetch all initial data in parallel
-            const [usersSnap, journeySnap, productsSnap] = await Promise.all([
+            // Everything that does not depend on something else is asked for at once (2026-12-21): one after another, a slow
+            // connection paid its delay for every single read before the first number appeared.
+            const people = this.readParticipants();
+            people.catch(() => { });   // handled where it is awaited; this only stops an "unhandled" warning before then
+            const [roles, usersSnap, journeySnap, productsSnap, bonusPackageSnap, addonsPackageSnap, appointmentTypesSnap] = await Promise.all([
+                this.guard.getRoles(),
                 runInInjectionContext(this.injector, () =>
                     getDocs(query(collection(this.firestore, 'users_roles'), where('ahmember', '==', true)))
                 ),
@@ -1241,21 +1240,17 @@ export class DeliveryDashboardClone2Component {
                 runInInjectionContext(this.injector, () =>
                     getDocs(collection(this.firestore, 'products'))
                 ),
+                runInInjectionContext(this.injector, () =>
+                    getDocs(query(collection(this.firestore, 'package'), where('package', '==', 'Bonus')))
+                ),
+                runInInjectionContext(this.injector, () =>
+                    getDocs(query(collection(this.firestore, 'package'), where('package', '==', 'Addons')))
+                ),
+                runInInjectionContext(this.injector, () =>
+                    getDocs(collection(this.firestore, 'appointmenttype'))
+                ),
             ]);
-
-            const bonusPackageSnap = await runInInjectionContext(this.injector, () =>
-                getDocs(query(
-                    collection(this.firestore, 'package'),
-                    where('package', '==', 'Bonus')
-                ))
-            );
-
-            const addonsPackageSnap = await runInInjectionContext(this.injector, () =>
-                getDocs(query(
-                    collection(this.firestore, 'package'),
-                    where('package', '==', 'Addons')
-                ))
-            );
+            this.superRole = roles?.admin || roles?.scheduler || roles?.ah || false;
 
             this.bonusPackageIds = new Set(
                 bonusPackageSnap.docs.map(d => ({
@@ -1311,14 +1306,6 @@ export class DeliveryDashboardClone2Component {
                 }
             });
 
-            // Load metadata + dependent data
-            await this.loadParticipantMetadata();
-
-            // Get Appointment Types
-            const appointmentTypesSnap = await runInInjectionContext(this.injector, () =>
-                getDocs(collection(this.firestore, 'appointmenttype'))
-            );
-
             this.mappedAppointmentTypes = appointmentTypesSnap.docs.map(d => ({
                 id: d.id,
                 appointmenttype: d.data()['appointmenttype']
@@ -1343,7 +1330,13 @@ export class DeliveryDashboardClone2Component {
                     return acc;
                 }, {} as Record<string, string>);
 
-            await this.getAllEvents();
+            // Load metadata + dependent data; ends once the first numbers are worked out.
+            await this.loadParticipantMetadata(people);
+
+            // Upcoming events fill one card of their own: nothing else waits for them.
+            this.getAllEvents()
+                .catch(err => console.error('Upcoming events failed to load:', err))
+                .finally(() => this.cdr.markForCheck());
 
             // Process users (depends on mapprofile from metadata)
             this.coachesList = usersSnap.docs
@@ -1933,11 +1926,10 @@ export class DeliveryDashboardClone2Component {
                                 })
                             );
 
+                            const enrolmentById = new Map<any, any>();
+                            for (const p of this.allMatchedProductsRaw) if (!enrolmentById.has(p.docid)) enrolmentById.set(p.docid, p);
                             updatedAppointments = updatedAppointments.map((app: any) => {
-                                const matchedProduct = this.allMatchedProductsRaw.find(
-                                    (product: any) =>
-                                        product.docid === app.participantproductid
-                                );
+                                const matchedProduct = enrolmentById.get(app.participantproductid);
                                 return {
                                     ...matchedProduct,
                                     ...app
@@ -2775,8 +2767,7 @@ export class DeliveryDashboardClone2Component {
     private async fetchVideoAskSteps(cards: any[], docids: string[]): Promise<{ status: Map<string, Map<string, string>>; pending: Map<string, Set<string>> }> {
         const vaOfDeliverable = new Map<string, string>();
         const pending = new Map<string, Set<string>>();
-        for (let i = 0; i < docids.length; i += 30) {
-            const chunk = docids.slice(i, i + 30);
+        await Promise.all(this.chunksOf(docids).map(async chunk => {
             const snap = await runInInjectionContext(this.injector, () => getDocs(query(
                 collection(this.firestore, 'deliverables'),
                 where('participantproductid', 'in', chunk))));
@@ -2798,7 +2789,7 @@ export class DeliveryDashboardClone2Component {
                 if (!pending.has(a['participantproductid'])) pending.set(a['participantproductid'], new Set());
                 pending.get(a['participantproductid'])!.add(va);
             }
-        }
+        }));
         const out = new Map<string, Map<string, string>>();
         const profiles = Array.from(new Set(cards.map((c: any) => c?.profileid).filter(Boolean))) as string[];
         await Promise.all(profiles.map(async pid => {
@@ -3559,7 +3550,8 @@ export class DeliveryDashboardClone2Component {
         this.selectedUPConfirmedParticipants = [];
     }
 
-    async fetchDFUProductData() {
+    /** Live enrolments. Resolves when the first numbers are on screen (or after 30 s, so the page never hangs on it). */
+    async fetchDFUProductData(peopleReady: Promise<void> = Promise.resolve()) {
         const dfuProducts = this.rawProductData.filter((e) => e['type']?.toLowerCase() == 'dfu');
         this.dfuProducts = dfuProducts;
         this.rawProductData.forEach((product: any) => {
@@ -3569,9 +3561,7 @@ export class DeliveryDashboardClone2Component {
         this.dfuProductIds = dfuProductIds;
         const rejectedStatuses = new Set(['cancelled', 'shifted']);
         const custStatus = (pid: string) => (this.mapMetaData[pid]?.['customerstatus'] || '').toString().toLowerCase().trim();
-        const activeProfileIds = new Set(
-            Object.keys(this.mapMetaData).filter((pid) => ['active', 'non active'].includes(custStatus(pid)))
-        );
+        let activeProfileIds = new Set<string>();   // filled once the participants are here
         // In delivery (2026-12-16): someone being delivered now is never dropped because their customer status is
         // blank / "none" / "late". Only discontinued and banned customers stay out.
         const isInDelivery = (data: any) => this.v3IsInDelivery(data)
@@ -3583,8 +3573,58 @@ export class DeliveryDashboardClone2Component {
         }
 
         const snapshots: any[] = [];
+        let latestRun = 0;
+        let firstDone: () => void = () => { };
+        const firstNumbers = new Promise<void>(resolve => firstDone = resolve);
+        if (!productChunks.length) firstDone();
+        this.participantsProductDataSubscription?.unsubscribe();
         this.participantsProductDataSubscription = new Subscription();
-        productChunks.forEach((chunk, index) => {
+        const rebuild = async () => {
+            // Work the numbers out once every product batch has answered, not once per batch.
+            if (snapshots.filter(Boolean).length < productChunks.length) return;
+            const run = ++latestRun;
+            try { await peopleReady; } catch { return; }   // the caller reports it
+            if (run !== latestRun) return;   // newer enrolments arrived meanwhile
+            if (!activeProfileIds.size) {
+                activeProfileIds = new Set(Object.keys(this.mapMetaData).filter((pid) => ['active', 'non active'].includes(custStatus(pid))));
+            }
+            const productMap = new Map<string, any>();
+            const completedMap = new Map<string, any>();
+            const everyRecord: any[] = [];
+            for (const snap of snapshots) {
+                if (!snap) continue;
+                for (const data of snap) {
+                    everyRecord.push(data);
+                    if (
+                        (activeProfileIds.has(data['profileid']) || isInDelivery(data)) &&
+                        !rejectedStatuses.has((data['status'] || '').toString().toLowerCase().trim())
+                    ) {
+                        productMap.set(data.id, data);
+                    }
+                    // Delivered (operator 2026-11-19): every completed cycle counts, including
+                    // discontinued customers. Kept apart so it feeds Delivered only.
+                    if (
+                        this.mapMetaData[data['profileid']] &&
+                        (data['status'] || '').toString().toLowerCase().trim() === 'completed'
+                    ) {
+                        completedMap.set(data.id, data);
+                    }
+                }
+            }
+            this.allMatchedProductsRaw = Array.from(productMap.values());
+            this.completedRecordsRaw = Array.from(completedMap.values());
+            this.everyProductRecordRaw = everyRecord;
+            // Journey onboarding date is only a FALLBACK for DAYS WAITING: needed just for
+            // not-yet-initiated products that have no product onboarding call booked.
+            await this.loadJourneyProductMapFor(
+                this.allMatchedProductsRaw
+                    .filter((i: any) => !(i?.['status'] || '').toString().trim() && !i?.['productonboardingscheduled'])
+                    .map((i: any) => i?.['profileid'])
+            );
+            await this.applyDateFilter(); // ends with refreshSelectedProduct()
+            firstDone();
+        };
+        const startLiveFeed = () => productChunks.forEach((chunk, index) => {
             const q = query(
                 collection(this.firestore, 'participantsproduct'),
                 where(
@@ -3593,46 +3633,28 @@ export class DeliveryDashboardClone2Component {
                     chunk.map((id) => doc(this.firestore, 'products', id))
                 )
             );
-            const sub = collectionData(q, { idField: 'id' })
-                .subscribe(async (snapshot: any[]) => {
-                    snapshots[index] = snapshot;
-                    const productMap = new Map<string, any>();
-                    const completedMap = new Map<string, any>();
-                    const everyRecord: any[] = [];
-                    for (const snap of snapshots) {
-                        if (!snap) continue;
-                        for (const data of snap) {
-                            everyRecord.push(data);
-                            if (
-                                (activeProfileIds.has(data['profileid']) || isInDelivery(data)) &&
-                                !rejectedStatuses.has((data['status'] || '').toString().toLowerCase().trim())
-                            ) {
-                                productMap.set(data.id, data);
-                            }
-                            // Delivered (operator 2026-11-19): every completed cycle counts, including
-                            // discontinued customers. Kept apart so it feeds Delivered only.
-                            if (
-                                this.mapMetaData[data['profileid']] &&
-                                (data['status'] || '').toString().toLowerCase().trim() === 'completed'
-                            ) {
-                                completedMap.set(data.id, data);
-                            }
-                        }
-                    }
-                    this.allMatchedProductsRaw = Array.from(productMap.values());
-                    this.completedRecordsRaw = Array.from(completedMap.values());
-                    this.everyProductRecordRaw = everyRecord;
-                    // Journey onboarding date is only a FALLBACK for DAYS WAITING: needed just for
-                    // not-yet-initiated products that have no product onboarding call booked.
-                    await this.loadJourneyProductMapFor(
-                        this.allMatchedProductsRaw
-                            .filter((i: any) => !(i?.['status'] || '').toString().trim() && !i?.['productonboardingscheduled'])
-                            .map((i: any) => i?.['profileid'])
-                    );
-                    await this.applyDateFilter(); // ends with refreshSelectedProduct()
-                });
+            const sub = collectionData(q, { idField: 'id' }).subscribe({
+                next: (snapshot: any[]) => { snapshots[index] = snapshot; rebuild(); },
+                error: (err: any) => {
+                    console.error('Enrolments feed (participantsproduct) failed:', err);
+                    snapshots[index] ??= [];
+                    rebuild();
+                },
+            });
             this.participantsProductDataSubscription.add(sub);
         });
+        // The first numbers come from one plain read; the live feed starts once they are on screen, because on a slow
+        // computer the SDK needs many seconds just to set that feed up (2026-12-21). It then keeps the page current.
+        const feeds = this.participantsProductDataSubscription;
+        const goLive = () => { if (!feeds.closed) runInInjectionContext(this.injector, startLiveFeed); };
+        Promise.all(productChunks.map(chunk => lightEnrolments(this.firestore, chunk))).then(lists => {
+            lists.forEach((list, i) => snapshots[i] = list);
+            rebuild().finally(() => setTimeout(goLive, 4000));
+        }).catch(err => {
+            console.warn('Enrolments: light read failed, waiting for the live feed instead (slower).', err);
+            goLive();
+        });
+        await Promise.race([firstNumbers, peopleReady.then(() => new Promise<void>(done => setTimeout(done, 30000)))]);
     };
 
     // async onSpecialistExpandToggle() {
@@ -5605,31 +5627,36 @@ export class DeliveryDashboardClone2Component {
         }
     };
 
-    // Function to fetch data from participant metadata and profile_data
-    async loadParticipantMetadata() {
-        const metadataSnap = await runInInjectionContext(this.injector, () =>
-            getDocs(query(collection(this.firestore, 'participant metadata'), orderBy('name', 'asc')))
-        );
-
-        const tempModeMap = {};
-
-        for (const doc of metadataSnap.docs) {
-            const metaData = doc.data();
-            if (!metaData['name'] || !metaData['profileid']) continue;
-
-            if (metaData['participantmode'] != null) {
-                tempModeMap[metaData['participantmode']] = (tempModeMap[metaData['participantmode']] || 0) + 1;
-            }
-
-            this.mapprofile[metaData['profileid']] = metaData['name'];
-            this.mapMetaData[metaData['profileid']] = metaData;
+    /** Every participant, only the fields this page uses; whole documents if that read is refused. */
+    private async readParticipants(): Promise<any[]> {
+        try {
+            return await lightParticipants(this.firestore);
+        } catch (err) {
+            console.warn('Participants: light read failed, reading whole documents instead (slower).', err);
+            const snap = await runInInjectionContext(this.injector, () =>
+                getDocs(query(collection(this.firestore, 'participant metadata'), orderBy('name', 'asc'))));
+            return snap.docs.map(d => d.data());
         }
+    }
 
-        this.modeMap = tempModeMap;
-        this.loadingStates.metadata = true;
+    /** Participants and their enrolments download side by side; the numbers are worked out once both are here. */
+    async loadParticipantMetadata(people: Promise<any[]> = this.readParticipants()) {
+        const ready = people.then(list => {
+            const tempModeMap = {};
+            for (const metaData of list) {
+                if (!metaData['name'] || !metaData['profileid']) continue;
 
-        // Fetch dependent data
-        await this.fetchDFUProductData();
+                if (metaData['participantmode'] != null) {
+                    tempModeMap[metaData['participantmode']] = (tempModeMap[metaData['participantmode']] || 0) + 1;
+                }
+
+                this.mapprofile[metaData['profileid']] = metaData['name'];
+                this.mapMetaData[metaData['profileid']] = metaData;
+            }
+            this.modeMap = tempModeMap;
+            this.loadingStates.metadata = true;
+        });
+        await Promise.all([ready, this.fetchDFUProductData(ready)]);
     }
 
     applyProductFilter() {
@@ -8701,34 +8728,20 @@ export class DeliveryDashboardClone2Component {
         const lastAttendedMap = new Map<string, { end: Date; appt: any }>();
         const hasFutureMap = new Map<string, boolean>();
         const now = Date.now();
-        const chunkSize = 30;
 
-        for (let i = 0; i < participantProductIds.length; i += chunkSize) {
-            const chunk = participantProductIds.slice(i, i + chunkSize);
-            try {
-                const snap = await runInInjectionContext(this.injector, () =>
-                    getDocs(query(
-                        collection(this.firestore, 'appointments'),
-                        where('participantproductid', 'in', chunk)
-                    ))
-                );
-
-                for (const appointmentDoc of snap.docs) {
-                    const a = appointmentDoc.data();
-                    const ppId = a['participantproductid'];
-                    if (a['cancelled'] === true) continue;
-                    const start = this.toDateOrNull(a['starttime']) || this.toDateOrNull(a['appointmentstart']);
-                    if (!start) continue;
-                    if (start.getTime() > now) {
-                        hasFutureMap.set(ppId, true);
-                    } else {
-                        const kept = lastAttendedMap.get(ppId);
-                        if (!kept || start.getTime() > kept.end.getTime()) lastAttendedMap.set(ppId, { end: start, appt: a });
-                    }
+        const { rows, failed } = await this.readAppointments(participantProductIds as string[]);
+        if (failed.length) this.stuckAppointmentsError = 'Last appointment data is unavailable right now.';
+        for (const [ppId, list] of rows) {
+            for (const a of list) {
+                if (a['cancelled'] === true) continue;
+                const start = this.toDateOrNull(a['starttime']) || this.toDateOrNull(a['appointmentstart']);
+                if (!start) continue;
+                if (start.getTime() > now) {
+                    hasFutureMap.set(ppId, true);
+                } else {
+                    const kept = lastAttendedMap.get(ppId);
+                    if (!kept || start.getTime() > kept.end.getTime()) lastAttendedMap.set(ppId, { end: start, appt: a });
                 }
-            } catch (err) {
-                console.error('Stuck cases: appointment lookup failed', err);
-                this.stuckAppointmentsError = 'Last appointment data is unavailable right now.';
             }
         }
 
@@ -8815,6 +8828,52 @@ export class DeliveryDashboardClone2Component {
         } finally {
             this.weeklyReportLoading = false;
         }
+    }
+
+    private chunksOf<T>(list: T[], size = 30): T[][] {
+        const out: T[][] = [];
+        for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+        return out;
+    }
+
+    /** Enrolments whose appointments are being read, or were read in the last 30 s. */
+    private apptReads = new Map<string, Promise<any[]>>();
+
+    /**
+     * Appointments (cancelled ones included) of these enrolments, all batches at once. Stuck Cases and the v3 figures
+     * ask for the same people at the same moment when the dashboard opens: the second one shares the first one's read.
+     * A failed batch costs only its own people, who are listed in `failed`.
+     */
+    private async readAppointments(ids: string[]): Promise<{ rows: Map<string, any[]>; failed: string[] }> {
+        for (const chunk of this.chunksOf(ids.filter(id => !this.apptReads.has(id)))) {
+            const read = lightAppointments(this.firestore, chunk).catch(() =>
+                runInInjectionContext(this.injector, () => getDocs(query(
+                    collection(this.firestore, 'appointments'), where('participantproductid', 'in', chunk)
+                ))).then(snap => snap.docs.map(d => ({ ...d.data(), id: d.id })))
+            ).then((list: any[]) => {
+                const byId = new Map<string, any[]>(chunk.map(id => [id, []]));
+                for (const a of list) byId.get(a['participantproductid'])?.push(a);
+                return byId;
+            });
+            const forget = () => chunk.forEach(id => this.apptReads.delete(id));
+            read.then(() => setTimeout(forget, 30000), forget);
+            for (const id of chunk) {
+                const own = read.then(byId => byId.get(id) || []);
+                own.catch(() => { });
+                this.apptReads.set(id, own);
+            }
+        }
+        const rows = new Map<string, any[]>();
+        const failed: string[] = [];
+        await Promise.all(ids.map(async id => {
+            // Copies: callers add their own fields to a row.
+            try { rows.set(id, (await this.apptReads.get(id)!).map(a => ({ ...a }))); }
+            catch (err) {
+                if (!failed.length) console.error('Appointment lookup failed', err);
+                failed.push(id);
+            }
+        }));
+        return { rows, failed };
     }
 
     private async fetchAppointments(docIds: string[]): Promise<Map<string, any[]>> {
@@ -9632,27 +9691,15 @@ export class DeliveryDashboardClone2Component {
         this.v3ApptError = null;
         this.v3LoadAvailability();
         try {
-            await this.loadEisRoles();
-            for (let i = 0; i < missing.length; i += 30) {
-                const chunk = missing.slice(i, i + 30);
-                chunk.forEach(id => this.v3ApptRequested.add(id));
-                try {
-                    const snap = await runInInjectionContext(this.injector, () =>
-                        getDocs(query(collection(this.firestore, 'appointments'), where('participantproductid', 'in', chunk))));
-                    // Replace (not append) each enrolment's list, so a parallel Weekly Report fetch can't double it.
-                    const got = new Map<string, any[]>();
-                    for (const d of snap.docs) {
-                        const a: any = { ...d.data(), id: d.id };
-                        const pp = a['participantproductid'];
-                        if (!got.has(pp)) got.set(pp, []);
-                        got.get(pp)!.push(a);
-                    }
-                    for (const id of chunk) { this.v3Appts.set(id, got.get(id) || []); this.v3ApptDone.add(id); }
-                } catch (err) {
-                    console.error('v3: appointment lookup failed', err);
-                    this.v3ApptError = 'Some appointment data could not be loaded, so specialist, session and hours figures may be incomplete.';
-                    chunk.forEach(id => this.v3ApptRequested.delete(id));
-                }
+            const roles = this.loadEisRoles();
+            missing.forEach(id => this.v3ApptRequested.add(id));
+            // Replace (not append) each enrolment's list, so a parallel Weekly Report fetch can't double it.
+            const { rows, failed } = await this.readAppointments(missing);
+            await roles;
+            for (const [id, list] of rows) { this.v3Appts.set(id, list); this.v3ApptDone.add(id); }
+            if (failed.length) {
+                this.v3ApptError = 'Some appointment data could not be loaded, so specialist, session and hours figures may be incomplete.';
+                failed.forEach(id => this.v3ApptRequested.delete(id));
             }
         } finally {
             this.v3ApptRunning = false;

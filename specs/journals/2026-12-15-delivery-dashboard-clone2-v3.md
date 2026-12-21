@@ -64,3 +64,31 @@ with `/delivery-dashboard`). Suite: `journey/delivery-dashboard-v3.spec.ts` in s
   products follow Version 1. Columns follow the version exactly: no Celebration Call is added to Version 2.
 - Open: the In delivery number itself is still status Ongoing, so it is not Pre-process + D&I (snoozed and initiated people differ).
 - Tests: DD2 emulator suite 15/15 (DD2-13 rewritten, DD2-15 new). Not seen against live data.
+
+## 2026-12-21 — Loading speed
+
+Operator: slow to load "for some systems". Measured on the local emulator with 3,000 made-up people (4,000+ enrolments),
+old build against new. Not yet measured on live data.
+
+| Until the first numbers | Before | After |
+|---|---|---|
+| Normal connection and computer | 19.5 s | 4.1 s |
+| Slow (8 Mbit, 200 ms delay, processor 4x slower) | 92 s | 16.5 s |
+
+Causes and fixes, clone only:
+- Nine reads ran one after another. They now go together; upcoming events no longer hold the page.
+- Participants were downloaded as whole documents. Now only `PARTICIPANT_FIELDS` (`participant-light-read.ts`).
+  **A participant field newly used on the page must be added to that list**, or it reads as empty.
+- The Specialist Appointment Slots section downloaded all participants again on opening. It now loads when scrolled to
+  (`@defer`); that component itself is unchanged and is still slow once reached.
+- Setting up the Firestore live feed of enrolments costs a slow computer many seconds (the SDK sorts every row into its
+  cache). First numbers now come from one plain REST read; the live feed starts 4 s later and keeps the page current.
+- Sessions were read 30 enrolments at a time, twice (Stuck and v3 figures). Now all batches together, shared.
+- "In delivery" says "Loading sessions…" instead of "0 D&I" until sessions are in.
+
+Every plain read falls back to the SDK if refused. Tests: DD2-16 (light read, slots on scroll), DD2-17 (still live),
+DD2-18 (same numbers through the fallback). DD2-03 and DD2-04 failed once in a full run while the test machine stalled, then passed 4 times out of 4. On the emulator, session lookups take about 0.45 s per batch because it does
+not index them, so "sessions in" times there (88 s before, 21 s after) say little about live.
+
+The three enhancements asked for again the same day (EI Solutions' two sequences, default DFU products, Not eligible
+reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.

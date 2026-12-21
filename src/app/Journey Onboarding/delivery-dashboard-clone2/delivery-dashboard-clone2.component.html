@@ -132,7 +132,7 @@
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
           <div class="v3-fcard__val">{{ kpiOngoingTotal | number }}</div>
-          <div class="v3-fcard__sub">{{ v3StartedTotal | number }} pre-process · {{ v3DnITotal | number }} D&amp;I</div>
+          <div class="v3-fcard__sub"><ng-container *ngIf="!v3ApptLoading; else countingTpl">{{ v3StartedTotal | number }} pre-process · {{ v3DnITotal | number }} D&amp;I</ng-container><ng-template #countingTpl>Loading sessions…</ng-template></div>
           <button data-testid="dd2-funnel-indelivery" type="button" class="v3-fcard__link" (click)="v3OpenFun('deliv', undefined, $event)">See who →</button>
         </div>
 
@@ -1154,7 +1154,12 @@
           <app-form-overlay-view #formOverlay />
 
           <!-- ========== SPECIALIST APPOINTMENT SLOTS ========== -->
+          <!-- Loads when scrolled to: on opening it downloaded every participant a second time (2026-12-21). -->
+          @defer (on viewport; prefetch on idle) {
           <app-specialist-appointment-slots></app-specialist-appointment-slots>
+          } @placeholder {
+          <div data-testid="dd2-slots-placeholder" style="min-height: 320px"></div>
+          }
 
       </ng-container>
 
