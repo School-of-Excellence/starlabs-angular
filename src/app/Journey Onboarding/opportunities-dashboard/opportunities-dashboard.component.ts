@@ -22,7 +22,7 @@ interface LiveRow {
   since: number; last: number; box: BoxKey | null; boxLabel: string; action: string; priority: string; contacted: boolean;
 }
 interface MapNode {
-  key: string; ts: number; title: string; sub: string; chip: string; chipTone: string; dot: string; x: number; y: number; today?: boolean;
+  key: string; ts: number; title: string; sub: string; by?: string; chip: string; chipTone: string; dot: string; x: number; y: number; today?: boolean;
 }
 
 /**
@@ -385,7 +385,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
       items.push({
         key: t.source + t.ts + t.type, ts: t.ts,
         title: t.label.toLowerCase().startsWith(t.type.toLowerCase()) ? t.label : `${t.type} · ${t.label}`,
-        sub: t.detail ?? '', chip, chipTone: chip === 'Ticket raised' || chip === 'Plan change' && t.status === 'problem' ? 'red' : chip === 'Shown interest' ? 'green' : 'blue',
+        sub: t.detail ?? '', by: t.caller ? `Called by ${t.caller} · ${t.team || 'No team set'}` : '', chip, chipTone: chip === 'Ticket raised' || chip === 'Plan change' && t.status === 'problem' ? 'red' : chip === 'Shown interest' ? 'green' : 'blue',
         dot: t.status === 'planned' ? 'planned' : t.status === 'missed' ? 'missed' : t.status === 'problem' ? 'problem' : 'done',
       });
     }

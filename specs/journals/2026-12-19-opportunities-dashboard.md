@@ -42,3 +42,13 @@ yesterday 136 upgraders gave 6 types (incl. Ticket) → need 5 of 6; today 134 u
 under the share/lift cut-off → 5 types → need 4 of 5, so 65 more matched. Other tiles stable
 (108 / 565 / 640 / 5). Proposed fix (drop Ticket from the upgrade pattern for stability) — operator
 chose to keep the rule as is.
+
+## 2026-12-21 — Caller and team on calls
+
+Journey-map calls now show "Called by <name> · <team>". MyOperator calls resolve `calledby` through
+`profile_data.myoperatorid` (as the Calls Record screen does); logged coach calls resolve `actorUid`
+through `profile_data.user_ref`. Team = the member list holding the caller's profile id, `sales_teams`
+first, then the ticket system's `teams`; neither → "No team set". Resolved at load, so it is the
+caller's team today, not at the time of the call. Appointments (JC / onboarding) are not covered.
+Strict ngc compile clean. **Not yet checked on live data** (browser signed out): confirm the name field
+on `teams` docs (code tries team / name / teamname / title) and how many callers have a team.

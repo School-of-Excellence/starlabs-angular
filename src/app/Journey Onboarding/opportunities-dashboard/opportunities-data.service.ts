@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
-  Firestore, collection, query, where, getDocs, documentId, addDoc, serverTimestamp,
+  Firestore, collection, doc, query, where, getDocs, documentId, addDoc, serverTimestamp,
 } from '@angular/fire/firestore';
 import { AuthguardService } from '../../authguard.service';
 import {
@@ -21,6 +21,8 @@ export interface LoadedData {
   coachNames: Map<string, string>;
   warnings: string[];
 }
+
+interface Caller { name: string; team: string; }
 
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
@@ -82,6 +84,38 @@ export class OpportunitiesDataService {
       m.set(d.id, { name: str(pick(x)).trim(), start: toMs(x['start_date'] ?? x['startdate'] ?? x['date']) });
     });
     return m;
+  }
+
+  /**
+   * Who made each call, and their team. MyOperator calls carry the caller's MyOperator id
+   * (`profile_data.myoperatorid`); calls logged in the health screens carry the login uid
+   * (`profile_data.user_ref`). Teams list their members by profile id: `sales_teams` first, then `teams`.
+   */
+  private async callersOf(actorUids: string[], warnings: string[]): Promise<{ byOperator: Map<string, Caller>; byUid: Map<string, Caller> }> {
+    const refs = [...new Set(actorUids.filter(Boolean))].map(u => doc(this.firestore, 'user_data', u));
+    const chunks: any[][] = [];
+    for (let i = 0; i < refs.length; i += 30) chunks.push(refs.slice(i, i + 30));
+    const [salesTeams, teams, operators, ...actors] = await Promise.all([
+      this.safe('sales_teams', warnings, () => this.docs('sales_teams'), []),
+      this.safe('teams', warnings, () => this.docs('teams'), []),
+      this.safe('profile_data (callers)', warnings, () => this.docs('profile_data', where('myoperatorid', '!=', null)), []),
+      ...chunks.map(c => this.safe('profile_data (call loggers)', warnings, () => this.docs('profile_data', where('user_ref', 'in', c)), [])),
+    ]);
+    const teamOf = new Map<string, string>();
+    for (const d of [...salesTeams, ...teams]) {
+      const x: any = d.data();
+      const name = (str(x['team']) || str(x['name']) || str(x['teamname']) || str(x['title'])).trim();
+      const members = Array.isArray(x['members']) ? x['members'] : Array.isArray(x['memberIds']) ? x['memberIds'] : [];
+      if (name) for (const id of members.map(refId)) if (id && !teamOf.has(id)) teamOf.set(id, name);
+    }
+    const caller = (d: any): Caller => {
+      const x: any = d.data();
+      return { name: str(x['name']).trim(), team: teamOf.get(d.id) ?? teamOf.get(str(x['profileid'])) ?? '' };
+    };
+    return {
+      byOperator: new Map(operators.map(d => [str((d.data() as any)['myoperatorid']).trim(), caller(d)])),
+      byUid: new Map(actors.flat().map(d => [refId((d.data() as any)['user_ref']), caller(d)])),
+    };
   }
 
   async load(onProgress?: (pct: number, label: string) => void): Promise<LoadedData> {
@@ -186,14 +220,19 @@ export class OpportunitiesDataService {
       this.safe('content analytics', warnings, () => this.docs('content analytics', where('logdate', '>=', new Date(now - 12 * 3600e3))), []),
     ]);
 
+    const callers = await this.callersOf(
+      acts.map(d => d.data() as any).filter(x => x['type'] === 'call').map(x => str(x['actorUid'])), warnings);
+
     for (const d of calls) {
       const x: any = d.data();
       const pid = byPhone.get(last10(x['calledto']));
       const ok = /receiv|answer|complet|connect/i.test(str(x['callstatus']) || str(x['status']));
       if (!pid || !ok) continue;
+      const by = callers.byOperator.get(str(x['calledby']).trim());
       add({
         pid, ts: toMs(x['time']) ?? toMs(x['date']) ?? 0, type: 'Phone call', own: false, status: 'done', bucket: 'call',
         label: 'Phone call (MyOperator)', detail: str(x['duration']) ? `Duration ${str(x['duration'])}` : undefined, jp: true, source: 'myoperator calls',
+        caller: by?.name, team: by?.team,
       });
     }
 
@@ -239,7 +278,8 @@ export class OpportunitiesDataService {
         who: str(x['callWho']), callFor: str(x['callFor']), actor: str(x['actorName']),
       });
       if (type === 'call' && ts >= since.getTime()) {
-        add({ pid, ts, type: 'Coach call', own: false, status: 'done', bucket: 'call', label: 'Call logged' + (x['actorName'] ? ` by ${x['actorName']}` : ''), detail: str(x['note']) || str(x['outcome']), jp: true, source: 'healthtracker_activity' });
+        const by = callers.byUid.get(str(x['actorUid']));
+        add({ pid, ts, type: 'Coach call', own: false, status: 'done', bucket: 'call', label: 'Call logged', detail: str(x['note']) || str(x['outcome']), jp: true, source: 'healthtracker_activity', caller: str(x['actorName']) || by?.name, team: by?.team });
       }
     }
 

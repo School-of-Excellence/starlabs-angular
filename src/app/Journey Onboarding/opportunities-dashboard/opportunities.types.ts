@@ -53,6 +53,9 @@ export interface Touchpoint {
   jp?: boolean;
   /** Ticket category ("Finance & Accounts" …) for tickets. */
   category?: string;
+  /** Calls only: who made it, and the team they are in now ('' = not in any team). */
+  caller?: string;
+  team?: string;
   source: string;
 }
 

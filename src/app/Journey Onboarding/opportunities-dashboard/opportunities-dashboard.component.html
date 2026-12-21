@@ -207,6 +207,7 @@
                 <div class="nd">{{ fmt(n.ts) }}</div>
                 <div class="nt">{{ n.title }}</div>
                 @if (n.chip) { <span class="tag" [ngClass]="n.chipTone">{{ n.chip }}</span> }
+                @if (n.by) { <div class="ns nb" data-testid="opd-call-by">{{ n.by }}</div> }
                 @if (n.sub) { <div class="ns">{{ n.sub }}</div> }
               </div>
             }

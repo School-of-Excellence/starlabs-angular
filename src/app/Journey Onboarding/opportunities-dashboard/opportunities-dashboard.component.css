@@ -147,6 +147,8 @@
 .nd { font-size: 10px; color: var(--ink-3); }
 .nt { font-size: 11px; font-weight: 700; line-height: 1.2; }
 .ns { font-size: 10px; color: var(--ink-3); line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+.nb { color: var(--ink-2, var(--ink-3)); font-weight: 600; flex-shrink: 0; }
+.nb + .ns { max-height: 1.2em; }
 .about { background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
 .about h3 { margin-top: 0; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px; padding: 3px 0; font-size: 12px; }
