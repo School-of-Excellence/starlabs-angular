@@ -1,0 +1,102 @@
+<section #panel class="cmw" role="region" aria-label="Communication" tabindex="-1" [hidden]="small" cdkDrag cdkDragBoundary=".cdk-overlay-container" data-testid="cmw-panel">
+  <div class="cmw-head" cdkDragHandle data-testid="cmw-handle">
+    <h2 class="cmw-title">Communication</h2>
+    <button type="button" class="cmw-btn" aria-label="Make small" title="Make small" (click)="setSmall(true)" data-testid="cmw-small">
+      <svg class="cmw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18h12"/></svg>
+    </button>
+    <button type="button" class="cmw-btn" aria-label="Close" title="Close" (click)="close()" data-testid="cmw-close">
+      <svg class="cmw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <div class="cmw-date">
+    <button type="button" class="cmw-btn cmw-btn--line" aria-label="Day before" title="Day before" (click)="step(-1)" data-testid="cmw-prev">
+      <svg class="cmw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <label class="cmw-day">
+      <svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>
+      <span data-testid="cmw-day">{{ dayLabel }}</span>
+      @if (isToday) {<span class="cmw-tag" data-testid="cmw-today-tag">Today</span>}
+      <input #picker type="date" class="cmw-picker" aria-label="Choose a date" [value]="date" (change)="pick(picker)" (click)="showPicker(picker)" data-testid="cmw-date">
+    </label>
+    <button type="button" class="cmw-btn cmw-btn--line" aria-label="Day after" title="Day after" (click)="step(1)" data-testid="cmw-next">
+      <svg class="cmw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+    @if (!isToday) {<button type="button" class="cmw-now" (click)="goToday()" data-testid="cmw-today">Today</button>}
+  </div>
+
+  <div class="cmw-filters">
+    <app-communication-picker label="Workshop" search="Find a workshop" missing="Removed workshop" [value]="workshop" [top]="workshopTop" [options]="workshops.options" [state]="workshops.state"
+                              (valueChange)="setWorkshop($event)" (retry)="workshops.load()" data-testid="cmw-filter-workshop"></app-communication-picker>
+    <app-communication-picker label="Category" missing="Removed category" [value]="category" [top]="categoryTop" [options]="categories"
+                              (valueChange)="setCategory($event)" data-testid="cmw-filter-category"></app-communication-picker>
+  </div>
+
+  <div class="cmw-list" tabindex="0" role="group" [attr.aria-label]="dayLabel" [attr.aria-busy]="state === 'loading'" data-testid="cmw-list">
+    @if (state === 'loading') {
+      <p class="cmw-empty" data-testid="cmw-loading">Loading…</p>
+    } @else if (state === 'error') {
+      <div class="cmw-empty" role="alert" data-testid="cmw-error">
+        <p>Could not load this day.</p>
+        <button type="button" class="cmw-copy cmw-retry" (click)="goTo(date)" data-testid="cmw-retry">Try again</button>
+      </div>
+    } @else {
+      @for (b of shown; track b.id) {
+        <article class="cmw-item" data-testid="cmw-item">
+          <div class="cmw-item-top">
+            <span class="cmw-cat" [attr.data-tone]="b.tone">{{ b.name }}</span>
+            <span class="cmw-time" [class.is-none]="!b.time" data-testid="cmw-time">{{ b.time || 'No time' }}</span>
+          </div>
+          @if (workshops.name(b.workshopid); as w) {<p class="cmw-ws" data-testid="cmw-workshop">{{ w }}</p>}
+          <div class="cmw-msgs">
+            @for (m of b.messages; track $index; let i = $index) {
+              <div class="cmw-msg" data-testid="cmw-message">
+                @if (m.title) {
+                  <div class="cmw-row">
+                    <h3 class="cmw-name">{{ m.title }}</h3>
+                    @if (m.named) {
+                      <button type="button" class="cmw-copy" [class.is-done]="copied === b.id + '/' + i + '/name'" [attr.aria-label]="'Copy the name: ' + m.title"
+                        (click)="copy(b.id + '/' + i + '/name', m.title)" data-testid="cmw-copy-name">
+                        <svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="copied === b.id + '/' + i + '/name' ? 'M5 12l5 5L20 7' : 'M9 9h11v11H9zM5 15H4V4h11v1'"/></svg>
+                        {{ copied === b.id + '/' + i + '/name' ? 'Copied' : 'Copy' }}
+                      </button>
+                    }
+                  </div>
+                }
+                @if (m.text) {
+                  <div class="cmw-row">
+                    <p class="cmw-text" data-testid="cmw-text">{{ m.text }}</p>
+                    <button type="button" class="cmw-copy" [class.is-done]="copied === b.id + '/' + i + '/text'" aria-label="Copy the message"
+                      (click)="copy(b.id + '/' + i + '/text', m.text)" data-testid="cmw-copy-text">
+                      <svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="copied === b.id + '/' + i + '/text' ? 'M5 12l5 5L20 7' : 'M9 9h11v11H9zM5 15H4V4h11v1'"/></svg>
+                      {{ copied === b.id + '/' + i + '/text' ? 'Copied' : 'Copy' }}
+                    </button>
+                  </div>
+                } @else { <p class="cmw-none">No text yet</p> }
+              </div>
+            } @empty { <p class="cmw-msg cmw-none">No message yet</p> }
+          </div>
+          @if (b.notes) {<div class="cmw-notes" data-testid="cmw-notes"><h3 class="cmw-notes-l">Notes</h3><p class="cmw-text">{{ b.notes }}</p></div>}
+        </article>
+      } @empty {
+        <div class="cmw-empty" data-testid="cmw-empty">
+          <p>{{ blocks.length ? 'Nothing on this day matches the filters.' : 'Nothing is saved for this day.' }}</p>
+          @if (blocks.length) {<button type="button" class="cmw-copy cmw-retry" (click)="showAll()" data-testid="cmw-show-all">Show all {{ blocks.length }}</button>}
+        </div>
+      }
+    }
+  </div>
+
+  <div class="cmw-foot">
+    <a class="cmw-link" routerLink="/communicationcalendar" target="_blank" data-testid="cmw-calendar">
+      <svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Open the calendar
+    </a>
+  </div>
+</section>
+
+@if (small) {
+  <button #pill type="button" class="cmw-pill" title="Open Communication" (click)="setSmall(false)" data-testid="cmw-pill">
+    <svg class="cmw-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></svg>Communication
+    @if (shown.length) {<span class="cmw-count" data-testid="cmw-count">{{ shown.length }}</span>}
+  </button>
+}

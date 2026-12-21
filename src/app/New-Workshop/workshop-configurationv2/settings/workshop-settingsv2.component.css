@@ -4,6 +4,7 @@
 
 :host { min-height: 0; background: transparent; }
 :host([hidden]) { display: none; }
+.sec-body[hidden] { display: none; }   /* Auto communication stays alive while its section is closed */
 
 .sec-body.rows { padding: 4px 24px 12px; gap: 0; }
 .setting { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border-light); }

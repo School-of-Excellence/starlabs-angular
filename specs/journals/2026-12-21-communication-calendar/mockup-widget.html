@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Communication widget mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
+<style>
+/* ═════ the widget (every class is cmw-*) ═════ */
+.cmw{--primary:#1a3c5e;--primary-light:#2a5a8e;--accent-ink:#7d5f26;--accent-tint:#fbf7ee;--accent-line:#e6d6b2;--bg:#f4f6f9;--border:#dde3ec;--border-light:#edf0f5;--t1:#1a2535;--t2:#56647b;--t3:#617086;--ok:#226443;
+  position:fixed;z-index:1200;top:78px;right:24px;display:flex;flex-direction:column;width:392px;max-width:calc(100vw - 24px);height:min(640px,calc(100vh - 102px));
+  border:1px solid #cfd8e4;border-radius:14px;background:#fff;box-shadow:0 2px 6px rgba(14,32,52,.1),0 28px 56px -18px rgba(14,32,52,.5);
+  font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--t1);font-variant-numeric:lining-nums tabular-nums;overflow:hidden;}
+.cmw *,.cmw-pill *{box-sizing:border-box;}
+.cmw[hidden],.cmw-pill[hidden]{display:none;}
+.cmw button,.cmw input,.cmw-pill{font:inherit;color:inherit;margin:0;}
+.cmw button{padding:0;border:0;background:none;cursor:pointer;}
+.cmw :focus-visible,.cmw-pill:focus-visible{outline:2px solid var(--primary-light);outline-offset:2px;}
+.cmw-ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.cmw-ic--s{width:14px;height:14px;}
+.cmw-head{display:flex;align-items:center;gap:2px;padding:11px 8px 9px 16px;cursor:grab;touch-action:none;user-select:none;}
+.cmw-head:active{cursor:grabbing;}
+.cmw-title{flex:1;margin:0;font:600 18px/1.2 'Playfair Display',Georgia,serif;color:var(--primary);}
+.cmw-btn{display:inline-grid !important;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--t2) !important;}
+.cmw-btn:hover{background:#eef2f7 !important;color:var(--primary) !important;}
+.cmw-date{display:flex;align-items:center;gap:6px;padding:0 12px 12px;border-bottom:1px solid var(--border-light);}
+.cmw-date .cmw-btn{border:1px solid var(--border);}
+.cmw-day{position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:8px;height:34px;border:1px solid var(--border);border-radius:8px;font-weight:600;color:var(--primary);cursor:pointer;}
+.cmw-day:hover{border-color:#b8c7d9;background:#fbfcfe;}
+.cmw-day input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
+.cmw-day:focus-within{outline:2px solid var(--primary-light);outline-offset:1px;}
+.cmw-tag{padding:1px 7px;border:1px solid var(--accent-line);border-radius:999px;background:var(--accent-tint);font-size:11px;font-weight:700;color:var(--accent-ink);}
+.cmw-now{height:32px;padding:0 10px !important;border-radius:8px !important;font-size:13px !important;font-weight:600 !important;color:var(--primary-light) !important;}
+.cmw-now:hover{background:#eef3f9 !important;}
+.cmw-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 14px 4px;background:var(--bg);}
+.cmw-item{margin-bottom:12px;border:1px solid var(--border);border-radius:11px;background:#fff;overflow:hidden;}
+.cmw-item-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px 0;}
+.cmw-time{font-size:13px;font-weight:700;color:var(--primary);}
+.cmw-time.is-none{font-weight:500;color:var(--t3);}
+.cmw-cat{display:inline-flex;align-items:center;height:23px;padding:0 9px;border-radius:6px;background:#e9ebf1;font-size:12px;font-weight:600;color:#5a6172;}
+.cmw-cat[data-tone="1"]{background:#e6edf5;color:#1a3c5e;}.cmw-cat[data-tone="2"]{background:#e3f3e9;color:#226443;}.cmw-cat[data-tone="3"]{background:#f0eafb;color:#5a3d99;}
+.cmw-msg{padding:10px 13px 13px;}
+.cmw-msg+.cmw-msg{border-top:1px solid var(--border-light);}
+.cmw-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+.cmw-name{margin:0 0 3px;font-size:13.5px;font-weight:700;color:var(--primary);overflow-wrap:anywhere;}
+.cmw-text{margin:0;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;}
+.cmw-copy{display:inline-flex !important;align-items:center;gap:6px;flex:none;height:28px;padding:0 10px !important;border:1px solid var(--border) !important;border-radius:7px;background:#fff !important;font-size:12.5px !important;font-weight:600 !important;color:var(--primary-light) !important;}
+.cmw-copy:hover{border-color:#b8c7d9 !important;background:#f3f7fb !important;}
+.cmw-copy.is-done{border-color:#b9dcc7 !important;background:#eaf6ef !important;color:var(--ok) !important;}
+.cmw-notes{padding:9px 13px 11px;border-top:1px solid var(--accent-line);background:var(--accent-tint);font-size:13px;}
+.cmw-notes b{display:block;margin-bottom:1px;font-size:12px;color:var(--accent-ink);}
+.cmw-empty{padding:54px 24px;text-align:center;color:var(--t2);}
+.cmw-foot{display:flex;justify-content:center;padding:8px;border-top:1px solid var(--border-light);}
+.cmw-link{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:600;color:#2a5a8e;text-decoration:none;}
+.cmw-link:hover{background:#eef3f9;}
+.cmw-pill{position:fixed;z-index:1200;right:24px;bottom:24px;display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 18px 0 15px;border:1px solid #cfd8e4;border-radius:999px;background:#fff;box-shadow:0 12px 30px -8px rgba(14,32,52,.45);font:600 14px 'DM Sans',system-ui,sans-serif;color:#1a3c5e;cursor:pointer;}
+.cmw-pill:hover{background:#f3f7fb;}
+.cmw-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#1a3c5e;font-size:11.5px;color:#fff;}
+@media (max-width:560px){.cmw{left:8px !important;right:8px !important;top:auto !important;bottom:8px;width:auto;max-width:none;height:62vh;}.cmw-head{cursor:default;}}
+
+/* ═════ only for the mockup: the app around it ═════ */
+body{margin:0;min-height:100vh;background:#f4f6f9;font:400 14px/1.45 'DM Sans',system-ui,sans-serif;color:#1a2535;}
+.bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:18px;height:64px;padding:0 24px;background:#234c58;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.3);}
+.bar b{flex:1;font:600 24px 'Josefin Sans','DM Sans',sans-serif;}
+.bar button{width:40px;height:40px;border:0;border-radius:50%;background:none;color:#fff;cursor:pointer;}
+.bar button:hover{background:rgba(255,255,255,.12);}
+.bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;}
+.menu{position:fixed;z-index:1000;top:58px;right:22px;width:284px;padding:8px 0;border-radius:4px;background:#fff;box-shadow:0 5px 5px -3px rgba(0,0,0,.2),0 8px 10px 1px rgba(0,0,0,.14);font:400 16px Roboto,'DM Sans',sans-serif;}
+.menu[hidden]{display:none;}
+.menu a{display:flex;align-items:center;gap:20px;height:48px;padding:0 20px;color:#1d1b20;text-decoration:none;cursor:pointer;}
+.menu a:hover{background:#f1f2f4;}.menu a.is-new{background:#eef4fa;}
+.menu svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.menu hr{margin:4px 0;border:0;border-top:1px solid #d9dde3;}
+.page{max-width:1000px;margin:0 auto;padding:30px 24px 120px;}
+.page h1{margin:0 0 18px;font:600 28px 'Playfair Display',serif;color:#1a3c5e;}
+.rows{border:1px solid #dde3ec;border-radius:12px;background:#fff;}
+.rows div{display:flex;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #edf0f5;}.rows div:last-child{border:0;}
+.open{height:40px;padding:0 18px;margin-bottom:18px;border:0;border-radius:9px;background:#1a3c5e;color:#fff;font:600 14px 'DM Sans';cursor:pointer;}
+.scrim{position:fixed;inset:0;z-index:1000;display:flex;justify-content:center;align-items:flex-start;padding-top:5vh;background:rgba(0,0,0,.6);}
+.scrim[hidden]{display:none;}
+.dlg{display:flex;flex-direction:column;width:min(80vw,1080px);max-height:90vh;border-radius:4px;background:#fff;overflow:hidden;}
+.dlg header{padding:18px 26px 14px;border-bottom:1px solid #dde3ec;}.dlg h2{margin:0;font-size:20px;color:#1a3c5e;}
+.dlg header p{margin:2px 0 0;color:#56647b;}
+.dlg main{padding:22px 26px;background:#f4f6f9;overflow:auto;}
+.sec{max-width:640px;padding:18px 20px 20px;border:1px solid #dde3ec;border-radius:12px;background:#fff;}
+.sec h3{margin:0 0 14px;font-size:16px;color:#1a3c5e;}
+.sec label{display:block;margin:0 0 5px;font-weight:600;}.sec input,.sec textarea{box-sizing:border-box;width:100%;margin-bottom:14px;padding:11px 13px;border:1px solid #cfd8e4;border-radius:8px;font:400 14.5px 'DM Sans';}
+.sec textarea{height:130px;resize:vertical;}
+.dlg footer{display:flex;justify-content:flex-end;gap:12px;padding:13px 26px;border-top:1px solid #dde3ec;}
+.dlg footer button{height:40px;padding:0 18px;border:1px solid #dde3ec;border-radius:9px;background:#fff;font:600 14px 'DM Sans';cursor:pointer;}
+.steps{position:fixed;z-index:1300;left:16px;bottom:16px;display:flex;gap:6px;padding:7px;border-radius:12px;background:#14304b;box-shadow:0 10px 24px -8px rgba(0,0,0,.5);}
+.steps span{align-self:center;padding:0 8px;font-size:12px;font-weight:600;color:#b8c7d9;}
+.steps button{height:32px;padding:0 12px;border:0;border-radius:7px;background:rgba(255,255,255,.12);color:#fff;font:600 12.5px 'DM Sans';cursor:pointer;}
+.steps button:hover{background:rgba(255,255,255,.24);}
+</style></head><body>
+
+<div class="bar"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg><b>STARLABS</b>
+  <svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20h4"/></svg>
+  <button id="gear" aria-label="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button></div>
+<div class="menu" id="menu" hidden>
+  <a><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>Your Profile</a>
+  <a class="is-new" id="mi"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12zM9 11h7M9 14.5h4"/></svg>Communication</a>
+  <a><svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg>Developers Settings</a><hr>
+  <a><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg>Logout</a></div>
+
+<div class="page"><h1>Any StarLabs screen</h1><button class="open" id="open">Send a notification</button>
+  <div class="rows"><div><span>Participant 1</span><span>Enrolled</span></div><div><span>Participant 2</span><span>Enrolled</span></div><div><span>Participant 3</span><span>Enrolled</span></div><div><span>Participant 4</span><span>Enrolled</span></div></div></div>
+
+<div class="scrim" id="scrim" hidden><div class="dlg"><header><h2>Send a notification</h2><p>A push message to the people you selected, in the apps you choose.</p></header>
+  <main><div class="sec"><h3>Message</h3><label for="t">Title</label><input id="t"><label for="m">Message</label><textarea id="m" placeholder="What do you want to tell them?"></textarea></div></main>
+  <footer><button id="cancel">Cancel</button></footer></div></div>
+
+<!-- ═════ the widget ═════ -->
+<section class="cmw" id="w" role="region" aria-label="Communication" hidden>
+  <div class="cmw-head" id="head"><h2 class="cmw-title">Communication</h2>
+    <button class="cmw-btn" id="min" aria-label="Make small" title="Make small"><svg class="cmw-ic" viewBox="0 0 24 24"><path d="M6 18h12"/></svg></button>
+    <button class="cmw-btn" id="close" aria-label="Close" title="Close"><svg class="cmw-ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+  <div class="cmw-date">
+    <button class="cmw-btn" id="prev" aria-label="Day before"><svg class="cmw-ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <label class="cmw-day"><svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><span id="dl"></span><span class="cmw-tag" id="tt">Today</span><input type="date" id="dp" aria-label="Choose a date"></label>
+    <button class="cmw-btn" id="next" aria-label="Day after"><svg class="cmw-ic" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+    <button class="cmw-now" id="now">Today</button></div>
+  <div class="cmw-list" id="list"></div>
+  <div class="cmw-foot"><a class="cmw-link" href="#"><svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Open the calendar</a></div>
+</section>
+<button class="cmw-pill" id="pill" hidden><svg class="cmw-ic" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></svg>Communication<span class="cmw-count" id="pc"></span></button>
+
+<div class="steps"><span>Mockup</span><button id="s1">1. The menu</button><button id="s2">2. The widget</button><button id="s3">3. On top of the dialog</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const COPY='<svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg>';
+const DONE='<svg class="cmw-ic cmw-ic--s" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
+const key=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const add=(k,n)=>{const [y,m,d]=k.split('-').map(Number);return key(new Date(y,m-1,d+n));};
+const TODAY=key(new Date());let day=TODAY;
+const DATA={[TODAY]:[
+  {time:'9:15 AM',cat:'Wati',tone:2,messages:[{text:'Good morning! 🌞\nThe prerequisites for the workshop are open now.\n\nStart here: https://example.com/start'}],notes:'Send only to people who have not opened the prerequisites yet.'},
+  {time:'11:00 AM',cat:'Notification',tone:1,messages:[{title:'Ten minutes today',text:'Ten minutes today is enough to finish Part 1.'},{title:'You are almost there',text:'Open the app and continue where you stopped.'}]},
+  {time:'1:00 PM',cat:'Email',tone:3,messages:[{title:'Doors open tomorrow at 9 AM',text:'Hi there,\n\nWe are one day away. Keep a notebook, a quiet place and three hours free. The joining link is in the app under your workshop.\n\nSee you tomorrow,\nTeam'}]},
+  {time:'',cat:'Wati',tone:2,messages:[{text:'See you tomorrow at 9 AM. Reply YES if you are joining.'}]}],
+ [add(TODAY,1)]:[{time:'8:00 AM',cat:'Notification',tone:1,messages:[{title:'Today is the day',text:'Doors open at 9 AM. Join from the app.'}]}]};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+function copyBtn(text,label){const b=el('button','cmw-copy');b.setAttribute('aria-label',label);b.innerHTML=COPY+'Copy';b.onclick=async()=>{try{await navigator.clipboard.writeText(text);}catch{const a=el('textarea');a.value=text;document.body.append(a);a.select();document.execCommand('copy');a.remove();}b.classList.add('is-done');b.innerHTML=DONE+'Copied';setTimeout(()=>{b.classList.remove('is-done');b.innerHTML=COPY+'Copy';},1600);};return b;}
+function draw(){const [y,m,d]=day.split('-').map(Number);$('dl').textContent=new Date(y,m-1,d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}).replace(',','');
+ $('tt').hidden=day!==TODAY;$('now').hidden=day===TODAY;$('dp').value=day;const l=$('list');l.textContent='';l.scrollTop=0;const items=DATA[day]||[];$('pc').textContent=items.length;$('pc').hidden=!items.length;
+ if(!items.length)l.append(el('div','cmw-empty','Nothing is saved for this day.'));
+ for(const it of items){const a=el('article','cmw-item'),top=el('div','cmw-item-top');const c=el('span','cmw-cat',it.cat);c.dataset.tone=it.tone;top.append(c,el('span','cmw-time'+(it.time?'':' is-none'),it.time||'No time'));a.append(top);
+  for(const g of it.messages){const s=el('div','cmw-msg');if(g.title){const r=el('div','cmw-row');r.style.marginBottom='8px';r.append(el('h3','cmw-name',g.title),copyBtn(g.title,'Copy the name'));s.append(r);}const r=el('div','cmw-row');r.append(el('p','cmw-text',g.text),copyBtn(g.text,'Copy the message'));s.append(r);a.append(s);}
+  if(it.notes){const n=el('div','cmw-notes');n.append(el('b','','Notes'),document.createTextNode(it.notes));a.append(n);}l.append(a);}}
+const show=v=>{$('w').hidden=!v;$('pill').hidden=true;$('menu').hidden=true;};
+$('gear').onclick=e=>{e.stopPropagation();$('menu').hidden=!$('menu').hidden;};document.addEventListener('click',e=>{if(!e.target.closest('.menu,.steps'))$('menu').hidden=true;});
+$('mi').onclick=()=>{day=TODAY;draw();show(true);};$('close').onclick=()=>show(false);
+$('min').onclick=()=>{$('w').hidden=true;$('pill').hidden=false;$('pill').focus();};$('pill').onclick=()=>show(true);
+$('prev').onclick=()=>{day=add(day,-1);draw();};$('next').onclick=()=>{day=add(day,1);draw();};$('now').onclick=()=>{day=TODAY;draw();};
+$('dp').onchange=e=>{if(e.target.value){day=e.target.value;draw();}};$('dp').onclick=e=>{try{e.target.showPicker();}catch{}};
+$('open').onclick=()=>$('scrim').hidden=false;$('cancel').onclick=()=>$('scrim').hidden=true;
+$('s1').onclick=()=>{show(false);$('scrim').hidden=true;$('menu').hidden=false;};$('s2').onclick=()=>{$('scrim').hidden=true;show(true);};$('s3').onclick=()=>{$('scrim').hidden=false;show(true);};
+$('head').addEventListener('pointerdown',e=>{if(e.target.closest('button')||innerWidth<=560)return;const w=$('w'),r=w.getBoundingClientRect(),dx=e.clientX-r.left,dy=e.clientY-r.top;$('head').setPointerCapture(e.pointerId);
+ const mv=v=>{w.style.right='auto';w.style.left=Math.max(8,Math.min(innerWidth-r.width-8,v.clientX-dx))+'px';w.style.top=Math.max(8,Math.min(innerHeight-60,v.clientY-dy))+'px';};
+ const up=()=>{$('head').removeEventListener('pointermove',mv);$('head').removeEventListener('pointerup',up);};$('head').addEventListener('pointermove',mv);$('head').addEventListener('pointerup',up);});
+draw();$('scrim').hidden=false;show(true);
+</script></body></html>
