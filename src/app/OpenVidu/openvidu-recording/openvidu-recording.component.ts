@@ -4,7 +4,8 @@ import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment'
 import { firstValueFrom, lastValueFrom, Subject, takeUntil } from 'rxjs';
 import { InstanceStatusService } from '../../instance-status.service';
-import { Firestore, collection, query, orderBy, getDocs, where, collectionData, Timestamp, serverTimestamp, setDoc, doc } from '@angular/fire/firestore';
+import { Firestore, collection, query, orderBy, getDocs, getDoc, where, collectionData, Timestamp, serverTimestamp, setDoc, doc } from '@angular/fire/firestore';
+import { FeedbackRow, feedbackRows } from '../../LiveKit/call-feedback/call-feedback';
 import { CommonModule } from '@angular/common';
 import { LoadingProgressComponent } from '../../loading-progress/loading-progress.component';
 import { MatDialog } from '@angular/material/dialog';
@@ -26,6 +27,8 @@ interface OpenViduRoom {
   roomstatus: null | string;
   sessionid: string;
   sessiontype: string;
+  /** Specialist feedback after the call, per host (plan 2026-12-05-specialist-call-feedback). */
+  feedback?: Record<string, unknown>;
 }
 
 interface EgressFile {
@@ -69,6 +72,10 @@ export class OpenviduRecordingComponent {
   events: OpenViduEvent[] = [];
   loading = false;
   eventsLoading = false;
+  /** The selected room's call feedback, shown under each recording (operator 2026-12-21). */
+  feedback: FeedbackRow[] = [];
+  readonly stars = [1, 2, 3, 4, 5];
+  private hostNames: Record<string, string> = {};
 
   roomSubscription = new Subject<void>();
 
@@ -139,6 +146,8 @@ export class OpenviduRecordingComponent {
     this.selectedRoom = room;
     this.eventsLoading = true;
     this.events = [];
+    this.feedback = feedbackRows(room.feedback);
+    void this.loadHostNames(this.feedback.map(f => f.hostId));
     
     try {
       const eventsCollection = collection(this.firestore, 'openvidu event');
@@ -163,6 +172,21 @@ export class OpenviduRecordingComponent {
       this.eventsLoading = false;
     }
   }
+
+  /** Names of the hosts who gave feedback, from profile_data; the id is shown until (or if not) found. */
+  private async loadHostNames(ids: string[]): Promise<void> {
+    await Promise.all(ids.filter(id => !(id in this.hostNames)).map(async id => {
+      try {
+        const snap = await getDoc(doc(this.firestore, 'profile_data', id));
+        const name = snap.exists() ? snap.get('name') : '';
+        if (name) this.hostNames = { ...this.hostNames, [id]: name };
+      } catch (e) {
+        console.log('[feedback] host name not found:', id, e);
+      }
+    }));
+  }
+
+  hostName(id: string): string { return this.hostNames[id] || id; }
 
   formatDuration(nanoseconds: string): string {
     const totalSeconds = Math.floor(parseInt(nanoseconds) / 1000000000);
