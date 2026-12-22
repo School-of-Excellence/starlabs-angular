@@ -46,11 +46,23 @@
 
   <!-- ══════ STATUS STRIP ══════ -->
   <section class="opd-card strip" data-testid="opd-status-strip">
-    <button type="button" class="total" (click)="setStatus(null)" title="Show everyone" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ scope.length | number }}</b></button>
-    @for (s of STATUSES; track s) {
-      <button type="button" class="pill" [class.on]="statusFilter === s" [attr.aria-pressed]="statusFilter === s" (click)="setStatus(s)" data-testid="opd-status-pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</button>
-    }
-    <button type="button" class="pill focus" (click)="setStatus('Active')" data-testid="opd-status-focus">Focus <b>{{ statusCount('Active') | number }}</b></button>
+    <button type="button" class="total" (click)="toggleAllList()" [attr.aria-expanded]="showAllList" title="List the participants shown" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ journeyPeople.length | number }}</b></button>
+    <div class="segs">
+      <div class="seg-row">
+        @for (g of SEG_GROUPS; track g.cust) { @if (g.cust !== 'Discontinued' || segCount(g.cust)) {
+          <div class="seg-group" [class.dim]="segs.size && !groupOn(g.cust)">
+            <button type="button" class="seg-head" (click)="toggleGroup(g.cust)" title="Pick all of {{ g.cust }}" data-testid="opd-seg-group"><i class="dot" [ngClass]="g.tone"></i><b>{{ segCount(g.cust) | number }}</b><span class="cap">{{ g.cust }}</span></button>
+            @for (f of FINS; track f) {
+              <button type="button" class="seg-chip" [class.on]="segOn(g.cust, f)" [attr.aria-pressed]="segOn(g.cust, f)" (click)="toggleSeg(g.cust, f)" data-testid="opd-seg-chip">@if (segOn(g.cust, f)) {<span class="tick">✓</span>}<i class="dot" [ngClass]="finTone(f)"></i><b>{{ segCount(g.cust, f) | number }}</b> {{ f }}</button>
+            }
+          </div>
+        } }
+      </div>
+      @if (segs.size) {
+        <div class="seg-note" data-testid="opd-seg-note"><span>Whole dashboard showing: {{ segText }} ({{ scope.length | number }} participants)</span>
+          <button type="button" class="seg-clear" (click)="clearSegs()" data-testid="opd-seg-clear">Clear filter ×</button></div>
+      }
+    </div>
   </section>
 
   <!-- ══════ KPI TILES ══════ -->
@@ -77,13 +89,6 @@
     <section class="opd-card panel" data-testid="opd-box-panel">
       <div class="panel-head">
         <h2 class="cap">{{ boxLabel(openBox) }}</h2>
-        @if (openBox === 'quiet') {
-          <label class="lbl">Quiet for
-            <select class="sel" [(ngModel)]="quietDays" (ngModelChange)="computeQuiet()" data-testid="opd-quiet-days">
-              @for (d of QUIET_OPTIONS; track d) { <option [ngValue]="d">{{ d }}+ days</option> }
-            </select>
-          </label>
-        }
         <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
       </div>
       @if (boxChips(openBox); as chips) { @if (chips.length) {
@@ -128,6 +133,35 @@
       @if (openBox === 'down') {
         <p class="note">From tickets: a Finance &amp; Accounts or cancellation ticket in the last {{ PATTERN_DAYS }} days, and no downgrade since. Strong = the ticket asks to cancel, refund, pause or stop EMI, downgrade, postpone, or says they cannot pay.</p>
       }
+      @if (openBox === 'quiet') { @if (quietParts(); as q) {
+        <h3 class="cap sub-h">How long they've been quiet</h3>
+        <div class="chips" data-testid="opd-quiet-bands">
+          @for (b of q.bands; track b.label; let i = $index) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Quiet ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Quiet ' + b.label, b.pids)" data-testid="opd-quiet-band"><i class="dot" [ngClass]="i < 2 ? 'amber' : 'red'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+        </div>
+        <h3 class="cap sub-h">Why they went quiet</h3>
+        <div class="why" data-testid="opd-quiet-why">
+          <b class="why-n">{{ q.why.missed.length + q.why.noPlan.length }}</b>
+          <div class="why-rows">
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'No plan for them'" (click)="openPanelList('No plan for them', q.why.noPlan)" data-testid="opd-quiet-noplan"><span><i class="dot red"></i>No plan for them</span><span><b>{{ q.why.noPlan.length }}</b> <small class="muted">{{ pct0(q.why.noPlan.length, q.why.missed.length + q.why.noPlan.length) }}</small></span></button>
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Had plans, didn\'t show up'" (click)="openPanelList('Had plans, didn\'t show up', q.why.missed)" data-testid="opd-quiet-missed"><span><i class="dot amber"></i>Had plans, didn't show up</span><span><b>{{ q.why.missed.length }}</b> <small class="muted">{{ pct0(q.why.missed.length, q.why.missed.length + q.why.noPlan.length) }}</small></span></button>
+          </div>
+        </div>
+        <h3 class="cap sub-h">Last thing they did · people · average days quiet</h3>
+        <div class="last-list" data-testid="opd-quiet-last">
+          @for (l of q.last; track l.type) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Last did: ' + l.type" (click)="openPanelList('Last did: ' + l.type, l.pids)" data-testid="opd-quiet-last-row"><span><i class="dot" [ngClass]="keyTypeTone(l.type)"></i>{{ l.type }}</span><span><b>{{ l.pids.length }}</b> <small class="muted">· {{ l.avgDays == null ? '180+' : l.avgDays }} days</small></span></button>
+          } @empty { <p class="muted tiny">0</p> }
+        </div>
+      } }
+      @if (panelList) {
+        <div id="opd-panel-list" data-testid="opd-panel-list">
+          <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
+          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300 }"></ng-container>
+        </div>
+      }
+      @if (openBox !== 'quiet') {
       <div class="paths">
         <p class="tiny muted">Tap a row to see the people on it.</p>
         @for (p of shownPaths(openBox); track p.key) {
@@ -145,6 +179,7 @@
           <button type="button" class="more" (click)="showAllPaths = !showAllPaths" data-testid="opd-paths-all">{{ showAllPaths ? 'Show the top 5' : 'Show all ' + boxPaths(openBox).length + ' patterns' }}</button>
         }
       </div>
+      }
     </section>
 
     @if (openedPath(openBox); as op) {
@@ -206,9 +241,8 @@
   @if (showAllList) {
   <section class="opd-card" id="opd-all" data-testid="opd-all">
     <div class="panel-head">
-      <h2 class="cap">{{ statusFilter ? statusFilter + ' participants' : 'All participants' }}</h2>
-      @if (statusFilter) { <button type="button" class="chip" (click)="setStatus(null)" data-testid="opd-status-clear">Show everyone</button> }
-      <button type="button" class="icon-btn" (click)="showAllList = false; statusFilter = null" aria-label="Close" data-testid="opd-all-close">×</button>
+      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
+      <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
     </div>
     <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey.</p>
     <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
@@ -223,7 +257,7 @@
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
       <h2 class="cap">Participant journey</h2>
-      <p class="sub">Tap a participant in a list to open their journey map. Tap Total or a status above to list participants.</p>
+      <p class="sub">Tap a participant in a list to open their journey map. Tap Total above to list the participants shown.</p>
     } @else {
       <div class="detail-head">
         <h2 class="cap">{{ selected.name }}</h2>
@@ -339,7 +373,8 @@
     <p><b>Data:</b> the last {{ WINDOW_DAYS }} days from StarLabs — workshops enrolled, events attended / requested / missed, videos submitted in the app, support tickets, appointments (JC calls, onboarding, CTD and other sessions), MyOperator calls, coach calls logged on Journey Coach Health, referrals, and approved upgrades / downgrades / cancellations in Sales leads. Live = EiFlix / Solar Voice play heartbeats. Sales CRM and Watson are separate systems and are not read here.</p>
     <p><b>Expected upgrades:</b> take everyone who upgraded in the last {{ PATTERN_DAYS }} days and look at their touchpoints in the {{ PATTERN_DAYS }} days before the upgrade. A touchpoint type joins the pattern when at least {{ MIN_SHARE_PCT }}% of those upgraders had it and they had it at least {{ MIN_LIFT }}× as often as everyone else over the same dates. Anyone who has not upgraded in {{ PATTERN_DAYS }} days and whose last {{ PATTERN_DAYS }} days hold {{ MATCH_PCT }}% or more of the pattern types is expected to upgrade.</p>
     <p><b>Expected downgrades:</b> a Finance &amp; Accounts or downgrade / cancellation ticket in the last {{ PATTERN_DAYS }} days and no downgrade since. Strong when the ticket asks to cancel, refund, pause or stop EMI, downgrade or postpone, or says they cannot pay.</p>
-    <p><b>Going quiet:</b> active, nothing they did themselves (event, workshop, video they submitted, ticket, referral…) in the selected period, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity.</p>
+    <p><b>Going quiet:</b> active (any finance status; the strip narrows it), nothing they did themselves (event, workshop, video they submitted, ticket, referral…) in the last {{ quietDays }} days, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity. Days quiet = days since the last thing they did themselves (nothing in {{ WINDOW_DAYS }} days counts as 60+). "Had plans, didn't show up" = they missed an event, session or appointment booked for them after that; everyone else is "No plan for them".</p>
+    <p><b>Status strip:</b> customer status (Active / Not active / Discontinued) split by finance status (Clear / Locked / Defaulted) from their StarLabs record. What is ticked applies to the whole dashboard; it starts on Active · Clear + Locked. Tap a group's name to tick all of it, Clear filter to see everyone.</p>
     <p><b>Expected upgrades</b> holds four groups: the pattern match above, Pitch 2-year bonus, Add-on requests and Upgrade requests. The tile counts each person once.</p>
     <p><b>Pitch 2-year bonus:</b> active, made a bulk payment (Watson payments typed bulk, matched through the sales lead), and the subscription ends {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months from now.</p>
     <p><b>Add-on / upgrade requests:</b> event requests still waiting, sorted the way Event Participation Confirmations sorts them: an active participant whose journey the event does not include needs an upgrade; one whose journey it includes but who does not own the event's product needs an add-on. Only events still to come or held in the last 30 days. Add-on requests also count an add-on sale waiting for approval and a ticket about an add-on. In the last {{ WINDOW_DAYS }} days, unless they bought an add-on or upgraded after asking.</p>

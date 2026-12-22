@@ -7,7 +7,7 @@ import type { LoadedData } from './opportunities-data.service';
  */
 const DB = 'opd-snapshot', STORE = 'snapshot';
 /** Bump when LoadedData changes shape, so an old snapshot is ignored. */
-const VERSION = 3;
+const VERSION = 4;
 const MAX_AGE_MS = 24 * 3600e3;
 
 interface Snapshot { version: number; savedAt: number; data: LoadedData; }

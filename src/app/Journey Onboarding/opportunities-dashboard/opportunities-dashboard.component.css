@@ -197,3 +197,39 @@ button.pill:focus-visible, .total:focus-visible { outline: 2px solid var(--blue)
 .live-band button.pill.on { outline: 1px solid var(--red); }
 #opd-box-live { margin-bottom: 12px; }
 .tile .num small { font-size: 14px; margin-left: 4px; }
+/* status strip: customer status × finance status, a filter for the whole dashboard */
+.strip { align-items: flex-start; gap: 18px; padding: 14px 16px; }
+.strip .total { align-self: center; }
+.segs { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.seg-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.seg-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--card-2); border-radius: 10px; padding: 6px 8px; transition: opacity .15s; }
+.seg-group.dim { opacity: .55; }
+.seg-group.dim:hover { opacity: 1; }
+.seg-head { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 6px; font: inherit; color: inherit; cursor: pointer; }
+.seg-head b { font-size: 17px; }
+.seg-head .cap { font-size: 11px; color: var(--ink-3); }
+.seg-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.seg-chip b { color: var(--ink); }
+.seg-chip.on { border-color: var(--blue); color: var(--blue); }
+.seg-chip .tick { color: var(--blue); font-size: 11px; }
+.seg-chip:focus-visible, .seg-head:focus-visible, .seg-clear:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.seg-note { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--blue); }
+.seg-clear { background: var(--blue-wash); color: var(--blue); border: 0; border-radius: 99px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+/* going quiet */
+.sub-h { font-size: 11px; margin: 14px 0 6px; color: var(--ink-3); }
+.why { display: flex; align-items: center; gap: 24px; }
+.why-n { font-size: 22px; min-width: 40px; text-align: center; }
+.why-rows, .last-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 460px; flex: 1; }
+.why-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--card-2); border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; text-align: left; }
+.why-row:hover, .why-row.on { border-color: var(--blue); }
+#opd-panel-list { margin: 10px 0; }
+.opd .strip { flex-direction: row; flex-wrap: nowrap; }
+.opd .segs { flex: 1 1 0; }
+@media (max-width: 900px) { .opd .strip { flex-wrap: wrap; } }
+.opd .seg-row { gap: 8px; }
+.opd .seg-group { gap: 4px; padding: 5px 6px; }
+.opd .seg-head { gap: 5px; padding: 2px 4px; }
+.opd .seg-head b { font-size: 15px; }
+.opd .seg-head .cap { font-size: 10px; letter-spacing: .04em; }
+.opd .seg-chip { padding: 2px 8px; gap: 3px; font-size: 11.5px; }
+.opd .why-row small { margin-left: 6px; }

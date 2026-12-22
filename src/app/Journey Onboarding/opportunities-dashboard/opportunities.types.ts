@@ -10,6 +10,9 @@ export const JOURNEY_FILTERS: Array<'All' | JourneyGroup> = ['All', 'uP!', 'CPM'
 
 export type PersonStatus = 'Active' | 'Not active' | 'Locked' | 'Defaulted' | 'Discontinued';
 export const STATUS_ORDER: PersonStatus[] = ['Active', 'Not active', 'Locked', 'Defaulted', 'Discontinued'];
+/** The status strip's two axes: `participant metadata.customerstatus` × `financialstatus`. */
+export type CustStatus = 'Active' | 'Not active' | 'Discontinued';
+export type FinStatus = 'Clear' | 'Locked' | 'Defaulted';
 
 /** One participant on the roster (`participant metadata`). */
 export interface Person {
@@ -18,6 +21,8 @@ export interface Person {
   journeyName: string;
   journey: JourneyGroup;
   status: PersonStatus;
+  cust: CustStatus;
+  fin: FinStatus;
   entered: number | null;      // purchase / subscription start (ms)
   phone10: string;             // last 10 digits, for MyOperator matching
   coachIds: string[];

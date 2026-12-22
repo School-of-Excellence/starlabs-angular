@@ -94,7 +94,8 @@ export function lastTouch(ix: Index, pid: string): Touchpoint | null {
 
 /** Latest thing the participant did themselves. */
 export function lastOwn(ix: Index, pid: string): Touchpoint | null {
-  const l = (ix.byPid.get(pid) ?? []).filter(t => t.own && t.ts <= ix.now && t.status !== 'planned');
+  // a missed event is theirs but not something they did: same rule as Going quiet's activity check
+  const l = (ix.byPid.get(pid) ?? []).filter(t => t.own && t.ts <= ix.now && t.status !== 'planned' && t.status !== 'missed');
   return l.length ? l[l.length - 1] : null;
 }
 
@@ -210,7 +211,7 @@ export function goingQuiet(ix: Index, candidates: Person[], periodDays: number):
   const { now } = ix;
   const out: GroupMember[] = [];
   for (const p of candidates) {
-    if (p.status !== 'Active') continue;
+    if (p.cust !== 'Active') continue;      // locked / defaulted too: the status strip narrows it
     const own = tpsIn(ix, p.pid, now - periodDays * DAY, now + 1).some(t => t.own);
     if (own) continue;
     if ((ix.plans.get(p.pid) ?? []).some(x => x.ts <= now && now - x.ts < periodDays * DAY)) continue;
@@ -224,11 +225,54 @@ export function goingQuiet(ix: Index, candidates: Person[], periodDays: number):
   return out.sort((a, b) => b.score - a.score);
 }
 
+export const QUIET_BANDS: Array<{ label: string; from: number; to: number }> = [
+  { label: '25–34 days', from: 25, to: 35 }, { label: '35–44 days', from: 35, to: 45 },
+  { label: '45–59 days', from: 45, to: 60 }, { label: '60+ days', from: 60, to: Infinity },
+];
+export interface QuietBreakdown {
+  bands: Array<{ label: string; pids: string[] }>;
+  /** Had something booked for them since they went quiet and missed it, or had nothing booked at all. */
+  why: { missed: string[]; noPlan: string[] };
+  /** The last thing they did themselves, with how many people and their average days quiet. */
+  last: Array<{ type: string; pids: string[]; avgDays: number | null }>;
+}
+
+/**
+ * Going quiet, taken apart. Days quiet = days since the last thing they did themselves; nobody with nothing in the
+ * loaded window goes in 60+. "Had plans, didn't show up" = a booked event, session or appointment they missed after
+ * their last own activity (or in the loaded window when there is none).
+ */
+export function quietBreakdown(ix: Index, pids: string[]): QuietBreakdown {
+  const bands = QUIET_BANDS.map(b => ({ label: b.label, pids: [] as string[] }));
+  const why = { missed: [] as string[], noPlan: [] as string[] };
+  const last = new Map<string, { pids: string[]; days: number[] }>();
+  for (const pid of pids) {
+    const lo = lastOwn(ix, pid);
+    const days = lo ? Math.floor((ix.now - lo.ts) / DAY) : null;
+    const band = days == null ? QUIET_BANDS.length - 1 : QUIET_BANDS.findIndex(b => days >= b.from && days < b.to);
+    if (band >= 0) bands[band].pids.push(pid);
+    const since = lo?.ts ?? ix.now - WINDOW_DAYS * DAY;
+    const missed = (ix.byPid.get(pid) ?? []).some(t => t.status === 'missed' && t.ts > since && t.ts <= ix.now);
+    (missed ? why.missed : why.noPlan).push(pid);
+    const type = lo ? lo.type : `Nothing in ${WINDOW_DAYS} days`;
+    const l = last.get(type) ?? { pids: [], days: [] };
+    l.pids.push(pid);
+    if (days != null) l.days.push(days);
+    last.set(type, l);
+  }
+  return {
+    bands, why,
+    last: [...last.entries()].map(([type, l]) => ({
+      type, pids: l.pids, avgDays: l.days.length ? Math.round(l.days.reduce((a, b) => a + b, 0) / l.days.length) : null,
+    })).sort((a, b) => b.pids.length - a.pids.length),
+  };
+}
+
 /** Active, with nothing booked or set up for them from today on. */
 export function noEngagementPlanned(ix: Index, candidates: Person[], plannedThisMonth: Set<string>): GroupMember[] {
   const { now } = ix;
   return candidates
-    .filter(p => p.status === 'Active')
+    .filter(p => p.cust === 'Active')
     .filter(p => !plannedThisMonth.has(p.pid))
     .filter(p => !(ix.byPid.get(p.pid) ?? []).some(t => t.status === 'planned' && t.ts >= now - DAY))
     .filter(p => !(ix.contacts.get(p.pid) ?? []).some(c => c.type === 'schedule' && (c.dueTs ?? 0) >= now - DAY))
@@ -259,7 +303,7 @@ const shortDate = (ts: number) => new Date(ts).toLocaleDateString('en-IN', { day
 export function bonusPitch(ix: Index, candidates: Person[], bulk: Extras['bulk']): GroupMember[] {
   const from = monthsFrom(ix.now, BONUS_MONTHS[0]), to = monthsFrom(ix.now, BONUS_MONTHS[1]);
   return candidates
-    .filter(p => p.status === 'Active' && bulk.has(p.pid) && p.ends != null && p.ends >= from && p.ends <= to)
+    .filter(p => p.cust === 'Active' && bulk.has(p.pid) && p.ends != null && p.ends >= from && p.ends <= to)
     .sort((a, b) => a.ends! - b.ends!)
     .map(p => {
       const b = bulk.get(p.pid)!;

@@ -10,10 +10,10 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
-  Person, PersonStatus, STATUS_ORDER, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
+  Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
   LivePlay, ContactLog, PlanChange, Extras, FormIncome,
 } from './opportunities.types';
 
@@ -50,8 +50,11 @@ export class OpportunitiesDashboardComponent implements OnInit {
   readonly BONUS_MONTHS = BONUS_MONTHS;
   readonly Math = Math;
   readonly JOURNEYS = JOURNEY_FILTERS;
-  readonly STATUSES = STATUS_ORDER;
-  readonly QUIET_OPTIONS = [25, 35, 45, 60];
+  /** The status strip: each customer status split by finance status. */
+  readonly SEG_GROUPS: Array<{ cust: CustStatus; tone: string }> = [
+    { cust: 'Active', tone: 'green' }, { cust: 'Not active', tone: 'amber' }, { cust: 'Discontinued', tone: 'grey' },
+  ];
+  readonly FINS: FinStatus[] = ['Clear', 'Locked', 'Defaulted'];
   /** The tiles. Expected upgrades / downgrades hold several groups each, picked with chips in their panel. */
   readonly BOXES: BoxDef[] = [
     { key: 'upAll', label: 'Expected upgrades', tone: 'green' },
@@ -94,8 +97,13 @@ export class OpportunitiesDashboardComponent implements OnInit {
   /** The pattern row opened in the box: its people are listed under it. */
   openPath: string | null = null;
   tableLimit = 50;
-  /** Status pill picked in the strip: the participant list shows only these. */
-  statusFilter: PersonStatus | null = null;
+  /**
+   * Status strip picks, as "Active|Clear"…: the whole dashboard shows only these. Empty = everyone. Starts on the people
+   * to work with, active and clear or locked.
+   */
+  segs = new Set<string>(['Active|Clear', 'Active|Locked']);
+  /** A list opened inside a box panel (a quiet band, a reason, a last activity…). */
+  panelList: { title: string; pids: string[] } | null = null;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
   /** 'all' or the tag shown at the end of a live row. */
   liveBox = 'all';
@@ -295,14 +303,62 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   // ───────────────────────── scope ─────────────────────────
 
-  get scope(): Person[] {
+  /** The journey filter only: what the status strip counts. */
+  get journeyPeople(): Person[] {
     if (!this.data) return [];
     return this.journey === 'All' ? this.data.people : this.data.people.filter(p => p.journey === this.journey);
   }
+  /** Journey and status strip together: what the whole dashboard shows. */
+  get scope(): Person[] { return this.journeyPeople.filter(p => this.inSegs(p)); }
+  private inSegs(p: Person): boolean { return !this.segs.size || this.segs.has(`${p.cust}|${p.fin}`); }
   private inScope(pid: string): boolean {
     const p = this.ix?.people.get(pid);
-    return !!p && (this.journey === 'All' || p.journey === this.journey);
+    return !!p && (this.journey === 'All' || p.journey === this.journey) && this.inSegs(p);
   }
+
+  // ───────────────────────── status strip ─────────────────────────
+
+  segCount(cust: CustStatus, fin?: FinStatus): number {
+    return this.journeyPeople.filter(p => p.cust === cust && (!fin || p.fin === fin)).length;
+  }
+  segOn(cust: CustStatus, fin: FinStatus): boolean { return this.segs.has(`${cust}|${fin}`); }
+  groupOn(cust: CustStatus): boolean { return this.FINS.some(f => this.segOn(cust, f)); }
+  toggleSeg(cust: CustStatus, fin: FinStatus): void {
+    const k = `${cust}|${fin}`;
+    if (this.segs.has(k)) this.segs.delete(k); else this.segs.add(k);
+    this.segs = new Set(this.segs);
+    this.afterSegs();
+  }
+  /** The group's name picks all three of its parts, or clears them when all three are picked. */
+  toggleGroup(cust: CustStatus): void {
+    const all = this.FINS.every(f => this.segOn(cust, f));
+    for (const f of this.FINS) { const k = `${cust}|${f}`; if (all) this.segs.delete(k); else this.segs.add(k); }
+    this.segs = new Set(this.segs);
+    this.afterSegs();
+  }
+  clearSegs(): void { this.segs = new Set(); this.afterSegs(); }
+  /** "Active · Clear + Locked; Not active · Defaulted". */
+  get segText(): string {
+    return this.SEG_GROUPS.map(g => ({ g, fins: this.FINS.filter(f => this.segOn(g.cust, f)) })).filter(x => x.fins.length)
+      .map(x => `${x.g.cust} · ${x.fins.join(' + ')}`).join('; ');
+  }
+  private afterSegs(): void {
+    this.openPath = null;
+    this.panelList = null;
+    this.refreshRows();
+  }
+  finTone(f: FinStatus): string { return f === 'Clear' ? 'green' : f === 'Locked' ? 'pink' : 'red'; }
+
+  // ───────────────────────── going quiet ─────────────────────────
+
+  quietParts(): QuietBreakdown { return quietBreakdown(this.ix!, this.boxMembers('quiet')); }
+  pct0(n: number, of: number): string { return of ? Math.round(100 * n / of) + '%' : '0%'; }
+  /** Opens a list inside the panel; the same one again closes it. */
+  openPanelList(title: string, pids: string[]): void {
+    this.panelList = this.panelList?.title === title ? null : { title, pids };
+    if (this.panelList) setTimeout(() => document.getElementById('opd-panel-list')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 0);
+  }
+  asPeopleOf(pids: string[]): Person[] { return pids.map(pid => this.ix!.people.get(pid)!).filter(Boolean); }
 
   boxMembers(key: BoxKey): string[] {
     if (key === 'live') return this.liveRows('All', 'all').filter(r => r.live).map(r => r.pid);
@@ -334,7 +390,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
     if (!tile || !fam) return [];
     return [{ key: tile, label: 'Everyone', n: this.boxCount(tile) }, ...fam.map(k => ({ key: k as BoxKey, label: this.GROUPS[k].chip, n: this.boxCount(k) }))];
   }
-  pickChip(key: BoxKey): void { this.openBox = key; this.openPath = null; this.boxLive = null; this.showAllPaths = false; }
+  pickChip(key: BoxKey): void { this.openBox = key; this.openPath = null; this.boxLive = null; this.showAllPaths = false; this.panelList = null; }
 
   statusCount(s: PersonStatus): number { return this.scope.filter(p => p.status === s).length; }
 
@@ -344,6 +400,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.peopleList = null;
     this.boxLive = null;
     this.showAllPaths = false;
+    this.panelList = null;
   }
 
   setTheme(t: 'dark' | 'light'): void {
@@ -359,16 +416,12 @@ export class OpportunitiesDashboardComponent implements OnInit {
     if (!this.ix) { this.allRows = []; return; }
     const ix = this.ix;
     const last = new Map(this.scope.map(p => [p.pid, lastTouch(ix, p.pid)?.ts ?? 0]));
-    this.allRows = this.scope.filter(p => !this.statusFilter || p.status === this.statusFilter).sort((a, b) => last.get(b.pid)! - last.get(a.pid)!);
+    this.allRows = this.scope.sort((a, b) => last.get(b.pid)! - last.get(a.pid)!);
     this.tableLimit = 50;
   }
-  /** Tapping the picked status again shows everyone. */
-  /** Total shows or hides everyone; a status shows only those, and picking it again hides the list. */
-  setStatus(s: PersonStatus | null): void {
-    if (s === null) { this.showAllList = this.statusFilter ? true : !this.showAllList; this.statusFilter = null; }
-    else if (this.statusFilter === s) { this.statusFilter = null; this.showAllList = false; }
-    else { this.statusFilter = s; this.showAllList = true; }
-    this.refreshRows();
+  /** Total shows or hides the list of everyone the dashboard is showing. */
+  toggleAllList(): void {
+    this.showAllList = !this.showAllList;
     if (this.showAllList) setTimeout(() => document.getElementById('opd-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
   setJourney(j: 'All' | JourneyGroup): void {
@@ -379,9 +432,12 @@ export class OpportunitiesDashboardComponent implements OnInit {
   boxBreakdown(key: BoxKey): Array<{ label: string; n: number; pct: number; tone: string }> {
     const pids = this.boxMembers(key);
     const n = pids.length || 1;
-    const by = (s: PersonStatus) => pids.filter(pid => this.ix!.people.get(pid)?.status === s).length;
-    const out = [{ label: 'Focus', n: by('Active'), pct: by('Active') / n, tone: 'blue' }];
-    for (const s of STATUS_ORDER) { const c = by(s); if (c) out.push({ label: s, n: c, pct: c / n, tone: this.statusTone(s) }); }
+    const out: Array<{ label: string; n: number; pct: number; tone: string }> = [];
+    for (const g of this.SEG_GROUPS) for (const f of this.FINS) {
+      const c = pids.filter(pid => { const p = this.ix!.people.get(pid); return p?.cust === g.cust && p.fin === f; }).length;
+      // the picked parts always show, even at 0; with no pick, only the parts somebody is in
+      if (this.segs.size ? this.segOn(g.cust, f) : c) out.push({ label: `${g.cust} · ${f}`, n: c, pct: c / n, tone: f === 'Clear' ? g.tone : this.finTone(f) });
+    }
     return out;
   }
 

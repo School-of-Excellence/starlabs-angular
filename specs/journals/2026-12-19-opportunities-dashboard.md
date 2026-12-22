@@ -175,3 +175,18 @@ User asked to remove the Upgrade flows section and place the Total / status stri
 (`upgradeFlows`) is no longer called from the component; the engine function stays. The user said the strip's look
 also changed in their design, but the design link (artifact RtfBs1wmKwky4VKy44Q1QK) shows "Page not found" even in
 their signed-in Chrome, so only the position changed; screenshots asked for.
+
+### 2026-12-22 (later) — status strip as a whole-dashboard filter; Going quiet taken apart
+From the user's screenshots of the design: the strip is customer status (Active / Not active / Discontinued) ×
+finance status (Clear / Locked / Defaulted), multi-pick, and the pick narrows EVERY tile, list and live row
+("Whole dashboard showing: … (N participants)", Clear filter). Starts on Active · Clear + Locked, as in the design.
+- `Person` gained `cust` / `fin` (cache VERSION 4). `PersonStatus` stays for the Status column.
+- Going quiet, No engagement planned and Pitch 2-year bonus now take `cust === 'Active'` (locked / defaulted too):
+  before, "Active" meant active AND clear, so the design's "Active · Locked" quiet chip could never be non-zero.
+- Going quiet panel: how long (25–34 / 35–44 / 45–59 / 60+ days since their last own activity; none in 180 days →
+  60+), why (missed something booked after that vs no plan), last thing they did with average days quiet. Every
+  count opens its list. The "Quiet for" picker is gone (fixed 25 days; the bands show the rest).
+- Bug found by the new test: `lastOwn` counted a MISSED event as the last thing they did, while Going quiet's own check
+  ignores missed ones. Fixed to ignore missed.
+Live (localhost, default pick): 1,211 shown; quiet 732 = 577 clear + 155 locked; bands 147/38/31/516; no plan 607,
+missed 125. All rule tests pass; ngc clean.

@@ -5,7 +5,7 @@ import {
 import { Auth } from '@angular/fire/auth';
 import { Filter, LightDoc, lightRead } from './opportunities-light-read';
 import {
-  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale, Extras, FormIncome,
+  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale, Extras, FormIncome, CustStatus, FinStatus,
 } from './opportunities.types';
 import { environment } from '../../../environments/environment';
 import { DAY, WINDOW_DAYS } from './opportunities.engine';
@@ -76,6 +76,15 @@ export function journeyGroupOf(name: string): JourneyGroup {
   if (n.startsWith('launch your legacy') || n.startsWith('lyl')) return 'LYL';
   if (n.startsWith('b!g') || n.startsWith('big')) return 'BIG';
   return 'Other';
+}
+
+export function custOf(meta: any): CustStatus {
+  const cs = String(meta?.['customerstatus'] ?? '').toLowerCase();
+  return cs === 'active' ? 'Active' : cs === 'discontinued' ? 'Discontinued' : 'Not active';
+}
+export function finOf(meta: any): FinStatus {
+  const fs = String(meta?.['financialstatus'] ?? '').toLowerCase();
+  return fs === 'locked' ? 'Locked' : fs === 'defaulted' ? 'Defaulted' : 'Clear';
 }
 
 export function statusOf(meta: any): PersonStatus {
@@ -271,6 +280,8 @@ export class OpportunitiesDataService {
         journeyName: jname,
         journey: journeyGroupOf(jname),
         status: statusOf(m),
+        cust: custOf(m),
+        fin: finOf(m),
         entered: toMs(m?.['purchasedate']) ?? toMs(m?.['subscriptionstart']) ?? toMs(m?.['lastsubscriptionstart']),
         phone10,
         coachIds: (Array.isArray(m?.['coachedby']) ? m['coachedby'] : []).map(refId).filter(Boolean),
