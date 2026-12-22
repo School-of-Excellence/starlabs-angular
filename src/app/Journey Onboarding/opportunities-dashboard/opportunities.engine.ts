@@ -311,6 +311,51 @@ export function noPlanBreakdown(ix: Index, pids: string[], quietDays: number): N
   };
 }
 
+export const ENDS_BANDS: Array<{ label: string; from: number; to: number }> = [
+  { label: 'Within 3 months', from: -Infinity, to: 3 }, { label: '3–6 months', from: 3, to: 6 },
+  { label: '6–12 months', from: 6, to: 12 }, { label: '12+ months', from: 12, to: Infinity },
+];
+export interface UpgradeBreakdown {
+  /** Events they asked to join that need an upgrade or add-on; one person can be under several. */
+  asked: Array<{ event: string; kind: 'upgrade' | 'addon'; pids: string[] }>;
+  /** In the group without an event request (pattern, 2-year bonus, add-on sale or ticket). */
+  notAsked: string[];
+  ends: Array<{ label: string; pids: string[] }>;
+  noEnd: string[];
+  journeys: Array<{ journey: string; pids: string[] }>;
+}
+export function upgradeBreakdown(ix: Index, pids: string[], requests: Array<{ pid: string; kind: 'upgrade' | 'addon'; event: string }>,
+                                 kinds: Array<'upgrade' | 'addon'> = ['upgrade', 'addon']): UpgradeBreakdown {
+  const inBox = new Set(pids);
+  const asked = new Map<string, { event: string; kind: 'upgrade' | 'addon'; pids: Set<string> }>();
+  for (const r of requests) {
+    if (!inBox.has(r.pid) || !kinds.includes(r.kind)) continue;
+    const k = r.kind + '|' + r.event;
+    const a = asked.get(k) ?? { event: r.event, kind: r.kind, pids: new Set<string>() };
+    a.pids.add(r.pid);
+    asked.set(k, a);
+  }
+  const askedAny = new Set([...asked.values()].flatMap(a => [...a.pids]));
+  const ends = ENDS_BANDS.map(b => ({ label: b.label, pids: [] as string[] }));
+  const noEnd: string[] = [];
+  const journeys = new Map<string, string[]>();
+  const MONTH = 30.44 * DAY;
+  for (const pid of pids) {
+    const p = ix.people.get(pid);
+    if (!p) continue;
+    if (p.ends == null) noEnd.push(pid);
+    else { const m = (p.ends - ix.now) / MONTH; ends[ENDS_BANDS.findIndex(b => m >= b.from && m < b.to)].pids.push(pid); }
+    const j = p.journey === 'Other' ? (p.journeyName || 'Other') : p.journey;
+    journeys.set(j, [...(journeys.get(j) ?? []), pid]);
+  }
+  return {
+    asked: [...asked.values()].map(a => ({ event: a.event, kind: a.kind, pids: [...a.pids] })).sort((a, b) => b.pids.length - a.pids.length),
+    notAsked: pids.filter(pid => !askedAny.has(pid)),
+    ends, noEnd,
+    journeys: [...journeys.entries()].map(([journey, l]) => ({ journey, pids: l })).sort((a, b) => b.pids.length - a.pids.length),
+  };
+}
+
 /** Active, with nothing booked or set up for them from today on. */
 export function noEngagementPlanned(ix: Index, candidates: Person[], plannedThisMonth: Set<string>): GroupMember[] {
   const { now } = ix;

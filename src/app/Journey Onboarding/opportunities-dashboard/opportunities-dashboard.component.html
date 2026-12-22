@@ -172,6 +172,35 @@
           } @empty { <p class="muted tiny">0</p> }
         </div>
       } }
+      @if (isUpBox(openBox) && openBox !== 'up' && openBox !== 'bulk') { @if (upParts(); as u) {
+        <h3 class="cap sub-h">What they asked to join · people</h3>
+        @if (!extras) { <p class="muted tiny">Loading requests…</p> } @else {
+        <div class="last-list" data-testid="opd-up-asked">
+          @for (a of u.asked | slice:0:(showAllAsked ? 999 : 6); track a.kind + a.event) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Asked: ' + a.event + ' (' + a.kind + ')'" (click)="openPanelList('Asked: ' + a.event + ' (' + a.kind + ')', a.pids)" data-testid="opd-up-asked-row"><span><span class="tag" [ngClass]="a.kind === 'upgrade' ? 'green' : 'blue'">{{ a.kind === 'upgrade' ? 'Upgrade' : 'Add-on' }}</span> {{ a.event }}</span><b>{{ a.pids.length }}</b></button>
+          }
+          @if (u.notAsked.length) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'No event request'" (click)="openPanelList('No event request', u.notAsked)" data-testid="opd-up-notasked"><span class="muted">No event request (pattern, 2-year bonus, add-on sale or ticket)</span><b>{{ u.notAsked.length }}</b></button>
+          }
+          @if (u.asked.length > 6) { <button type="button" class="more" (click)="showAllAsked = !showAllAsked" data-testid="opd-up-asked-all">{{ showAllAsked ? 'Show the top 6' : 'Show all ' + u.asked.length + ' events' }}</button> }
+        </div>
+        }
+      } }
+      @if (isUpBox(openBox)) { @if (upParts(); as u) {
+        <h3 class="cap sub-h">When their journey ends</h3>
+        <div class="chips" data-testid="opd-up-ends">
+          @for (b of u.ends; track b.label; let i = $index) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Journey ends ' + b.label, b.pids)" data-testid="opd-up-end"><i class="dot" [ngClass]="i === 0 ? 'red' : i === 1 ? 'amber' : 'green'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+          @if (u.noEnd.length) { <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends: no end date'" (click)="openPanelList('Journey ends: no end date', u.noEnd)" data-testid="opd-up-noend"><i class="dot grey"></i>No end date <b>{{ u.noEnd.length }}</b></button> }
+        </div>
+        <h3 class="cap sub-h">Journey they are on now</h3>
+        <div class="chips" data-testid="opd-up-journeys">
+          @for (j of u.journeys; track j.journey) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'On ' + j.journey" (click)="openPanelList('On ' + j.journey, j.pids)" data-testid="opd-up-journey">{{ j.journey }} <b>{{ j.pids.length }}</b></button>
+          }
+        </div>
+      } }
       @if (openBox === 'noplan') { @if (noPlanParts(); as q) {
         <h3 class="cap sub-h">When something was last set up for them</h3>
         <div class="chips" data-testid="opd-noplan-bands">
@@ -200,7 +229,7 @@
           <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan' }"></ng-container>
         </div>
       }
-      @if (openBox !== 'quiet' && openBox !== 'noplan') {
+      @if (openBox !== 'quiet' && openBox !== 'noplan' && openBox !== 'addon' && openBox !== 'upreq') {
       <div class="paths">
         <p class="tiny muted">Tap a row to see the people on it.</p>
         @for (p of shownPaths(openBox); track p.key) {

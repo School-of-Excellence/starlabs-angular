@@ -204,3 +204,8 @@ missed 125. All rule tests pass; ngc clean.
   in 180), 636 are quiet as well.
 - Status strip: ticking or unticking a filter opens the matching participant list directly under the strip (moved up
   from below the panels); Show list / Hide list beside Clear filter.
+- Expected upgrades re-checked: rules sound; Pitch 2-year bonus is 0 on localhost only because dev reads Watson TEST
+  (prod gives 7). Panel gained: what they asked to join (event × upgrade/add-on, people; one person can be under
+  several), "no event request" (pattern / bonus / sale / ticket), when their journey ends (≤3 / 3–6 / 6–12 / 12+ months,
+  no end date), journey they are on now. Pattern rows stay for Everyone / Pattern match / Bonus only (they explain
+  nothing for request-based groups). Live: 199 → 159 asked to join an event, 40 not; 9 end within 3 months.

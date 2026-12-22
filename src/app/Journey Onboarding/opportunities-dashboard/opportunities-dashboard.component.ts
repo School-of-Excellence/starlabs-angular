@@ -10,7 +10,7 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
@@ -482,6 +482,15 @@ export class OpportunitiesDashboardComponent implements OnInit {
     const m = this.member(box, pid);
     return this.ix ? namedSteps(this.ix, pid, steps, m?.from, m?.until) : [];
   }
+  readonly UP_KEYS: BoxKey[] = ['upAll', 'up', 'bulk', 'addon', 'upreq'];
+  isUpBox(k: BoxKey | null): boolean { return !!k && this.UP_KEYS.includes(k); }
+  upParts(): UpgradeBreakdown {
+    const k = this.openBox!;
+    const kinds: Array<'upgrade' | 'addon'> = k === 'addon' ? ['addon'] : k === 'upreq' ? ['upgrade'] : ['upgrade', 'addon'];
+    return upgradeBreakdown(this.ix!, this.boxMembers(k), this.extras?.requests ?? [], kinds);
+  }
+  /** The first few lines of who asked for what; the rest behind "Show all". */
+  showAllAsked = false;
   noPlanParts(): NoPlanBreakdown { return noPlanBreakdown(this.ix!, this.boxMembers('noplan'), this.quietDays); }
   /** No engagement planned → the last thing set up for them, when, and whether they came. */
   lastPlannedOf(pid: string): { name: string; when: string; days: number; status: string } | null {
