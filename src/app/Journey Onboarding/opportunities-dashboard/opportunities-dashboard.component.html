@@ -158,7 +158,7 @@
       @if (panelList) {
         <div id="opd-panel-list" data-testid="opd-panel-list">
           <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
-          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300 }"></ng-container>
+          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') }"></ng-container>
         </div>
       }
       @if (openBox !== 'quiet') {
@@ -387,18 +387,20 @@
   }
 
   <!-- ══════ PARTICIPANT TABLE TEMPLATE ══════ -->
-  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps">
+  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid">
     <div class="scroll tbl">
       <table class="t">
-        <thead><tr><th>Participant</th><th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
+        <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
         <tbody>
-          @for (p of asPeople(rows) | slice:0:limit; track p.pid) {
+          @for (p of asPeople(rows) | slice:0:limit; track p.pid; let i = $index) {
             <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
+              <td class="r sno muted" data-testid="opd-row-sno">{{ i + 1 }}</td>
               <td><b>{{ p.name }}</b> @if (isHeld(p.pid)) { <span class="tag hold" title="Communication hold: they get no notifications, emails or WhatsApp" data-testid="opd-hold-row">Communication hold</span> }
                 @if (liveBadge(p.pid); as lb) { <div class="tiny red-t"><i class="dot red"></i>{{ lb }}</div> }
                 @if (member(box, p.pid); as m) { <div class="tiny muted reason">@if (m.strength) {<span class="tag" [ngClass]="m.strength === 'Strong' ? 'red' : 'amber'">{{ m.strength }}</span> }{{ m.reason }}</div> }
                 @if (steps) { @for (s of stepsOf(p.pid, box, steps); track s.type) { <div class="tiny reason" data-testid="opd-path-names"><i class="dot" [ngClass]="keyTypeTone(s.type)"></i><span class="muted">{{ s.type }}:</span> {{ s.names }}@if (s.more) { <span class="muted"> +{{ s.more }} more</span> }</div> } }
               </td>
+              @if (lastDid) { <td data-testid="opd-row-lastdid">@if (lastDidOf(p.pid); as ld) { <b>{{ ld.name }}</b><div class="tiny muted">{{ ld.when }} · {{ ld.days }} days ago</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
               <td>{{ p.journey === 'Other' ? (p.journeyName || '—') : p.journey }}</td>
               <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
               <td>
@@ -410,7 +412,7 @@
               <td class="r">{{ money(p.paid) }}</td>
               <td class="r">{{ partial ? '…' : referrals(p.pid) + ' ›' }}</td>
             </tr>
-          } @empty { <tr><td colspan="8" class="muted">Nobody here.</td></tr> }
+          } @empty { <tr><td [attr.colspan]="lastDid ? 10 : 9" class="muted">Nobody here.</td></tr> }
         </tbody>
       </table>
     </div>

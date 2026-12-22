@@ -194,3 +194,5 @@ missed 125. All rule tests pass; ngc clean.
   Clear = financial status neither locked nor defaulted. Checked the real values: customerstatus also has banned (26),
   none (5), late (2), blank (1) — these used to fall into Not active; now a separate "Other" group (34), shown only when
   non-empty. `customerstatus 'non active'` is the literal value for Not active. Cache VERSION 5.
+- Going quiet → "Last thing they did" lists now have a "What they did" column (the event / workshop / video name, its
+  date and days ago, from `lastOwn`), and every participant table has an S.No column.

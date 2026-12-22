@@ -10,7 +10,7 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
@@ -480,6 +480,13 @@ export class OpportunitiesDashboardComponent implements OnInit {
     const m = this.member(box, pid);
     return this.ix ? namedSteps(this.ix, pid, steps, m?.from, m?.until) : [];
   }
+  /** Going quiet → last thing they did: which event / workshop / video it was, when, and how long ago. */
+  lastDidOf(pid: string): { name: string; when: string; days: number } | null {
+    const t = this.ix ? lastOwn(this.ix, pid) : null;
+    if (!t) return null;
+    return { name: t.label + (t.stage ? ` (${t.stage})` : ''), when: this.fmtDay(t.ts), days: Math.floor((this.ix!.now - t.ts) / 86400000) };
+  }
+  private fmtDay(ms: number): string { return new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); }
   /** Bulk payers too, but the journey ends before the pitch window opens. */
   endingSooner(): string[] {
     const now = this.ix!.now, limit = new Date(now).setMonth(new Date(now).getMonth() + BONUS_MONTHS[0]);
