@@ -6,6 +6,7 @@ import { HttpClient } from '@angular/common/http';
 @Injectable({
   providedIn: 'root'
 })
+
 export class NetworkStatusService {
 
   private onlineStatus = new BehaviorSubject<boolean>(navigator.onLine);
