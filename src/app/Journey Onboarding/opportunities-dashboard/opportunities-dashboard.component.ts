@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Auth, authState } from '@angular/fire/auth';
@@ -40,7 +40,11 @@ interface MapNode {
   templateUrl: './opportunities-dashboard.component.html',
   styleUrls: ['./opportunities-dashboard.component.css'],
 })
-export class OpportunitiesDashboardComponent implements OnInit {
+export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
+  /** Live now goes stale in under a minute (live = a heartbeat in the last 45 s), so only the play logs are re-read. */
+  private liveTimer: ReturnType<typeof setInterval> | null = null;
+  liveCheckedAt = 0;
+  private liveBusy = false;
   // ---- constants shown in "How this is worked out" ----
   readonly WINDOW_DAYS = WINDOW_DAYS;
   readonly PATTERN_DAYS = PATTERN_DAYS;
@@ -152,7 +156,23 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   constructor(private svc: OpportunitiesDataService, private auth: Auth, private guard: AuthguardService) {}
 
+  ngOnDestroy(): void { if (this.liveTimer) clearInterval(this.liveTimer); }
+
+  /** Re-reads the last 12 hours of plays; skipped while the tab is hidden or a full load is running. */
+  async refreshLive(): Promise<void> {
+    if (!this.data || !this.ix || this.liveBusy || this.refreshing || document.hidden) return;
+    this.liveBusy = true;
+    try {
+      const plays = await this.svc.livePlays(new Set(this.data.people.map(p => p.pid)));
+      this.data = { ...this.data, live: plays };
+      this.liveCheckedAt = Date.now();
+      this.buildLive();
+    } catch { /* keep the last list; the next tick tries again */ }
+    finally { this.liveBusy = false; }
+  }
+
   async ngOnInit(): Promise<void> {
+    this.liveTimer = setInterval(() => this.refreshLive(), 60_000);
     try {
       const t = localStorage.getItem('opd-theme');
       if (t === 'dark' || t === 'light') this.theme = t;
@@ -289,7 +309,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
       rows.push({
         pid, live: plays.some(p => p.live), mode: last.mode, title: last.title, platform: last.platform,
         since: plays.filter(p => last.ts - p.ts < 3 * 3600e3)[0].ts, last: last.ts, box,
-        boxLabel: box ? this.GROUPS[box].label : person?.status === 'Active' ? 'Nothing urgent' : person?.status ?? 'Unknown participant',
+        boxLabel: box ? this.GROUPS[box].label : person?.cust === 'Active' ? 'Nothing urgent' : person ? `${person.cust} · ${person.fin}` : 'Unknown participant',
         action: sa.text, priority: sa.priority, contacted: contactedRecently(this.ix!, pid),
       });
     });

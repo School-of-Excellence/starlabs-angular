@@ -218,3 +218,8 @@ missed 125. All rule tests pass; ngc clean.
   and how long they were away. Live: 99 from tickets → 24 cancel/refund, 18 pause EMI, 42 payment questions, 15 other;
   48 not reached; revived 25 → 12 cancelled then bought again, 8 cancelled then upgraded, 5 downgraded then upgraded.
 - User: the page opens on Active · Clear (not Clear + Locked) with that participant list already open (1,027).
+- Live now re-checked. Bug: "live" (a heartbeat in the last 45 s) was decided once at page load and never again, so
+  after a minute the tile and list were wrong both ways. Now only the play logs (`content analytics`, last 12 h, field
+  mask) are re-read every 60 s (skipped while the tab is hidden or a full load runs), plus a "Check now" button and
+  "last at hh:mm". ~7 s per check on localhost. Also: rows with no box were labelled by the old combined status; now
+  "Nothing urgent" for any active person, else "<customer> · <finance>".

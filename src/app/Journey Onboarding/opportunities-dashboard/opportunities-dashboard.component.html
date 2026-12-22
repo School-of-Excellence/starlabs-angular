@@ -331,7 +331,8 @@
           <button type="button" class="chip" [class.on]="liveBox === t.label" (click)="liveBox = t.label" data-testid="opd-live-tag">{{ t.label }} <b>{{ t.live }} / {{ t.all }}</b></button>
         }
       </div>
-      <p class="tiny muted">{{ liveNowRows().length }} live right now — not contacted yet first. Below: {{ liveEarlierRows().length }} who played something in the last 12 hours, latest first. Live = a play heartbeat in the last 45 seconds (EiFlix = Watching, Solar Voice = Listening).</p>
+      <p class="tiny muted">{{ liveNowRows().length }} live right now — not contacted yet first. Below: {{ liveEarlierRows().length }} who played something in the last 12 hours, latest first. Live = a play heartbeat in the last 45 seconds (EiFlix = Watching, Solar Voice = Listening). Checked again every minute@if (liveCheckedAt) {; last at {{ fmtTime(liveCheckedAt) }}}.</p>
+      <button type="button" class="chip" (click)="refreshLive()" data-testid="opd-live-refresh">Check now</button>
       <div class="live-list">
         @for (r of liveNowRows().concat(liveEarlierRows()); track r.pid) {
           <div class="live-row" (click)="select(r.pid)">
