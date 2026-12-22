@@ -24,6 +24,7 @@ import { WorkshopAccessService } from '../workshop-access/workshop-access.servic
 import {
   canEditWorkshops as canEditWorkshopsRule,
   canOpenNewUsers as canOpenNewUsersRule,
+  canSeeScheduled as canSeeScheduledRule,
 } from '../workshop-access/workshop-access.model';
 
 // The pure rules live in workshops.rules.ts (redesign 2026-12-01); re-exported for existing imports.
@@ -33,6 +34,8 @@ import {
   filterWorkshops, isActiveWorkshop, isTestModeWorkshop, liveSpotlight, needsCloseout,
   workshopOverview, workshopProgress, workshopTypeLabel, WorkshopProgress,
 } from './workshops.rules';
+
+import { WhatsappScheduledComponent } from '../whatsapp-scheduled.component';
 
 /** How many Live now cards show before "See all live". */
 const SPOT_LIMIT = 6;
@@ -51,6 +54,7 @@ const SPOT_LIMIT = 6;
     MatDividerModule,
     MatTooltipModule,
     FormsModule,
+    WhatsappScheduledComponent,
   ],
   templateUrl: './workshops.component.html',
   styleUrl: './workshops.component.css'
@@ -61,10 +65,11 @@ export class WorkshopsComponent implements OnInit, OnDestroy {
   displayedColumns: string[] = [/* 'active', */ 'title', 'type', 'created', 'startDate', 'endDate', 'status', 'edit'];
   workshops$: Observable<any[]>;
 
-  // Both start closed and open only if a list names this person: nothing here
+  // These start closed and open only if a list names this person: nothing here
   // is available to someone who was not picked.
   canEdit = false;
   canNewUsers = false;
+  canScheduled = false;
 
   /** Active by default (operator 2026-12-01): the list opens on the live, not-completed workshops. */
   statusFilter: WorkshopStatusFilter = 'active';
@@ -115,11 +120,13 @@ export class WorkshopsComponent implements OnInit, OnDestroy {
       ]);
       this.canEdit = canEditWorkshopsRule(profileId, lists);
       this.canNewUsers = canOpenNewUsersRule(profileId, lists);
+      this.canScheduled = canSeeScheduledRule(profileId, lists);
     } catch (error) {
-      // Nothing is open by default, so a failed read leaves both closed.
+      // Nothing is open by default, so a failed read leaves them closed.
       console.error('Error loading workshop access:', error);
       this.canEdit = false;
       this.canNewUsers = false;
+      this.canScheduled = false;
     }
   }
 

@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send WhatsApp dialog: mockup (22 Dec 2026)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<style>
+/* Same colours and font as the approved notification dialog. Made-up people and templates. */
+:root {
+  --wm-navy: #1a3c5e; --wm-navy-2: #24507a; --wm-gold: #c8a96e;
+  --wm-bg: #f4f6f9; --wm-card: #fff; --wm-line: #e3e8ef; --wm-line-2: #cfd7e1;
+  --wm-ink: #1f2a37; --wm-ink-2: #55616f; --wm-ink-3: #6b7785;
+  --wm-ok: #1a7f4f; --wm-ok-bg: #e8f6ee; --wm-warn: #8f5500; --wm-warn-bg: #fff4e0; --wm-bad: #b83227; --wm-bad-bg: #fdecea;
+  --wm-mkt: #a3245f; --wm-mkt-bg: #fbeaf2; --wm-util: #1c5f9e; --wm-util-bg: #e8f1fb;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: #dfe5ec; font-family: 'DM Sans', system-ui, sans-serif; color: var(--wm-ink); overflow: hidden; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: 0; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+
+/* ───── Around the dialog: not part of the design ───── */
+.mk-back { position: fixed; inset: 0; padding: 18px 26px; display: grid; grid-template-rows: 44px 92px 1fr; gap: 14px; }
+.mk-back i { background: #f2f5f8; border-radius: 10px; }
+.mk-shade { position: fixed; inset: 0; background: rgba(20, 33, 48, .5); }
+.mk-bar { position: fixed; top: 0; left: 50%; transform: translateX(-50%); height: 10vh; display: flex; align-items: center; gap: 6px; white-space: nowrap; z-index: 5; }
+.mk-bar span { color: #dbe4ee; font-size: 13px; margin-right: 4px; }
+.mk-bar button { border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.mk-bar button.mk-on { background: #fff; color: var(--wm-navy); font-weight: 600; }
+
+/* ───── The dialog: 90% wide, 80% high ───── */
+.wm { position: fixed; left: 5vw; top: 10vh; width: 90vw; height: 80vh; container-type: inline-size; background: var(--wm-card); border-radius: 16px; overflow: hidden; box-shadow: 0 24px 70px rgba(10, 24, 40, .35); font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; }
+.wm h2, .wm h3 { margin: 0; font-family: inherit; letter-spacing: 0; }
+.wm :focus-visible { outline: 2px solid var(--wm-navy-2); outline-offset: 2px; }
+
+/* Header: one row */
+.wm-head { position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--wm-line); }
+.wm-logo { width: 34px; height: 34px; border-radius: 10px; background: #1fa855; color: #fff; display: grid; place-items: center; flex: none; }
+.wm h2 { font-size: 18px; font-weight: 700; color: var(--wm-navy); line-height: 1.2; white-space: nowrap; }
+.wm-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.wm-who-btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--wm-line-2); background: #fff; border-radius: 999px; padding: 5px 10px 5px 12px; font-weight: 600; font-size: 13.5px; }
+.wm-who-btn:hover { border-color: var(--wm-navy); }
+.wm-skip { border: 0; color: var(--wm-warn); background: var(--wm-warn-bg); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.wm-x { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--wm-ink-2); display: grid; place-items: center; flex: none; }
+.wm-x:hover, .wm-ico:hover { background: var(--wm-bg); color: var(--wm-ink); }
+
+/* People list, opened from the header */
+.wm-people { position: absolute; top: calc(100% - 4px); left: 18px; width: min(420px, calc(100% - 36px)); max-height: 56vh; overflow: auto; background: #fff; border: 1px solid var(--wm-line-2); border-radius: 12px; box-shadow: 0 16px 40px rgba(16, 37, 58, .2); padding: 12px; z-index: 6; }
+.wm-people[hidden] { display: none; }
+.wm-people h3 { font-size: 13px; font-weight: 700; margin: 12px 4px 4px; }
+.wm-people ul { list-style: none; margin: 0; padding: 0; }
+.wm-people li { padding: 6px 4px; border-bottom: 1px solid var(--wm-line); display: flex; justify-content: space-between; gap: 12px; }
+.wm-people li:last-child { border: 0; }
+.wm-people li span { color: var(--wm-ink-3); font-size: 13px; }
+
+/* Steps, only when the dialog is narrow */
+.wm-steps { display: none; }
+
+/* Three columns, each scrolls alone */
+.wm-main { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(290px, 360px); min-height: 0; flex: 1; }
+.wm-col { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.wm-col + .wm-col { border-left: 1px solid var(--wm-line); }
+.wm-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; }
+
+/* Column 1: templates */
+.wm-find { padding: 12px 14px 10px; display: grid; gap: 10px; border-bottom: 1px solid var(--wm-line); }
+.wm-find-row { display: flex; gap: 6px; }
+.wm-search { position: relative; flex: 1; min-width: 0; }
+.wm-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--wm-ink-3); }
+.wm-search input { width: 100%; height: 38px; border: 1.5px solid var(--wm-line-2); border-radius: 9px; padding: 0 10px 0 34px; background: #fff; }
+.wm-search input::placeholder { color: var(--wm-ink-3); }
+.wm-ico { width: 38px; height: 38px; border: 0; background: transparent; border-radius: 9px; display: grid; place-items: center; color: var(--wm-ink-2); flex: none; }
+.wm-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
+.wm-kinds button { border: 1px solid var(--wm-line-2); background: #fff; border-radius: 999px; padding: 4px 11px; font-size: 13px; font-weight: 600; color: var(--wm-ink-2); }
+.wm-kinds button[aria-pressed=true] { background: var(--wm-navy); border-color: var(--wm-navy); color: #fff; }
+.wm-group { font-size: 12.5px; font-weight: 700; color: var(--wm-ink-2); padding: 12px 16px 4px; }
+.wm-t { position: relative; }
+.wm-t-pick { width: 100%; border: 0; background: transparent; text-align: left; padding: 10px 44px 11px 16px; display: block; }
+.wm-t:hover { background: #f7f9fb; }
+.wm-t.wm-on { background: #edf3f9; box-shadow: inset 3px 0 0 var(--wm-navy); }
+.wm-t-name { font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; display: block; }
+.wm-t-text { color: var(--wm-ink-2); font-size: 13px; line-height: 1.4; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wm-kind { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 5px; padding: 1px 7px; margin-top: 6px; }
+.wm-on .wm-kind { background: #fff !important; }
+.wm-kind.wm-utility { color: var(--wm-util); background: var(--wm-util-bg); }
+.wm-kind.wm-marketing { color: var(--wm-mkt); background: var(--wm-mkt-bg); }
+.wm-pin { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border: 0; background: transparent; border-radius: 7px; display: grid; place-items: center; color: #9aa5b2; }
+.wm-pin:hover { background: #e3eaf2; color: var(--wm-navy); }
+.wm-pin[aria-pressed=true] { color: var(--wm-navy); }
+.wm-pin[aria-pressed=true] svg { fill: currentColor; }
+
+/* Column 2: write */
+.wm-write { padding: 18px 22px 26px; max-width: 760px; width: 100%; margin: 0 auto; }
+.wm-write-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.wm-write-head > div:first-child { min-width: 0; flex: 1; }
+.wm h3.wm-chosen { font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.wm-soft { color: var(--wm-ink-2); font-size: 13.5px; margin: 3px 0 0; }
+.wm-recent { position: relative; flex: none; }
+.wm-line-btn { border: 1.5px solid var(--wm-line-2); background: #fff; border-radius: 9px; padding: 7px 12px; font-weight: 600; font-size: 13.5px; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+.wm-line-btn:hover { border-color: var(--wm-navy); }
+.wm-recent-pop { position: absolute; right: 0; top: calc(100% + 6px); width: min(380px, 70vw); background: #fff; border: 1px solid var(--wm-line-2); border-radius: 12px; box-shadow: 0 16px 40px rgba(16, 37, 58, .2); padding: 6px; z-index: 4; }
+.wm-recent-pop[hidden] { display: none; }
+.wm-r { display: flex; align-items: center; border-radius: 8px; }
+.wm-r:hover { background: var(--wm-bg); }
+.wm-r > button:first-child { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 9px 10px; }
+.wm-r b { display: block; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.wm-r span { display: block; color: var(--wm-ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-r small { color: var(--wm-ink-3); font-size: 12.5px; }
+
+.wm-f { margin-bottom: 16px; }
+.wm-f-top { position: relative; display: flex; align-items: baseline; gap: 10px; margin-bottom: 5px; }
+.wm-f label { font-weight: 600; }
+.wm-f-ctx { color: var(--wm-ink-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wm-f-ctx mark { background: #fbe7bd; color: #5d3b00; border-radius: 4px; padding: 0 5px; }
+.wm-box { border: 1.5px solid var(--wm-line-2); border-radius: 10px; background: #fff; }
+.wm-box:focus-within { border-color: var(--wm-navy); box-shadow: 0 0 0 3px rgba(26, 60, 94, .12); }
+.wm-box textarea { display: block; width: 100%; border: 0; outline: 0; background: transparent; resize: none; padding: 9px 12px; min-height: 42px; line-height: 1.5; font-size: 14.5px; field-sizing: content; }
+.wm .wm-box textarea:focus-visible { outline: none; }
+/* Tools show on the box in use; they keep their place, so nothing moves */
+.wm-tools { display: flex; gap: 1px; align-items: center; position: absolute; right: 0; top: -4px; background: #fff; padding-left: 8px; visibility: hidden; }
+.wm-f:hover .wm-tools, .wm-f:focus-within .wm-tools { visibility: visible; }
+@media (hover: none) { .wm-tools { visibility: visible; } }
+.wm-tools button { border: 0; background: transparent; border-radius: 6px; min-width: 28px; height: 28px; padding: 0 7px; color: var(--wm-ink-2); font-size: 13.5px; }
+.wm-tools button:hover { background: var(--wm-bg); color: var(--wm-ink); }
+.wm-tools .wm-name-btn { color: var(--wm-util); font-weight: 600; }
+.wm-each { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: #f7f9fb; border-radius: 9px; }
+.wm-each button { margin-left: auto; border: 0; background: transparent; color: var(--wm-util); font-weight: 600; font-size: 13.5px; padding: 2px 4px; }
+.wm-tip { color: var(--wm-warn); font-size: 13px; margin: 5px 2px 0; }
+.wm-tip[hidden] { display: none; }
+.wm-emo { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px 8px; border-top: 1px solid var(--wm-line); }
+.wm-emo[hidden] { display: none; }
+.wm-emo button { border: 0; background: transparent; font-size: 19px; width: 34px; height: 32px; border-radius: 6px; }
+.wm-emo button:hover { background: var(--wm-bg); }
+.wm-len { font-size: 13px; color: var(--wm-ink-3); }
+.wm-len.wm-over { color: var(--wm-bad); font-weight: 600; }
+.wm-start h3 { font-size: 17px; font-weight: 700; }
+.wm-start .wm-r { border: 1px solid var(--wm-line); margin-top: 8px; }
+.wm-note { background: var(--wm-bg); border-radius: 10px; padding: 14px 16px; }
+
+/* Column 3: preview. Everything inside .wa copies WhatsApp's own look (light theme), not ours. */
+.wm-prev { background: var(--wm-bg); }
+.wm-prev-top { padding: 6px 8px 6px 16px; display: flex; align-items: center; gap: 2px; min-height: 46px; }
+.wm-prev-top div { min-width: 0; margin-right: auto; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--wm-ink-2); }
+.wm-prev-top b { font-weight: 600; color: var(--wm-ink); }
+.wm-prev-top .wm-ico { width: 32px; height: 32px; }
+.wm-prev-body { flex: 1; min-height: 0; padding: 0 14px 14px; display: flex; justify-content: center; }
+.wa { width: 100%; max-width: 372px; display: flex; flex-direction: column; min-height: 0; border: 6px solid #15191d; border-radius: 30px; overflow: hidden; background: #fff; color: #0a0a0a; font-family: -apple-system, 'Helvetica Neue', Roboto, 'Segoe UI', sans-serif; line-height: 1.35; }
+.wa-status { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 7px 18px 1px; font-size: 12px; font-weight: 600; }
+.wa-status span { display: flex; gap: 5px; align-items: center; }
+.wa-top { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 12px 8px 6px; color: #0a0a0a; }
+.wa-face { width: 34px; height: 34px; border-radius: 50%; background: #1a3c5e; color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+.wa-name { min-width: 0; margin-right: auto; }
+.wa-name b { display: flex; align-items: center; gap: 4px; font-size: 15.5px; font-weight: 600; line-height: 1.2; }
+.wa-name span { font-size: 12px; color: #667781; }
+.wa-top > svg { margin-left: 9px; }
+.wa-top > svg:first-child { margin-left: 0; }
+.wa-chat { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 8px 10px 12px 14px; background-color: #efeae2; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' fill='none' stroke='%23d8cfc1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 22a9 9 0 1 1 5 8l-6 2z'/%3E%3Cpath d='M70 16c4-6 12-2 8 5l-8 8-8-8c-4-7 4-11 8-5z'/%3E%3Crect x='112' y='14' width='26' height='18' rx='4'/%3E%3Ccircle cx='125' cy='23' r='5'/%3E%3Cpath d='M160 40l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z'/%3E%3Cpath d='M20 74h18l-3 18H23z M24 74c0-9 10-9 10 0'/%3E%3Cpath d='M66 62c10 0 16 6 16 16-10 0-16-6-16-16z M66 62l22 22'/%3E%3Ccircle cx='122' cy='78' r='12'/%3E%3Cpath d='M122 71v7l5 3'/%3E%3Cpath d='M154 92c6 0 6-9 0-9 0 12 14 14 14 4'/%3E%3Cpath d='M18 126l22-8-8 22-4-10z'/%3E%3Cpath d='M66 120v20 M66 122l14-4v18'/%3E%3Ccircle cx='62' cy='140' r='4'/%3E%3Ccircle cx='76' cy='136' r='4'/%3E%3Cpath d='M108 122h24v16h-24z M108 122l12 9 12-9'/%3E%3Cpath d='M156 122l12 12 M168 122l-12 12'/%3E%3Cpath d='M30 164c6-8 14 8 20 0s14 8 20 0'/%3E%3Cpath d='M98 160a8 8 0 0 0 14 6 8 8 0 0 1-6-12 8 8 0 0 0-8 6z'/%3E%3Cpath d='M142 158l8 12 12-14'/%3E%3C/svg%3E"); }
+.wa-chat::-webkit-scrollbar { display: none; }
+.wa-day { display: table; margin: 0 auto 8px; background: #fff; color: #54656f; border-radius: 8px; padding: 4px 10px; font-size: 12px; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); }
+.wa-lock { margin: 0 auto 10px; max-width: 270px; background: #ffeecd; color: #54656f; border-radius: 8px; padding: 6px 10px; font-size: 11.5px; line-height: 1.4; text-align: center; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); }
+.wa-lock svg { display: inline; vertical-align: -1px; margin-right: 3px; }
+.wa-msg { position: relative; width: fit-content; min-width: 130px; max-width: 92%; background: #fff; border-radius: 0 9px 9px 9px; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); }
+.wa-msg.wa-wide { width: 92%; }
+.wa-msg::before { content: ''; position: absolute; left: -8px; top: 0; width: 8px; height: 13px; background: #fff; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.wa-pic { margin: 0; padding: 3px 3px 0; }
+.wa-pic svg { width: 100%; height: auto; border-radius: 7px; }
+.wa-head { padding: 6px 9px 0; font-size: 14.5px; font-weight: 700; }
+.wa-text { padding: 6px 9px 7px; font-size: 14.2px; line-height: 1.36; overflow-wrap: anywhere; }
+.wa-text::after, .wa-small::after { content: ''; display: block; clear: both; }
+.wa-text + .wa-small { margin-top: -4px; }
+.wa-small { padding: 0 9px 7px; color: #667781; font-size: 13px; }
+.wa-time { float: right; margin: 5px 0 -3px 10px; color: #667781; font-size: 11px; line-height: 15px; }
+.wa-text code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.wa-text .wa-link { color: #027eb5; text-decoration: underline; }
+.wa-todo { color: #8696a0; }
+.wa-act { border-top: 1px solid #e9edef; color: #008069; display: flex; justify-content: center; align-items: center; gap: 7px; padding: 10px 8px; font-size: 14.2px; font-weight: 500; }
+.wa-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 7px 8px; background: #efeae2; }
+.wa-field { flex: 1; min-width: 0; height: 38px; border-radius: 19px; background: #fff; color: #667781; display: flex; align-items: center; gap: 9px; padding: 0 12px; font-size: 15px; }
+.wa-field span { margin-right: auto; }
+.wa-mic { width: 38px; height: 38px; border-radius: 50%; background: #1daa61; color: #fff; display: grid; place-items: center; flex: none; }
+@media (max-height: 760px) { .wa-status { display: none; } .wa { border-radius: 24px; } }
+
+/* Footer */
+.wm-foot { flex: none; background: #fff; border-top: 1px solid var(--wm-line); padding: 11px 18px; display: flex; align-items: center; gap: 10px; min-height: 64px; }
+.wm-foot p { margin: 0 auto 0 0; color: var(--wm-ink-2); min-width: 0; }
+.wm-foot p b { color: var(--wm-ink); }
+.wm-btn { border: 1.5px solid transparent; border-radius: 10px; padding: 9px 16px; font-weight: 600; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; background: transparent; }
+.wm-btn.wm-quiet { color: var(--wm-ink-2); }
+.wm-btn.wm-quiet:hover { background: var(--wm-bg); }
+.wm-btn.wm-line { border-color: var(--wm-line-2); color: var(--wm-navy); background: #fff; }
+.wm-btn.wm-line:hover { border-color: var(--wm-navy); }
+.wm-btn.wm-go { background: var(--wm-navy); color: #fff; }
+.wm-btn.wm-go:hover { background: var(--wm-navy-2); }
+.wm-btn[disabled] { background: #e6eaef; color: #6b7785; border-color: transparent; cursor: not-allowed; }
+.wm-foot.wm-ask { background: #f3f7fb; }
+
+.wm-ghost { height: 13px; border-radius: 6px; background: #e8edf2; margin: 0 0 9px; }
+.wm-state { padding: 34px 20px; text-align: center; color: var(--wm-ink-2); }
+.wm-state b { display: block; color: var(--wm-ink); margin-bottom: 4px; }
+.wm-state button { margin-top: 12px; }
+
+/* Narrow dialog: one part at a time */
+@container (max-width: 860px) {
+  .wm-steps { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--wm-line); background: var(--wm-bg); }
+  .wm-steps button { flex: 1; border: 0; background: transparent; border-radius: 8px; padding: 8px 4px; font-weight: 600; color: var(--wm-ink-2); }
+  .wm-steps button[aria-pressed=true] { background: #fff; color: var(--wm-navy); box-shadow: 0 1px 3px rgba(16, 37, 58, .14); }
+  .wm-main { grid-template-columns: 1fr; }
+  .wm-col { display: none; }
+  .wm-col + .wm-col { border-left: 0; }
+  .wm-main[data-step=pick] .wm-c1, .wm-main[data-step=write] .wm-c2, .wm-main[data-step=look] .wm-c3 { display: flex; }
+  .wm-write { padding: 16px 14px 20px; }
+  .wm-foot { flex-wrap: wrap; padding: 10px 12px; }
+  .wm-foot p { width: 100%; }
+  .wm-foot .wm-go { flex: 1; justify-content: center; }
+  .wm-foot .wm-cancel { display: none; }
+}
+@container (max-width: 560px) {
+  .wm-head { padding: 10px 12px; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+  .wm h2 { padding-top: 6px; }
+  .wm-who { order: 5; width: 100%; }
+  .wm-write-head { flex-wrap: wrap; }
+  .wm-write-head > div:first-child { flex-basis: 100%; }
+  .wm-recent-pop { right: auto; left: 0; width: min(340px, 86vw); }
+  .wm-f-top { flex-wrap: wrap; row-gap: 6px; }
+  .wm-tools { position: static; margin-left: auto; }
+}
+@media (max-width: 600px) {
+  .wm { left: 0; top: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+  .mk-bar { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wm-t, .wm-btn, .wm-line-btn, .wm-pin { transition: background-color .12s, border-color .12s, color .12s; }
+}
+</style>
+</head>
+<body>
+<div class="mk-back" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="mk-shade"></div>
+<div class="mk-bar" id="bar"><span>Mockup view:</span>
+  <button data-v="start">Just opened</button><button data-v="filled">Filled in</button><button data-v="ask">Before it goes out</button><button data-v="loading">Loading</button><button data-v="error">List could not load</button>
+</div>
+
+<section class="wm" role="dialog" aria-label="Send WhatsApp">
+  <header class="wm-head">
+    <div class="wm-logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z"/><path d="M9 9.2c0 3 2.8 5.8 5.8 5.8"/></svg></div>
+    <h2>Send WhatsApp</h2>
+    <div class="wm-who">
+      <button class="wm-who-btn" id="whoBtn" aria-expanded="false">243 people will get this <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button class="wm-skip" data-people>5 will be skipped</button>
+    </div>
+    <button class="wm-x" aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="wm-people" id="people" hidden></div>
+  </header>
+
+  <nav class="wm-steps" id="steps"><button data-s="pick">Template</button><button data-s="write">Message</button><button data-s="look">Preview</button></nav>
+
+  <div class="wm-main" id="main" data-step="pick">
+    <div class="wm-col wm-c1">
+      <div class="wm-find">
+        <div class="wm-find-row">
+          <div class="wm-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" type="search" placeholder="Search name or text" aria-label="Search templates"></div>
+          <button class="wm-ico" title="Get the latest list from WATI" aria-label="Refresh templates"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg></button>
+        </div>
+        <div class="wm-kinds" id="kinds"></div>
+      </div>
+      <div class="wm-scroll" id="list"></div>
+    </div>
+    <div class="wm-col wm-c2"><div class="wm-scroll"><div class="wm-write" id="write"></div></div></div>
+    <div class="wm-col wm-c3 wm-prev">
+      <div class="wm-prev-top" id="prevTop"></div>
+      <div class="wm-prev-body"><div class="wa" aria-label="WhatsApp preview" id="wa"></div></div>
+    </div>
+  </div>
+
+  <footer class="wm-foot" id="foot"></footer>
+</section>
+
+<script>
+const PIN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 4 4H6l4-4z"/><path d="M12 14v6"/></svg>';
+const T = [
+  { n: 'workshop_day_reminder', c: 'utility', pin: 1, media: 'Image', body: 'Hi {{name}}, *{{workshop}}* starts on {{day}} at {{time}}.\n\n{{note}}\n\nPlease join 10 minutes early so we can begin on time.', foot: 'Team A&H', btn: ['Join the session'] },
+  { n: 'assignment_pending', c: 'utility', pin: 1, body: 'Hi {{name}}, your answer for *{{challenge}}* is still open. {{note}}\n\nIt takes about ten minutes.', foot: 'Team A&H', btn: ['Open the challenge'] },
+  { n: 'zoom_link_today', c: 'utility', body: 'Hi {{name}}, here is the Zoom link for today: {{link}}\n\nWe begin at {{time}}.', foot: 'Team A&H' },
+  { n: 'seat_confirmed', c: 'utility', head: 'Your seat is confirmed', body: 'Hi {{name}}, you are in for *{{workshop}}*. We will send the joining details one day before.', foot: 'Team A&H' },
+  { n: 'recording_ready', c: 'utility', media: 'Video', body: 'Hi {{name}}, the recording of {{session}} is ready. You can watch it until {{date}}.', btn: ['Watch now'] },
+  { n: 'next_workshop_invite', c: 'marketing', media: 'Image', body: 'Hi {{name}}, registrations for *{{workshop}}* are open.\n\n{{offer}}\n\nSeats close on {{date}}.', foot: 'Reply STOP to opt out', btn: ['Reserve my seat'] },
+  { n: 'early_registration_offer', c: 'marketing', body: 'Hi {{name}}, register before {{date}} and save {{amount}} on *{{workshop}}*.', foot: 'Reply STOP to opt out', btn: ['See the details'] },
+  { n: 'feedback_request', c: 'utility', body: 'Hi {{name}}, how was {{session}} for you? Two short questions, one minute.', btn: ['Give feedback'] },
+  { n: 'support_closed_today', c: 'utility', body: 'Our support team is away today and back tomorrow at 10 AM. We will answer every message then.', foot: 'Team A&H' },
+];
+const PEOPLE = ['Asha Verma', 'Bala Krishnan', 'Chitra Menon', 'Dev Anand', 'Esha Kapoor', 'Farid Khan'];
+const NOPHONE = ['Gita Rao', 'Hari Prasad', 'Isha Jain'], HOLD = ['Jay Patel', 'Kiran Shetty'];
+const RECENT = [
+  { t: 'workshop_day_reminder', when: 'Yesterday, 6:12 PM', v: { name: '{{name}}', workshop: 'Breakthrough Weekend', day: 'Saturday, 26 December', time: '9:30 AM IST', note: 'Keep a notebook and your *90-day plan* with you ✍️' } },
+  { t: 'assignment_pending', when: '18 Dec, 11:05 AM', v: { name: '{{name}}', challenge: 'Challenge 2: My vision', note: 'Your coach reads every answer 💛' } },
+  { t: 'workshop_day_reminder', when: '12 Dec, 5:40 PM', v: { name: '{{name}}', workshop: 'Clarity Lab', day: 'Sunday, 13 December', time: '7:00 PM IST', note: 'Please keep your camera on.' } },
+];
+const EMO = ['😀', '🙏', '🎉', '✨', '💛', '❤️', '👍', '👏', '🔥', '✅', '⏰', '📅', '📍', '✍️', '🎥', '🚀'];
+const S = { sel: null, vals: {}, kind: 'all', q: '', who: 0, ask: false, view: 'start' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const label = v => { const t = v.replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1); };
+const nice = n => n.replace(/_/g, '_<wbr>');
+const varsOf = t => [...new Set([...t.body.matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]))];
+const plain = s => s.replace(/\{\{(\w+)\}\}/g, (_, v) => `[${v}]`).replace(/[*_~]/g, '').replace(/\n+/g, ' ');
+const fmt = s => s.replace(/\*([^*]+)\*/g, '<strong>$1</strong>').replace(/(^|[\s*~>])_([^_<>]+)_(?=[\s*~.,!?<]|$)/g, '$1<em>$2</em>').replace(/~([^~]+)~/g, '<del>$1</del>').replace(/\n/g, '<br>');
+const missing = () => S.sel ? varsOf(S.sel).filter(v => !(S.vals[v] || '').trim()) : [];
+
+function pick(name, vals) {
+  S.sel = T.find(t => t.n === name); S.ask = false;
+  S.vals = vals ? { ...vals } : {};
+  if (varsOf(S.sel).includes('name') && !S.vals.name) S.vals.name = '{{name}}';
+  if (S.view !== 'filled') setView('filled', true);
+  $('main').dataset.step = 'write';
+  render();
+  const first = document.querySelector('#write textarea'); if (first && !vals) first.focus();
+}
+
+function renderList() {
+  const live = T.filter(t => (S.kind === 'all' || t.c === S.kind) && (t.n + ' ' + t.n.replace(/_/g, ' ') + ' ' + t.body).toLowerCase().includes(S.q.toLowerCase()));
+  const count = k => T.filter(t => k === 'all' || t.c === k).length;
+  $('kinds').innerHTML = [['all', 'All'], ['utility', 'Utility'], ['marketing', 'Marketing']].map(([k, l]) => `<button data-k="${k}" aria-pressed="${S.kind === k}">${l} ${count(k)}</button>`).join('');
+  if (S.view === 'loading') { $('list').innerHTML = Array.from({ length: 6 }, () => '<div style="padding:14px 16px"><div class="wm-ghost" style="width:62%"></div><div class="wm-ghost" style="width:94%"></div><div class="wm-ghost" style="width:76%"></div></div>').join(''); return; }
+  if (S.view === 'error') { $('list').innerHTML = '<div class="wm-state"><b>The templates did not load</b>WATI did not answer.<br><button class="wm-line-btn" data-v="start">Try again</button></div>'; return; }
+  const row = t => `<div class="wm-t ${S.sel === t ? 'wm-on' : ''}"><button class="wm-t-pick" data-t="${t.n}" aria-current="${S.sel === t}"><span class="wm-t-name">${nice(t.n)}</span><span class="wm-t-text">${esc(plain(t.body))}</span><span class="wm-kind wm-${t.c}">${label(t.c)}</span></button><button class="wm-pin" data-pin="${t.n}" aria-pressed="${!!t.pin}" title="${t.pin ? 'Remove from the top' : 'Keep at the top'}" aria-label="${t.pin ? 'Unpin' : 'Pin'} ${t.n}">${PIN}</button></div>`;
+  const pins = live.filter(t => t.pin), rest = live.filter(t => !t.pin);
+  $('list').innerHTML = !live.length ? `<div class="wm-state"><b>No template matches “${esc(S.q)}”</b>Only approved templates are listed.</div>`
+    : (pins.length ? '<div class="wm-group">Pinned</div>' + pins.map(row).join('') : '') + (rest.length ? `<div class="wm-group">${pins.length ? 'All others' : 'Templates'}</div>` + rest.map(row).join('') : '');
+}
+
+const recentRow = (r, i, named) => `<div class="wm-r"><button data-r="${i}">${named ? `<b>${nice(r.t)}</b>` : ''}<span>${esc(plain(filled(T.find(t => t.n === r.t), r.v, '[name]')))}</span><small>${r.when}</small></button><button class="wm-ico" aria-label="Delete this recent message" title="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>`;
+const filled = (t, v, who) => t.body.replace(/\{\{(\w+)\}\}/g, (m, k) => v[k] ? v[k].replaceAll('{{name}}', who) : m);
+
+function context(t, v) {
+  const line = t.body.split('\n').find(l => l.includes(`{{${v}}}`)) || '';
+  const [a, b] = [line.slice(0, line.indexOf(`{{${v}}}`)), line.slice(line.indexOf(`{{${v}}}`) + v.length + 4)];
+  const before = plain(a).split(' ').slice(-4).join(' '), after = plain(b).split(' ').slice(0, 4).join(' ');
+  return before.trim() || after.trim() ? `${esc(before)}<mark>${esc(label(v).toLowerCase())}</mark>${esc(after)}` : 'a line of its own';
+}
+
+function renderWrite() {
+  const w = $('write');
+  if (!S.sel) {
+    w.innerHTML = S.view === 'loading' ? '<div class="wm-start"><h3>Getting your templates</h3><p class="wm-soft">This takes a moment the first time.</p></div>'
+      : S.view === 'error' ? '<div class="wm-start"><h3>Waiting for the templates</h3><p class="wm-soft">Press Try again on the left.</p></div>'
+      : `<div class="wm-start"><h3>Choose a template on the left</h3><p class="wm-soft">Or send something like last time. These are your last messages from this browser.</p><div style="margin-top:14px">${RECENT.map((r, i) => recentRow(r, i, true)).join('')}</div></div>`;
+    return;
+  }
+  const vars = varsOf(S.sel), rec = RECENT.map((r, i) => [r, i]).filter(([r]) => r.t === S.sel.n);
+  w.innerHTML = `<div class="wm-write-head"><div><h3 class="wm-chosen">${nice(S.sel.n)}</h3><p class="wm-soft">${vars.length ? 'Fill in the boxes. The rest of the text is fixed by WhatsApp.' : 'Fixed text'}</p></div>
+    ${rec.length ? `<div class="wm-recent"><button class="wm-line-btn" id="recBtn" aria-expanded="false">Recent messages (${rec.length})</button><div class="wm-recent-pop" id="recPop" hidden>${rec.map(([r, i]) => recentRow(r, i)).join('')}</div></div>` : ''}</div>`
+    + (vars.length ? vars.map(v => S.vals[v] === '{{name}}' && v === 'name'
+      ? `<div class="wm-f"><div class="wm-f-top"><label>Name</label><span class="wm-f-ctx">${context(S.sel, v)}</span></div><div class="wm-each">Each person's own name <button data-own="${v}">Write something else</button></div></div>`
+      : `<div class="wm-f"><div class="wm-f-top"><label for="f_${v}">${label(v)}</label><span class="wm-f-ctx">${context(S.sel, v)}</span><div class="wm-tools"><button class="wm-name-btn" data-ins="{{name}}" title="Puts each person's own name here">+ Person's name</button><button data-wrap="*" title="Bold"><b>B</b></button><button data-wrap="_" title="Italic"><i>I</i></button><button data-wrap="~" title="Strikethrough"><s>S</s></button><button data-emo title="Emoji">🙂</button></div></div>
+        <div class="wm-box"><textarea id="f_${v}" data-f="${v}" rows="1">${esc(S.vals[v] || '')}</textarea>
+          <div class="wm-emo" hidden>${EMO.map(e => `<button data-ins="${e}">${e}</button>`).join('')}</div></div>
+        <p class="wm-tip" hidden>WhatsApp does not allow a new line inside a box.</p></div>`).join('') + '<div class="wm-len" id="len"></div>'
+      : '<div class="wm-note">Nothing to fill in. Everyone gets this message exactly as shown on the right.</div>');
+}
+
+const I = (d, w = 20, x = '') => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`;
+const BANNER = '<svg viewBox="0 0 300 157" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g1" x2="0" y2="1"><stop stop-color="#1a3c5e"/><stop offset="1" stop-color="#e2a55c"/></linearGradient></defs><rect width="300" height="157" fill="url(#g1)"/><circle cx="222" cy="98" r="26" fill="#ffe0a3"/><path d="M0 128l58-42 44 30 52-46 60 48 36-24 50 34v29H0z" fill="#12293f"/><path d="M0 146l70-22 64 16 76-20 90 24v13H0z" fill="#0b1c2c"/></svg>';
+$('wa').innerHTML = `<div class="wa-status"><b>6:15</b><span>${I('<path d="M4 19v-3M9 19v-7M14 19V9M19 19V5"/>', 14, 'style="stroke-width:3"')}${I('<path d="M3 9.5a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 16.5a3 3 0 0 1 4 0"/>', 15, 'style="stroke-width:2.6"')}${I('<rect x="2" y="7" width="18" height="10" rx="3"/><rect x="4.5" y="9.5" width="11" height="5" rx="1" fill="currentColor"/><path d="M22.5 11v2"/>', 19)}</span></div>
+  <div class="wa-top">${I('<path d="M15 5l-7 7 7 7"/>', 22)}<div class="wa-face">A&amp;H</div><div class="wa-name"><b>A&amp;H <svg width="15" height="15" viewBox="0 0 24 24"><path fill="#1d9bf0" d="M12 1.5l2.7 2.3 3.5-.4 1 3.4 3.1 1.7-1.2 3.3 1.2 3.4-3.1 1.7-1 3.4-3.5-.4L12 22.5l-2.7-2.6-3.5.400-1-3.4-3.1-1.7 1.2-3.4-1.2-3.3 3.1-1.7 1-3.4 3.5.400z"/><path d="M7.8 12.2l2.9 2.9 5.5-6" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><span>Business account</span></div>${I('<rect x="2.5" y="6.5" width="13" height="11" rx="3"/><path d="M15.5 11l6-3.5v9l-6-3.5"/>', 21)}${I('<circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/>', 19)}</div>
+  <div class="wa-chat" id="chat"></div>
+  <div class="wa-bar"><div class="wa-field">${I('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.1M15 9.5v.1"/>', 20)}<span>Message</span>${I('<path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.6 1.6 0 0 1-2.3-2.3l7.5-7.5"/>', 19)}${I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 19)}</div><div class="wa-mic">${I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>', 20)}</div></div>`;
+
+function renderPreview() {
+  const chat = $('chat'), open = '<div class="wa-day">Today</div><div class="wa-lock">' + I('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 11) + 'Messages are end-to-end encrypted. Tap to learn more.</div>';
+  if (!S.sel) { $('prevTop').innerHTML = '<div><b>Preview</b></div>'; chat.innerHTML = open; return; }
+  const p = PEOPLE[S.who], arrow = d => I(`<path d="${d}"/>`, 17);
+  $('prevTop').innerHTML = `<div>As <b>${p}</b> will see it, 1 of 243</div><button class="wm-ico" data-who="-1" aria-label="Previous person">${arrow('M15 6l-6 6 6 6')}</button><button class="wm-ico" data-who="1" aria-label="Next person">${arrow('M9 6l6 6-6 6')}</button>`.replace('1 of 243', `${S.who + 1} of 243`);
+  // fill first, format after: exactly the order WhatsApp works in
+  const text = fmt(esc(S.sel.body).replace(/\{\{(\w+)\}\}/g, (_, k) => { const v = (S.vals[k] || '').trim(); return v ? `<span data-k="${k}">${esc(v.replaceAll('{{name}}', p))}</span>` : `<span class="wa-todo" data-k="${k}">[${label(k).toLowerCase()}]</span>`; }))
+    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/https?:\/\/[^\s<]+/g, '<span class="wa-link">$&</span>');
+  const time = '<span class="wa-time">6:15 PM</span>', foot = S.sel.foot, at = chat.scrollTop, same = chat.dataset.t === S.sel.n;
+  chat.innerHTML = open + `<div class="wa-msg ${S.sel.media || S.sel.btn ? 'wa-wide' : ''}">${S.sel.media ? `<div class="wa-pic">${BANNER.replace('</svg>', S.sel.media === 'Video' ? '<circle cx="150" cy="78" r="23" fill="#0b141a" fill-opacity=".55"/><path d="M143 67l18 11-18 11z" fill="#fff"/></svg>' : '</svg>')}</div>` : ''}${S.sel.head ? `<div class="wa-head">${S.sel.head}</div>` : ''}<div class="wa-text">${text}${foot ? '' : time}</div>${foot ? `<div class="wa-small">${esc(foot)}${time}</div>` : ''}${(S.sel.btn || []).map(b => `<div class="wa-act">${I('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', 16)}${b}</div>`).join('')}</div>`;
+  chat.dataset.t = S.sel.n; chat.scrollTop = same ? at : chat.querySelector('.wa-msg').offsetTop - 10;
+  const n = new Blob([filled(S.sel, S.vals, p)]).size, len = $('len');
+  if (len) { len.textContent = n > 950 ? `${n} of 950: too long, WhatsApp may refuse it` : `Length ${n} of 950`; len.className = 'wm-len' + (n > 950 ? ' wm-over' : ''); }
+}
+
+function renderFoot() {
+  const m = missing(), f = $('foot'); f.className = 'wm-foot' + (S.ask ? ' wm-ask' : '');
+  if (S.ask) { f.innerHTML = `<p><b>Send “${S.sel.n}” to 243 people?</b> It goes out right away and can't be taken back.</p><button class="wm-btn wm-line" data-a="back">Go back</button><button class="wm-btn wm-go" data-a="yes">Yes, send now</button>`; return; }
+  const say = !S.sel ? 'Choose a template to begin.' : m.length ? `Still to fill in: <b>${m.map(label).join(', ')}</b>` : 'Ready to send.';
+  f.innerHTML = `<p>${say}</p><button class="wm-btn wm-quiet wm-cancel">Cancel</button><button class="wm-btn wm-line" ${S.sel && varsOf(S.sel).length ? '' : 'disabled'} title="Keeps it under Recent messages in this browser">Save for later</button><button class="wm-btn wm-go" data-a="send" ${!S.sel || m.length ? 'disabled' : ''}>Send to 243 people</button>`;
+}
+
+function render() { renderList(); renderWrite(); renderPreview(); renderFoot(); document.querySelectorAll('#steps button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === $('main').dataset.step)); }
+function setView(v, quiet) {
+  S.view = v; document.querySelectorAll('#bar button').forEach(b => b.classList.toggle('mk-on', b.dataset.v === v));
+  if (quiet) return;
+  S.ask = false; S.q = ''; $('q').value = '';
+  if (v === 'filled' || v === 'ask') { S.sel = T[0]; S.vals = { ...RECENT[0].v }; S.ask = v === 'ask'; $('main').dataset.step = 'write'; }
+  else { S.sel = null; S.vals = {}; $('main').dataset.step = 'pick'; }
+  render();
+}
+
+$('people').innerHTML = `<div class="wm-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input placeholder="Search a person" aria-label="Search a person"></div>
+  <h3 style="color:var(--wm-warn)">Skipped: 5</h3><ul>${NOPHONE.map(p => `<li>${p}<span>No phone number</span></li>`).join('')}${HOLD.map(p => `<li>${p}<span>On hold</span></li>`).join('')}</ul>
+  <h3>Will get it: 243</h3><ul>${PEOPLE.map((p, i) => `<li>${p}<span>+91 90000 0000${i + 1}</span></li>`).join('')}<li><span>and 237 more</span></li></ul>`;
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'), d = b ? b.dataset : {};
+  if (!e.target.closest('.wm-people') && (!b || (b.id !== 'whoBtn' && d.people === undefined))) { $('people').hidden = true; $('whoBtn').setAttribute('aria-expanded', 'false'); }
+  const pop = $('recPop'); if (pop && (!b || b.id !== 'recBtn') && !e.target.closest('#recPop')) pop.hidden = true;
+  if (!b) return;
+  if (b.id === 'whoBtn' || d.people !== undefined) { $('people').hidden = !$('people').hidden; $('whoBtn').setAttribute('aria-expanded', !$('people').hidden); }
+  else if (b.id === 'recBtn') { pop.hidden = !pop.hidden; b.setAttribute('aria-expanded', !pop.hidden); }
+  else if (d.v) setView(d.v);
+  else if (d.t) pick(d.t);
+  else if (d.pin) { const t = T.find(x => x.n === d.pin); t.pin = t.pin ? 0 : 1; renderList(); }
+  else if (d.k) { S.kind = d.k; renderList(); }
+  else if (d.s) { $('main').dataset.step = d.s; render(); }
+  else if (d.r !== undefined) pick(RECENT[d.r].t, RECENT[d.r].v);
+  else if (d.own) { S.vals[d.own] = ' '; render(); const f = $('f_' + d.own); f.value = ''; S.vals[d.own] = ''; f.focus(); renderPreview(); renderFoot(); }
+  else if (d.who) { S.who = (S.who + +d.who + PEOPLE.length) % PEOPLE.length; renderPreview(); }
+  else if (d.a) { S.ask = d.a === 'send'; renderFoot(); }
+  else if (d.emo !== undefined) { const p = b.closest('.wm-f').querySelector('.wm-emo'); p.hidden = !p.hidden; }
+  else if (d.ins || d.wrap) {
+    const f = b.closest('.wm-f').querySelector('textarea'), a = f.selectionStart, z = f.selectionEnd, mid = f.value.slice(a, z);
+    const add = d.ins || d.wrap + mid + d.wrap; f.value = f.value.slice(0, a) + add + f.value.slice(z);
+    f.focus(); const at = d.ins ? a + add.length : a + 1 + mid.length; f.setSelectionRange(at, at); f.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { S.q = e.target.value; renderList(); }
+  const k = e.target.dataset.f; if (k) { S.vals[k] = e.target.value; S.ask = false; renderPreview(); renderFoot(); showPart(k); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f) { e.preventDefault(); e.target.closest('.wm-f').querySelector('.wm-tip').hidden = false; } });
+// The chat scrolls to the part being written, as it would on the phone; nothing is marked.
+function showPart(k) {
+  const chat = $('chat'), at = k && chat.querySelector(`[data-k="${k}"]`); if (!at) return;
+  const y = at.getBoundingClientRect(), c = chat.getBoundingClientRect(), z = c.height / chat.offsetHeight || 1;
+  if (y.top < c.top + 10 || y.bottom > c.bottom - 30) chat.scrollTop += (y.top - c.top) / z - chat.clientHeight / 2;
+}
+document.addEventListener('focusin', e => showPart(e.target.dataset && e.target.dataset.f));
+setView('start');
+</script>
+</body>
+</html>

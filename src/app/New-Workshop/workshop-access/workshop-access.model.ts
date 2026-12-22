@@ -253,6 +253,14 @@ export function canOpenNewUsers(profileId: string | null | undefined, lists: Wor
 }
 
 /**
+ * "Scheduled" on the workshops screen: the WhatsApp messages that still go out, and cancelling one. Anyone picked for something on every
+ * workshop: full dashboard access, editing, or the new users screen (where messages are sent from).
+ */
+export function canSeeScheduled(profileId: string | null | undefined, lists: WorkshopAdminLists): boolean {
+  return !!profileId && [lists?.dashboardAdmins, lists?.editAccess, lists?.newUsersAccess].some(list => (list || []).includes(profileId));
+}
+
+/**
  * "Communication" in the app bar's gear menu: only the people listed in the shared document (operator 2026-12-21). Kept by hand
  * there, like the clear list; no editor writes it.
  */

@@ -55,7 +55,6 @@ import { SendmessagesComponent } from '../../New-Workshop/workshop-dashboard/sen
 import { WatiConfigDialogComponent } from './wati-config-dialog/wati-config-dialog.component';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { AddPendingActionComponent } from '../../AppEngagement/app-action-pending/add-pending-action/add-pending-action.component';
-import { WhatsAppProgressData, WhatsappProgressDialogComponent } from '../../New-Workshop/whatsapp-progress-dialog.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
 import { getApp } from '@angular/fire/app';
 // The pure rules behind this screen (age, computed columns, journey resolution, product filters, the
@@ -2713,183 +2712,17 @@ export class ParticipantsAnalyticsComponent {
       disableClose: false
     });
   }
-  private readonly WHATSAPP_CHUNK_SIZE = 200;
-  private readonly CHUNK_DELAY_MS = 1000;
 
   sendWattiWorkshop() {
-    const ref = this.dialog.open(SendmessagesComponent, {
-      width: '1000px',
-      maxWidth: '95vw',
-      maxHeight: '90vh',
-      data: { type: 'whatsapp', selectedprofiles: this.selection.selected }
-    });
-    ref.afterClosed().subscribe(async (result) => {
-      await this.workshopmessageChunked(result);
-    });
+    SendmessagesComponent.open(this.dialog, this.selection.selected);
   }
 
-  async workshopmessageChunked(result: any) {
-    if (result?.action !== 'sent' || result.type !== 'whatsapp') {
-      if (result?.action === 'sent' && result.type === 'mail') {
-        alert("Only Whatsapp");
-      }
-      return;
-    }
-    console.log(this.selection.selected, 'WhatsApp participants');
-    console.log('WhatsApp message:', result);
-    const { templateName, customParams } = result;
-    const participants = this.selection.selected
-      .filter(metadata => metadata && metadata['phonenumber'] && metadata['name'])
-      .map(metadata => {
-        const name = metadata['name'];
-        let cc = metadata['countryCode'] || metadata['countrycode'] || '';
-        cc = cc.trim();
-        if (cc && !cc.startsWith('+')) {
-          cc = '+' + cc;
-        }
-        let phone = metadata['phonenumber']?.toString().trim() || '';
-        phone = phone.replace(/^\+/, '');
-        const phonenumber = cc ? `${cc}${phone}` : phone;
-
-        const processedParams = customParams.map((param: any) => ({
-          name: param.name,
-          value: param.value.replace(/\{\{name\}\}/g, name)
-        }));
-
-        return {
-          profileid: metadata['profileid'],
-          phonenumber,
-          name,
-          customParams: processedParams
-        };
-      });
-
-    if (participants.length === 0) {
-      this.openSnackBar('No valid participants found', 'OK');
-      return;
-    }
-    const progressDialog = this.dialog.open(WhatsappProgressDialogComponent, {
-      width: '500px',
-      maxWidth: '95vw',
-      disableClose: true,
-      data: {
-        totalParticipants: participants.length,
-        templateName: templateName
-      } as WhatsAppProgressData
-    });
-    const progressComponent = progressDialog.componentInstance;
-    const chunks = this.chunkArray(participants, this.WHATSAPP_CHUNK_SIZE);
-    const totalChunks = chunks.length;
-    progressComponent.updateProgress({ totalChunks });
-    let totalSuccess = 0;
-    let totalFailed = 0;
-    let allErrors: string[] = [];
-    let isCancelled = false;
-    const cancelSubscription = progressComponent.cancel$.subscribe(() => {
-      isCancelled = true;
-    });
-    const url = this.getWhatsAppFunctionUrl();
-    for (let i = 0; i < chunks.length; i++) {
-      if (isCancelled) {
-        console.log('Sending cancelled by user');
-        break;
-      }
-
-      const chunk = chunks[i];
-      const chunkIndex = i + 1;
-
-      progressComponent.updateProgress({
-        currentChunk: chunkIndex,
-        isProcessingChunk: true
-      });
-
-      try {
-        const chunkPayload = {
-          type: 'whatsapp',
-          templateName,
-          participants: chunk,
-          chunkInfo: {
-            chunkIndex,
-            totalChunks,
-            chunkSize: chunk.length
-          }
-        };
-
-        const response = await firstValueFrom(
-          this.http.post<any>(url, chunkPayload, { responseType: 'json' })
-        );
-
-        console.log(`Chunk ${chunkIndex}/${totalChunks} response:`, response);
-        const chunkSuccess = response.successCount || chunk.length;
-        const chunkFailed = response.failureCount || 0;
-        totalSuccess += chunkSuccess;
-        totalFailed += chunkFailed;
-        if (response.errors && Array.isArray(response.errors)) {
-          allErrors = [...allErrors, ...response.errors];
-        }
-
-        progressComponent.updateProgress({
-          processedCount: totalSuccess + totalFailed,
-          successCount: totalSuccess,
-          failedCount: totalFailed,
-          isProcessingChunk: false,
-          errors: response.errors || [],
-          watiErrors: response.watiErrors || []
-        });
-
-      } catch (error: any) {
-        console.error(`Failed to send chunk ${chunkIndex}:`, error);
-        totalFailed += chunk.length;
-        const errorMessage = `Chunk ${chunkIndex} failed: ${error.message || 'Unknown error'}`;
-        allErrors.push(errorMessage);
-
-        progressComponent.updateProgress({
-          processedCount: totalSuccess + totalFailed,
-          successCount: totalSuccess,
-          failedCount: totalFailed,
-          isProcessingChunk: false,
-          errors: [errorMessage]
-        });
-      }
-      if (i < chunks.length - 1 && !isCancelled) {
-        await this.delay(this.CHUNK_DELAY_MS);
-      }
-    }
-    cancelSubscription.unsubscribe();
-    let finalStatus: 'success' | 'partial' | 'error';
-    if (isCancelled) {
-      finalStatus = totalSuccess > 0 ? 'partial' : 'error';
-    } else if (totalFailed === 0) {
-      finalStatus = 'success';
-    } else if (totalSuccess > 0) {
-      finalStatus = 'partial';
-    } else {
-      finalStatus = 'error';
-    }
-    progressComponent.complete(finalStatus);
-    const dialogResult = await firstValueFrom(progressDialog.afterClosed());
-    console.log('Final sending result:', dialogResult);
-  }
   private chunkArray<T>(array: T[], chunkSize: number): T[][] {
     const chunks: T[][] = [];
     for (let i = 0; i < array.length; i += chunkSize) {
       chunks.push(array.slice(i, i + chunkSize));
     }
     return chunks;
-  }
-
-  private delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-  private getWhatsAppFunctionUrl(): string {
-    if (environment.firebase.projectId === 'test-environment-841c3') {
-      return 'https://us-central1-test-environment-841c3.cloudfunctions.net/workshopprogressmessage';
-    } else if (environment.firebase.projectId === 'starlabs-test') {
-      return 'https://us-central1-starlabs-test.cloudfunctions.net/workshopprogressmessage';
-    } else if (environment.firebase.projectId === 'fir-sample-aae4a') {
-      return 'https://us-central1-fir-sample-aae4a.cloudfunctions.net/workshopprogressmessage';
-    }
-    return '';
   }
 
   // sendWattiWorkshop(){

@@ -12,6 +12,8 @@
         <p class="wsx-lede page-subtitle">Configure, monitor and manage every workshop.</p>
       </div>
       <div class="wsx-actions header-actions">
+        <!-- WhatsApp messages that still go out: the same button and list as in the Send WhatsApp dialog (operator 2026-12-22). -->
+        <app-whatsapp-scheduled *ngIf="canScheduled" />
         <button data-testid="wor-actions-menu" type="button" class="wsx-tool" [matMenuTriggerFor]="actionsMenu">
           <svg class="wsx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
           More

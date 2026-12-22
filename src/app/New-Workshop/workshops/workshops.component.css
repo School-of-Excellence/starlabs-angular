@@ -43,13 +43,13 @@
 .wsx-page { max-width: 1440px; margin: 0 auto; padding: 28px 32px 56px; }
 
 /* ---------- header ---------- */
-.wsx-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px 32px; flex-wrap: wrap; margin-bottom: 22px; }
+.wsx-head { position: relative; /* the Scheduled list hangs under it */ display: flex; align-items: flex-end; justify-content: space-between; gap: 20px 32px; flex-wrap: wrap; margin-bottom: 22px; }
 .wsx-id { min-width: 0; }
 .wsx-pill-gold { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--accent-line); border-radius: 999px; background: var(--accent-tint); color: var(--accent-ink); font-size: 12.5px; font-weight: 600; letter-spacing: .04em; }
 .wsx-root .wsx-title { margin-top: 12px; font: 600 34px/1.12 'Playfair Display', Georgia, serif; color: var(--primary); }
 .wsx-rule { display: block; width: 40px; border-top: 1.5px solid var(--accent); margin: 13px 0 11px; }
 .wsx-root.wsx-root .wsx-lede { color: var(--t2); font-size: 14.5px; }
-.wsx-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wsx-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; --wsc-height: 40px; --wsc-push: 0px; --wsc-right: 0px; --wsc-gap: 8px; }
 
 /* ---------- buttons ---------- */
 .wsx-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border: 1px solid var(--primary); border-radius: 9px; background: var(--primary); color: #fff; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
