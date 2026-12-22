@@ -56,6 +56,23 @@ const REQUEST_EVENT_GRACE_DAYS = 30;
 const INCOME_QUESTION = /annual income|current income|earning|turnover/i;
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
+/** Play heartbeats → plays; live = a heartbeat in the last 45 seconds. */
+function toPlays(live: any[], known: Set<string>, now: number): LivePlay[] {
+  const plays: LivePlay[] = [];
+  for (const d of live) {
+    const x: any = d.data();
+    const ts = toMs(x['logdate']);
+    const pid = refId(x['profileid']);
+    if (!ts || !pid || !known.has(pid)) continue;
+    const src = String(x['from'] ?? x['type'] ?? '').toLowerCase();
+    plays.push({
+      pid, ts, live: now - ts < LIVE_MS, mode: src.includes('solar') ? 'Listening' : 'Watching',
+      title: str(x['videoname']) || 'Untitled', platform: str(x['platform_name']) || '',
+    });
+  }
+  return plays;
+}
+
 const toMs = (v: any): number | null => {
   if (v == null) return null;
   if (typeof v.toMillis === 'function') return v.toMillis();
@@ -471,18 +488,7 @@ export class OpportunitiesDataService {
       if (any) plannedThisMonth.add(refId(x['profileid']));
     }
 
-    const plays: LivePlay[] = [];
-    for (const d of live) {
-      const x: any = d.data();
-      const ts = toMs(x['logdate']);
-      const pid = refId(x['profileid']);
-      if (!ts || !pid || !known.has(pid)) continue;
-      const src = String(x['from'] ?? x['type'] ?? '').toLowerCase();
-      plays.push({
-        pid, ts, live: now - ts < LIVE_MS, mode: src.includes('solar') ? 'Listening' : 'Watching',
-        title: str(x['videoname']) || 'Untitled', platform: str(x['platform_name']) || '',
-      });
-    }
+    const plays = toPlays(live, known, now);
 
     step(92, 'Resolving coach names…');
     const coachIds = [...new Set(people.flatMap(p => p.coachIds))];
@@ -508,6 +514,14 @@ export class OpportunitiesDataService {
    * After the main load, in the background: income (Sales CRM), bulk payments (Watson) and event requests that need an
    * upgrade or add-on. Each part fails on its own into `warnings`.
    */
+  /** Only the last 12 hours of play heartbeats: the one read the Live now refresh makes. */
+  async livePlays(known: Set<string>): Promise<LivePlay[]> {
+    const now = Date.now();
+    const docs = await this.docs('content analytics', ['logdate', 'profileid', 'from', 'type', 'videoname', 'platform_name'],
+      ['logdate', '>=', new Date(now - 12 * 3600e3)]);
+    return toPlays(docs, known, now);
+  }
+
   async loadExtras(pids: string[], now: number): Promise<Extras> {
     const warnings: string[] = [];
     const env = environment as any;

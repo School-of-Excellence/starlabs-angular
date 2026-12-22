@@ -12,7 +12,6 @@ export class NetworkStatusService {
   public onlineStatus$ = this.onlineStatus.asObservable();
   private checkUrl = 'https://jsonplaceholder.typicode.com/posts'; // A known endpoint for testing
 
-  
   constructor(private http: HttpClient) {
     // Listen to online and offline events
     const online$ = fromEvent(window, 'online').pipe(map(() => true));
