@@ -1,0 +1,15 @@
+/* Team notes, styled to the prototype's .fs-notes. */
+:host { display: block; font-family: 'Figtree', system-ui, sans-serif; color: #0F2236; }
+.dialogbody { padding: 0 24px 8px; max-height: 60vh; overflow-y: auto; }
+.notehead { margin: 0 0 12px; font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #5A6B7C; }
+.hint { font-size: 12px; color: #5A6B7C; margin: 4px 0 8px; }
+.compose { display: grid; gap: 8px; justify-items: end; margin-bottom: 12px; }
+.compose textarea { width: 100%; box-sizing: border-box; border-radius: 12px; border: 1px solid rgba(15, 34, 54, .18); background: #fff; padding: 9px 12px; font: inherit; font-size: 14px; resize: vertical; min-height: 56px; line-height: 1.4; }
+.compose textarea:focus { outline: 2px solid #0A6FB0; border-color: transparent; }
+.compose button { height: 34px !important; border-radius: 999px !important; padding: 0 16px !important; font-weight: 700 !important; background: #0A6FB0 !important; color: #fff !important; }
+.compose button:disabled { opacity: .45; }
+.error { color: #B42318; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.note { background: #F3F7FA; border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.meta { font-size: 11.5px; color: #5A6B7C; margin-top: 2px; order: 2; }
+.note { display: flex; flex-direction: column; }
+.text { white-space: pre-wrap; font-size: 13px; }

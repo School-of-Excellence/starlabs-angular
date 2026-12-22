@@ -1,0 +1,50 @@
+:host { font-family: 'Figtree', system-ui, sans-serif; color: #0F2236; }
+.sub {
+  color: #4b5563;
+  margin-bottom: 8px;
+}
+
+h3 {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0F2236;
+  margin: 14px 0 6px;
+}
+
+.hint {
+  font-size: 13px;
+  color: #5A6B7C;
+  margin: 2px 0 6px;
+}
+
+.error {
+  color: #B42318;
+}
+
+table.log {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+table.log th {
+  text-align: left;
+  font-weight: 600;
+  color: #374151;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 6px;
+}
+
+table.log td {
+  border-bottom: 1px solid #f0f1f3;
+  padding: 6px;
+  vertical-align: top;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.removed {
+  color: #B42318;
+}
