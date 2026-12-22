@@ -1601,7 +1601,8 @@ export class ParticipantsAnalyticsComponent {
               let currentdate = new Date()
               let journeystatus = (new Date(newsubscriptionend) < currentdate) ? "completed" : "ongoing"
               let id = doc(collection(this.firestore, 'subscription extend log')).id;
-              setDoc(doc(this.firestore, "subscription extend log", id), element)
+              // extendedat / extendedto: when it was extended and the new end (Monthly Movement's Subscription Extended).
+              setDoc(doc(this.firestore, "subscription extend log", id), { ...element, extendedat: currentdate, extendedto: new Date(newsubscriptionend) })
               updateDoc(doc(this.firestore, "participantjourneyproduct", element['docid']), {
                 subscriptionend: new Date(newsubscriptionend),
                 extendreason: value.input.reason,

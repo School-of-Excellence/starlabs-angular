@@ -2170,7 +2170,8 @@ export class ParticipantDataService {
           if (!current) return { purchaseId: id, step, code: 'not-found' };
           const newEnd = extendedEnd(tsToIso(current['subscriptionend']), ext);
           step = 'write extend log';
-          await setDoc(doc(collection(this.firestore, 'subscription extend log')), { ...current, extendreason: ext.reason });
+          // extendedat / extendedto: when it was extended and the new end (Monthly Movement's Subscription Extended).
+          await setDoc(doc(collection(this.firestore, 'subscription extend log')), { ...current, extendreason: ext.reason, extendedat: new Date(), extendedto: newEnd });
           step = 'update purchase';
           await updateDoc(ref, {
             subscriptionend: newEnd,

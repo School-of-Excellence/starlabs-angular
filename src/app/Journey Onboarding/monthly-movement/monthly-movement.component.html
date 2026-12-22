@@ -65,7 +65,7 @@
         <td class="mm-l">{{ r.metric }}</td>
         <td *ngFor="let cell of r.cells; let i = index">
           <button type="button" class="mm-n" data-testid="mmv-cell" *ngIf="cell.count; else zero" (click)="openDrill(r.metric, columns()[i])"
-            [class.mm-good]="r.metric==='New Sales' || r.metric==='Upgrades' || r.metric==='Referral'" [class.mm-warn]="r.metric==='Downgrades'" [class.mm-bad]="r.metric==='Cancellation'">{{ cell.count }}</button>
+            [class.mm-good]="r.metric==='New Sales' || r.metric==='Upgrades' || r.metric==='Referral' || r.metric==='Subscription Extended'" [class.mm-warn]="r.metric==='Downgrades'" [class.mm-bad]="r.metric==='Cancellation'">{{ cell.count }}</button>
           <ng-template #zero><span class="mm-zero">0</span></ng-template>
           <i class="mm-ar" *ngIf="cell.arrow" [class.mm-good]="cell.good" [class.mm-bad]="!cell.good" [title]="'Previous month: ' + cell.prev">{{ cell.arrow==='up' ? '▲' : '▼' }}</i>
         </td>
@@ -83,6 +83,7 @@
   <ng-container *ngIf="tab()!=='cmp' && columns().length===12"> Showing the latest 12 months.</ng-container>
   Active, Non Active and Discontinued follow the Customer Status table: each person's saved status today, under that status's journey. There is no status history, so a past period shows today's status for everyone whose subscription had started by then.
   Referral counts new sales marked as a referral in the onboarding report.
+  <ng-container *ngIf="tab()==='cmp'">Subscription Extended counts extensions on the day they were done; older ones, saved before that date was kept, count on the end date they replaced.</ng-container>
 </p>
 
 <!-- Multi-select filter list -->

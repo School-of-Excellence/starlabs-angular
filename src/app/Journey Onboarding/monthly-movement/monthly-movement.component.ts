@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { MonthlyMovementService } from './monthly-movement.service';
 import {
   MM_METRICS, MmCategory, MmFilter, MmMetric, MmRange, MmRow, mmDay, mmFormat, mmIsGood, mmLastMonths,
-  MM_PEOPLE_METRICS, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
+  MM_COMPARE_ONLY, MM_PEOPLE_METRICS, mmCategory, mmExtendedRows, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
 } from './monthly-movement.engine';
 import { expandJourneyPicks, journeyGroupOptions } from '../journeycoach-dashboard/journeycoach.engine';
 
@@ -58,11 +58,16 @@ export class MonthlyMovementComponent {
   });
   private sales = computed(() => {
     this.loadedAt();
-    return mmSalesRows(this.data.sales, this.data.linked, new Map(this.people().map(p => [p.profileid, p])));
+    const people = new Map(this.people().map(p => [p.profileid, p]));
+    return [...mmSalesRows(this.data.sales, this.data.linked, people), ...mmExtendedRows(this.data.extensions, people)];
   });
 
+  /** The categories in force: the Ecosystem / DFU tab, or the Category filter on Comparison. */
+  private categories = computed<MmCategory[]>(() =>
+    (this.tab() === 'all' ? [] : this.tab() === 'cmp' ? this.picked().category : [this.tab()]) as MmCategory[]);
+
   options = computed<Record<FilterId, Option[]>>(() => {
-    const ids = new Set<string>(), names = this.journeyNames();
+    const ids = new Set<string>(), names = this.journeyNames(), cats = this.categories(), types = this.journeyTypes();
     [...this.people(), ...this.sales()].forEach(r => {
       if (r.journeyId) ids.add(r.journeyId);
       if (r.prevJourneyId) ids.add(r.prevJourneyId);
@@ -70,9 +75,10 @@ export class MonthlyMovementComponent {
     });
     return {
       category: [{ id: 'Ecosystem', label: 'Ecosystem' }, { id: 'DFU', label: 'DFU' }],
-      // Grouped like Customer Status: picking uP! also picks uP! Continuity and uP! Lite.
-      journey: journeyGroupOptions([...ids], names),
-      metric: MM_METRICS.map(m => ({ id: m, label: m }))
+      // Grouped like Customer Status: picking uP! also picks uP! Continuity and uP! Lite. Only the journeys
+      // of the category in force are offered.
+      journey: journeyGroupOptions([...ids].filter(id => !cats.length || cats.includes(mmCategory(id, types))), names),
+      metric: this.metrics().map(m => ({ id: m, label: m }))
     };
   });
   visibleOptions = computed(() => {
@@ -85,7 +91,7 @@ export class MonthlyMovementComponent {
   });
 
   private filter = computed<MmFilter>(() => ({
-    categories: (this.tab() === 'all' ? [] : this.tab() === 'cmp' ? this.picked().category : [this.tab()]) as MmCategory[],
+    categories: this.categories(),
     journeyIds: expandJourneyPicks(this.picked().journey, this.journeyNames()),
     types: this.journeyTypes(),
     // Comparison: both ranges count statuses exactly as the Customer Status card does.
@@ -97,9 +103,11 @@ export class MonthlyMovementComponent {
     const c = this.compare();
     return (['A', 'B'] as const).filter(k => c[k]).map(k => ({ title: `Range ${k}`, sub: mmRangeLabel(c[k]!), range: c[k]! }));
   });
+  /** Subscription Extended is a Comparison-only row. */
+  private metrics = computed(() => this.tab() === 'cmp' ? MM_METRICS : MM_METRICS.filter(m => !MM_COMPARE_ONLY.includes(m)));
   table = computed(() => {
     const cols = this.columns(), picked = this.picked().metric;
-    return MM_METRICS.filter(m => !picked.length || picked.includes(m)).map(metric => {
+    return this.metrics().filter(m => !picked.length || picked.includes(m)).map(metric => {
       const cells = cols.map(c => this.cell(metric, c.range));
       const delta = this.tab() === 'cmp' && cells.length === 2 ? cells[1].count - cells[0].count : null;
       return { metric, cells, delta, deltaGood: delta !== null && mmIsGood(delta, metric) };
@@ -117,6 +125,12 @@ export class MonthlyMovementComponent {
 
   constructor() {
     effect(() => { const d = this.dialog()?.nativeElement; if (d && !d.open) d.showModal(); });
+    // A journey picked under another category stays picked only while the category in force offers it.
+    effect(() => {
+      const offered = new Set(this.options().journey.map(o => o.id)), picked = this.picked();
+      const keep = picked.journey.filter(id => offered.has(id));
+      if (keep.length !== picked.journey.length) untracked(() => this.picked.set({ ...picked, journey: keep }));
+    });
     // Read the sales behind the visible columns, and of the month before each (the arrows need it).
     effect(() => {
       const cols = this.columns();
@@ -131,6 +145,7 @@ export class MonthlyMovementComponent {
     if (!cols.length) return;
     let ok = true;
     try {
+      if (this.tab() === 'cmp') await this.data.loadExtensions();
       if (this.tab() === 'cmp') for (const c of cols) await this.data.load(mmPrevious(c.range).from, c.range.to);
       else await this.data.load(mmPrevious(cols[cols.length - 1].range).from, cols[0].range.to);
     } catch (e) {
@@ -268,6 +283,10 @@ export class MonthlyMovementComponent {
       case 'Cancellation': return [name, current('Journey'), ...tail('Last Finance Status', 'Cancellation Date')];
       case 'Non Active': return [name, current('Last Completed Journey'), ...tail('Last Finance Status')];
       case 'Discontinued': return [name, current('Last Journey'), ...tail('Last Finance Status')];
+      case 'Subscription Extended': return [name, current('Journey'),
+        { header: 'Extended On', value: r => r.dated === 'extended' ? mmFormat(r.date) : 'Not recorded', sort: r => r.dated === 'extended' ? r.date!.getTime() : 0 },
+        date('Original End Date', r => r.prevEnd ?? null), date('New End Date', r => r.end),
+        { header: 'Reason', value: r => r.reason || '—' }, { header: 'Finance Status', value: r => r.finance || '—', kind: 'pill' }];
       case 'Referral': return [name, { header: 'Referred By', value: r => r.referredBy || '—' }, current('Current Journey'), ...tail('Finance Status')];
       default: return [name, current('Current Journey'), ...tail('Finance Status')];
     }
@@ -317,17 +336,22 @@ export class MonthlyMovementComponent {
     };
     const people = MM_PEOPLE_METRICS.includes(metric), profileIds = rows.map(r => r.profileid);
     const names = new Map(this.people().map(p => [p.profileid, p.name]));
-    const [dates, bought, referrers] = await Promise.all([
+    const [dates, bought, referrers, newEnds] = await Promise.all([
       read(this.data.subscriptionDates(rows.map(r => r.saleId).filter((x): x is string => !!x)), new Map()),
       people ? read(this.data.purchases(profileIds), new Map<string, any[]>()) : new Map<string, any[]>(),
-      metric === 'Referral' ? read(this.data.referrers(profileIds, id => names.get(id)), new Map<string, string>()) : new Map<string, string>()
+      metric === 'Referral' ? read(this.data.referrers(profileIds, id => names.get(id)), new Map<string, string>()) : new Map<string, string>(),
+      // Older log entries have no new end date: read the purchase's end now.
+      metric === 'Subscription Extended'
+        ? read(this.data.productEnds(rows.filter(r => !r.end && r.productId).map(r => r.productId!)), new Map<string, Date | null>())
+        : new Map<string, Date | null>()
     ]);
     if (run !== this.drillRun) return;
     // A sale shows its own subscription dates; the person's (already filled in) when it has none.
     this.drill.set({ ...d, rows: rows.map(r => ({
       ...r, ...(dates.get(r.saleId!) ?? {}),
       date: people ? mmPurchaseOn(bought.get(r.profileid) ?? [], c.range.to) : r.date,
-      referredBy: referrers.get(r.profileid) ?? ''
+      referredBy: referrers.get(r.profileid) ?? '',
+      end: r.end ?? (r.productId ? newEnds.get(r.productId) ?? null : null)
     })) });
     this.drillLoading.set(false);
   }

@@ -1,4 +1,4 @@
-import { MmFilter, mmIsGood, mmPurchaseOn, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn, mmStatusToday } from './monthly-movement.engine';
+import { MmFilter, mmIsGood, mmPurchaseOn, mmLastMonths, mmLinkedSaleIds, mmMonths, mmPerson, mmPrevious, mmRows, mmSalesRows, mmStatusOn, mmStatusToday, mmExtendedRows } from './monthly-movement.engine';
 import { expandJourneyPicks, journeyGroupOptions } from '../journeycoach-dashboard/journeycoach.engine';
 
 const d = (y: number, m: number, day: number, h = 0) => new Date(y, m - 1, day, h);
@@ -153,5 +153,26 @@ describe('Monthly Movement — Comparison matches Customer Status exactly', () =
     const old = { from: d(2026, 11, 1), to: d(2026, 11, 7) };
     expect(mmRows('Active', old, [], [p], { ...ALL, statusToday: true }, TODAY).length).toBe(1);
     expect(mmRows('Active', old, [], [p], ALL, TODAY).length).toBe(0);
+  });
+});
+
+describe('Monthly Movement — Subscription Extended', () => {
+  const log = (o: any = {}) => ({ profileid: 'p1', docid: 'pjp1', journeyref: 'dfu', subscriptionstart: d(2025, 1, 1), subscriptionend: d(2026, 12, 3), extendreason: 'Health', ...o });
+  const rows = (logs: any[]) => mmExtendedRows(logs, new Map([['p1', mmPerson(meta())]]));
+  it('counts an extension on the day it was done, an older one on the end date it replaced', () => {
+    const r = rows([log({ extendedat: d(2026, 11, 20), extendedto: d(2027, 6, 3) }), log()]);
+    expect(r.map(x => [x.date, x.dated, x.prevEnd, x.end])).toEqual([
+      [d(2026, 11, 20), 'extended', d(2026, 12, 3), d(2027, 6, 3)], [d(2026, 12, 3), 'old end', d(2026, 12, 3), null]]);
+    const n = (from: Date, to: Date) => mmRows('Subscription Extended', { from, to }, r, [], ALL, TODAY).length;
+    expect([n(d(2026, 11, 1), d(2026, 11, 30)), n(d(2026, 12, 1), TODAY)]).toEqual([1, 1]);
+  });
+  it('follows the Category and Journey filters by the extended journey', () => {
+    const r = rows([log()]);
+    const n = (f: Partial<MmFilter>) => mmRows('Subscription Extended', { from: d(2026, 12, 1), to: TODAY }, r, [], { ...ALL, ...f }, TODAY).length;
+    expect([n({ categories: ['DFU'] }), n({ categories: ['Ecosystem'] }), n({ journeyIds: ['eco'] })]).toEqual([1, 0, 0]);
+  });
+  it('takes the name from participant metadata and skips logs with no date', () => {
+    const r = rows([log(), log({ subscriptionend: null })]);
+    expect(r.map(x => [x.name, x.reason, x.productId])).toEqual([['Asha', 'Health', 'pjp1']]);
   });
 });

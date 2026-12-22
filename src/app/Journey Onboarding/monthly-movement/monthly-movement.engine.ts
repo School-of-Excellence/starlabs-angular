@@ -7,13 +7,17 @@
 // Status rows (Active, Non Active, Discontinued) count PEOPLE with the Customer Status card's rule: their
 // saved status, under that status's journey. The app keeps no status history, so every period uses today's
 // status; a period that ends before the person's first subscription started leaves them out.
+// Subscription Extended (Comparison only) counts EXTENSIONS from `subscription extend log`: on the day they
+// were done when the log says so (extendedat, saved since 2026-12-22), else on the end date they replaced.
 
 import { customerStatusOf, statusJourneyIdOf } from '../journeycoach-dashboard/journeycoach.engine';
 
-export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued' | 'Referral';
+export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued' | 'Referral' | 'Subscription Extended';
 export type MmCategory = 'Ecosystem' | 'DFU' | 'Other';
 
-export const MM_METRICS: MmMetric[] = ['New Sales', 'Upgrades', 'Downgrades', 'Cancellation', 'Active', 'Non Active', 'Discontinued', 'Referral'];
+export const MM_METRICS: MmMetric[] = ['New Sales', 'Upgrades', 'Downgrades', 'Cancellation', 'Active', 'Non Active', 'Discontinued', 'Referral', 'Subscription Extended'];
+/** Shown on the Comparison tab only. */
+export const MM_COMPARE_ONLY: MmMetric[] = ['Subscription Extended'];
 export const MM_PEOPLE_METRICS: MmMetric[] = ['Active', 'Non Active', 'Discontinued'];
 /** A rise in these is bad news: red arrow up, green arrow down. */
 export const MM_BAD_WHEN_UP: MmMetric[] = ['Downgrades', 'Cancellation', 'Non Active', 'Discontinued'];
@@ -48,6 +52,11 @@ export interface MmRow {
   liveStatus: string;
   liveJourneyId: string | null;  // people only: the journey Customer Status counts them under today
   since: Date | null;            // people only: their earliest known subscription start
+  // Subscription Extended only:
+  prevEnd?: Date | null;         // the end date the extension replaced
+  reason?: string;
+  productId?: string | null;     // the participantjourneyproduct extended (its new end is read when the list opens)
+  dated?: 'extended' | 'old end';
 }
 
 const blank = (v: any): boolean => v === null || v === undefined || v === '';
@@ -164,6 +173,27 @@ export function mmSalesRows(sales: Map<string, any>, linked: Map<string, any>, p
       referral: metric === 'New Sales' && mmIsReferral(s['referral']), referredBy: '',
       name: p?.name || from('name') || 'Unknown participant', mobile: p?.mobile || from('phonenumber'), email: p?.email || from('email'),
       start: p?.start ?? null, end: p?.end ?? null, finance: p?.finance ?? '', liveStatus: p?.liveStatus ?? '', liveJourneyId: null, since: null
+    });
+  });
+  return rows;
+}
+
+// ── Extensions ──
+
+/** `subscription extend log` docs (copies of the purchase before it was extended) as Subscription Extended rows. */
+export function mmExtendedRows(logs: any[], people: Map<string, MmRow>): MmRow[] {
+  const rows: MmRow[] = [];
+  logs.forEach((l, i) => {
+    const at = mmDate(l['extendedat']), prevEnd = mmDate(l['subscriptionend']), date = at ?? prevEnd;
+    const journeyId = mmRefId(l['journeyref']) ?? mmRefId(l['journey']);
+    if (!date || journeyId === EXCLUDED_JOURNEY) return;
+    const profileid = mmRefId(l['profileid']) ?? '', p = people.get(profileid);
+    rows.push({
+      key: `ext-${i}`, metric: 'Subscription Extended', profileid, date, saleId: null, journeyId, prevJourneyId: null,
+      name: p?.name || text(l['name']) || 'Unknown participant', mobile: p?.mobile ?? '', email: p?.email ?? '',
+      start: mmDate(l['subscriptionstart']), end: mmDate(l['extendedto']), finance: p?.finance ?? '',
+      toNewPurchase: null, referral: false, referredBy: '', liveStatus: p?.liveStatus ?? '', liveJourneyId: null, since: null,
+      prevEnd, reason: text(l['extendreason']), productId: mmRefId(l['docid']), dated: at ? 'extended' : 'old end'
     });
   });
   return rows;

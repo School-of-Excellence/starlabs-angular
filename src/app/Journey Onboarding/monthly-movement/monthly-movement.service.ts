@@ -13,6 +13,25 @@ export class MonthlyMovementService {
   readonly sales = new Map<string, any>();
   readonly linked = new Map<string, any>();
   private bought = new Map<string, any[]>();
+  /** `subscription extend log`, read once (Comparison's Subscription Extended). */
+  extensions: any[] = [];
+  private extensionsRead: Promise<void> | null = null;
+
+  loadExtensions(): Promise<void> {
+    this.extensionsRead ??= getDocs(collection(this.firestore, 'subscription extend log'))
+      .then(s => { this.extensions = s.docs.map(d => d.data()); })
+      .catch(e => { this.extensionsRead = null; throw e; });
+    return this.extensionsRead;
+  }
+
+  /** Current end date of these purchases (participantjourneyproduct id → subscriptionend). */
+  async productEnds(ids: string[]): Promise<Map<string, Date | null>> {
+    const out = new Map<string, Date | null>();
+    const snaps = await Promise.all(this.chunks([...new Set(ids)].filter(id => id && !id.includes('/'))).map(c =>
+      getDocs(query(collection(this.firestore, 'participantjourneyproduct'), where(documentId(), 'in', c)))));
+    snaps.forEach(s => s.forEach(d => out.set(d.id, mmDate(d.data()['subscriptionend']))));
+    return out;
+  }
 
   /** Loads the sales (and the sales they point at) of every month touched by from..to not read yet. */
   async load(from: Date, to: Date): Promise<void> {

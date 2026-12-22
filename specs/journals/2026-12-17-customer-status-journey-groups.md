@@ -85,3 +85,16 @@ Customer Status rows (and Change is 0 on the three status rows). Month columns k
 Gotcha: my working copy still held the pre-`ac2768b9` versions of these files, so my first edit would have
 undone that commit's drill-list and test changes. Restored the files to HEAD and re-applied only this change.
 Checked by unit tests (3101/3101) and a dev build; not on real data.
+
+## 2026-12-22: Journey filter follows the category; Subscription Extended in Comparison
+
+- Journey filter only offers journeys of the category in force (Ecosystem / DFU tab, or Comparison's Category
+  filter). Picks that the new category does not offer are dropped, so a hidden pick cannot keep filtering.
+- Subscription Extended (Comparison only) reads `subscription extend log`. Each entry is a copy of the
+  `participantjourneyproduct` doc BEFORE it was extended, plus `extendreason`, and nothing said WHEN.
+  User chose: older entries count on the end date they replaced; from now on both Extend Subscription buttons
+  (Participant Intelligence, Participant Analytics) also save `extendedat` and `extendedto`, and those count on
+  `extendedat`. The list shows "Not recorded" for Extended On on older entries and reads their new end date from
+  the purchase when it opens. A purchase extended twice counts twice (two extensions).
+- Rules: Firestore rules are one catch-all match, so the client can read the log.
+Checked by unit tests (3104/3104) and a dev build; not on real data or in a preview.
