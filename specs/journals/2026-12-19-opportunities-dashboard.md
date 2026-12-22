@@ -223,3 +223,4 @@ missed 125. All rule tests pass; ngc clean.
   mask) are re-read every 60 s (skipped while the tab is hidden or a full load runs), plus a "Check now" button and
   "last at hh:mm". ~7 s per check on localhost. Also: rows with no box were labelled by the old combined status; now
   "Nothing urgent" for any active person, else "<customer> · <finance>".
+- Participant list moved from under the status strip to under the tiles (below an open tile's panel, if any).

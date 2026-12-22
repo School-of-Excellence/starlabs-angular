@@ -66,22 +66,6 @@
     </div>
   </section>
 
-  <!-- ══════ ALL PARTICIPANTS ══════ -->
-  @if (showAllList) {
-  <section class="opd-card" id="opd-all" data-testid="opd-all">
-    <div class="panel-head">
-      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
-      <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
-    </div>
-    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey. Tick or untick a filter above to change the list.</p>
-    <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
-    @if (allRows.length > tableLimit) {
-      <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
-    }
-  </section>
-  }
-
-  @if (!partial) {
   <!-- ══════ KPI TILES ══════ -->
   <section class="tiles">
     @for (b of BOXES; track b.key) {
@@ -350,6 +334,22 @@
     </section>
   }
 
+  <!-- ══════ ALL PARTICIPANTS ══════ -->
+  @if (showAllList) {
+  <section class="opd-card" id="opd-all" data-testid="opd-all">
+    <div class="panel-head">
+      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
+      <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
+    </div>
+    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey. Tick or untick a filter in the status strip to change the list.</p>
+    <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
+    @if (allRows.length > tableLimit) {
+      <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
+    }
+  </section>
+  }
+
+  @if (!partial) {
   <!-- ══════ PARTICIPANT DETAIL ══════ -->
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
