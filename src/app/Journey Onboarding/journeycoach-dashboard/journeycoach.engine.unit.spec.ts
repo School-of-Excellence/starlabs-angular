@@ -883,3 +883,27 @@ describe('Customer Status — one status rule', () => {
     expect(engine.statusJourneyIdOf({ customerstatus: 'active', activejourney: null, lastcompletedjourney: 'b' })).toBeNull();
   });
 });
+
+describe('Customer Status — status on a day (top date filter)', () => {
+  const T = new Date(2026, 11, 22), on = (y: number, m: number, d: number) => new Date(y, m - 1, d);
+  const m = (o: any) => ({ customerstatus: 'active', activejourney: 'a', subscriptionstart: on(2026, 3, 1), subscriptionend: on(2027, 3, 1), ...o });
+  it('today or later is the saved status under its status journey', () => {
+    expect(engine.statusOn(m({}), on(2026, 12, 31), T)).toEqual({ status: 'active', journeyId: 'a' });
+    expect(engine.statusOn(m({ subscriptionstart: null }), T, T)).toEqual({ status: 'active', journeyId: 'a' });
+  });
+  it('an earlier day comes from the subscription they were on then', () => {
+    const renewed = m({ subscriptionstart: on(2026, 10, 1), lastsubscriptionstart: on(2025, 1, 1), lastsubscriptionend: on(2026, 6, 30), lastcompletedjourney: 'old' });
+    expect(engine.statusOn(renewed, on(2026, 5, 31), T)).toEqual({ status: 'active', journeyId: 'old' });
+    expect(engine.statusOn(renewed, on(2026, 8, 31), T)).toEqual({ status: 'non active', journeyId: 'old' });
+    expect(engine.statusOn(renewed, on(2026, 11, 30), T)).toEqual({ status: 'active', journeyId: 'a' });
+    expect(engine.statusOn(renewed, on(2024, 12, 31), T)).toBeNull();
+  });
+  it('someone saved as discontinued is Discontinued on every day since they started', () => {
+    const gone = m({ customerstatus: 'banned', activejourney: null, lastsubscribedjourney: 'd' });
+    expect([engine.statusOn(gone, on(2026, 5, 1), T), engine.statusOn(gone, on(2026, 2, 1), T)]).toEqual([{ status: 'discontinued', journeyId: 'd' }, null]);
+  });
+  it('builds Customer Status rows for a past day', () => {
+    const rows = engine.statusMatrixOn([m({}), m({ activejourney: 'x' })], on(2026, 5, 1), T, { a: 'uP!' }, { a: 'Eco system' });
+    expect(rows.map(r => [r.journeyName, r.journeyType, r.total, Object.keys(r.statuses)])).toEqual([['uP!', 'Eco system', 1, ['active']]]);
+  });
+});

@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { MonthlyMovementService } from './monthly-movement.service';
 import {
   MM_METRICS, MmCategory, MmFilter, MmMetric, MmRange, MmRow, mmDay, mmFormat, mmIsGood, mmLastMonths,
-  MM_COMPARE_ONLY, MM_PEOPLE_METRICS, mmCategory, mmExtendedRows, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
+  MM_COMPARE_ONLY, MM_PEOPLE_METRICS, mmStatusAt, mmCategory, mmExtendedRows, mmMonths, mmPerson, mmPrevious, mmPurchaseOn, mmRangeLabel, mmRows, mmSalesRows
 } from './monthly-movement.engine';
 import { expandJourneyPicks, journeyGroupOptions } from '../journeycoach-dashboard/journeycoach.engine';
 
@@ -94,8 +94,8 @@ export class MonthlyMovementComponent {
     categories: this.categories(),
     journeyIds: expandJourneyPicks(this.picked().journey, this.journeyNames()),
     types: this.journeyTypes(),
-    // Comparison: both ranges count statuses exactly as the Customer Status card does.
-    statusToday: this.tab() === 'cmp'
+    // Status rows: each column's last day, as Customer Status with the top date filter.
+    names: this.journeyNames()
   }));
 
   columns = computed<Column[]>(() => {
@@ -318,7 +318,7 @@ export class MonthlyMovementComponent {
     const run = ++this.drillRun, cats = this.filter().categories;
     // Status rows follow Customer Status, so their list shows the journey that status is counted under.
     const status = MM_PEOPLE_METRICS.includes(metric);
-    const rows = this.rowsFor(metric, c.range).map(r => status ? { ...r, journeyId: r.liveJourneyId } : r);
+    const rows = this.rowsFor(metric, c.range).map(r => status ? { ...r, journeyId: mmStatusAt(r, c.range.to, this.today)?.journeyId ?? null } : r);
     this.closePopovers();
     this.clearColFilters();
     this.sort.set(null);

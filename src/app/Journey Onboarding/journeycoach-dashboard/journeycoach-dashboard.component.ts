@@ -605,6 +605,8 @@ export class JourneycoachDashboardComponent {
 
   tempActiveJourney: Record<string, { status: string; profiles: any[] }> = {};
   tempNullStatusProfiles: any[] = [];
+  /** Every participant-metadata doc of the last load (Customer Status on a past day is built from it). */
+  private allMetadata: any[] = [];
 
   // Toggle state
   activeJourneyFilter: string | null = null; // journey name filter
@@ -636,7 +638,7 @@ export class JourneycoachDashboardComponent {
   private assuredProfilesNoJourney = new Set<string>(); // assured product with no journeyref recorded
   private assuredProfilesAny = new Set<string>();       // any assured product (for no-status profiles)
   private assuredVersion = 0;
-  private statusViewCache: { key: string; matrix: any[]; nullProfiles: any[]; src: any[]; nsrc: any[] } | null = null;
+  private statusViewCache: { key: string; matrix: any[]; nullProfiles: any[]; src: any[]; nsrc: any[]; base: engine.JourneyStatusRow[] } | null = null;
   private readonly statusJourneyField: Record<string, string> = {
     'active': 'activejourney',
     'non active': 'lastcompletedjourney',
@@ -2615,6 +2617,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
                 };
               }).sort((a, b) => b.total - a.total);
               this.nullStatusProfiles = tempNullStatusProfiles;
+              this.allMetadata = metadata;
 
               this.updateTableDataIfOpen(this.tableType);
               this.loadingStates.metadata = true;
@@ -5833,12 +5836,22 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
 
   /** Journey-type + ASV/GSV filtered matrix, then rolled up into journey groups; cached so the OnPush template doesn't re-filter every
    *  profile on each change-detection pass. Rebuilt only when an input changes. */
-  private get statusView(): { matrix: engine.JourneyStatusRow[]; nullProfiles: any[] } {
-    const key = `${this.journeyTypeFilter}|${this.saleValueFilter}|${this.assuredVersion}`;
+  /** The day Customer Status shows: the last day of the top date filter. Today or later = today's saved status. */
+  private get statusDay(): Date {
+    const end = this.getUniversalDateWindow().end, today = new Date();
+    return end < today ? end : today;
+  }
+
+  private get statusView(): { matrix: engine.JourneyStatusRow[]; nullProfiles: any[]; base: engine.JourneyStatusRow[] } {
+    const day = this.statusDay, today = new Date();
+    const past = new Date(day.getFullYear(), day.getMonth(), day.getDate()) < new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const key = `${this.journeyTypeFilter}|${this.saleValueFilter}|${this.assuredVersion}|${past ? day.toDateString() : 'today'}`;
     const c = this.statusViewCache;
     if (c && c.key === key && c.src === this.journeyStatusMatrix && c.nsrc === this.nullStatusProfiles) return c;
     const type = this.journeyTypeFilter === 'ecosystem' ? 'Eco system' : this.journeyTypeFilter === 'dfu' ? 'DFU' : null;
-    const byType = type ? this.journeyStatusMatrix.filter(j => j.journeyType === type) : this.journeyStatusMatrix;
+    // Top date filter: a period ending before today shows everyone's status on its last day (same rule as Monthly Movement).
+    const base = past ? engine.statusMatrixOn(this.allMetadata, day, today, this.mapjourneyname, this.journeyTypeMap) : this.journeyStatusMatrix;
+    const byType = type ? base.filter(j => j.journeyType === type) : base;
     const want = this.saleValueFilter === 'asv' ? 'ASV' : this.saleValueFilter === 'gsv' ? 'GSV' : null;
     const keep = (arr: any[]) => want ? arr.filter(p => this.saleValueOf(p) === want) : arr;
     const matrix = !want ? byType : byType.map(j => {
@@ -5846,9 +5859,15 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
       Object.entries(j.statuses).forEach(([k, s]) => statuses[k] = { status: s.status, profiles: keep(s.profiles) });
       return { ...j, statuses, total: Object.values(statuses).reduce((a, s) => a + s.profiles.length, 0) };
     }).filter(j => j.total > 0);
-    const view = { key, matrix: engine.groupJourneyStatusRows(matrix), nullProfiles: keep(this.nullStatusProfiles), src: this.journeyStatusMatrix, nsrc: this.nullStatusProfiles };
+    const view = { key, matrix: engine.groupJourneyStatusRows(matrix), nullProfiles: keep(this.nullStatusProfiles), src: this.journeyStatusMatrix, nsrc: this.nullStatusProfiles, base };
     this.statusViewCache = view;
     return view;
+  }
+
+  /** 'Today', or the day Customer Status is showing when the top date filter ends earlier. */
+  get statusDayLabel(): string {
+    const day = this.statusDay, t = new Date();
+    return day.toDateString() === t.toDateString() ? 'Today' : `On ${engine.dateRangeLabel(day, day)}`;
   }
 
   get filteredJourneyStatusMatrix() {
@@ -5864,7 +5883,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   getSaleValueCount(kind: 'ASV' | 'GSV'): number {
     const type = this.journeyTypeFilter === 'ecosystem' ? 'Eco system' : this.journeyTypeFilter === 'dfu' ? 'DFU' : null;
     let n = 0;
-    for (const j of this.journeyStatusMatrix) {
+    for (const j of this.statusView.base) {
       if (type && j.journeyType !== type) continue;
       for (const s of Object.values(j.statuses)) n += s.profiles.reduce((a, p) => a + (this.saleValueOf(p) === kind ? 1 : 0), 0);
     }

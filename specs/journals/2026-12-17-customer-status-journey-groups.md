@@ -98,3 +98,22 @@ Checked by unit tests (3101/3101) and a dev build; not on real data.
   the purchase when it opens. A purchase extended twice counts twice (two extensions).
 - Rules: Firestore rules are one catch-all match, so the client can read the log.
 Checked by unit tests (3104/3104) and a dev build; not on real data or in a preview.
+
+## 2026-12-22 (later): status on a day, for Customer Status's date filter and every Monthly Movement column
+
+User: Customer Status should follow the top date filter, and Comparison showed the same status numbers for
+every range (by design since `ac2768b9` / `478176de`: today's status everywhere). User picked "status on the
+range's last day" for both.
+
+Rule (`statusOn` in journeycoach.engine.ts, the one source for both):
+- last day today or later: exactly today's saved status under its status journey (so the default "this month"
+  view of Customer Status is unchanged);
+- earlier day: the subscription they were on by then (current if it had started, else last). Active if it
+  still ran that day, else Non Active, under that subscription's journey;
+- saved discontinued / banned / late: Discontinued on every day since they started (no date is recorded);
+- not started by then, or no dates: not counted.
+Customer Status shows "Status · Today" or "Status · On <day>" (`jcd-drange-status`); ASV/GSV tab counts use the
+same dated rows. The No status list stays today's. Monthly Movement's `statusToday` flag and the `since` check
+are gone; every column (months and Comparison A / B) uses its own last day, and journeys missing from the
+journey list are left out as on Customer Status.
+Checked by unit tests (3110/3110) and a dev build; not on real data or in a preview.

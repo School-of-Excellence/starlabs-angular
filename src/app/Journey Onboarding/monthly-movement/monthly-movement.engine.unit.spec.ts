@@ -122,15 +122,15 @@ describe('Monthly Movement — matches Customer Status', () => {
     const f = { ...ALL, journeyIds: expandJourneyPicks(['group:uP!'], names) };
     expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], f, TODAY).length).toBe(1);
   });
-  it('uses the saved status in every period, as Customer Status does, not the subscription dates', () => {
-    // Saved as active, but the subscription ended in October: Active in December and in November.
+  it('uses the saved status for a period ending today, subscription dates for an earlier one', () => {
+    // Saved as active, but the subscription ended in October: Active today, Non Active at the end of November.
     const p = mmPerson(meta({ customerstatus: 'Active', subscriptionend: d(2026, 10, 1) }));
     expect(mmRows('Active', { from: d(2026, 12, 1), to: TODAY }, [], [p], ALL, TODAY).length).toBe(1);
-    expect(mmRows('Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(1);
-    expect(mmRows('Non Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(0);
+    expect(mmRows('Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(0);
+    expect(mmRows('Non Active', { from: d(2026, 11, 1), to: d(2026, 11, 30) }, [], [p], ALL, TODAY).length).toBe(1);
   });
   it('leaves someone out of periods before their first subscription started', () => {
-    const p = mmPerson(meta({ subscriptionstart: d(2026, 10, 15), lastsubscriptionstart: d(2026, 3, 1) }));
+    const p = mmPerson(meta({ subscriptionstart: d(2026, 10, 15), lastsubscriptionstart: d(2026, 3, 1), lastsubscriptionend: d(2026, 10, 14), lastcompletedjourney: 'eco' }));
     const n = (from: Date, to: Date) => mmRows('Active', { from, to }, [], [p], ALL, TODAY).length;
     expect([n(d(2026, 2, 1), d(2026, 2, 28)), n(d(2026, 3, 1), d(2026, 3, 31)), n(d(2026, 12, 1), TODAY)]).toEqual([0, 1, 1]);
   });
@@ -147,12 +147,24 @@ describe('Monthly Movement — matches Customer Status', () => {
   });
 });
 
-describe('Monthly Movement — Comparison matches Customer Status exactly', () => {
-  it('counts someone in an old range even if their subscription started later', () => {
-    const p = mmPerson(meta({ subscriptionstart: d(2026, 12, 5) }));
-    const old = { from: d(2026, 11, 1), to: d(2026, 11, 7) };
-    expect(mmRows('Active', old, [], [p], { ...ALL, statusToday: true }, TODAY).length).toBe(1);
-    expect(mmRows('Active', old, [], [p], ALL, TODAY).length).toBe(0);
+describe('Monthly Movement — status on each period\'s last day', () => {
+  const A = { from: d(2026, 11, 1), to: d(2026, 11, 7) }, B = { from: d(2026, 12, 11), to: TODAY };
+  const n = (m: any, r: any, ps: any[]) => mmRows(m, r, [], ps.map(mmPerson), ALL, TODAY).length;
+  it('gives different counts for different ranges', () => {
+    const ended = meta({ customerstatus: 'non active', activejourney: null, lastcompletedjourney: 'eco', subscriptionstart: null, subscriptionend: null,
+      lastsubscriptionstart: d(2026, 1, 1), lastsubscriptionend: d(2026, 12, 1) });
+    const joined = meta({ subscriptionstart: d(2026, 12, 5) });
+    expect([n('Active', A, [ended, joined]), n('Active', B, [ended, joined])]).toEqual([1, 1]);   // ended then active / joined later
+    expect([n('Non Active', A, [ended]), n('Non Active', B, [ended])]).toEqual([0, 1]);
+  });
+  it('a range ending today is exactly today\'s saved status, dates or not', () => {
+    expect(n('Active', B, [meta({ customerstatus: 'Active', subscriptionstart: null, subscriptionend: null })])).toBe(1);
+    expect(n('Active', A, [meta({ customerstatus: 'Active', subscriptionstart: null, subscriptionend: null })])).toBe(0);
+  });
+  it('leaves out a journey missing from the journey list when names are given', () => {
+    const f = { ...ALL, names: { eco: 'Eco One' } };
+    expect(mmRows('Active', B, [], [mmPerson(meta({ activejourney: 'gone' }))], f, TODAY).length).toBe(0);
+    expect(mmRows('Active', B, [], [mmPerson(meta())], f, TODAY).length).toBe(1);
   });
 });
 

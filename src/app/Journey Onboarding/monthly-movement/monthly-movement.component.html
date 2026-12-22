@@ -79,9 +79,9 @@
   <ng-template #pickRange><p class="mm-empty">Pick range A, then range B. Click the same day twice for a single day.</p></ng-template>
 </div>
 <p class="mm-note">
-  {{ tab()==='cmp' ? 'Arrows compare with the same period one month earlier. Active, Non Active and Discontinued match the Customer Status table in both ranges.' : 'Arrows compare with the previous month; a part month compares with the same days.' }}
+  {{ tab()==='cmp' ? 'Arrows compare with the same period one month earlier. Active, Non Active and Discontinued show each range's last day.' : 'Arrows compare with the previous month; a part month compares with the same days.' }}
   <ng-container *ngIf="tab()!=='cmp' && columns().length===12"> Showing the latest 12 months.</ng-container>
-  Active, Non Active and Discontinued follow the Customer Status table: each person's saved status today, under that status's journey. There is no status history, so a past period shows today's status for everyone whose subscription had started by then.
+  Active, Non Active and Discontinued are everyone's status on the period's last day, as Customer Status shows it for the top date filter: a period ending today is today's saved status; an earlier day comes from subscription dates (someone saved as discontinued counts as Discontinued from their start, as the date is not recorded).
   Referral counts new sales marked as a referral in the onboarding report.
   <ng-container *ngIf="tab()==='cmp'">Subscription Extended counts extensions on the day they were done; older ones, saved before that date was kept, count on the end date they replaced.</ng-container>
 </p>

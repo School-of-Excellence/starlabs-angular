@@ -4,13 +4,13 @@
 // approved only, new / upgrade by purchasedate, downgrade / cancelled by date. A downgrade or cancellation
 // whose original sale cannot be found is left out, as on that card.
 // Referral counts the New Sales whose onboarding report says the buyer was referred.
-// Status rows (Active, Non Active, Discontinued) count PEOPLE with the Customer Status card's rule: their
-// saved status, under that status's journey. The app keeps no status history, so every period uses today's
-// status; a period that ends before the person's first subscription started leaves them out.
+// Status rows (Active, Non Active, Discontinued) count PEOPLE on the last day of the period, with the rule the
+// Customer Status card uses for its top date filter (`statusOn`): a period ending today or later is today's
+// saved status exactly; an earlier one is worked out from subscription dates.
 // Subscription Extended (Comparison only) counts EXTENSIONS from `subscription extend log`: on the day they
 // were done when the log says so (extendedat, saved since 2026-12-22), else on the end date they replaced.
 
-import { customerStatusOf, statusJourneyIdOf } from '../journeycoach-dashboard/journeycoach.engine';
+import { customerStatusOf, statusJourneyIdOf, statusOn } from '../journeycoach-dashboard/journeycoach.engine';
 
 export type MmMetric = 'New Sales' | 'Upgrades' | 'Downgrades' | 'Cancellation' | 'Active' | 'Non Active' | 'Discontinued' | 'Referral' | 'Subscription Extended';
 export type MmCategory = 'Ecosystem' | 'DFU' | 'Other';
@@ -52,6 +52,7 @@ export interface MmRow {
   liveStatus: string;
   liveJourneyId: string | null;  // people only: the journey Customer Status counts them under today
   since: Date | null;            // people only: their earliest known subscription start
+  meta?: any;                    // people only: their participant-metadata doc (status on a day is read from it)
   // Subscription Extended only:
   prevEnd?: Date | null;         // the end date the extension replaced
   reason?: string;
@@ -211,7 +212,7 @@ export function mmPerson(meta: any): MmRow {
     journeyId: order.map(k => mmRefId(meta[k])).find(x => !!x) ?? null, prevJourneyId: null, date: null, saleId: null,
     start: current ? s : mmDate(meta['lastsubscriptionstart']), end: current ? e : mmDate(meta['lastsubscriptionend']),
     finance: text(meta['financialstatus']), toNewPurchase: null, referral: false, referredBy: '', liveStatus: text(meta['customerstatus']).trim().toLowerCase(),
-    liveJourneyId: statusJourneyIdOf(meta),
+    liveJourneyId: statusJourneyIdOf(meta), meta,
     since: [mmDate(meta['subscriptionstart']), mmDate(meta['lastsubscriptionstart'])].filter((x): x is Date => !!x)
       .reduce<Date | null>((a, b) => !a || b < a ? b : a, null)
   };
@@ -245,17 +246,25 @@ export function mmCategory(journeyId: string | null, types: Record<string, strin
 }
 
 /** statusToday: count every status row exactly as Customer Status does, start date or not (the Comparison tab). */
-export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; types: Record<string, string>; statusToday?: boolean; }
+/** names: journey id → name; when given, a person whose status journey is not in it is left out (as on Customer Status). */
+export interface MmFilter { categories: MmCategory[]; journeyIds: string[]; types: Record<string, string>; names?: Record<string, string>; }
+
+const STATUS_METRIC: Record<string, MmMetric> = { 'active': 'Active', 'non active': 'Non Active', 'discontinued': 'Discontinued' };
+
+/** A person's status row and journey at the end of `day` (Customer Status's dated rule), or null. */
+export function mmStatusAt(p: MmRow, day: Date, today: Date): { metric: MmMetric; journeyId: string } | null {
+  const s = p.meta ? statusOn(p.meta, day, today) : null;
+  return s ? { metric: STATUS_METRIC[s.status], journeyId: s.journeyId } : null;
+}
 
 /** The rows behind one cell; the cell shows this list's length. The journey filter matches the journey
  *  before or after the event; the category is that of the journey after it. */
 export function mmRows(metric: MmMetric, r: MmRange, sales: MmRow[], people: MmRow[], f: MmFilter, today: Date): MmRow[] {
   const from = mmDay(r.from), to = mmDayEnd(r.to), isPeople = MM_PEOPLE_METRICS.includes(metric);
-  // A period ending today counts exactly as Customer Status does, start date or not.
-  const live = isPeople && (!!f.statusToday || mmDay(r.to) >= mmDay(today));
   return (isPeople ? people : sales).filter(x => {
-    const jid = isPeople ? x.liveJourneyId : x.journeyId;
-    return (isPeople ? mmStatusToday(x) === metric && (live || !x.since || x.since <= to)
+    const at = isPeople ? mmStatusAt(x, r.to, today) : null;
+    const jid = isPeople ? at?.journeyId ?? null : x.journeyId;
+    return (isPeople ? at?.metric === metric && (!f.names || !!f.names[jid!])
       : (metric === 'Referral' ? x.referral : x.metric === metric) && x.date! >= from && x.date! <= to)
       && (!f.categories.length || f.categories.includes(mmCategory(jid, f.types)))
       && (!f.journeyIds.length || f.journeyIds.includes(jid!) || (!isPeople && f.journeyIds.includes(x.prevJourneyId!)));

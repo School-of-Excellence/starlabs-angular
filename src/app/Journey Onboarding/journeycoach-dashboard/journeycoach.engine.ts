@@ -873,6 +873,62 @@ export function statusJourneyIdOf(meta: any): string | null {
   return id ? id : null;
 }
 
+// =================================================================================================
+// Status on a day (Customer Status with the top date filter, and Monthly Movement)
+// =================================================================================================
+
+export interface DatedStatus { status: CustomerStatus; journeyId: string; }
+
+const asDate = (v: any): Date | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const d = typeof v?.toDate === 'function' ? v.toDate() : v instanceof Date ? v : new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+};
+const refId = (v: any): string | null => { const id = typeof v === 'string' ? v : v?.id; return id ? id : null; };
+const dayStart = (d: Date): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** A participant-metadata doc's status at the end of `day`, and the journey it counts under; null = not counted.
+ *
+ *  `day` today or later: exactly the saved status, under its status journey (today's Customer Status).
+ *  An earlier day: the subscription they were on by then (the current one if it had started, else the last one).
+ *  Active if it still ran that day, else Non Active. Someone saved as discontinued / banned / late is Discontinued
+ *  on every day since they started: the app does not record when that happened.
+ *  Not yet started by then, or no subscription dates: not counted. */
+export function statusOn(meta: any, day: Date, today: Date): DatedStatus | null {
+  const saved = customerStatusOf(meta?.['customerstatus']);
+  if (dayStart(day) >= dayStart(today)) {
+    const journeyId = statusJourneyIdOf(meta);
+    return saved && journeyId ? { status: saved, journeyId } : null;
+  }
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
+  const cur = { start: asDate(meta['subscriptionstart']), end: asDate(meta['subscriptionend']), journey: refId(meta['activejourney']) };
+  const last = { start: asDate(meta['lastsubscriptionstart']), end: asDate(meta['lastsubscriptionend']),
+    journey: refId(meta['lastcompletedjourney']) ?? refId(meta['lastsubscribedjourney']) };
+  const sub = cur.start && cur.start <= end ? cur : last.start && last.start <= end ? last : null;
+  if (!sub?.end) return null;
+  if (saved === 'discontinued') {
+    const journeyId = refId(meta['lastsubscribedjourney']) ?? sub.journey;
+    return journeyId ? { status: 'discontinued', journeyId } : null;
+  }
+  const journeyId = sub.journey ?? statusJourneyIdOf(meta);
+  return journeyId ? { status: sub.end >= dayStart(day) ? 'active' : 'non active', journeyId } : null;
+}
+
+/** Customer Status rows (one per journey name, before grouping) at the end of `day`. Journeys missing from
+ *  `names` are left out, as the card always did. */
+export function statusMatrixOn(metas: any[], day: Date, today: Date, names: Record<string, string>, types: Record<string, string>): JourneyStatusRow[] {
+  const rows = new Map<string, JourneyStatusRow>();
+  for (const meta of metas) {
+    const s = statusOn(meta, day, today), name = s ? names[s.journeyId] : null;
+    if (!s || !name) continue;
+    const row = rows.get(name) ?? { journeyName: name, journeyType: types[s.journeyId] ?? 'Other', statuses: {}, total: 0 };
+    (row.statuses[s.status] ??= { status: s.status, profiles: [] }).profiles.push(meta);
+    row.total++;
+    rows.set(name, row);
+  }
+  return [...rows.values()].sort((a, b) => b.total - a.total);
+}
+
 export interface JourneyStatusRow {
   journeyName: string;   // the group's name on a group row
   journeyType: string;   // '' on a group row whose journeys differ in type
