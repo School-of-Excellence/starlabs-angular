@@ -80,7 +80,7 @@ export function journeyGroupOf(name: string): JourneyGroup {
 
 export function custOf(meta: any): CustStatus {
   const cs = String(meta?.['customerstatus'] ?? '').toLowerCase();
-  return cs === 'active' ? 'Active' : cs === 'discontinued' ? 'Discontinued' : 'Not active';
+  return cs === 'active' ? 'Active' : cs === 'non active' ? 'Not active' : cs === 'discontinued' ? 'Discontinued' : 'Other';
 }
 export function finOf(meta: any): FinStatus {
   const fs = String(meta?.['financialstatus'] ?? '').toLowerCase();

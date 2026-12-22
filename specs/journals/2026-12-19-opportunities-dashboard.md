@@ -190,3 +190,7 @@ finance status (Clear / Locked / Defaulted), multi-pick, and the pick narrows EV
   ignores missed ones. Fixed to ignore missed.
 Live (localhost, default pick): 1,211 shown; quiet 732 = 577 clear + 155 locked; bands 147/38/31/516; no plan 607,
 missed 125. All rule tests pass; ngc clean.
+- Status mapping confirmed by the user: Active / Not active = `customerstatus`; Locked / Defaulted = `financialstatus`;
+  Clear = financial status neither locked nor defaulted. Checked the real values: customerstatus also has banned (26),
+  none (5), late (2), blank (1) — these used to fall into Not active; now a separate "Other" group (34), shown only when
+  non-empty. `customerstatus 'non active'` is the literal value for Not active. Cache VERSION 5.

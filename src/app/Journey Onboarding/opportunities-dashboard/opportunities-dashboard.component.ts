@@ -52,7 +52,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
   readonly JOURNEYS = JOURNEY_FILTERS;
   /** The status strip: each customer status split by finance status. */
   readonly SEG_GROUPS: Array<{ cust: CustStatus; tone: string }> = [
-    { cust: 'Active', tone: 'green' }, { cust: 'Not active', tone: 'amber' }, { cust: 'Discontinued', tone: 'grey' },
+    { cust: 'Active', tone: 'green' }, { cust: 'Not active', tone: 'amber' }, { cust: 'Discontinued', tone: 'grey' }, { cust: 'Other', tone: 'grey' },
   ];
   readonly FINS: FinStatus[] = ['Clear', 'Locked', 'Defaulted'];
   /** The tiles. Expected upgrades / downgrades hold several groups each, picked with chips in their panel. */

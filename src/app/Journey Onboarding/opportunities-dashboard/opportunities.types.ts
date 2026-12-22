@@ -11,7 +11,9 @@ export const JOURNEY_FILTERS: Array<'All' | JourneyGroup> = ['All', 'uP!', 'CPM'
 export type PersonStatus = 'Active' | 'Not active' | 'Locked' | 'Defaulted' | 'Discontinued';
 export const STATUS_ORDER: PersonStatus[] = ['Active', 'Not active', 'Locked', 'Defaulted', 'Discontinued'];
 /** The status strip's two axes: `participant metadata.customerstatus` × `financialstatus`. */
-export type CustStatus = 'Active' | 'Not active' | 'Discontinued';
+/** `customerstatus`: 'active', 'non active', 'discontinued'; anything else (banned, none, late, blank) is Other. */
+export type CustStatus = 'Active' | 'Not active' | 'Discontinued' | 'Other';
+/** `financialstatus`: locked, defaulted; Clear = neither (fully paid, regular, blank…). */
 export type FinStatus = 'Clear' | 'Locked' | 'Defaulted';
 
 /** One participant on the roster (`participant metadata`). */
