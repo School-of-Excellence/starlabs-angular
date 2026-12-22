@@ -118,3 +118,10 @@ reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.
   match on the version number, on the board and in the Pre-process phase check.
 - Live check (read-only): buttons Version 1 / Version 2 (VideoAsk); Version 2 board holds the one "version 2" person
   (Implementation 3); 49 others stay on Version 1.
+- Follow-up the same day (operator): EI Solution ALWAYS takes its versions from EI Custom Solutions, and every
+  option there is a button, sub-versions included. Button text keeps the option's own version ("Version 2.1",
+  "Version 2 (Couple)", "version 2(video ask)" → "Version 2 (VideoAsk)"); options with no version in the name
+  (the e2e seed's "DD2 Couple" / "DD2 Standard") are still numbered by position, so DD2-13 reads the same.
+  EI Solution people now follow those options by delivery-type name too; a bare "version 2" falls to the first
+  "2.x" sub-version when there is no plain 2. EI Solution's own Product Delivery is used only when EI Custom
+  Solutions has none.

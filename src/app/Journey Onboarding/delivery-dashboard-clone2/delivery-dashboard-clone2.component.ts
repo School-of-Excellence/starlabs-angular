@@ -3013,17 +3013,33 @@ export class DeliveryDashboardClone2Component {
         if (this.eiSequences.length < 2) return true;
         const pid = item?.productref?.id || '';
         const type = this.normFormName(item?.deliverytype);
-        // Exact option name first; else the same version number ("version 2" is the option "version 2(video ask)").
+        // The versions are EI Custom Solutions' options; EI Solution people follow them by their delivery type too
+        // (operator 2026-12-22). Match: the exact option of this product → an option of that name on any product →
+        // the same version number ("version 2" = "version 2(video ask)") → a sub-version of it ("version 2" → "2.1").
+        const optType = (o: string) => o.split('|')[1] || '';
         const num = this.eiVersionNo(type);
+        const byNum = (test: (n: string) => boolean) =>
+            this.eiSequences.find(s => [...s.options].some(o => test(this.eiVersionNo(optType(o)))));
         const own = this.eiSequences.find(s => s.options.has(pid + '|' + type))
-            || (num ? this.eiSequences.find(s => [...s.options].some(o => o.startsWith(pid + '|') && this.eiVersionNo(o.split('|')[1]) === num)) : undefined)
+            || (type ? this.eiSequences.find(s => [...s.options].some(o => optType(o) === type)) : undefined)
+            || (num ? byNum(n => n === num) || byNum(n => n.startsWith(num + '.')) : undefined)
             || this.eiSequences.find(s => s.firstOf.has(pid)) || this.eiSequences[0];
         return own === this.eiSequence;
     }
 
-    /** "Version 2(Video Ask)", "version 2" → "2". */
+    /** "Version 2(Video Ask)", "version 2" → "2"; "Version 2.1" → "2.1". */
     private eiVersionNo(type: string): string {
-        return ((type || '').match(/version\s*(\d+)/i) || [])[1] || '';
+        return ((type || '').match(/version\s*(\d+(?:\.\d+)*)/i) || [])[1] || '';
+    }
+
+    /** Button text from the option's own name: "version 2(video ask)" → "Version 2 (VideoAsk)", "Version 2.1" kept. */
+    private eiVersionLabel(name: string, index: number, hasVideoAsk: boolean): string {
+        const num = this.eiVersionNo(name);
+        if (!num) return 'Version ' + (index + 1) + (hasVideoAsk ? ' (VideoAsk)' : '');
+        const rest = name.replace(/version\s*\d+(?:\.\d+)*/i, '').replace(/[()\[\]]/g, ' ').replace(/^[\s\-–:·]+|[\s\-–:·]+$/g, '')
+            .replace(/video\s*ask/ig, 'VideoAsk').replace(/\s+/g, ' ').trim();
+        const tidy = rest.replace(/\b[a-z]/g, c => c.toUpperCase());
+        return 'Version ' + num + (tidy ? ' (' + tidy + ')' : hasVideoAsk ? ' (VideoAsk)' : '');
     }
 
     /** The board's columns left to right, with the productData list behind each. */
@@ -3038,17 +3054,16 @@ export class DeliveryDashboardClone2Component {
         const productIds = this.getCardProductIds(cardId).filter(id => id && !id.startsWith('group:'));
         if (!productIds.length) return;
         try {
-            // The versions come from ONE product's Product Delivery; every other product on the card follows Version 1
-            // (operator 2026-12-18). The variations were added to "EI Custom Solutions" on 11 Dec 2026, while
-            // "EI Solution" still has only Version 1 (operator 2026-12-22): use the first of these with 2+ versions.
+            // EI Solution takes its versions from "EI Custom Solutions" — every version and sub-version set in its
+            // Product Delivery, each a button (operator 2026-12-22). No EI Custom Solutions set up: "EI Solution"'s own,
+            // else every product on the card. People not on a version follow Version 1 (operator 2026-12-18).
             if (!this.eiSequences.length) {
                 const named = (re: RegExp) => productIds.filter(id => re.test((this.mapProductName?.[id] || '').toString().trim()));
                 let seqs: EiSequence[] = [];
                 for (const ids of [named(/^ei custom solutions?$/i), named(/^ei solutions?$/i)]) {
                     if (!ids.length) continue;
-                    const got = await this.readEiSequences(ids, true);
-                    if (got.length > 1) { seqs = got; break; }
-                    if (!seqs.length) seqs = got;
+                    seqs = await this.readEiSequences(ids, true);
+                    if (seqs.length) break;
                 }
                 this.eiSequences = seqs.length ? seqs : await this.readEiSequences(productIds);
             }
@@ -3114,10 +3129,16 @@ export class DeliveryDashboardClone2Component {
         }
         const seqs = [...out.values()];
         if (versions) {
-            // One product: its options are Version 1, Version 2, … in the order set in Product Delivery.
+            // One product: every option is a button, in the order set in Product Delivery, sub-versions included.
+            // Named "Version …" → that name; otherwise Version 1, Version 2, … by position.
             seqs.forEach((s, i) => {
                 s.tip = 'Delivery option "' + s.label + '"';
-                s.label = 'Version ' + (i + 1) + (s.steps.some(x => x.kind === 'va') ? ' (VideoAsk)' : '');
+                s.label = this.eiVersionLabel(s.label, i, s.steps.some(x => x.kind === 'va'));
+            });
+            // Two options that read the same ("Version 2" twice with different steps): keep them apart.
+            seqs.forEach(s => {
+                const same = seqs.filter(x => x.label === s.label);
+                if (same.length > 1) same.forEach((x, k) => { if (k) x.label += ' · ' + (k + 1); });
             });
             return seqs;
         }
