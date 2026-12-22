@@ -149,29 +149,45 @@ table.answers { width: 100%; border-collapse: collapse; }
 .ev b { display: block; font-weight: 600; }
 .c-up { white-space: nowrap; }
 
-/* question LEFT, answer RIGHT */
-.qa { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start; min-width: 330px; max-width: 520px; }
-.qtext { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+/* the question's title on top; under it question LEFT and answer RIGHT, the same size, and the series
+   arrows under both, since they move both; the pair slides in together when the question changes
+   (operator, 22 Dec) */
+.qa { display: grid; gap: 10px; align-items: start; min-width: 300px; max-width: 420px; }
+.qtext { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.qpair { display: grid; gap: 8px; justify-items: start; width: max-content; }
+.qslide { display: flex; align-items: flex-start; gap: 12px; }
+.qslide.fwd { animation: qslide-fwd .3s ease-out; }
+.qslide.back { animation: qslide-back .3s ease-out; }
+@keyframes qslide-fwd { from { transform: translateX(48px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes qslide-back { from { transform: translateX(-48px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .qslide.fwd, .qslide.back { animation: none; } }
+.qside, .ans { display: grid; gap: 5px; justify-items: start; }
+.plabel { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--bt-ink-3); }
+.pbox { position: relative; }
 .qk { font-size: 11.5px; font-weight: 700; color: var(--bt-ink-3); }
 .qtext p { margin: 0; font-size: 13.5px; line-height: 1.45; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .qimg { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px !important; border-radius: 999px; background: var(--bt-track) !important; font-size: 12px; font-weight: 700; color: var(--bt-ink-2) !important; }
 .qimg:hover { background: var(--bt-primary-tint) !important; color: var(--bt-primary-deep) !important; }
 .qimg i { width: 14px; height: 14px; border-radius: 3px; background: linear-gradient(160deg, #16324D, #1F4A6E); display: inline-block; }
-.qthumb { position: relative; width: 96px; height: 120px; border-radius: 10px; overflow: hidden; background: #0F2236 !important; padding: 0 !important; cursor: zoom-in !important; border: 1px solid var(--bt-hair) !important; }
-.qthumb img, .qthumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qthumb { position: relative; width: 120px; height: 213px; border-radius: 12px; overflow: hidden; background: #0F2236 !important; padding: 0 !important; cursor: zoom-in !important; border: 1px solid var(--bt-hair) !important; }
+.qthumb img, .qthumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .qthumb .qplay { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--bt-ink); display: grid; place-items: center; font-size: 11px; padding-left: 2px; }
-.step { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
-.sbtn { height: 30px; width: 32px; border-radius: 999px; border: 1px solid var(--bt-hair) !important; background: #fff !important; font-weight: 800; font-size: 18px; line-height: 1; color: var(--bt-primary-deep) !important; display: inline-grid; place-items: center; }
+.step { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px;
+        border-radius: 999px; background: var(--bt-track, #EEF3F7); }
+.smid { display: grid; justify-items: center; gap: 2px; }
+.scount { font-size: 12px; font-weight: 700; color: var(--bt-ink-2); white-space: nowrap; }
+.sbtn { height: 36px; width: 36px; border-radius: 999px; border: 1px solid var(--bt-hair) !important; background: #fff !important; font-weight: 800; font-size: 18px; line-height: 1; color: var(--bt-primary-deep) !important; display: inline-grid; place-items: center; }
 .sbtn:hover:not(:disabled) { border-color: var(--bt-primary) !important; }
-.sdots { display: flex; }
-.sdot { width: 20px; height: 24px; display: grid; place-items: center; }
+.sbtn.nxt:not(:disabled) { background: var(--bt-primary) !important; border-color: var(--bt-primary) !important; color: #fff !important; }
+.sbtn:disabled { opacity: .4; }
+.sdots { display: flex; align-items: center; }
+.sdot { width: 14px; height: 16px; display: grid; place-items: center; }
 .sdot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: rgba(15, 34, 54, .2); }
 .sdot.past::before { background: #86BADF; }
 .sdot.on::before { width: 10px; height: 10px; background: var(--bt-primary); box-shadow: 0 0 0 3px rgba(10, 111, 176, .2); }
 .smore { font-size: 12px; font-weight: 700; color: var(--bt-ink-3); }
 
-.ans { position: relative; }
-.media { width: 84px; height: 149px; border-radius: 12px; display: grid; place-items: center; text-align: center; font-size: 11.5px; font-weight: 600; overflow: hidden; }
+.media { width: 120px; height: 213px; border-radius: 12px; display: grid; place-items: center; text-align: center; font-size: 11.5px; font-weight: 600; overflow: hidden; }
 video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213px; }
 .media.v { background: linear-gradient(160deg, #16324D, #0A6FB0 70%, #3E8CC4) !important; color: #fff !important; transition: transform .15s; }
 .media.v:hover { transform: scale(1.03); }
@@ -277,19 +293,23 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
   .tw { overflow: visible; }
   table.answers, .answers tbody { display: block; }
   .answers thead { display: none; }
-  tr.answerrow { display: grid; grid-template-columns: minmax(0, 1fr) auto;
-                 grid-template-areas: "who ans" "tpl ans" "ev ans" "qa ans" "up ans" "tags tags";
-                 align-items: start; gap: 4px 12px; padding: 14px 12px; border-bottom: 1px solid var(--bt-hair); cursor: pointer; }
+  tr.answerrow { display: grid; grid-template-columns: minmax(0, 1fr);
+                 grid-template-areas: "who" "tpl" "ev" "qa" "up" "tags";
+                 align-items: start; gap: 4px; padding: 14px 12px; border-bottom: 1px solid var(--bt-hair); cursor: pointer; }
   tr.answerrow:active { background: rgba(10, 111, 176, .05); }
   tr.answerrow td { display: block; padding: 0; border: 0; background: none !important; min-width: 0; max-width: none; }
   .c-who { grid-area: who; font-size: 15px; }
   .c-tpl { grid-area: tpl; }
   .c-ev { grid-area: ev; }
-  .c-qa, .qa { display: contents !important; }
-  .qtext { grid-area: qa; margin-top: 2px; }
+  /* the same as the computer (operator, 22 Dec): question and answer side by side at the same size,
+     the bar under both, the pair slides when the question changes */
+  .c-qa { grid-area: qa; margin-top: 6px; }
+  .qa { min-width: 0; max-width: none; gap: 8px; }
   .qtext p { font-size: 13.5px; -webkit-line-clamp: 2; }
-  .qthumb { width: 54px; height: 72px; }
-  .ans { grid-area: ans; }
+  .qslide { gap: 10px; }
+  .qthumb, .media, .inline { width: 136px; height: 242px; }
+  .step { padding: 4px 6px; }
+  .sbtn { height: 40px; width: 40px; }
   .xp { display: none !important; }
   .c-up { grid-area: up; font-size: 12px; color: var(--bt-ink-3); }
   .c-tags { grid-area: tags; margin-top: 8px; }

@@ -267,6 +267,8 @@ export class ParticipantVideoaskComponent implements OnInit {
    * picked once carries through the whole series (operator, 22 Dec).
    */
   playerSpeed = 1
+  /** Which way a series row last moved (1 next, -1 previous), for the slide; cleared after it plays. */
+  slideDir: Record<string, 1 | -1> = {}
   private onAnyPlay = (event: Event) => {
     // any video starting (row, question, panel, player) pauses every other one on the page
     const started = event.target
@@ -1295,7 +1297,13 @@ export class ParticipantVideoaskComponent implements OnInit {
 
   stepStack(group: AnswerGroup, delta: number) {
     const n = this.stack(group).length
-    this.stackPos[group.key] = Math.max(0, Math.min(n - 1, this.stackIndex(group) + delta))
+    const before = this.stackIndex(group)
+    this.stackPos[group.key] = Math.max(0, Math.min(n - 1, before + delta))
+    if (this.stackPos[group.key] === before) return
+    // question and answer slide in from the side you moved to; cleared so a later redraw does not replay it
+    const dir = delta > 0 ? 1 : -1
+    this.slideDir[group.key] = dir
+    setTimeout(() => { if (this.slideDir[group.key] === dir) delete this.slideDir[group.key] }, 400)
   }
 
   stackItem(group: AnswerGroup) {
