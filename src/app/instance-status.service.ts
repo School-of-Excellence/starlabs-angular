@@ -18,6 +18,7 @@ export interface MasterNodeStatus {
   lastExternalChange?: Timestamp;
 }
 
+
 export interface MediaNodesStatus {
   asgName: string;
   desiredCapacity: number;

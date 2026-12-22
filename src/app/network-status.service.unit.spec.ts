@@ -12,6 +12,7 @@
 import { of, throwError } from 'rxjs';
 import { NetworkStatusService } from './network-status.service';
 
+
 /**
  * Let the rxjs timer(0, …) emission and its awaited probe settle.
  *
