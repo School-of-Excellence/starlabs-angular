@@ -3012,10 +3012,18 @@ export class DeliveryDashboardClone2Component {
     inEiSequence(item: any): boolean {
         if (this.eiSequences.length < 2) return true;
         const pid = item?.productref?.id || '';
-        const option = pid + '|' + this.normFormName(item?.deliverytype);
-        const own = this.eiSequences.find(s => s.options.has(option))
+        const type = this.normFormName(item?.deliverytype);
+        // Exact option name first; else the same version number ("version 2" is the option "version 2(video ask)").
+        const num = this.eiVersionNo(type);
+        const own = this.eiSequences.find(s => s.options.has(pid + '|' + type))
+            || (num ? this.eiSequences.find(s => [...s.options].some(o => o.startsWith(pid + '|') && this.eiVersionNo(o.split('|')[1]) === num)) : undefined)
             || this.eiSequences.find(s => s.firstOf.has(pid)) || this.eiSequences[0];
         return own === this.eiSequence;
+    }
+
+    /** "Version 2(Video Ask)", "version 2" → "2". */
+    private eiVersionNo(type: string): string {
+        return ((type || '').match(/version\s*(\d+)/i) || [])[1] || '';
     }
 
     /** The board's columns left to right, with the productData list behind each. */
@@ -3030,9 +3038,20 @@ export class DeliveryDashboardClone2Component {
         const productIds = this.getCardProductIds(cardId).filter(id => id && !id.startsWith('group:'));
         if (!productIds.length) return;
         try {
-            // EI Solution has the versions; every other EI Custom Solutions product follows Version 1 (operator 2026-12-18).
-            const main = productIds.filter(id => /^ei solutions?$/i.test((this.mapProductName?.[id] || '').toString().trim()));
-            if (!this.eiSequences.length) this.eiSequences = await this.readEiSequences(main.length ? main : productIds, !!main.length);
+            // The versions come from ONE product's Product Delivery; every other product on the card follows Version 1
+            // (operator 2026-12-18). The variations were added to "EI Custom Solutions" on 11 Dec 2026, while
+            // "EI Solution" still has only Version 1 (operator 2026-12-22): use the first of these with 2+ versions.
+            if (!this.eiSequences.length) {
+                const named = (re: RegExp) => productIds.filter(id => re.test((this.mapProductName?.[id] || '').toString().trim()));
+                let seqs: EiSequence[] = [];
+                for (const ids of [named(/^ei custom solutions?$/i), named(/^ei solutions?$/i)]) {
+                    if (!ids.length) continue;
+                    const got = await this.readEiSequences(ids, true);
+                    if (got.length > 1) { seqs = got; break; }
+                    if (!seqs.length) seqs = got;
+                }
+                this.eiSequences = seqs.length ? seqs : await this.readEiSequences(productIds);
+            }
             const videoIds = [...new Set(this.eiSequences.flatMap(s => s.steps.flatMap(x => (x.videos || []).map(v => v.id))))];
             this.ctdVaRowsCache.clear();
             if (!videoIds.length) return;
@@ -9668,7 +9687,8 @@ export class DeliveryDashboardClone2Component {
         const list = this.v3SeqPre.get(r?.productref?.id);
         if (!list?.length) return false;
         const key = this.normFormName(r?.deliverytype);
-        return (list.find(o => o.key === key) || list[0]).pre;
+        const num = this.eiVersionNo(key);
+        return (list.find(o => o.key === key) || (num ? list.find(o => this.eiVersionNo(o.key) === num) : undefined) || list[0]).pre;
     }
     v3Phase(r: any): V3Phase | null {
         const st = this.v3StatusOf(r);

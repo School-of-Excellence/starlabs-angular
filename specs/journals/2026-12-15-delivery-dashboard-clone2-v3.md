@@ -104,3 +104,17 @@ reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.
   `v3ApptDone` lacks the enrolment, so an unloaded person is not reported as "no session".
 - In delivery now explains the every-ongoing-enrolment rule instead of "latest record is …".
 - Checked on real data (read-only) with a D&I, a Pre-process, an Initiated, a No status and a Care Queue person.
+
+## 2026-12-22 — EI Solution versions come from EI Custom Solutions
+
+- The board took its version buttons only from the product named "EI Solution". On live data that product has one
+  option (Version 1, last changed 30 Oct), so the buttons had disappeared. The variations were added on 11 Dec to
+  **EI Custom Solutions** (Version 1, "version 2(video ask)") — and to EI Starter Pack (Versions 1, 2, 3), whose board
+  still has fixed columns.
+- Now: the first of EI Custom Solutions / EI Solution whose Product Delivery has 2+ versions gives the buttons; the
+  rest of the card follows Version 1 (operator 2026-12-18 rule kept). DD2-13's seed (both versions on "EI Solution")
+  still resolves the same way.
+- Enrolments write the delivery type loosely ("version 2" for the option "version 2(video ask)"), so options now also
+  match on the version number, on the board and in the Pre-process phase check.
+- Live check (read-only): buttons Version 1 / Version 2 (VideoAsk); Version 2 board holds the one "version 2" person
+  (Implementation 3); 49 others stay on Version 1.
