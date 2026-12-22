@@ -196,3 +196,11 @@ missed 125. All rule tests pass; ngc clean.
   non-empty. `customerstatus 'non active'` is the literal value for Not active. Cache VERSION 5.
 - Going quiet → "Last thing they did" lists now have a "What they did" column (the event / workshop / video name, its
   date and days ago, from `lastOwn`), and every participant table has an S.No column.
+- No engagement planned panel: rule re-checked (active, nothing booked from today on, no monthly plan this month) and
+  given a breakdown like Going quiet: when something was last set up for them (≤30 / 31–60 / 61–90 / 90+ days),
+  whether they still do things themselves in the last 25 days, and the last thing set up for them with average days.
+  "Set up for them" = bucket 'planned' or an appointment (attended, missed or cancelled). Lists get a "Last set up for
+  them" column with Attended / Did not attend / Cancelled. Live: 797 → 658 had nothing set up in 90+ days (371 nothing
+  in 180), 636 are quiet as well.
+- Status strip: ticking or unticking a filter opens the matching participant list directly under the strip (moved up
+  from below the panels); Show list / Hide list beside Clear filter.

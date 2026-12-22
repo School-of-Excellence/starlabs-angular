@@ -60,11 +60,28 @@
       </div>
       @if (segs.size) {
         <div class="seg-note" data-testid="opd-seg-note"><span>Whole dashboard showing: {{ segText }} ({{ scope.length | number }} participants)</span>
+          <button type="button" class="seg-clear" (click)="toggleAllList()" [attr.aria-expanded]="showAllList" data-testid="opd-seg-list">{{ showAllList ? 'Hide list' : 'Show list' }}</button>
           <button type="button" class="seg-clear" (click)="clearSegs()" data-testid="opd-seg-clear">Clear filter ×</button></div>
       }
     </div>
   </section>
 
+  <!-- ══════ ALL PARTICIPANTS ══════ -->
+  @if (showAllList) {
+  <section class="opd-card" id="opd-all" data-testid="opd-all">
+    <div class="panel-head">
+      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
+      <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
+    </div>
+    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey. Tick or untick a filter above to change the list.</p>
+    <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
+    @if (allRows.length > tableLimit) {
+      <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
+    }
+  </section>
+  }
+
+  @if (!partial) {
   <!-- ══════ KPI TILES ══════ -->
   <section class="tiles">
     @for (b of BOXES; track b.key) {
@@ -155,13 +172,35 @@
           } @empty { <p class="muted tiny">0</p> }
         </div>
       } }
+      @if (openBox === 'noplan') { @if (noPlanParts(); as q) {
+        <h3 class="cap sub-h">When something was last set up for them</h3>
+        <div class="chips" data-testid="opd-noplan-bands">
+          @for (b of q.bands; track b.label; let i = $index) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Last set up ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Last set up ' + b.label, b.pids)" data-testid="opd-noplan-band"><i class="dot" [ngClass]="i < 2 ? 'amber' : 'red'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+        </div>
+        <h3 class="cap sub-h">Are they still doing things themselves?</h3>
+        <div class="why" data-testid="opd-noplan-self">
+          <b class="why-n">{{ q.self.active.length + q.self.quiet.length }}</b>
+          <div class="why-rows">
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Still doing things on their own'" (click)="openPanelList('Still doing things on their own', q.self.active)" data-testid="opd-noplan-active"><span><i class="dot green"></i>Yes, in the last {{ quietDays }} days</span><span><b>{{ q.self.active.length }}</b> <small class="muted">{{ pct0(q.self.active.length, q.self.active.length + q.self.quiet.length) }}</small></span></button>
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Quiet as well'" (click)="openPanelList('Quiet as well', q.self.quiet)" data-testid="opd-noplan-quiet"><span><i class="dot red"></i>No, quiet as well</span><span><b>{{ q.self.quiet.length }}</b> <small class="muted">{{ pct0(q.self.quiet.length, q.self.active.length + q.self.quiet.length) }}</small></span></button>
+          </div>
+        </div>
+        <h3 class="cap sub-h">Last thing set up for them · people · average days ago</h3>
+        <div class="last-list" data-testid="opd-noplan-last">
+          @for (l of q.last; track l.type) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Last set up: ' + l.type" (click)="openPanelList('Last set up: ' + l.type, l.pids)" data-testid="opd-noplan-last-row"><span><i class="dot" [ngClass]="keyTypeTone(l.type)"></i>{{ l.type }}</span><span><b>{{ l.pids.length }}</b> <small class="muted">· {{ l.avgDays == null ? '180+' : l.avgDays }} days</small></span></button>
+          } @empty { <p class="muted tiny">0</p> }
+        </div>
+      } }
       @if (panelList) {
         <div id="opd-panel-list" data-testid="opd-panel-list">
           <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
-          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') }"></ng-container>
+          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan' }"></ng-container>
         </div>
       }
-      @if (openBox !== 'quiet') {
+      @if (openBox !== 'quiet' && openBox !== 'noplan') {
       <div class="paths">
         <p class="tiny muted">Tap a row to see the people on it.</p>
         @for (p of shownPaths(openBox); track p.key) {
@@ -237,27 +276,11 @@
     </section>
   }
 
-  <!-- ══════ ALL PARTICIPANTS ══════ -->
-  @if (showAllList) {
-  <section class="opd-card" id="opd-all" data-testid="opd-all">
-    <div class="panel-head">
-      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
-      <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
-    </div>
-    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey.</p>
-    <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
-    @if (allRows.length > tableLimit) {
-      <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
-    }
-  </section>
-  }
-
-  @if (!partial) {
   <!-- ══════ PARTICIPANT DETAIL ══════ -->
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
       <h2 class="cap">Participant journey</h2>
-      <p class="sub">Tap a participant in a list to open their journey map. Tap Total above to list the participants shown.</p>
+      <p class="sub">Tap a participant in a list to open their journey map. Tick any filter in the status strip (or tap Total) to list those participants right under it.</p>
     } @else {
       <div class="detail-head">
         <h2 class="cap">{{ selected.name }}</h2>
@@ -380,17 +403,17 @@
     <p><b>Add-on / upgrade requests:</b> event requests still waiting, sorted the way Event Participation Confirmations sorts them: an active participant whose journey the event does not include needs an upgrade; one whose journey it includes but who does not own the event's product needs an add-on. Only events still to come or held in the last 30 days. Add-on requests also count an add-on sale waiting for approval and a ticket about an add-on. In the last {{ WINDOW_DAYS }} days, unless they bought an add-on or upgraded after asking.</p>
     <p><b>Successfully revived</b> (inside Expected downgrades): an approved upgrade after a downgrade, or an approved purchase or upgrade after a cancellation, in the last {{ WINDOW_DAYS }} days, and nothing cancelled or downgraded since.</p>
     <p><b>Income:</b> the annual income band on their Sales CRM contact; "In a form" when they gave it only in a StarLabs form (B!G / Legacy / uP! Life Report, uP! Life Aspiration Report, CTD aspiration forms, Career Growth Readiness, Breakthrough Challenge, NLP Masterclass). Their journey shows every answer. <b>Paid so far:</b> the total they have paid, before GST, as kept on their StarLabs record. <b>Communication hold:</b> "Delivery Onhold" is ticked on their profile.</p>
-    <p><b>No engagement planned:</b> active, with no appointment, event or scheduled call from today on, and no monthly plan this month.</p>
+    <p><b>No engagement planned:</b> active (any finance status; the strip narrows it), with no appointment, event or scheduled call from today on, and no monthly plan this month. "Set up for them" = a booked event or session, or an appointment / call, whether they came or not; nothing in {{ WINDOW_DAYS }} days counts as 90+. "Still doing things" = something of their own in the last {{ quietDays }} days.</p>
     <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. Sales calls made through MyOperator are not told apart yet, so they are counted too.</p>
     <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
   </details>
   }
 
   <!-- ══════ PARTICIPANT TABLE TEMPLATE ══════ -->
-  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid">
+  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid" let-lastSet="lastSet">
     <div class="scroll tbl">
       <table class="t">
-        <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
+        <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}@if (lastSet) {<th data-testid="opd-col-lastset">Last set up for them</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
         <tbody>
           @for (p of asPeople(rows) | slice:0:limit; track p.pid; let i = $index) {
             <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
@@ -401,6 +424,7 @@
                 @if (steps) { @for (s of stepsOf(p.pid, box, steps); track s.type) { <div class="tiny reason" data-testid="opd-path-names"><i class="dot" [ngClass]="keyTypeTone(s.type)"></i><span class="muted">{{ s.type }}:</span> {{ s.names }}@if (s.more) { <span class="muted"> +{{ s.more }} more</span> }</div> } }
               </td>
               @if (lastDid) { <td data-testid="opd-row-lastdid">@if (lastDidOf(p.pid); as ld) { <b>{{ ld.name }}</b><div class="tiny muted">{{ ld.when }} · {{ ld.days }} days ago</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
+              @if (lastSet) { <td data-testid="opd-row-lastset">@if (lastPlannedOf(p.pid); as lp) { <b>{{ lp.name }}</b><div class="tiny muted">{{ lp.when }} · {{ lp.days }} days ago@if (lp.status) { · <span [class.red-t]="lp.status !== 'Attended'">{{ lp.status }}</span>}</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
               <td>{{ p.journey === 'Other' ? (p.journeyName || '—') : p.journey }}</td>
               <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
               <td>
@@ -412,7 +436,7 @@
               <td class="r">{{ money(p.paid) }}</td>
               <td class="r">{{ partial ? '…' : referrals(p.pid) + ' ›' }}</td>
             </tr>
-          } @empty { <tr><td [attr.colspan]="lastDid ? 10 : 9" class="muted">Nobody here.</td></tr> }
+          } @empty { <tr><td [attr.colspan]="(lastDid || lastSet) ? 10 : 9" class="muted">Nobody here.</td></tr> }
         </tbody>
       </table>
     </div>

@@ -268,6 +268,49 @@ export function quietBreakdown(ix: Index, pids: string[]): QuietBreakdown {
   };
 }
 
+/** Something set up for them: a booked event or session, or an appointment / call (attended, missed or cancelled). */
+export const plannedForThem = (t: Touchpoint) => t.bucket === 'planned' || t.source === 'appointments';
+export function lastPlanned(ix: Index, pid: string): Touchpoint | null {
+  const l = (ix.byPid.get(pid) ?? []).filter(t => plannedForThem(t) && t.ts <= ix.now);
+  return l.length ? l[l.length - 1] : null;
+}
+export const NOPLAN_BANDS: Array<{ label: string; from: number; to: number }> = [
+  { label: 'Within 30 days', from: 0, to: 31 }, { label: '31–60 days', from: 31, to: 61 },
+  { label: '61–90 days', from: 61, to: 91 }, { label: '90+ days', from: 91, to: Infinity },
+];
+export interface NoPlanBreakdown {
+  /** Days since the last thing set up for them; nothing in the loaded window → 90+. */
+  bands: Array<{ label: string; pids: string[] }>;
+  /** Still doing things themselves in the last N days, or quiet as well. */
+  self: { active: string[]; quiet: string[] };
+  /** The last thing set up for them, with how many people and their average days since. */
+  last: Array<{ type: string; pids: string[]; avgDays: number | null }>;
+}
+export function noPlanBreakdown(ix: Index, pids: string[], quietDays: number): NoPlanBreakdown {
+  const bands = NOPLAN_BANDS.map(b => ({ label: b.label, pids: [] as string[] }));
+  const self = { active: [] as string[], quiet: [] as string[] };
+  const last = new Map<string, { pids: string[]; days: number[] }>();
+  for (const pid of pids) {
+    const lp = lastPlanned(ix, pid);
+    const days = lp ? Math.floor((ix.now - lp.ts) / DAY) : null;
+    const band = days == null ? NOPLAN_BANDS.length - 1 : NOPLAN_BANDS.findIndex(b => days >= b.from && days < b.to);
+    if (band >= 0) bands[band].pids.push(pid);
+    const lo = lastOwn(ix, pid);
+    (lo && ix.now - lo.ts < quietDays * DAY ? self.active : self.quiet).push(pid);
+    const type = lp ? lp.type : `Nothing in ${WINDOW_DAYS} days`;
+    const l = last.get(type) ?? { pids: [], days: [] };
+    l.pids.push(pid);
+    if (days != null) l.days.push(days);
+    last.set(type, l);
+  }
+  return {
+    bands, self,
+    last: [...last.entries()].map(([type, l]) => ({
+      type, pids: l.pids, avgDays: l.days.length ? Math.round(l.days.reduce((a, b) => a + b, 0) / l.days.length) : null,
+    })).sort((a, b) => b.pids.length - a.pids.length),
+  };
+}
+
 /** Active, with nothing booked or set up for them from today on. */
 export function noEngagementPlanned(ix: Index, candidates: Person[], plannedThisMonth: Set<string>): GroupMember[] {
   const { now } = ix;

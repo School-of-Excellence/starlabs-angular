@@ -10,7 +10,7 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
@@ -327,25 +327,27 @@ export class OpportunitiesDashboardComponent implements OnInit {
     const k = `${cust}|${fin}`;
     if (this.segs.has(k)) this.segs.delete(k); else this.segs.add(k);
     this.segs = new Set(this.segs);
-    this.afterSegs();
+    this.afterSegs(true);
   }
   /** The group's name picks all three of its parts, or clears them when all three are picked. */
   toggleGroup(cust: CustStatus): void {
     const all = this.FINS.every(f => this.segOn(cust, f));
     for (const f of this.FINS) { const k = `${cust}|${f}`; if (all) this.segs.delete(k); else this.segs.add(k); }
     this.segs = new Set(this.segs);
-    this.afterSegs();
+    this.afterSegs(true);
   }
-  clearSegs(): void { this.segs = new Set(); this.afterSegs(); }
+  clearSegs(): void { this.segs = new Set(); this.showAllList = false; this.afterSegs(); }
   /** "Active · Clear + Locked; Not active · Defaulted". */
   get segText(): string {
     return this.SEG_GROUPS.map(g => ({ g, fins: this.FINS.filter(f => this.segOn(g.cust, f)) })).filter(x => x.fins.length)
       .map(x => `${x.g.cust} · ${x.fins.join(' + ')}`).join('; ');
   }
-  private afterSegs(): void {
+  /** A tick in the strip opens the list of whoever is now picked, right under the strip; nothing picked closes it. */
+  private afterSegs(showList = false): void {
     this.openPath = null;
     this.panelList = null;
     this.refreshRows();
+    if (showList) this.showAllList = this.segs.size > 0;
   }
   finTone(f: FinStatus): string { return f === 'Clear' ? 'green' : f === 'Locked' ? 'pink' : 'red'; }
 
@@ -479,6 +481,14 @@ export class OpportunitiesDashboardComponent implements OnInit {
   stepsOf(pid: string, box: BoxKey | null, steps: string[]): Array<{ type: string; names: string; more: number }> {
     const m = this.member(box, pid);
     return this.ix ? namedSteps(this.ix, pid, steps, m?.from, m?.until) : [];
+  }
+  noPlanParts(): NoPlanBreakdown { return noPlanBreakdown(this.ix!, this.boxMembers('noplan'), this.quietDays); }
+  /** No engagement planned → the last thing set up for them, when, and whether they came. */
+  lastPlannedOf(pid: string): { name: string; when: string; days: number; status: string } | null {
+    const t = this.ix ? lastPlanned(this.ix, pid) : null;
+    if (!t) return null;
+    const status = t.status === 'done' ? 'Attended' : t.status === 'missed' ? (t.detail === 'Cancelled' ? 'Cancelled' : 'Did not attend') : '';
+    return { name: t.label || t.type, when: this.fmtDay(t.ts), days: Math.floor((this.ix!.now - t.ts) / 86400000), status };
   }
   /** Going quiet → last thing they did: which event / workshop / video it was, when, and how long ago. */
   lastDidOf(pid: string): { name: string; when: string; days: number } | null {
