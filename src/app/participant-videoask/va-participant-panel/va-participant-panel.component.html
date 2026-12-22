@@ -1,0 +1,45 @@
+<div class="pp-box">
+  <div class="pp-head">
+    <h2>{{host.participantName(profileid)}}</h2>
+    <button data-testid="pvp-close" class="pp-x" type="button" (click)="close()" aria-label="Close (Esc)">&times;</button>
+    <div class="pp-row" *ngIf="!loading">
+      <span><b>{{answers.length}}</b> {{answers.length === 1 ? 'answer' : 'answers'}} sent, oldest first</span>
+    </div>
+    <div *ngIf="host.isNewUser(profileid)" class="nuinfo">New user: joined through a workshop only, no full profile yet.</div>
+    <div class="pp-row">
+      <button data-testid="pvp-watchall" class="btn" type="button" (click)="watchAll()" [disabled]="!answers.length">Watch all</button>
+    </div>
+  </div>
+
+  <div class="pp-body">
+    <div *ngIf="loading" class="muted">Loading…</div>
+    <div *ngIf="error" class="error" data-testid="pvp-error">{{error}}</div>
+
+    <section *ngFor="let section of sections" class="pp-ev" data-testid="pvp-section">
+      <h3>{{section.label}} <small>{{section.rows.length}} {{section.rows.length === 1 ? 'answer' : 'answers'}}</small></h3>
+      <ng-container *ngFor="let row of section.rows">
+        <ng-container *ngTemplateOutlet="answer; context: { $implicit: row }"></ng-container>
+      </ng-container>
+    </section>
+  </div>
+</div>
+
+<ng-template #answer let-row>
+  <div class="pp-item" data-testid="pvp-answer">
+    <ng-container *ngIf="host.hlsUrl(row) as url; else noplay">
+      <button data-testid="pvp-play" *ngIf="!playing.has(row.docid)" class="media v" type="button" (click)="play(row)" aria-label="Play">
+        <span class="pl">&#9654;</span>
+      </button>
+      <video *ngIf="playing.has(row.docid)" class="media" [src]="url" controls autoplay></video>
+    </ng-container>
+    <ng-template #noplay><div class="media wait">{{host.conversion(row).label}}</div></ng-template>
+    <div class="info">
+      <b>{{host.templateTitle(row.videoaskid)}}</b>
+      <span class="meta">Uploaded {{uploaded(row) | date: 'd MMM y'}}</span>
+      <div class="tags">
+        <span *ngIf="!row.tags?.length" class="pending">To review</span>
+        <span *ngFor="let t of row.tags || []" class="tag good">{{host.tagName(t)}}</span>
+      </div>
+    </div>
+  </div>
+</ng-template>
