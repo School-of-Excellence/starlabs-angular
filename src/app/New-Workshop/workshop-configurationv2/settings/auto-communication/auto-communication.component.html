@@ -1,0 +1,111 @@
+<ng-template #icDown><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></ng-template>
+<ng-template #icRight><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></ng-template>
+<ng-template #icCheck><svg class="i14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></ng-template>
+<ng-template #icSearch><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></ng-template>
+
+<div class="help warn" data-testid="wac-not-created" *ngIf="blocked">{{ blocked }}.</div>
+<div class="help" data-testid="wac-loading" *ngIf="!loaded && !loadError && !blocked">Getting the saved auto communication&hellip;</div>
+<div class="help warn" data-testid="wac-load-error" *ngIf="loadError">
+  {{ loadError }}
+  <button data-testid="wac-load-retry" type="button" class="btn btn-ghost btn-sm" (click)="load()">Try again</button>
+</div>
+
+<ng-container *ngIf="loaded && !blocked">
+  <div class="ac-top">
+    <button data-testid="wac-enabled" type="button" class="toggle" role="switch" [class.on]="state.enabled" [attr.aria-checked]="state.enabled" aria-label="Auto communication" (click)="toggleEnabled()"></button>
+    <div>
+      <div class="toggle-label">Auto communication</div>
+      <div class="help" data-testid="wac-hint">Checked every night at 9 PM. On the first night after you switch this on, everyone already past the hours gets the message.</div>
+    </div>
+  </div>
+
+  <div class="help" data-testid="wac-empty" *ngIf="!challenges.length">This workshop has no challenges yet.</div>
+  <div class="ac-list" *ngIf="challenges.length">
+    <div class="ac-ch" data-testid="wac-challenge" *ngFor="let c of challenges; let i = index; trackBy: trackById" [class.open]="openChallenge === c.id">
+      <button data-testid="wac-challenge-toggle" type="button" class="ac-ch-h" (click)="toggleChallenge(c.id)" [attr.aria-expanded]="openChallenge === c.id">
+        <span class="num">{{ i + 1 }}</span>
+        <span class="ac-t" [title]="c.title">{{ c.title }}</span>
+        <span class="ac-sum" *ngFor="let s of statuses"><span class="st" [class.ip]="s.key === 'inprogress'">{{ s.label }}</span><span class="ac-v" data-testid="wac-summary">{{ summary(rule(c, s.key)) }}</span></span>
+        <span class="chev"><ng-container [ngTemplateOutlet]="openChallenge === c.id ? icDown : icRight"></ng-container></span>
+      </button>
+
+      <div class="ac-body" *ngIf="openChallenge === c.id">
+        <div class="ac-rule" data-testid="wac-rule" *ngFor="let s of statuses">
+          <ng-container *ngIf="rule(c, s.key) as r">
+            <div class="ac-rule-h">
+              <span class="st" [class.ip]="s.key === 'inprogress'">{{ s.label }}</span>
+              <span class="grow"></span>
+              <span class="ac-l">Send after</span>
+              <div class="input h36 ac-num" [class.error]="sends(r) && r.hours === null"><input data-testid="wac-hours" class="txt" type="number" min="1" step="1" [ngModel]="r.hours" (ngModelChange)="r.hours = toCount($event)" [attr.aria-label]="s.label + ': send after hours'"></div>
+              <span class="ac-l">hours</span>
+              <div class="seg sm" role="group" [attr.aria-label]="s.label + ': how often'">
+                <button data-testid="wac-once" type="button" [class.on]="r.repeat === 'once'" [attr.aria-pressed]="r.repeat === 'once'" (click)="r.repeat = 'once'">Once</button>
+                <button data-testid="wac-nightly" type="button" [class.on]="r.repeat === 'nightly'" [attr.aria-pressed]="r.repeat === 'nightly'" (click)="r.repeat = 'nightly'">Every night</button>
+              </div>
+              <ng-container *ngIf="r.repeat === 'nightly'">
+                <span class="ac-l">Stop after</span>
+                <div class="input h36 ac-num" [class.error]="sends(r) && r.nights === null"><input data-testid="wac-nights" class="txt" type="number" min="1" step="1" [ngModel]="r.nights" (ngModelChange)="r.nights = toCount($event)" [attr.aria-label]="s.label + ': stop after nights'"></div>
+                <span class="ac-l">nights</span>
+              </ng-container>
+            </div>
+            <div class="help" data-testid="wac-rule-hint">{{ s.hint }}</div>
+
+            <div class="grid2">
+              <div class="ac-channel" data-testid="wac-channel" *ngFor="let ch of channels">
+                <ng-container *ngIf="'t:' + s.key + ch.key as pid">
+                  <div class="field pop-anchor" data-acpop>
+                    <div class="label"><span>{{ ch.label }}</span><button data-testid="wac-template-remove" type="button" class="link" *ngIf="chosen(r, ch.key)" (click)="pick(r, ch.key, '')">Remove</button></div>
+                    <button data-testid="wac-template-pick" type="button" class="input pick" [class.error]="missing(r, ch.key)" (click)="togglePopover(pid)" [attr.aria-label]="s.label + ', ' + ch.label + ': ' + chosenLabel(r, ch.key)" aria-haspopup="listbox" [attr.aria-expanded]="openPopover === pid">
+                      <span class="txt" [class.ph]="!chosen(r, ch.key)" [title]="chosenLabel(r, ch.key)">{{ chosenLabel(r, ch.key) }}</span><span class="caret"><ng-container [ngTemplateOutlet]="icDown"></ng-container></span>
+                    </button>
+                    <div class="pop ac-pop" *ngIf="openPopover === pid">
+                      <div class="input sm"><span class="caret"><ng-container [ngTemplateOutlet]="icSearch"></ng-container></span><input data-testid="wac-template-search" class="txt" type="text" [(ngModel)]="search" placeholder="Search templates&hellip;" aria-label="Search templates"></div>
+                      <div class="help pad" *ngIf="templateState(ch.key) === 'loading'">Getting the templates&hellip;</div>
+                      <div class="help warn pad" *ngIf="templateState(ch.key) === 'error'">Could not load the templates. <button data-testid="wac-templates-retry" type="button" class="btn btn-ghost btn-sm" (click)="retry(ch.key)">Try again</button></div>
+                      <ng-container *ngIf="templateState(ch.key) === 'done'">
+                        <div class="pop-list" role="listbox">
+                          <button data-testid="wac-template-option" type="button" class="pop-row" role="option" *ngFor="let t of filteredRows(ch.key); trackBy: trackByRow" [class.sel]="t.id === chosen(r, ch.key)" [attr.aria-selected]="t.id === chosen(r, ch.key)" (click)="pick(r, ch.key, t.id)">
+                            <span class="box"><ng-container *ngIf="t.id === chosen(r, ch.key)" [ngTemplateOutlet]="icCheck"></ng-container></span><span class="n">{{ t.name }}</span><span class="c">{{ t.note }}</span>
+                          </button>
+                        </div>
+                        <div class="help pad" *ngIf="!filteredRows(ch.key).length">No template matches.</div>
+                      </ng-container>
+                    </div>
+                  </div>
+                  <div class="help warn" data-testid="wac-template-warn" *ngIf="missing(r, ch.key)">This template is no longer approved. Choose another, or remove it.</div>
+                  <div class="help warn" data-testid="wac-vars-unknown" *ngIf="unrecorded(r, ch.key)">This template's variables were not recorded, so they cannot be filled here. Open it in the template editor and save it again. <ng-container *ngIf="emailTemplatesError">{{ emailTemplatesError }} </ng-container><button data-testid="wac-vars-check" type="button" class="btn btn-ghost btn-sm" [disabled]="emailTemplatesLoading" (click)="needEmailTemplates.emit(true)">Check again</button></div>
+
+                  <div class="ac-var" data-testid="wac-var-row" *ngFor="let v of variables(r, ch.key); trackBy: trackByValue">
+                    <span class="ac-token" data-testid="wac-var-name" [title]="token(v)">{{ token(v) }}</span>
+                    <div class="field pop-anchor" data-acpop>
+                      <button data-testid="wac-var-pick" type="button" class="input pick" (click)="togglePopover(pid + v)" [attr.aria-label]="'Value for ' + v + ': ' + sourceLabel(r, ch.key, v)" aria-haspopup="listbox" [attr.aria-expanded]="openPopover === pid + v">
+                        <span class="txt" [class.ph]="!sourceOf(r, ch.key, v)">{{ sourceLabel(r, ch.key, v) }}</span><span class="caret"><ng-container [ngTemplateOutlet]="icDown"></ng-container></span>
+                      </button>
+                      <div class="pop menu" *ngIf="openPopover === pid + v"><div class="pop-list" role="listbox">
+                        <button data-testid="wac-var-option" type="button" class="pop-row" role="option" *ngFor="let o of sources" [class.sel]="sourceOf(r, ch.key, v) === o.key" [attr.aria-selected]="sourceOf(r, ch.key, v) === o.key" (click)="setSource(r, ch.key, v, o.key)"><span class="n">{{ o.label }}</span></button>
+                      </div></div>
+                    </div>
+                    <div class="input textarea ac-static" *ngIf="sourceOf(r, ch.key, v) === 'static'" [class.error]="!staticText(r, ch.key, v).trim()">
+                      <textarea data-testid="wac-var-static" class="txt" rows="2" [ngModel]="staticText(r, ch.key, v)" (ngModelChange)="setStatic(r, ch.key, v, $event)" placeholder="Type the text to send&hellip;" [attr.aria-label]="'Text for ' + v"></textarea>
+                    </div>
+                  </div>
+                </ng-container>
+              </div>
+            </div>
+          </ng-container>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ac-save">
+    <span class="pill pill-warn" data-testid="wac-dirty" *ngIf="dirty">Unsaved changes</span>
+    <span class="pill pill-ok" data-testid="wac-saved" *ngIf="!dirty && justSaved">Saved</span>
+    <span class="help warn" data-testid="wac-blocker" *ngIf="dirty && blocker">{{ blocker }}</span>
+    <button data-testid="wac-check-retry" type="button" class="btn btn-ghost btn-sm" *ngIf="check === 'error'" (click)="loadTemplatesInUse()">Try again</button>
+    <span class="help warn" data-testid="wac-save-error" *ngIf="saveError">{{ saveError }}</span>
+    <span class="grow"></span>
+    <span class="help">Saves on its own &mdash; the Save Settings button below does not include it.</span>
+    <button data-testid="wac-save" type="button" class="btn btn-primary" [disabled]="!canSave" (click)="save()"><span class="spin" *ngIf="saving"></span><span>{{ saving ? 'Saving' : 'Save' }}</span></button>
+  </div>
+</ng-container>

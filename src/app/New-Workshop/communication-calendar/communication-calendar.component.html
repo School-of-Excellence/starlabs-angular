@@ -1,0 +1,190 @@
+<div class="cmc-root" data-testid="cmc-page">
+  <div class="cmc-page">
+    <header class="cmc-head">
+      <div>
+        <div class="cmc-eyebrow">Communication</div>
+        <h1 class="cmc-title">Communication Calendar</h1>
+      </div>
+      <button class="cmc-tool" type="button" [disabled]="load !== 'ready'" (click)="openCategories()" data-testid="cmc-categories"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/></svg>Categories</button>
+    </header>
+
+    <section class="cmc-sheet">
+      <div class="cmc-sheet-head">
+        <div class="cmc-monthnav">
+          <button class="cmc-iconbtn cmc-iconbtn--b" type="button" aria-label="Previous month" (click)="move(-1)" data-testid="cmc-month-prev"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <h2 class="cmc-h2 cmc-month" aria-live="polite" data-testid="cmc-month">{{ monthLabel }}</h2>
+          <button class="cmc-iconbtn cmc-iconbtn--b" type="button" aria-label="Next month" (click)="move(1)" data-testid="cmc-month-next"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+          <button class="cmc-tool cmc-tool--sm" type="button" (click)="goToday()" data-testid="cmc-today">Today</button>
+        </div>
+        @if (load === 'loading') {
+          <span class="cmc-loading" role="status" data-testid="cmc-loading"><span class="cmc-spin"></span>Loading…</span>
+        }
+        <app-communication-picker class="cmc-filter" label="Show" search="Find a workshop" missing="Removed workshop" [value]="workshop" [top]="filterTop" [options]="workshops.options" [state]="workshops.state"
+                                  (valueChange)="setWorkshop($event)" (retry)="workshops.load()" data-testid="cmc-filter-workshop"></app-communication-picker>
+      </div>
+      @if (load === 'failed') {
+        <div class="cmc-failed" role="alert" data-testid="cmc-load-error">
+          Could not load the calendar.
+          <button class="cmc-tool cmc-tool--sm" type="button" (click)="retry()" data-testid="cmc-retry">Try again</button>
+        </div>
+      }
+      <div class="cmc-cal" [class.is-waiting]="load !== 'ready'" [attr.aria-busy]="load === 'loading'" data-testid="cmc-calendar">
+        @for (w of weekdays; track w) { <div class="cmc-wd">{{ w }}</div> }
+        @for (d of days; track d.key) {
+          @if (!d.inMonth) {
+            <div class="cmc-day is-out"><span class="cmc-day-top"><span class="cmc-day-n">{{ d.day }}</span></span></div>
+          } @else {
+            <button class="cmc-day" [class.is-past]="d.isPast" [class.is-today]="d.isToday" type="button" [disabled]="load !== 'ready'"
+                    [attr.data-day]="d.key" (click)="openDay(d.key)" data-testid="cmc-day">
+              <span class="cmc-day-top"><span class="cmc-day-n">{{ d.day }}</span>@if (d.isToday) {<span class="cmc-today">Today</span>}</span>
+              @for (it of d.items.slice(0, shown); track it.id) {
+                <span class="cmc-ent" data-testid="cmc-day-item">
+                  <span class="cmc-ent-top"><span class="cmc-cat" [attr.data-tone]="it.tone">{{ it.name }}</span>@if (it.count > 1) {<span class="cmc-n" [attr.aria-label]="it.count + ' messages'" data-testid="cmc-day-count">{{ it.count }}</span>}@if (it.time) {<span class="cmc-ent-time" data-testid="cmc-day-time">{{ it.time }}</span>}</span>
+                  @if (it.preview) {<span class="cmc-ent-t">{{ it.preview }}</span>}
+                  @if (!workshop && workshops.name(it.workshopid); as w) {<span class="cmc-ent-w" data-testid="cmc-day-workshop">{{ w }}</span>}
+                </span>
+              }
+              @if (d.items.length > shown) { <span class="cmc-more" data-testid="cmc-day-more">+{{ d.items.length - shown }} more</span> }
+              @if (d.items.length) {
+                <span class="cmc-dots" aria-hidden="true">@for (it of d.items; track it.id) {<i class="cmc-dot" [attr.data-tone]="it.tone"></i>}</span>
+              } @else if (!d.isPast && load === 'ready') {
+                <span class="cmc-day-empty"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+              }
+            </button>
+          }
+        }
+      </div>
+    </section>
+  </div>
+
+  <!-- ═════ a day ═════ -->
+  @if (day; as ed) {
+    <div class="cmc-scrim" (keydown.escape)="closeDay(true)">
+      <div #dialogEl class="cmc-dialog cmc-dialog--day" role="dialog" aria-modal="true" [attr.aria-label]="ed.title" tabindex="-1" cdkTrapFocus cdkTrapFocusAutoCapture data-testid="cmc-editor">
+        <div class="cmc-dialog-head cmc-dialog-head--day">
+          <h2 class="cmc-dialog-title" data-testid="cmc-editor-title">{{ ed.title }}</h2>
+          <div class="cmc-tabs" role="tablist" aria-label="View or edit the day">
+            <button class="cmc-tab" type="button" role="tab" [attr.aria-selected]="ed.tab === 'view'" [disabled]="ed.saving" (click)="setTab('view')" data-testid="cmc-tab-view"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>View</button>
+            <button class="cmc-tab" type="button" role="tab" [attr.aria-selected]="ed.tab === 'edit'" [disabled]="ed.saving" (click)="setTab('edit')" data-testid="cmc-tab-edit"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit</button>
+          </div>
+          <button class="cmc-iconbtn" type="button" aria-label="Close" [disabled]="ed.saving" (click)="closeDay(true)" data-testid="cmc-close"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+        @if (ed.tab === 'view') {
+        <div class="cmc-dialog-body cmc-view" role="tabpanel" aria-label="View" tabindex="0" data-testid="cmc-view">
+          @for (b of viewed(ed); track b.id) {
+            <article class="cmc-v" data-testid="cmc-view-block">
+              <div class="cmc-v-time" [class.is-none]="!b.time" data-testid="cmc-view-time">{{ b.time || 'No time' }}</div>
+              <div class="cmc-v-rail" aria-hidden="true"><i class="cmc-dot" [attr.data-tone]="b.tone"></i></div>
+              <div class="cmc-v-card">
+                <div class="cmc-v-main">
+                  <div class="cmc-v-top">
+                    <span class="cmc-cat cmc-cat--lg cmc-v-cat" [attr.data-tone]="b.tone">{{ b.name }}</span>
+                    @if (workshops.name(b.workshopid); as w) {<span class="cmc-v-ws" data-testid="cmc-view-workshop">{{ w }}</span>}
+                  </div>
+                  <div class="cmc-v-msgs">
+                    @for (m of b.messages; track $index) {
+                      <div class="cmc-v-msg" data-testid="cmc-view-message">
+                        @if (m.title) {<h3 class="cmc-v-title">{{ m.title }}</h3>}
+                        @if (m.text) {<p class="cmc-v-text">{{ m.text }}</p>} @else {<p class="cmc-v-none">No text yet</p>}
+                      </div>
+                    } @empty { <p class="cmc-v-none">No message yet</p> }
+                  </div>
+                </div>
+                @if (b.notes) {
+                  <div class="cmc-v-notes" data-testid="cmc-view-notes"><h3 class="cmc-v-notes-l">Notes</h3><p class="cmc-v-text">{{ b.notes }}</p></div>
+                }
+              </div>
+            </article>
+          } @empty { <p class="cmc-v-empty" data-testid="cmc-view-empty">{{ ed.view.length ? 'Nothing on this day matches the filter.' : 'Nothing is written for this day yet.' }}</p> }
+          @if (ed.view.length - viewed(ed).length; as more) {
+            <button class="cmc-link cmc-v-more" type="button" (click)="ed.all = true" data-testid="cmc-view-more">Show {{ more }} more on this day</button>
+          }
+        </div>
+        } @else {
+        <div class="cmc-dialog-body" role="tabpanel" aria-label="Edit">
+          @for (s of ed.sections; track s.id; let si = $index) {
+            <section class="cmc-sec" data-testid="cmc-section">
+              <div class="cmc-sec-head">
+                <span class="cmc-cat cmc-cat--lg" [attr.data-tone]="tone(s.category)" data-testid="cmc-section-name">{{ name(s.category) }}</span>
+                <label class="cmc-time">Time<input class="cmc-input cmc-input--time" type="time" [attr.aria-label]="'Time of ' + name(s.category)" [ngModel]="s.time" (ngModelChange)="setTime(s, $event)" [disabled]="ed.saving" data-testid="cmc-time"></label>
+                <span class="cmc-time cmc-ws"><span class="cmc-ws-l">Workshop</span><app-communication-picker class="cmc-ws-pick" [label]="'Workshop of ' + name(s.category)" search="Find a workshop" missing="Removed workshop"
+                  [value]="s.workshopid" [top]="blockTop" [options]="workshops.options" [state]="workshops.state" [disabled]="ed.saving"
+                  (valueChange)="setBlockWorkshop(s, $event)" (retry)="workshops.load()" data-testid="cmc-workshop"></app-communication-picker></span>
+                <button class="cmc-iconbtn cmc-iconbtn--x cmc-end" type="button" [attr.aria-label]="'Remove ' + name(s.category)" [disabled]="ed.saving" (click)="removeSection(si)" data-testid="cmc-section-remove"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+              </div>
+              @for (m of s.messages; track $index; let mi = $index) {
+                <div class="cmc-msg">
+                  <div class="cmc-msg-top">
+                    <label class="cmc-name" title="Click to rename">
+                      <input class="cmc-name-in" type="text" maxlength="80" [attr.aria-label]="'Name of message ' + (mi + 1)" [ngModel]="title(s, mi)" (ngModelChange)="setTitle(s, mi, $event)" (focus)="startTitle(s, mi, $event)" (blur)="endTitle(s, mi)" (keydown.enter)="$event.preventDefault(); focusBox(si, mi)" [disabled]="ed.saving" data-testid="cmc-message-name">
+                      <svg class="cmc-ic cmc-name-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                    </label>
+                    @if (s.messages.length > 1) {
+                      <button class="cmc-iconbtn cmc-iconbtn--x" type="button" [attr.aria-label]="'Remove ' + title(s, mi)" [disabled]="ed.saving" (click)="removeMessage(s, mi)" data-testid="cmc-message-remove"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                    }
+                  </div>
+                  <textarea class="cmc-textarea" [id]="'cmc-box-' + si + '-' + mi" [attr.aria-label]="title(s, mi)" [rows]="rows(m.text)" [ngModel]="m.text" (ngModelChange)="setMessage(s, mi, $event)" [disabled]="ed.saving" data-testid="cmc-message"></textarea>
+                </div>
+              }
+              <button class="cmc-link" type="button" [disabled]="ed.saving" (click)="addMessage(si)" data-testid="cmc-message-add"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add message</button>
+              <div class="cmc-msg cmc-notes">
+                <label class="cmc-flabel" [attr.for]="'cmc-notes-' + si">Notes</label>
+                <textarea class="cmc-textarea cmc-textarea--notes" [id]="'cmc-notes-' + si" [rows]="rows(s.notes)" [ngModel]="s.notes" (ngModelChange)="setNotes(s, $event)" [disabled]="ed.saving" data-testid="cmc-notes"></textarea>
+              </div>
+            </section>
+          }
+          @if (categories.length) {
+            <div class="cmc-adder">
+              <span class="cmc-adder-l">{{ ed.sections.length ? 'Add category' : 'Choose a category' }}</span>
+              @for (c of categories; track c.id) {
+                <button class="cmc-addcat" type="button" [disabled]="ed.saving" (click)="addSection(c)" data-testid="cmc-section-add"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ c.name }}</button>
+              }
+            </div>
+          }
+        </div>
+        }
+        @if (ed.tab === 'edit' || dayDirty) {
+        <div class="cmc-dialog-foot">
+          <button class="cmc-tool" type="button" [disabled]="ed.saving" (click)="closeDay(false)" data-testid="cmc-cancel">Cancel</button>
+          <button class="cmc-primary" type="button" [disabled]="!dayDirty || ed.saving" (click)="saveDay()" data-testid="cmc-save">@if (ed.saving) {<span class="cmc-spin"></span>}Save</button>
+        </div>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- ═════ categories ═════ -->
+  @if (cats; as ed) {
+    <div class="cmc-scrim" (keydown.escape)="closeCategories()">
+      <div #dialogEl class="cmc-dialog cmc-dialog--sm" role="dialog" aria-modal="true" aria-label="Categories" tabindex="-1" cdkTrapFocus cdkTrapFocusAutoCapture data-testid="cmc-cats">
+        <div class="cmc-dialog-head">
+          <h2 class="cmc-dialog-title">Categories</h2>
+          <button class="cmc-iconbtn" type="button" aria-label="Close" [disabled]="ed.saving" (click)="closeCategories()" data-testid="cmc-cats-close"><svg class="cmc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+        <div class="cmc-dialog-body">
+          <div class="cmc-crows">
+            @for (c of ed.rows; track c.id; let i = $index) {
+              <div class="cmc-crow" data-testid="cmc-cat-row">
+                <i class="cmc-dot" [attr.data-tone]="rowTone(i)"></i>
+                <input class="cmc-input" type="text" maxlength="40" aria-label="Category name" [id]="'cmc-cat-' + i" [(ngModel)]="c.name" [disabled]="ed.saving" data-testid="cmc-cat-name">
+                <button class="cmc-iconbtn cmc-iconbtn--x" type="button" [attr.aria-label]="'Remove ' + (c.name || 'category')" [disabled]="ed.saving" (click)="removeCategory(i)" data-testid="cmc-cat-remove"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+              </div>
+            }
+          </div>
+          <button class="cmc-link" type="button" [disabled]="ed.saving" (click)="addCategory()" data-testid="cmc-cat-add"><svg class="cmc-ic cmc-ic--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add category</button>
+          @if (ed.inUse) {
+            <div class="cmc-err" role="alert" data-testid="cmc-cats-error">{{ ed.inUse }} still has messages on some days, so it can't be removed.</div>
+          } @else if (catsError === 'duplicate') {
+            <div class="cmc-err" role="alert" data-testid="cmc-cats-error">Two categories have the same name.</div>
+          } @else if (catsError === 'none') {
+            <div class="cmc-err" role="alert" data-testid="cmc-cats-error">Keep at least one category.</div>
+          }
+        </div>
+        <div class="cmc-dialog-foot">
+          <button class="cmc-tool" type="button" [disabled]="ed.saving" (click)="closeCategories()" data-testid="cmc-cats-cancel">Cancel</button>
+          <button class="cmc-primary" type="button" [disabled]="!!catsError || !catsDirty || ed.saving" (click)="saveCats()" data-testid="cmc-cats-save">@if (ed.saving) {<span class="cmc-spin"></span>}Save</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

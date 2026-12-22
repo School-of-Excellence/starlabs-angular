@@ -592,7 +592,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
 
   /** Any tab (route guard + browser close). */
   hasUnsavedChanges(): boolean {
-    return this.enrollmentDirty() || !!this.challengesCmp?.hasUnsavedChanges() || !!this.settingsCmp?.hasUnsavedChanges();
+    return this.enrollmentDirty() || !!this.challengesCmp?.hasUnsavedChanges() || !!this.settingsCmp?.hasUnsavedChanges() || !!this.settingsCmp?.autoComm?.dirty;
   }
 
   get editedSectionsText(): string {
@@ -655,6 +655,7 @@ export class WorkshopConfigurationv2Component implements OnInit, AfterViewInit, 
       this.enrollmentDirty() ? this.editedSectionsText : '',
       this.challengesCmp?.hasUnsavedChanges() ? this.challengesCmp.editedSetsText : '',
       this.settingsCmp?.hasUnsavedChanges() ? this.settingsCmp.editedSectionsText : '',
+      this.settingsCmp?.autoComm?.dirty ? 'Auto communication' : '',
     ].filter(Boolean);
     return new Promise<boolean>(resolve => {
       this.leaveDialog = { resolve, sections: parts.join(' · ') };

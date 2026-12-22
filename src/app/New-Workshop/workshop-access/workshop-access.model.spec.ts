@@ -1,6 +1,6 @@
 import {
   WorkshopAccess, readAdminLists, readGrants, normaliseGrants, EMPTY_ADMIN_LISTS, NO_ACCESS, WORKSHOP_ACCESS_KEYS,
-  OPEN_DASHBOARD_KEYS, GRANTABLE_ACCESS_KEYS, CLEAR_LIST_ONLY_KEYS, WorkshopAccessKey,
+  OPEN_DASHBOARD_KEYS, GRANTABLE_ACCESS_KEYS, CLEAR_LIST_ONLY_KEYS, WorkshopAccessKey, canSeeCommunication,
 } from './workshop-access.model';
 
 const OPEN: WorkshopAccessKey[] = ['export', 'participantprogress', 'allassignments', 'allforms', 'allvideoask'];
@@ -169,5 +169,16 @@ describe('WorkshopAccess — inClearList (Manage tag)', () => {
 
   it('is not a grantable action: no Dashboard Access tick exists for it', () => {
     expect(WORKSHOP_ACCESS_KEYS.some(k => /tag/i.test(k.key) || /tag/i.test(k.label))).toBe(false);
+  });
+});
+
+/** "Communication" in the app bar's gear menu (operator 2026-12-21): the people listed, nobody else, whatever else they may do. */
+describe('canSeeCommunication', () => {
+  it('only the people in the list', () => {
+    const lists = ({ workshopcommunication: ['a', ' b ', ''], workshopdashboardadmin: ['admin'], workshopeditaccess: ['admin'] });
+    expect(['a', 'b', 'admin', '', null, undefined].map(id => canSeeCommunication(id, lists))).toEqual([true, true, false, false, false, false]);
+  });
+  it('nobody without a list, or with one that is not a list', () => {
+    for (const data of [null, {}, { workshopcommunication: 'a' }]) expect(canSeeCommunication('a', data)).toBeFalse();
   });
 });
