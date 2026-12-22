@@ -390,16 +390,24 @@
               </button>
               <div *ngIf="isPlaying(row.docid)" class="inline" data-testid="pva-inline">
                 <video #iv class="media" [src]="videoUrl" autoplay playsinline preload="metadata"
+                       [defaultPlaybackRate]="playerSpeed" [playbackRate]="playerSpeed"
                        (click)="toggleInline(iv)" (play)="inlinePaused = false" (pause)="inlinePaused = true"
+                       (waiting)="inlineLoading = true" (playing)="inlineLoading = false" (canplay)="onInlineReady(iv)"
+                       (error)="inlineLoading = false"
                        (timeupdate)="onInlineTime(iv)" (ended)="onInlineEnded(row, group)"></video>
-                <button data-testid="pva-inline-toggle" class="ipp" [class.show]="inlinePaused" type="button"
+                <div *ngIf="inlineLoading" class="iload" data-testid="pva-inline-loading" role="status" aria-label="Loading the video">
+                  <span class="spin"></span><span class="iltext">Loading</span>
+                </div>
+                <button data-testid="pva-inline-speed" class="ispd" type="button" (click)="nextInlineSpeed(iv)"
+                        [attr.aria-label]="'Play speed ' + playerSpeed + 'x'">{{playerSpeed}}x</button>
+                <button *ngIf="!inlineLoading" data-testid="pva-inline-toggle" class="ipp" [class.show]="inlinePaused" type="button"
                         [attr.aria-label]="inlinePaused ? 'Play' : 'Pause'" (click)="toggleInline(iv)">
                   <span *ngIf="inlinePaused">&#9654;</span><span *ngIf="!inlinePaused" class="pz">&#10074;&#10074;</span>
                 </button>
                 <div class="ibar" (click)="seekInline($event, iv)"><i [style.width.%]="inlineProgress * 100"></i></div>
               </div>
               <button data-testid="pva-expand" class="xp" type="button" aria-label="Open in the big player"
-                      (click)="openWatch([row])">&#10530;</button>
+                      (click)="expand(row, group)">&#10530;</button>
             </ng-container>
             <ng-template #noVideo><div class="media wait">No video</div></ng-template>
             <div *ngIf="conversion(row).showStatus" class="hlsstatus" data-testid="pva-hlsstatus" [attr.data-status]="conversion(row).status || 'none'"

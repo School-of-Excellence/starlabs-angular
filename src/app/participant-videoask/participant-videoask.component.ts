@@ -27,7 +27,7 @@ import {
   primaryEventRef, queueQuestionOrder, stackAnswers, toCsv, toMillis,
   EVENT_TYPES, EventType, SeriesInfo, matchesType, productSeriesOf, queueSeriesOf, seriesName
 } from './va-model';
-import { VaReviewPlayerComponent } from './va-review-player/va-review-player.component';
+import { PLAYER_SPEEDS, VaReviewPlayerComponent } from './va-review-player/va-review-player.component';
 import { VaTagLogComponent } from './va-tag-log/va-tag-log.component';
 import { VaNotesComponent } from './va-notes/va-notes.component';
 import { VaParticipantPanelComponent } from './va-participant-panel/va-participant-panel.component';
@@ -260,6 +260,13 @@ export class ParticipantVideoaskComponent implements OnInit {
   moreOpen = false
   inlinePaused = false
   inlineProgress = 0
+  /** The small player is fetching its video (operator, 22 Dec: show it, or a click looks dead). */
+  inlineLoading = false
+  /**
+   * Play speed for every answer this visit: the big player and the small one share it, so a speed
+   * picked once carries through the whole series (operator, 22 Dec).
+   */
+  playerSpeed = 1
   private onAnyPlay = (event: Event) => {
     // any video starting (row, question, panel, player) pauses every other one on the page
     const started = event.target
@@ -1365,10 +1372,15 @@ export class ParticipantVideoaskComponent implements OnInit {
     if (!this.isPhone()) return
     const target = event.target as HTMLElement
     if (target.closest('button, a, input, label, .tags, .acts, .step, .qthumb')) return
-    this.phonePlay(row, group)
+    this.expand(row, group)
   }
 
-  private phonePlay(row: any, group: AnswerGroup | null) {
+  /**
+   * The big player, opened on this answer with the answers around it, so Next and auto-next move
+   * on: a series row gives its series, otherwise the answers listed (operator, 22 Dec: the expand
+   * button used to open the one answer alone, so Next stopped at once).
+   */
+  expand(row: any, group: AnswerGroup | null) {
     if (group) {
       const rows = this.stack(group).map(x => x.row)
       this.openWatch(rows, Math.max(0, rows.indexOf(row)))
@@ -1380,10 +1392,22 @@ export class ParticipantVideoaskComponent implements OnInit {
 
   /** Videos are placeholders until clicked, so a page never opens N streams; one plays at a time. */
   playVideo(row: any, group: AnswerGroup | null = null) {
-    if (this.isPhone()) { this.phonePlay(row, group); return }
+    if (this.isPhone()) { this.expand(row, group); return }
     this.inlinePlaying = row['docid']
     this.inlinePaused = false
     this.inlineProgress = 0
+    this.inlineLoading = true
+  }
+
+  /** Ready to play: the spinner goes once it plays, or at once if the browser held autoplay back. */
+  onInlineReady(video: HTMLVideoElement) {
+    if (video.paused) this.inlineLoading = false
+  }
+
+  nextInlineSpeed(video: HTMLVideoElement) {
+    const i = PLAYER_SPEEDS.indexOf(this.playerSpeed)
+    this.playerSpeed = PLAYER_SPEEDS[(i + 1) % PLAYER_SPEEDS.length]
+    video.playbackRate = this.playerSpeed
   }
 
   stopInline() {

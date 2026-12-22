@@ -186,6 +186,12 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
 .inline:hover .ipp, .ipp.show { opacity: 1; }
 .ibar { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255, 255, 255, .25); cursor: pointer; z-index: 2; }
 .ibar i { display: block; height: 100%; background: #fff; }
+.iload { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; background: rgba(15, 34, 54, .55); color: #fff; z-index: 2; pointer-events: none; }
+.iload .spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: ispin .8s linear infinite; }
+.iload .iltext { font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+@keyframes ispin { to { transform: rotate(360deg); } }
+.ispd { position: absolute; top: 6px; left: 6px; height: 28px; min-width: 34px; padding: 0 6px !important; border-radius: 8px; background: rgba(15, 34, 54, .55) !important; color: #fff !important; font-size: 11.5px; font-weight: 800; z-index: 3; }
+.ispd:hover { background: rgba(15, 34, 54, .85) !important; }
 .xp { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; background: rgba(15, 34, 54, .55) !important; color: #fff !important; font-size: 14px; font-weight: 800; display: grid; place-items: center; z-index: 2; }
 .xp:hover { background: rgba(15, 34, 54, .85) !important; }
 .retry { margin-top: 6px; }

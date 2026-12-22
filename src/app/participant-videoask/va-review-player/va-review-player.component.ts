@@ -31,7 +31,8 @@ export class VaReviewPlayerComponent implements OnDestroy {
   rows: any[] = this.data.rows
   index: number = Math.min(this.data.index ?? 0, Math.max(0, this.data.rows.length - 1))
   mode: 'review' | 'watch' = this.data.mode
-  speed = 1
+  /** Shared with the page (host.playerSpeed): picked once, it holds for every answer after. */
+  speed: number = this.data.host.playerSpeed ?? 1
   failed = false
   /** Bumped by Try again so the <video> element is rebuilt. */
   attempt = 0
@@ -130,8 +131,17 @@ export class VaReviewPlayerComponent implements OnDestroy {
 
   setSpeed(speed: number) {
     this.speed = speed
+    this.host.playerSpeed = speed
     const video = this.player?.nativeElement
     if (video) video.playbackRate = speed
+  }
+
+  /** A speed picked in the video's own menu is kept too, so the next answer plays at it. */
+  onRate() {
+    const video = this.player?.nativeElement
+    if (!video || video.readyState === 0 || video.playbackRate === this.speed) return
+    this.speed = video.playbackRate
+    this.host.playerSpeed = this.speed
   }
 
   onError() {

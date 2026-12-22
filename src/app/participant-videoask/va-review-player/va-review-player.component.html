@@ -8,7 +8,7 @@
           <ng-container *ngFor="let d of [row.docid]">
             <video #player data-testid="pvr-video" [src]="url" [autoplay]="!showHint" playsinline
                    [defaultPlaybackRate]="speed" [playbackRate]="speed" (play)="paused = false" (pause)="paused = true"
-                   (loadedmetadata)="onLoaded()" (timeupdate)="onTime()" (ended)="onEnded()" (error)="onError()"></video>
+                   (loadedmetadata)="onLoaded()" (ratechange)="onRate()" (timeupdate)="onTime()" (ended)="onEnded()" (error)="onError()"></video>
           </ng-container>
         </ng-container>
         <div *ngIf="failed" class="vstate" data-testid="pvr-failed">
@@ -180,7 +180,7 @@
           <ng-container *ngFor="let d of [row.docid]">
             <video #player data-testid="pvr-video" [src]="url" controls autoplay playsinline
                    [defaultPlaybackRate]="speed" [playbackRate]="speed"
-                   (loadedmetadata)="onLoaded()" (ended)="onEnded()" (error)="onError()"></video>
+                   (loadedmetadata)="onLoaded()" (ratechange)="onRate()" (ended)="onEnded()" (error)="onError()"></video>
           </ng-container>
         </ng-container>
         <div *ngIf="failed" class="vstate" data-testid="pvr-failed">
