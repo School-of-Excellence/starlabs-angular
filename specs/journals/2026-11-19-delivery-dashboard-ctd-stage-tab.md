@@ -209,6 +209,39 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - Operator: "Yes, same as Mythili" — identical procedure (upload → answer record with the app's fields → sequence step completed + next ready, guarded by updateTime → deliverable `fileref` += answer and completed), one VideoAsk at a time. Answers `39tyAyhuP2ji0EcRPfjB`, `PVqQO5GF3iwlA94zGrpw`, `nKMxxc9m6JZq2Cl2R4iw`; deliverables `isu1szbqwiVEHAUjdysc`, `1NRfHSnUDFBnHDLfYBRl`, `Va34866vuvvvLg28Z55I`.
 - Result: sequence steps 5–7 completed, step 8 (CTD Diagnostics) ready; product ongoing / Priority Mode; conversions `ktXw7ZS2` 84.6 s, `MBZRRwo3` 187.3 s, `Mkoki0r6` 31.6 s — all match the originals.
 
+## Data fix: Indra Sharma CTD Pre VideoAsk 03 uploaded by hand (operator, 2026-12-21, production)
+
+- Enrolment `kzEy2mDQwdKEUpOWCb1v` (profile `zocgEVvpAHfKsq5msSLP`, 1st Cycle, ongoing): steps 1–7 already completed, step 8 appointment ready. Pre 01 / 02 had real answers, but Pre 03's deliverable `jIxJlTjbCTWgSykKumgm` pointed at an empty placeholder `844t5m7ist7qVpxNFXvH` (created 15 Dec, no fileurl/videoaskid). That is the same failed-background-upload pattern as Khushbu.
+- Operator supplied `WhatsApp Video 2026-12-18 at 18.02.21.mp4` (56.6 s). Upload only, same as Khushbu: copied to `videoask/videoask/2026-12-21 18:11:40.949670_WhatsApp_Video_2026-12-18_at_18.02.21.mp4`, then filled the placeholder with the app's fields (videoaskid `XIfy57RKtEmsdmHPw6lK`, PATCH limited by updateMask, guarded by updateTime). The sequence and deliverable were untouched because they were already completed and linked.
+- Result: conversion `jLxZjA7e`, 56.6 s, matches the original; the deliverable is completed with `fileref` = [the answer].
+
+## Data fix: Venkat Rasa R CTD (Next Cycle) Pre VideoAsk 03 uploaded by hand (operator, 2026-12-21, production)
+
+- Enrolment `lOfjlLT6t93RDtjtUkLN` (profile `pvzTyKflZmBxoTIwxZqk`, Next Cycle, ongoing): the same pattern as Indra. Steps 1–7 were completed and step 8 appointment was ready, but Pre 03's deliverable `z7ZzZ7mDp8Orfsv29W7d` linked an empty placeholder `e08dmMYlsd3bbyRPyvRq` (17 Dec).
+- Operator supplied `53172132-0407-4ce5-a99b-6073525d996f.MP4` (57.9 s). Upload only: copied to `videoask/videoask/2026-12-21 18:15:16.632721_53172132-0407-4ce5-a99b-6073525d996f.mp4`, then filled the placeholder with the app's fields (guarded by updateTime).
+- Result: conversion `dhh1NZ9a`, 57.9 s, matches the original; the deliverable is completed and linked.
+- Third empty Pre 03 placeholder in a week (Khushbu, Indra, Venkat): the app's failed background upload still writes the record and completes the step. That is the Flutter fix noted earlier, still not acted on.
+
+## Data fix: Kumail Haider CTD (Next Cycle) Pre VideoAsks 1–3 uploaded and steps completed (operator, 2026-12-21, production)
+
+- Enrolment `5C7ZmLhAFKFZdQ6sM20r` (profile `xTvjzxJulrWHCzpDiRKN`, Next Cycle, ongoing): 4 forms completed, Pre 01 "ready", Pre 02 / 03 not started, no answer records. That is the Mythili/Amber case, not a placeholder. Operator supplied three WhatsApp videos (21 Dec): `…12.57.19.mp4` 223.9 s (Pre 1), `…13.05.30.mp4` 198.9 s (Pre 2), `…13.05.34.mp4` 73.6 s (Pre 3).
+- Operator chose "Upload and complete": the same procedure as Mythili, one VideoAsk at a time. Answers `M0elsBbU0jECcnuPvVmD`, `i0vxwwGPngOJQSSM5ayk`, `smlAXlNVkEVOoflT4jgZ`; deliverables `KgaOHf5XqRB4Pyvy7JMl`, `ETEbUeL4K3TXtg7xbOEp`, `IvvCjq3KpyBPQGLnu1bW`.
+- Result: steps 1–7 completed, step 8 (appointment) ready; product ongoing. Conversions `osooQSMl` 223.9 s, `H39MLjpb` 198.9 s, `DwWexLBL` 73.6 s all match the originals.
+- Verification note: downloading the converted files is slow for long videos (the check timed out at 10 min); probing the redirected URL with `ffprobe` reads the duration in seconds.
+
+## Data fix: Shalini Srivastava CTD (Next Cycle) Pre VideoAsks 02–03 uploaded by hand (operator, 2026-12-22, production)
+
+- Active enrolment `Phq7eQR3kHDqSRyJ1OMk` (profile `JfLzX22a04N9tUGHpF2h`, Next Cycle, ongoing; a second, cancelled CTD enrolment `qsAjhDNDwIprVyGXi5V9` was left alone): steps 1–7 completed, step 8 appointment ongoing. Pre 01 had a real answer; Pre 02 / 03 deliverables (`gcU2PvX8Vih84QHTv4Ai`, `vwgaKYQX3JToLot8melm`) linked empty placeholders `ar7xD3YVuinssPQBPZaU` / `85ciHGdxwDCqmG2zFNrZ` (17 Dec). That is the failed-upload pattern again; this time two in one participant.
+- Operator supplied `WhatsApp Video 2026-12-21 at 18.42.35.mp4` (38.6 s, Pre 2) and `…18.42.42.mp4` (46.4 s, Pre 3). Upload only: each copied to `videoask/videoask/<ts>_<name>`, then the placeholder filled with the app's fields (guarded by updateTime).
+- Result: conversions `eG1gkSWZ` 38.6 s and `vwgRfcnH` 46.4 s match the originals; both deliverables are completed and linked.
+
+## Data fix: Shyamrao Ashtagi CTD (1st Cycle) Pre VideoAsks 1–3 uploaded (operator, 2026-12-22, production)
+
+- Enrolment `Frj91cUnAiXLOItUElU5` (profile `j65MYA4zlfZlUQ5vZv3I`, 1st Cycle, ongoing). His sequence has 3 forms, then Pre 01–03 (steps 4–6), then a form (7), then the appointments. Found: Pre 01 step **completed (12:35 IST today) with no answer record at all and an empty `fileref`**. That is a new variant: not even the empty placeholder was written. Pre 02, Pre 03 and the step 7 form were all "ready" at once, and there were no CTD answer records (his 6 other answers belong to other products).
+- Operator supplied three WhatsApp videos (22 Dec): `…12.22.06.mp4` 45.3 s (Pre 1), `…12.25.13.mp4` 71.8 s (Pre 2), `…12.27.16.mp4` 59.5 s (Pre 3).
+- Pre 1: created answer `1Ku5TGQTKogYFrRjqotP` and linked it to deliverable `KohVibFZbCCcojPOVeIp`; the step was left as it was (already completed). Pre 2 / Pre 3: the operator's Kumail rule ("Upload and complete"): answers `OPDiaCY0uO0l5AbiJUG0` / `UHJ2fHdnWzoXo5dlQKZR`, steps 5–6 completed, deliverables `CybFb8z0x9UFzvDvzEsG` / `lLNgliwZv03Jz9C7PhO3` completed + linked. The script only sets the next step "ready" if it is not already completed/ongoing.
+- Result: steps 1–6 completed, step 7 (form) ready; product ongoing. Conversions `RwiJSmaj` 45.4 s, `LiPJHJvL` 71.9 s, `bnlyBwQ8` 59.5 s all match the originals.
+
 ## Pending
 
 - UI check while signed in (the code compiles on the dev server; the page is auth-gated).
