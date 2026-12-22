@@ -20056,3 +20056,11 @@ button.v3-num:hover { background: var(--v3-blue-soft); color: var(--v3-blue); }
 .v3-checks__m { flex: none; width: 12px; font-weight: 700; color: #059669; }
 .v3-checks li.is-bad, .v3-checks li.is-bad .v3-checks__m { color: var(--v3-red, #b42318); }
 .v3-checks li.is-bad b { font-weight: 700; }
+/* Event picker in the Product pipeline head (operator 2026-12-22) */
+.v3-panel__head .v3-event-select { margin-left: auto; width: 260px; font-size: 13px; }
+/* Edit DFU products (operator 2026-12-22) */
+.v3-pcard--edit { border-style: dashed; }
+.v3-dfucfg { max-width: 420px; }
+.v3-dfucfg__row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; cursor: pointer; }
+.v3-dfucfg__err { color: #B42318; font-size: 13px; }
+.v3-dfucfg__actions { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 12px; }

@@ -103,7 +103,7 @@
         <div class="v3-fcard v3-fcard--click" data-testid="dd2-v3-fcard-awaiting" role="button" tabindex="0" [class.is-zero]="kpiAwaitingTotal === 0" [class.is-act]="v3InlineKind === 'awaiting'"
           (click)="v3OpenList('awaiting')" (keydown.enter)="v3OpenList('awaiting')" (keydown.space)="$event.preventDefault(); v3OpenList('awaiting')">
           <div class="v3-fcard__top">
-            <span class="v3-fcard__lbl">Awaiting initiation
+            <span class="v3-fcard__lbl">Yet to start
               <i class="v3-info" (click)="$event.stopPropagation()" [matTooltip]="logicTip.awaiting" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">i</i></span>
             <span class="v3-badge v3-badge--now">Now</span>
           </div>
@@ -209,6 +209,11 @@
           <span class="v3-pcard__nm">DFU products</span>
           <span class="v3-sub">{{ defaultProductLabels.length }} products</span>
         </button>
+        <button class="v3-pcard v3-pcard--edit" type="button" data-testid="dd2-strip-default-edit" (click)="openDfuConfig()"
+          matTooltip="Choose which products are the DFU products. Saved for everyone." [matTooltipShowDelay]="250">
+          <span class="v3-pcard__nm">Edit DFU products</span>
+          <span class="v3-sub">{{ dfuConfigSaved ? 'Custom list' : 'Standard list' }}</span>
+        </button>
         <button class="v3-pcard" type="button" data-testid="dd2-strip-chip"
           *ngFor="let cardId of visibleCardIds; trackBy: trackByCardId" [class.is-sel]="isStripSelected(cardId)"
           [class.is-zero]="ongoingByCard(cardId) === 0" [title]="getCardName(cardId)"
@@ -268,24 +273,32 @@
               <span class="v3-h2">Product pipeline</span>
               <span class="v3-muted">Who has it · where they are · how fast · subscription. Click a product to filter the
                 screen, click a number to see who.</span>
+              <mat-form-field subscriptSizing="dynamic" appearance="outline" class="v3-event-select">
+                <mat-label>Event</mat-label>
+                <mat-select data-testid="dd2-event-select" [(value)]="selectedEvent" (selectionChange)="onEventChange($event.value)" panelClass="event-dropdown">
+                  <mat-option class="dd-opt-search"><ngx-mat-select-search [(ngModel)]="optSearch['events']" [ngModelOptions]="{standalone: true}" placeholderLabel="Search…" noEntriesFoundLabel="No match"></ngx-mat-select-search></mat-option>
+                  <mat-option *ngFor="let event of filterOpts(events, 'events', eventOptLabel)" [value]="event">{{ event.name }}</mat-option>
+                </mat-select>
+              </mat-form-field>
             </div>
             <div class="v3-pipe__scroll">
               <table class="v3-table v3-pipe__table">
                 <thead>
                   <tr class="v3-pipe__groups">
                     <th class="v3-pipe__prod" rowspan="3">Product</th>
-                    <th class="v3-g v3-g--1 v3-gs" colspan="6">1 · Who has it</th>
-                    <th class="v3-g v3-g--2 v3-gs v3-w2h" colspan="5">2 · Where they are now</th>
+                    <th class="v3-g v3-g--1 v3-gs" colspan="7">1 · Who has it</th>
+                    <th class="v3-g v3-g--2 v3-gs v3-w2h" colspan="6">2 · Where they are now</th>
                     <th class="v3-g v3-g--3 v3-gs" colspan="2">3 · How fast</th>
                     <th class="v3-g v3-g--4 v3-gs" colspan="2">4 · Subscription</th>
                   </tr>
                   <tr class="v3-pipe__cols">
-                    <th class="v3-gs" rowspan="2" [matTooltip]="logicTip.total" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Total</th>
+                    <th class="v3-gs" rowspan="2" [matTooltip]="'Approved for ' + (selectedEvent?.name || 'the selected event') + ' and holding this product (active product on their profile). Pick the event above the table.'" [matTooltipShowDelay]="250">Event<br>confirmed</th>
+                    <th rowspan="2" [matTooltip]="logicTip.total" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Total</th>
                     <th rowspan="2" [matTooltip]="logicTip.notEligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Not<br>eligible</th>
                     <th class="v3-sub2" colspan="4">Eligible and how they got it
                       <i class="v3-info" matTooltip="Eligible = Purchased + Bonus + Add-on: people who can take this product now." [matTooltipShowDelay]="250">i</i></th>
                     <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: eligible and ready, plus initiated or ongoing with no session booked and no forms or VideoAsks before Diagnostics." [matTooltipShowDelay]="250">Yet to<br>start</th>
-                    <th class="v3-sub2 v3-w2" colspan="2">Ongoing
+                    <th class="v3-sub2 v3-w2" colspan="3">Ongoing
                       <i class="v3-info" matTooltip="Pre-process = initiated or ongoing, on the forms and VideoAsks before Diagnostics. D&I = any activity from Diagnostics on (a session booked or attended)." [matTooltipShowDelay]="250">i</i></th>
                     <th class="v3-w2" rowspan="2" matTooltip="Initiated or in delivery, product mode Snooze Mode." [matTooltipShowDelay]="250">Snooze<br>mode</th>
                     <th class="v3-w2" rowspan="2" [matTooltip]="logicTip.done" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Completed</th>
@@ -300,6 +313,7 @@
                     <th [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
                     <th class="v3-w2" matTooltip="Initiated or ongoing, their delivery sequence has forms or VideoAsks before Diagnostics, and nothing is booked from Diagnostics on." [matTooltipShowDelay]="250">Pre-<br>process</th>
                     <th class="v3-w2" matTooltip="Any activity from Diagnostics on: a session booked or attended (welcome calls do not count), whatever the status." [matTooltipShowDelay]="250">D&amp;I</th>
+                    <th class="v3-w2" matTooltip="Not started on this product because another product is running (Winning Heart ignored), or another cycle of it is ongoing. Not counted in Eligible or Not eligible." [matTooltipShowDelay]="250">Parallel<br>product</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -315,7 +329,8 @@
                       <span class="v3-tag" *ngIf="s.hidden">Hidden</span>
                       <div class="v3-prodsub" *ngIf="s.subLine">{{ s.subLine }}</div>
                     </td>
-                    <td class="v3-gs"><button data-testid="dd2-div-021" type="button" class="v3-num" [disabled]="!s.total" (click)="v3OpenProd(cardId, 'tot')">{{ s.total | number }}</button></td>
+                    <td class="v3-gs"><button data-testid="dd2-v3-pipe-event" type="button" class="v3-num" [disabled]="!s.eventConfirmed" (click)="v3OpenEventConfirmed(cardId)">{{ s.eventConfirmed | number }}</button></td>
+                    <td><button data-testid="dd2-div-021" type="button" class="v3-num" [disabled]="!s.total" (click)="v3OpenProd(cardId, 'tot')">{{ s.total | number }}</button></td>
                     <td><button data-testid="dd2-div-022" type="button" class="v3-num v3-num--soft" [disabled]="!s.notEligible" (click)="v3OpenProd(cardId, 'ne')">{{ s.notEligible | number }}</button></td>
                     <td class="v3-el"><button data-testid="dd2-div-020" type="button" class="v3-num v3-num--strong" [disabled]="!s.eligible" (click)="v3OpenProd(cardId, 'elig')">{{ s.eligible | number }}</button></td>
                     <td><button data-testid="dd2-div-023" type="button" class="v3-num" [disabled]="!s.purchased" (click)="v3OpenProd(cardId, 'pu')">{{ s.purchased | number }}</button></td>
@@ -324,6 +339,7 @@
                     <td class="v3-gs v3-w2"><button data-testid="dd2-div-025" type="button" class="v3-num" [disabled]="!s.yetToStart" (click)="v3OpenProd(cardId, 'ns', $event)">{{ s.yetToStart | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-027" type="button" class="v3-num" [disabled]="!s.preProcess" (click)="v3OpenProd(cardId, 'pre', $event)">{{ s.preProcess | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-028" type="button" class="v3-num" [disabled]="!s.dni" (click)="v3OpenProd(cardId, 'dni', $event)">{{ s.dni | number }}</button></td>
+                    <td class="v3-w2"><button data-testid="dd2-v3-pipe-parallel" type="button" class="v3-num" [disabled]="!s.parallel" (click)="v3OpenProd(cardId, 'par', $event)">{{ s.parallel | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-v3-pipe-snooze" type="button" class="v3-num" [disabled]="!s.snooze" (click)="v3OpenProd(cardId, 'snz', $event)">{{ s.snooze | number }}</button></td>
                     <td class="v3-w2"><button data-testid="dd2-div-029" type="button" class="v3-num" [disabled]="!s.completed" (click)="v3OpenProd(cardId, 'done', $event)">{{ s.completed | number }}</button></td>
                     <td class="v3-gs v3-fast" colspan="2">
@@ -345,13 +361,14 @@
                     </ng-container>
                   </tr>
                   <tr *ngIf="v3PipelineCardIds.length === 0">
-                    <td colspan="16" class="v3-empty">No DFU participants found for this filter.</td>
+                    <td colspan="18" class="v3-empty">No DFU participants found for this filter.</td>
                   </tr>
                 </tbody>
                 <tfoot *ngIf="v3PipelineCardIds.length > 0">
                   <tr *ngIf="v3PipelineTotals as t">
                     <td class="v3-pipe__prod">Total · {{ v3PipelineCardIds.length }} products</td>
-                    <td class="v3-gs">{{ t.total | number }}</td>
+                    <td class="v3-gs">{{ t.eventConfirmed | number }}</td>
+                    <td>{{ t.total | number }}</td>
                     <td>{{ t.notEligible | number }}</td>
                     <td class="v3-el">{{ t.eligible | number }}</td>
                     <td>{{ t.purchased | number }}</td>
@@ -360,6 +377,7 @@
                     <td class="v3-gs v3-w2">{{ t.yetToStart | number }}</td>
                     <td class="v3-w2">{{ t.preProcess | number }}</td>
                     <td class="v3-w2">{{ t.dni | number }}</td>
+                    <td class="v3-w2">{{ t.parallel | number }}</td>
                     <td class="v3-w2">{{ t.snooze | number }}</td>
                     <td class="v3-w2">{{ t.completed | number }}</td>
                     <td class="v3-gs" colspan="2"></td>
@@ -370,7 +388,7 @@
               </table>
             </div>
             <p class="v3-foot">
-              Total = Eligible + Not eligible. Eligible = Purchased + Bonus + Add-on. Yet to start includes Initiated (no session booked, no forms or VideoAsks first). Pre-process = on the forms and VideoAsks before Diagnostics. D&amp;I = any session booked or attended from Diagnostics on. Snooze mode = product mode Snooze Mode.
+              Total = Eligible + Not eligible + Parallel product. Eligible = Purchased + Bonus + Add-on. Yet to start = no status yet, ready to initiate. Pre-process = initiated, started or ongoing with nothing from Diagnostics on (forms, VideoAsks). D&amp;I = any session booked or attended from Diagnostics on. Snooze mode = product mode Snooze Mode.
               ⚠ = the stages don't add up to Eligible. Use <button type="button" class="v3-link" (click)="openWhyDialog()">Why not here?</button> to check one person.
             </p>
           </section>
@@ -601,6 +619,27 @@
                   </tbody>
                 </table>
                 <div class="no-data" *ngIf="avgModalDetails.length === 0">No participants have both dates recorded.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div data-testid="dd2-dfu-config" class="modal-overlay" *ngIf="dfuConfigOpen" (click)="dfuConfigOpen = false">
+            <div class="modal-content v3-dfucfg" (click)="$event.stopPropagation()">
+              <div class="modal-header">
+                <h3>DFU products</h3>
+                <button data-testid="dd2-dfu-config-close" class="modal-close" type="button" (click)="dfuConfigOpen = false">✕</button>
+              </div>
+              <div class="modal-body">
+                <p class="v3-muted">Ticked products are what the dashboard opens with and what the DFU products card selects. The change is saved for everyone.</p>
+                <label class="v3-dfucfg__row" *ngFor="let label of dfuConfigOptions">
+                  <input type="checkbox" data-testid="dd2-dfu-config-option" [checked]="dfuConfigDraft.has(label)"
+                    (change)="toggleDfuDraft(label, $any($event.target).checked)"> {{ label }}
+                </label>
+                <p class="v3-dfucfg__err" *ngIf="dfuConfigError">{{ dfuConfigError }}</p>
+                <div class="v3-dfucfg__actions">
+                  <button data-testid="dd2-dfu-config-reset" type="button" class="v3-link" [disabled]="dfuConfigSaving" (click)="saveDfuConfig(true)">Use the standard list</button>
+                  <button data-testid="dd2-dfu-config-save" type="button" class="modal-export-btn" [disabled]="!dfuConfigDraft.size || dfuConfigSaving" (click)="saveDfuConfig()">{{ dfuConfigSaving ? 'Saving…' : 'Save for everyone' }}</button>
                 </div>
               </div>
             </div>

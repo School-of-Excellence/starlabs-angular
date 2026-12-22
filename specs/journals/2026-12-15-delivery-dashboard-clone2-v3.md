@@ -125,3 +125,25 @@ reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.
   EI Solution people now follow those options by delivery-type name too; a bare "version 2" falls to the first
   "2.x" sub-version when there is no plain 2. EI Solution's own Product Delivery is used only when EI Custom
   Solutions has none.
+
+## 2026-12-22 — Operator list: initiated, parallel, event, DFU config, rename, undated completions
+
+- **Initiated only under Pre-process.** `v3Phase` no longer returns `'yet'`: initiated / started / ongoing with
+  nothing from Diagnostics on is Pre-process, whatever the delivery sequence holds. Yet to start = no status only.
+  The In delivery card's "pre-process · D&I" split now counts only ongoing people, so it still adds up to
+  In delivery (checked live: 21 + 95 = 116).
+- **Parallel product.** Not-started people with another product running (`ongoingParallelFor`) leave Not eligible
+  for their own bucket `groupedParallel`, shown as Ongoing · Parallel product. Total = Eligible + Not eligible +
+  Parallel (checked on all six DFU rows). It is NOT part of the stages-vs-Eligible ⚠ check: they aren't eligible.
+- **Event filter back.** The Event picker sits in the pipeline head; "Event confirmed" = approved requests for the
+  event whose holder has the product active, de-duplicated per card (the old screen passed a card id where a
+  product id was expected). `upConfirmedMap` joined `v3Deps` so the memo refreshes on event change.
+  Surprise: on real data every request for all 17 upcoming events is still `requested`, so it reads 0 everywhere.
+- **DFU products configurable, for everyone.** `delivery dashboard config/dfu products` { products: card names }.
+  Read once before the first filter is set; empty/missing = standard list. Save writes from the browser — the
+  production rules for this new collection were not checked; a denied save shows an error and changes nothing.
+  Not saved during the check (production).
+- **Rename** Awaiting initiation → Yet to start (card, list, Why sections, tooltip, export tab name).
+- **Undated completions** count only under All time (was: the latest cycle counted under every period). Live:
+  Last 30 days 36 delivered, 0 undated; All time 2,223 with 275 undated.
+- Item 5 (Implementation specialist from ATC) held by the operator.

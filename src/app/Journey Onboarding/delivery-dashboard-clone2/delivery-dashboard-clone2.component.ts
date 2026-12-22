@@ -4,7 +4,8 @@ import { videoAskHlsUrl } from '../../shared/videoask-hls-url';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { CommonModule, DatePipe } from '@angular/common';
 import { MatTabsModule } from '@angular/material/tabs';
-import { Firestore, collection, collectionData, query, where, updateDoc, doc, getDocs, orderBy, Timestamp, getDoc, serverTimestamp, arrayUnion, writeBatch, getFirestore, documentId } from '@angular/fire/firestore';
+import { Firestore, collection, collectionData, query, where, updateDoc, doc, getDocs, orderBy, Timestamp, getDoc, serverTimestamp, arrayUnion, writeBatch, getFirestore, documentId, setDoc } from '@angular/fire/firestore';
+import { getAuth } from '@angular/fire/auth';
 import { Observable, Subscription, combineLatest, firstValueFrom } from 'rxjs';
 import { OnboardingRemarkComponent } from '../onboarding-remark/onboarding-remark.component';
 import { MatDialogModule } from '@angular/material/dialog';
@@ -277,6 +278,8 @@ export class DeliveryDashboardClone2Component {
     groupedAddons: { [key: string]: any[] } = {};
     groupedPurchased: { [key: string]: any[] } = {};
     groupedNotEligible: { [key: string]: any[] } = {};
+    /** Not started, but another product is running (operator 2026-12-22: its own "Parallel product" column under Ongoing). */
+    groupedParallel: { [key: string]: any[] } = {};
     groupedNonActive: { [key: string]: any[] } = {};
     avgInitToStart: { [key: string]: number } = {};
     avgStartToComplete: { [key: string]: number } = {};
@@ -900,6 +903,17 @@ export class DeliveryDashboardClone2Component {
     defaultProductLabels: string[] = [];
 
     private resolveDefaultProductLabels(): string[] {
+        // A list saved from "Edit DFU products" wins (operator 2026-12-22); names no longer on any card are dropped.
+        if (this.dfuConfigSaved?.length) {
+            const known = new Set((this.rawProductData as any[]).map(p => this.cardLabelForProductId(p?.id)).filter(Boolean));
+            const saved = this.dfuConfigSaved.filter(l => known.has(l));
+            if (saved.length) return [...new Set(saved)].sort();
+        }
+        return this.standardDfuLabels();
+    }
+
+    /** The standard DFU list: DFU-type products that are in this screen's `products` list. */
+    private standardDfuLabels(): string[] {
         const norm = (s: any) => (s || '').toString().toLowerCase().trim();
         const labels = new Set<string>();
         for (const p of this.rawProductData as any[]) {
@@ -921,6 +935,70 @@ export class DeliveryDashboardClone2Component {
         const sel = (this.productFilterControl?.value as string[]) || [];
         return this.defaultProductLabels.length > 0 && sel.length === this.defaultProductLabels.length
             && this.defaultProductLabels.every(l => sel.includes(l));
+    }
+
+    // ===== Configurable DFU products (operator 2026-12-22) =====
+    // One shared document, so everyone opens on the same set: `delivery dashboard config/dfu products`
+    // { products: card names[], updated, updatedby }. Empty or missing = the standard list.
+    dfuConfigSaved: string[] | null = null;
+    dfuConfigOpen = false;
+    dfuConfigDraft = new Set<string>();
+    dfuConfigSaving = false;
+    dfuConfigError = '';
+
+    private async loadDfuConfig(): Promise<void> {
+        try {
+            const snap = await getDoc(doc(this.firestore, 'delivery dashboard config', 'dfu products'));
+            const list = snap.exists() ? snap.data()?.['products'] : null;
+            this.dfuConfigSaved = Array.isArray(list) && list.length ? list.map((x: any) => String(x)) : null;
+        } catch (err) {
+            console.error('DFU products setting failed to load:', err);
+            this.dfuConfigSaved = null;
+        }
+    }
+
+    /** Every card a DFU product belongs to, plus anything already chosen. */
+    get dfuConfigOptions(): string[] {
+        const norm = (s: any) => (s || '').toString().toLowerCase().trim();
+        const labels = new Set<string>(this.defaultProductLabels);
+        for (const p of this.rawProductData as any[]) {
+            if (norm(p?.type) !== 'dfu') continue;
+            const label = this.cardLabelForProductId(p?.id);
+            if (label) labels.add(label);
+        }
+        return [...labels].sort();
+    }
+
+    openDfuConfig(): void {
+        this.dfuConfigDraft = new Set(this.defaultProductLabels);
+        this.dfuConfigError = '';
+        this.dfuConfigOpen = true;
+    }
+
+    toggleDfuDraft(label: string, on: boolean): void {
+        if (on) this.dfuConfigDraft.add(label); else this.dfuConfigDraft.delete(label);
+    }
+
+    /** Save for everyone; an empty list means "use the standard list". The dashboard switches to the new set. */
+    async saveDfuConfig(useStandard = false): Promise<void> {
+        const products = useStandard ? [] : [...this.dfuConfigDraft].sort();
+        this.dfuConfigSaving = true;
+        this.dfuConfigError = '';
+        try {
+            await runInInjectionContext(this.injector, () => setDoc(doc(this.firestore, 'delivery dashboard config', 'dfu products'), {
+                products, updated: serverTimestamp(), updatedby: getAuth().currentUser?.uid || '',
+            }));
+            this.dfuConfigSaved = products.length ? products : null;
+            this.defaultProductLabels = this.resolveDefaultProductLabels();
+            this.productFilterControl.setValue([...this.defaultProductLabels]);
+            this.dfuConfigOpen = false;
+        } catch (err) {
+            console.error('DFU products setting failed to save:', err);
+            this.dfuConfigError = 'Could not save. Check your connection and try again.';
+        } finally {
+            this.dfuConfigSaving = false;
+            this.cdr.markForCheck();
+        }
     }
 
     /** "DFU products" card: back to the products the dashboard opens with. */
@@ -1290,6 +1368,7 @@ export class DeliveryDashboardClone2Component {
             }
 
             this.resolveProductGroups();
+            await this.loadDfuConfig();
             this.defaultProductLabels = this.resolveDefaultProductLabels();
             // Before any enrolment is loaded, so the first numbers on screen are already the default products'.
             if (this.defaultProductLabels.length) {
@@ -1526,6 +1605,7 @@ export class DeliveryDashboardClone2Component {
             const groupedAddons = {}
             const groupedPurchased = {};
             const groupedNotEligible = {};
+            const groupedParallel = {};
             const groupedNonActive = {};
             const funnelData = {};
             const avgInitToStart = {};
@@ -1671,6 +1751,12 @@ export class DeliveryDashboardClone2Component {
 
                 (groupedAll[productId] ||= []).push(item);
 
+                // Another product running: shown under Ongoing · Parallel product, not Not eligible.
+                if (this.ongoingParallelFor(profileId, productId)) {
+                    (groupedParallel[productId] ||= []).push(item);
+                    continue;
+                }
+
                 if (isEligible) {
                     (groupedFiltered[productId] ||= []).push(item);
 
@@ -1714,11 +1800,9 @@ export class DeliveryDashboardClone2Component {
                 if (!productId || !item?.profileid) continue;
                 if (!this.itemPassesProductFilter(item)) continue;
                 const completedDate = this.getDateFromFieldPublic(item?.statusdate?.['completed']);
-                // An undated completion can't be placed in a period. The latest cycle of a loaded customer keeps
-                // the old "always counted" rule; the records this change adds (earlier cycles, discontinued
-                // customers) count undated only under All time — otherwise they'd swell every period.
-                const isExtra = !this.latestRecordKeys.has(item.id || item.docid);
-                if (!completedDate && isExtra && this.dateRangeStart) continue;
+                // An undated completion can't be placed in a period, so it counts only under All time
+                // (operator 2026-12-22: it was showing under Last 30 days).
+                if (!completedDate && this.dateRangeStart) continue;
                 if (!this.isDateInRange(completedDate)) continue;
                 if (!funnelData[productId]) {
                     funnelData[productId] = { awaiting: [], initiated: [], started: [], ongoing: [], completed: [] };
@@ -1736,6 +1820,7 @@ export class DeliveryDashboardClone2Component {
             this.groupedAddons = groupedAddons;
             this.groupedPurchased = groupedPurchased;
             this.groupedNotEligible = groupedNotEligible;
+            this.groupedParallel = groupedParallel;
             this.groupedNonActive = groupedNonActive;
             this.funnelData = funnelData;
 
@@ -4623,7 +4708,7 @@ export class DeliveryDashboardClone2Component {
     // Human-readable active sub-tab name for the Export button label
     get participantsActiveTabName(): string {
         switch (this.currentTabIndex) {
-            case 0: return 'Awaiting';
+            case 0: return 'Yet to Start';
             case 1: return 'Idle';
             case 2: return 'Stuck';
             default: return '';
@@ -4858,6 +4943,30 @@ export class DeliveryDashboardClone2Component {
     getCardGroupedNotEligible(cardId: string): any[] {
         return this.getCardProductIds(cardId).flatMap((pid) => this.groupedNotEligible[pid] || []);
     };
+
+    getCardGroupedParallel(cardId: string): any[] {
+        return this.getCardProductIds(cardId).flatMap((pid) => this.groupedParallel[pid] || []);
+    }
+
+    /** People approved for the selected event who hold one of this card's products (one per person). */
+    getCardEventConfirmed(cardId: string): any[] {
+        const seen = new Set<string>();
+        const out: any[] = [];
+        for (const pid of this.getCardProductIds(cardId)) {
+            for (const p of this.upConfirmedMap?.[pid] || []) {
+                const key = p?.requestId || p?.profileid;
+                if (seen.has(key)) continue;
+                seen.add(key); out.push(p);
+            }
+        }
+        return out;
+    }
+
+    v3OpenEventConfirmed(cardId: string): void {
+        this.selectedUPConfirmedProduct = this.getCardName(cardId);
+        this.selectedUPConfirmedParticipants = this.getCardEventConfirmed(cardId);
+        this.upConfirmedModalOpen = true;
+    }
 
     getCardGroupedNonActive(cardId: string): any[] {
         return this.getCardProductIds(cardId).flatMap((pid) => this.groupedNonActive[pid] || []);
@@ -6129,7 +6238,7 @@ export class DeliveryDashboardClone2Component {
                         name: this.mapMetaData[profileId]?.name || 'N/A',
                         journey: participant['journey'] || 'N/A',
                         product: 'N/A',
-                        productstatus: 'Awaiting Initiation',
+                        productstatus: 'Yet to Start',
                         appointment: 'N/A',
                         appointmentstatus: 'N/A',
                         date: participant['onboardedtime'],
@@ -8329,7 +8438,7 @@ export class DeliveryDashboardClone2Component {
      * disagree. Keep in step with populateActionableCohorts / the card funnel / getRecentAppointmentDetails.
      */
     readonly logicTip = {
-        awaiting: "Awaiting Initiation — products not initiated yet (a cycle with no status).\n• Participant mode is not Installation Event / Event / Integration.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• One row per participant. Days waiting count from the product onboarding call, else the onboarding of their ongoing journey.",
+        awaiting: "Yet to Start — products not initiated yet (a cycle with no status).\n• Participant mode is not Installation Event / Event / Integration.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• One row per participant. Days waiting count from the product onboarding call, else the onboarding of their ongoing journey.",
         ready: 'Ready to Start — products not initiated yet where the participant is Active, finance is Regular or Fully paid, has no parallel product, and has paid at least the product minimum (or owes nothing). One row per participant.',
         inDelivery: 'In delivery — every product with status "ongoing" (delivery has started), across all products including hidden ones. Not limited by the date filter.',
         delivered: "Delivered — every product cycle completed in the selected period, across all products.\n• Any record with status \"completed\" whose completion date falls in the period — earlier cycles count too, even if the participant has since started a new cycle.\n• Discontinued customers' completed products are included.\n• Cancelled or shifted records are never counted.\n• Date filter: USED. No completion date: the latest cycle is always counted; earlier cycles and discontinued customers only under \"All time\".\n• One per cycle — a participant who completed two cycles in the period counts twice.",
@@ -8344,8 +8453,8 @@ export class DeliveryDashboardClone2Component {
         bonus: "Bonus — Eligible products (no status yet) given on a package named \"Bonus\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         addons: "Add-on — Eligible products (no status yet) taken on a package named \"Addons\".\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
         purchased: "Purchased — Eligible products (no status yet) bought on a regular package (not \"Bonus\" and not \"Addons\").\n• Eligible = Purchased + Bonus + Add-on.\n• Date filter: NOT used.",
-        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• financial status is Locked or Defaulted, OR\n• an ongoing parallel product: another active product (Winning Heart ignored), or another cycle of the same product still ongoing.\n• Date filter: NOT used.",
-        total: "Overall — every product with a cycle not initiated yet, eligible or not.\n• Counted when ANY cycle of the product has no status — a new cycle counts even while another cycle of the same product is ongoing.\n• One per participant per product.\n• Overall = Eligible + Not Eligible.\n• Never loaded: cancelled or shifted records, and customers who are not Active / Non active (e.g. discontinued).\n• Date filter: NOT used.",
+        notEligible: "Not Eligible — products in Overall that cannot be started yet:\n• participant mode is Installation Event, Event or Integration, OR\n• less than the product minimum is paid while money is still owed, OR\n• financial status is Locked or Defaulted.\n• People with another product running are under Ongoing · Parallel product instead.\n• Date filter: NOT used.",
+        total: "Overall — every product with a cycle not initiated yet, eligible or not.\n• Counted when ANY cycle of the product has no status — a new cycle counts even while another cycle of the same product is ongoing.\n• One per participant per product.\n• Overall = Eligible + Not Eligible + Parallel product.\n• Never loaded: cancelled or shifted records, and customers who are not Active / Non active (e.g. discontinued).\n• Date filter: NOT used.",
         eligible: "Eligible — products not initiated yet that can be started.\n• A cycle of the product has no status.\n• Participant mode is not Installation Event / Event / Integration.\n• Minimum payment is paid, or nothing is owed.\n• Financial status is not Locked or Defaulted.\n• No ongoing parallel product: no other active product (Winning Heart ignored) and no other cycle of the same product ongoing.\n• Date filter: NOT used — always today's state.\n• Eligible = Purchased + Bonus + Add-on. One per participant per product.",
     };
 
@@ -8721,7 +8830,7 @@ export class DeliveryDashboardClone2Component {
             this.getRecentAppointmentDetails(stuck);
         }
 
-        const awaitingRows = this.originalData['awaitingInitiation'].data.map(p => ({ ...p, status: 'Awaiting Initiation' }));
+        const awaitingRows = this.originalData['awaitingInitiation'].data.map(p => ({ ...p, status: 'Yet to Start' }));
         const idleRows = this.originalData['currentJourneyInitiated'].data.map(p => ({ ...p, status: 'Initiated – Not Consuming' }));
         const stuckRows = this.originalData['stuckCases'].data.map(p => ({ ...p, journey: p.activejourney, status: 'Stuck' }));
         const allRows = [...awaitingRows, ...idleRows, ...stuckRows];
@@ -9231,6 +9340,7 @@ export class DeliveryDashboardClone2Component {
         { key: 'overall', label: 'Product pipeline · Total' },
         { key: 'eligible', label: 'Product pipeline · Eligible' },
         { key: 'notEligible', label: 'Product pipeline · Not eligible' },
+        { key: 'parallel', label: 'Product pipeline · Ongoing · Parallel product' },
         { key: 'purchased', label: 'Product pipeline · Purchased' },
         { key: 'bonus', label: 'Product pipeline · Bonus' },
         { key: 'addons', label: 'Product pipeline · Add-on' },
@@ -9239,7 +9349,7 @@ export class DeliveryDashboardClone2Component {
         { key: 'dni', label: 'Product pipeline · D&I' },
         { key: 'snooze', label: 'Product pipeline · Snooze mode' },
         { key: 'delivered', label: 'Product pipeline · Completed / Delivered' },
-        { key: 'awaiting', label: 'Funnel · Awaiting initiation' },
+        { key: 'awaiting', label: 'Funnel · Yet to start' },
         { key: 'ready', label: 'Funnel · Ready to start' },
         { key: 'ongoing', label: 'Funnel · In delivery' },
         { key: 'stuck', label: 'Needs attention · Stuck' },
@@ -9393,7 +9503,7 @@ export class DeliveryDashboardClone2Component {
         // cycle with no status counts, even while another cycle is ongoing; Eligible also needs no ongoing parallel.
         const ns = loaded.find(r => !st(r) && this.latestRecordKeys.has(r?.id || r?.docid)) || loaded.find(r => !st(r)) || null;
         const parallel = this.ongoingParallelFor(id, pid);
-        const parallelTxt = `Ongoing parallel product: ${parallel} — excluded from Eligible and Awaiting Initiation.`;
+        const parallelTxt = `Ongoing parallel product: ${parallel} — excluded from Eligible and Yet to Start.`;
         const ovMinPay = parseInt(ns?.['minimumpayment']) || 0;
         const ovPayOk = balance <= 0 || paid >= ovMinPay;
         const finBlocked = this.isFinanceLockedOrDefaulted(id);
@@ -9428,9 +9538,11 @@ export class DeliveryDashboardClone2Component {
             if (!done.length) return `No completed cycle of this product — its records are ${statuses || 'none'}.`;
             const inPeriod = done.some(r => {
                 const d = this.getDateFromFieldPublic(r?.statusdate?.['completed']);
-                return d ? this.isDateInRange(d) : (this.latestRecordKeys.has(r?.id || r?.docid) || !this.dateRangeStart);
+                return d ? this.isDateInRange(d) : !this.dateRangeStart;
             });
             if (inPeriod) return PASS;
+            if (done.every(r => !this.getDateFromFieldPublic(r?.statusdate?.['completed'])))
+                return 'Completed, but no completion date is recorded — counted only under All time.';
             return `Completed on ${done.map(r => fmt(r?.statusdate?.['completed'])).join(', ')} — outside ${period}.`;
         };
 
@@ -9498,14 +9610,8 @@ export class DeliveryDashboardClone2Component {
                 const a = live.find(x => !this.v3IsWelcome(this.v3ApptTypeName(x)));
                 return `Has a session from Diagnostics on (${this.v3ApptTypeName(a) || 'untyped'}, ${apptWhen(a)}) — counted in D&I.`;
             }
-            if (want === 'pre') {
-                if (!this.v3SeqVersion) return 'Delivery sequences are still loading — reopen in a moment.';
-                return `Their delivery sequence (delivery type "${r?.deliverytype || 'not set'}") has no forms or VideoAsks before Diagnostics — counted as Initiated under Yet to start.`;
-            }
             // want 'yet', got 'pre'
-            return st(r) === 'started'
-                ? 'Status is "started" — always counted in Pre-process.'
-                : `Their delivery sequence (delivery type "${r?.deliverytype || 'not set'}") has forms or VideoAsks before Diagnostics — counted in Pre-process.`;
+            return `Status is "${st(r)}" with nothing from Diagnostics on — counted in Pre-process, not Yet to start.`;
         };
         const yetIn = has(funnel.awaiting) || phaseIn('yet');
         const yetReason = () => phaseRec ? phaseReason('yet') : readiness();
@@ -9540,7 +9646,8 @@ export class DeliveryDashboardClone2Component {
         const rows = ([
             ['overall', has(this.groupedAll[pid]), ovNotStarted],
             ['eligible', has(this.groupedFiltered[pid]), () => (gate || !ns) ? ovNotStarted() : ovEligibility()],
-            ['notEligible', has(this.groupedNotEligible[pid]), () => (gate || !ns) ? ovNotStarted() : ovEligible ? 'Participant is eligible — counted in Eligible.' : PASS],
+            ['notEligible', has(this.groupedNotEligible[pid]), () => (gate || !ns) ? ovNotStarted() : parallel ? `Another product is running (${parallel}) — counted in Ongoing · Parallel product.` : ovEligible ? 'Participant is eligible — counted in Eligible.' : PASS],
+            ['parallel', has(this.groupedParallel[pid]), () => (gate || !ns) ? ovNotStarted() : !parallel ? 'No other product is running.' : PASS],
             ['purchased', has(this.groupedPurchased[pid]), () => pkgReason('Purchased')],
             ['bonus', has(this.groupedBonus[pid]), () => pkgReason('Bonus')],
             ['addons', has(this.groupedAddons[pid]), () => pkgReason('Add-on')],
@@ -9629,7 +9736,7 @@ export class DeliveryDashboardClone2Component {
         return [this.funnelData, this.groupedAll, this.allMatchedProductsRaw, this.v3ApptVersion, this.v3SeqVersion,
             this.originalData['stuckCases'].data, this.originalData['awaitingInitiation'].data,
             this.originalData['currentJourneyInitiated'].data, this.productFilterControl?.value,
-            this.showHiddenProducts];
+            this.showHiddenProducts, this.upConfirmedMap];
     }
 
     private v3Ppid(r: any): string { return r?.docid || r?.id || ''; }
@@ -9716,8 +9823,9 @@ export class DeliveryDashboardClone2Component {
         if (!['initiated', 'started', 'ongoing'].includes(st)) return null;
         if (/snooze/i.test((r?.mode || '').toString())) return 'snooze';
         if ((this.v3Appts.get(this.v3Ppid(r)) || []).some(a => a['cancelled'] !== true && !this.v3IsWelcome(this.v3ApptTypeName(a)))) return 'dni';
-        if (st === 'started' || this.v3SeqHasPre(r)) return 'pre';
-        return 'yet';
+        // Initiated / started / ongoing with nothing from Diagnostics on is Pre-process (operator 2026-12-22: the
+        // initiated count belongs under Pre-process only, not Yet to start). 'yet' is no longer produced.
+        return 'pre';
     }
     readonly V3_PHASE_LABEL: Record<V3Phase, string> = { snooze: 'Snooze mode', dni: 'D&I', pre: 'Pre-process', yet: 'Initiated' };
     v3PhaseLabel(r: any): string { const p = this.v3Phase(r); return p ? this.V3_PHASE_LABEL[p] : ''; }
@@ -9877,11 +9985,13 @@ export class DeliveryDashboardClone2Component {
     // ----- funnel ---------------------------------------------------------------------------
 
     get v3StartedTotal(): number { return this.v3Memo('v3StartedTotal', this.v3Deps, () => this.v3StartedTotalCalc()); }
+    // The In delivery card splits In delivery itself, so only "ongoing" enrolments count here (initiated people
+    // are Pre-process in the pipeline but are not In delivery yet).
     private v3StartedTotalCalc(): number {
-        return this.v3AllCardIds.reduce((s, id) => s + this.v3PreOf(this.getCardFunnel(id)).length, 0);
+        return this.v3AllCardIds.reduce((s, id) => s + this.v3PhaseOf({ ongoing: this.getCardFunnel(id).ongoing }, 'pre').length, 0);
     }
     get v3DnITotal(): number {
-        return this.v3Memo('v3DnITotal', this.v3Deps, () => this.v3AllCardIds.reduce((s, id) => s + this.v3DniOf(this.getCardFunnel(id)).length, 0));
+        return this.v3Memo('v3DnITotal', this.v3Deps, () => this.v3AllCardIds.reduce((s, id) => s + this.v3PhaseOf({ ongoing: this.getCardFunnel(id).ongoing }, 'dni').length, 0));
     }
 
     // ----- needs attention -------------------------------------------------------------------
@@ -10043,6 +10153,7 @@ export class DeliveryDashboardClone2Component {
             name: this.getCardName(cardId), subNames, subLine: subNames.join(' · '),
             hidden: this.hiddenCardIds.includes(cardId),
             total: n(this.getCardGroupedAll(cardId)), notEligible: n(this.getCardGroupedNotEligible(cardId)), eligible,
+            parallel: n(this.getCardGroupedParallel(cardId)), eventConfirmed: n(this.getCardEventConfirmed(cardId)),
             purchased: n(this.getCardGroupedPurchased(cardId)), bonus: n(this.getCardGroupedBonus(cardId)),
             addon: n(this.getCardGroupedAddons(cardId)),
             yetToStart, preProcess, dni, snooze, completed, stages, mismatch: stages !== eligible,
@@ -10059,7 +10170,7 @@ export class DeliveryDashboardClone2Component {
     get v3PipelineTotals() {
         return this.v3Memo('pipeTotals', this.v3Deps, () => {
             const ids = this.v3PipelineCardIds;
-            const keys = ['total', 'notEligible', 'eligible', 'purchased', 'bonus', 'addon', 'yetToStart', 'preProcess', 'dni', 'snooze', 'completed', 'ending90', 'ended'];
+            const keys = ['eventConfirmed', 'total', 'notEligible', 'parallel', 'eligible', 'purchased', 'bonus', 'addon', 'yetToStart', 'preProcess', 'dni', 'snooze', 'completed', 'ending90', 'ended'];
             const out: any = {};
             for (const k of keys) out[k] = ids.reduce((sum, id) => sum + (this.v3CardStats(id)[k] || 0), 0);
             return out;
@@ -10183,7 +10294,7 @@ export class DeliveryDashboardClone2Component {
     /** Chips reached from the funnel / bell that have no button of their own. */
     readonly V3_FOCUS_LABELS: { [k: string]: string } = {
         indelivery: 'In delivery', notassigned: 'Stuck, no specialist', care: 'Care Queue · subscription ends ≤ 90 days',
-        care30: 'Care Queue · subscription ends ≤ 30 days', awaiting: 'Awaiting initiation',
+        care30: 'Care Queue · subscription ends ≤ 30 days', awaiting: 'Yet to start',
     };
 
     private v3Key(profileId: string, productId: string): string {
@@ -10872,7 +10983,7 @@ export class DeliveryDashboardClone2Component {
                     this.v3DaysCell(this.v3NumOrNull(p.waitingperiod), 30),
                     { t: this.mapMetaData?.[p.profileid]?.['phonenumber'] || '—', k: 'muted' },
                 ], p));
-                return this.v3MakeList('awaiting', 'Awaiting initiation', '', ['Name', 'Product', 'Payment', 'Days waiting', 'Mobile'], rows, { inline: true, note: true });
+                return this.v3MakeList('awaiting', 'Yet to start', '', ['Name', 'Product', 'Payment', 'Days waiting', 'Mobile'], rows, { inline: true, note: true });
             }
             case 'ready': {
                 const rows = (this.originalData['readyForInitiation'].data || []).map((p: any) => {
@@ -10949,16 +11060,19 @@ export class DeliveryDashboardClone2Component {
         const f = this.getCardFunnel(cardId);
         const ppidSpec = (r: any) => this.v3SpecialistLabel(this.v3Ppid(r));
         const ne = new Set(this.getCardGroupedNotEligible(cardId).map((r: any) => this.v3Ppid(r)));
+        const par = new Set(this.getCardGroupedParallel(cardId).map((r: any) => this.v3Ppid(r)));
         const ended = new Set(this.getCardGroupedNonActive(cardId).map((r: any) => this.v3Ppid(r)));
         const typeRow = (r: any): V3Row => {
             const id = this.v3Ppid(r);
-            const isNe = ne.has(id);
+            const isPar = par.has(id);
+            const isNe = ne.has(id) || isPar;
             const stage = isNe ? null : this.v3StageMap(cardId).get(id);
             const spec = ppidSpec(r);
             return this.v3LRowR(r, spec, [
                 { t: this.v3NameOf(r.profileid), k: 'name' },
-                { t: isNe ? 'Not eligible' : this.v3HowOf(r) },
-                isNe ? (ended.has(id) ? { t: 'Sub. ended', k: 'tag-bad' } : { t: '—', k: 'muted' })
+                { t: isPar ? 'Parallel product' : isNe ? 'Not eligible' : this.v3HowOf(r) },
+                isPar ? { t: this.ongoingParallelFor(r.profileid, r?.productref?.id) }
+                : isNe ? (ended.has(id) ? { t: 'Sub. ended', k: 'tag-bad' } : { t: '—', k: 'muted' })
                     : stage ? { t: stage } : { t: 'In no stage', k: 'bad' },
                 this.v3SpecCell(spec)]);
         };
@@ -10972,7 +11086,14 @@ export class DeliveryDashboardClone2Component {
             this.v3MakeList('prod-' + k, title, name + ' · ' + what, C, recs.map(typeRow));
         let l: V3List;
         switch (k) {
-            case 'tot': l = typed('All participants', 'Eligible + Not eligible.', this.getCardGroupedAll(cardId)); break;
+            case 'tot': l = typed('All participants', 'Eligible + Not eligible + Parallel product.', this.getCardGroupedAll(cardId)); break;
+            case 'par': {
+                const rows = this.getCardGroupedParallel(cardId).map((r: any) => this.v3LRowR(r, '', [
+                    { t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3HowOf(r) },
+                    { t: this.ongoingParallelFor(r.profileid, r?.productref?.id) }]));
+                l = this.v3MakeList('prod-par', 'Parallel product', name + ' · Not started on this product because another product is running. They start this one when that ends.',
+                    ['Name', 'Type', 'Running now'], rows); break;
+            }
             case 'ne': {
                 const rows = this.getCardGroupedNotEligible(cardId).map((r: any) => this.v3LRowR(r, '', [
                     { t: this.v3NameOf(r.profileid), k: 'name' }, { t: this.v3HowOf(r) }, this.v3WhyCell(r)]));
@@ -10985,13 +11106,12 @@ export class DeliveryDashboardClone2Component {
             case 'ad': l = typed('Add-on', 'Got this product as an add-on.', this.getCardGroupedAddons(cardId)); break;
             case 'se': l = typed('Subscription ended', 'Their subscription has ended, so they are not eligible now.', this.getCardGroupedNonActive(cardId)); break;
             case 'ns': {
-                const rows = [...(f.awaiting || []).map((r: any) => stageRow(r, 'Yet to start', r.tentativestart || r.subscriptionstart)),
-                ...this.v3PhaseOf(f, 'yet').map((r: any) => stageRow(r, 'Initiated', r?.statusdate?.initiated || this.v3OngoingDate(r)))];
-                l = this.v3MakeList('prod-ns', 'Not started', name + ' · Yet to start + Initiated with no session booked and no forms or VideoAsks before Diagnostics.', S, rows); break;
+                const rows = (f.awaiting || []).map((r: any) => stageRow(r, 'Yet to start', r.tentativestart || r.subscriptionstart));
+                l = this.v3MakeList('prod-ns', 'Yet to start', name + ' · No status yet and ready to initiate. Initiated people are under Pre-process.', S, rows); break;
             }
             case 'pre': {
                 const rows = this.v3PreOf(f).map((r: any) => stageRow(r, 'Pre-process', r?.statusdate?.initiated || this.v3OngoingDate(r)));
-                l = this.v3MakeList('prod-pre', 'Pre-process', name + ' · initiated or ongoing, on the forms and VideoAsks before Diagnostics, nothing booked from Diagnostics on.', S, rows); break;
+                l = this.v3MakeList('prod-pre', 'Pre-process', name + ' · initiated, started or ongoing, with nothing booked or attended from Diagnostics on (forms, VideoAsks or not started yet).', S, rows); break;
             }
             case 'dni': {
                 const rows = this.v3DniOf(f).map((r: any) => stageRow(r, 'D&I', this.v3OngoingDate(r)));
@@ -11131,7 +11251,7 @@ export class DeliveryDashboardClone2Component {
         awaiting: 'Bought the product, but it is not initiated yet. Payment status shown per person.',
     };
     readonly V3_ACT_LABEL: { [k: string]: string } = {
-        ready: 'Ready to initiate', payment: 'Payment follow-up', idle: 'Not consuming', stuck: 'Stuck', care: 'Care Queue', awaiting: 'Awaiting',
+        ready: 'Ready to initiate', payment: 'Payment follow-up', idle: 'Not consuming', stuck: 'Stuck', care: 'Care Queue', awaiting: 'Yet to start',
     };
 
     /** Why one cohort row needs action, how bad (actD, for "worst first") and its journey. */
