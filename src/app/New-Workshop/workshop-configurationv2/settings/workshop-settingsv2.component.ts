@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, OnDestroy, AfterViewInit, HostListener, NgZone, ElementRef } from '@angular/core';
+import { Component, Input, OnInit, OnDestroy, AfterViewInit, HostListener, NgZone, ElementRef, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormArray, FormControl, AbstractControl, Validators, ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { Firestore, doc, updateDoc, collection, collectionSnapshots, getDocs, query, where, orderBy, getDoc, setDoc, deleteField, FieldPath } from '@angular/fire/firestore';
@@ -24,6 +24,7 @@ import {
   WorkshopAdminLists,
   readGrants,
 } from '../../workshop-access/workshop-access.model';
+import { AutoCommunicationComponent } from './auto-communication/auto-communication.component';
 import { EMPTY_QNA, QNA_FIELD, QnaSettings, buildQnaSettings, qnaFingerprint, readQnaSettings } from './qna-settings';
 import {
   MAIL_SOURCES,
@@ -61,7 +62,7 @@ interface SectionDef { id: string; title: string; group: 'General' | 'Access' | 
  */
 @Component({
   selector: 'app-workshop-settingsv2',
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, DragDropModule, MatSnackBarModule, NgxEditorModule],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule, DragDropModule, MatSnackBarModule, NgxEditorModule, AutoCommunicationComponent],
   templateUrl: './workshop-settingsv2.component.html',
   styleUrl: './workshop-settingsv2.component.css'
 })
@@ -83,6 +84,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
       setTimeout(() => this.onScroll());
     }
     if (v) this.ensureMailLoaded();
+    if (v) this.autoCommWorkshop = { id: this.workshopId, data: v };
   }
   get workshopData(): any { return this._data; }
   private _isNew = false;
@@ -143,6 +145,8 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     { id: 'evergreen', title: 'Evergreen workshop', group: 'Access', controls: ['evergreenWorkshop', 'evergreenWorkshopMeta', 'referralworkshop', 'refercount', 'referralcodestartswith', 'referralmessage', 'referraldialogmessage', 'payment', 'paymentmap', 'referallowedusers', 'evergreenaccessto'] },
     { id: 'logs', title: 'Logs & chat', group: 'Communication', controls: ['workshopactivitychannel', 'selectedgroup'] },
     { id: 'mail', title: 'Mail template', group: 'Communication', controls: ['mailTemplate'] },
+    // No form controls: this section saves itself (workshopsettings/{id}.autocommunication).
+    { id: 'autocomm', title: 'Auto communication', group: 'Communication', controls: [] },
     { id: 'messages', title: 'Messages', group: 'Communication', controls: ['enrollwattimessage', 'enrolledcongrats', 'enrollmentnotallowedmessage', 'enrollmentnotallowedmessagenew'] },
     { id: 'hero', title: 'Hero', group: 'Communication', controls: ['hero', 'heromobile', 'heroeiflixmobile', 'heroHeading', 'heroDescription', 'heroshowtype', 'heroImage', 'heroImageMobile', 'heroVideo', 'heroAccent'] },
     // No form controls: this section saves itself, into its own documents.
@@ -568,6 +572,12 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     };
   }
 
+  // ═══════════════════════════ auto communication ═══════════════════════════
+  @ViewChild(AutoCommunicationComponent) autoComm?: AutoCommunicationComponent;
+  /** Whether it is on, as saved. */
+  autoCommOn = false;
+  autoCommWorkshop: { id: string | null; data: any } = { id: null, data: null };
+
   // ═══════════════════════════ save / discard ═══════════════════════════
   hasUnsavedChanges(): boolean { return !!this.settingsForm && this.settingsForm.dirty; }
   get editedSectionsText(): string { return this.sections.filter(s => this.isSectionDirty(s)).map(s => s.title).join(' · '); }
@@ -724,6 +734,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
       case 'audience': return `${this.countOn(['activeparticipants', 'newusersonly', 'journeybased', 'tierbased', 'facilitator'])} on`;
       case 'category': return this.v('categorybased') ? 'On' : 'Off';
       case 'evergreen': return this.v('evergreenWorkshop') ? 'On' : 'Off';
+      case 'autocomm': return this.autoCommOn ? 'On' : 'Off';
       case 'access': return this.accessSummary;
       case 'hero': {
         const a: string[] = [];
@@ -739,6 +750,7 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     if (id === 'access') return this.accessAnyone;
     // The enrolment email is the chosen template (2026-12-10); the old subject/description no longer count.
     if (id === 'mail') return !!this.mailTemplateId;
+    if (id === 'autocomm') return this.autoCommOn;
     const s = this.sections.find(x => x.id === id)!;
     return s.controls.some(k => { const val = this.v(k); return Array.isArray(val) ? val.length > 0 : typeof val === 'object' && val ? Object.values(val).some(x => Array.isArray(x) ? x.length : !!x) : !!val; });
   }
@@ -1243,8 +1255,9 @@ export class WorkshopSettingsv2Component implements OnInit, AfterViewInit, OnDes
     }
   }
 
-  async ensureMailTemplatesLoaded(): Promise<void> {
-    if (this.mailTemplatesLoaded || this.mailTemplatesLoading) return;
+  /** `again`: read them once more; the loaded list stays until the new one is here. After a failed read, every call tries again. */
+  async ensureMailTemplatesLoaded(again = false): Promise<void> {
+    if (this.mailTemplatesLoading || (this.mailTemplatesLoaded && !again && !this.mailTemplatesError)) return;
     this.mailTemplatesLoading = true;
     this.mailTemplatesError = '';
     try {

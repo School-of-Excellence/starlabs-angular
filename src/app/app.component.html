@@ -39,7 +39,7 @@
             matBadgeSize="small">notifications</mat-icon>
         </button>
 
-        <button class="menuicon" mat-icon-button [matMenuTriggerFor]="userMenu"
+        <button class="menuicon" mat-icon-button [matMenuTriggerFor]="userMenu" (menuOpened)="checkCommunication()" data-testid="app-user-menu"
           [matTooltip]="profileData['name']+'`s Menu'">
           <mat-icon>settings</mat-icon>
         </button>
@@ -98,6 +98,10 @@
             <mat-icon>person</mat-icon>
             <span>{{profileData['name']}}'s Profile</span>
           </a>
+          <button *ngIf="canSeeCommunication" mat-menu-item (click)="openCommunication()" data-testid="app-communication">
+            <mat-icon>chat</mat-icon>
+            <span>Communication</span>
+          </button>
           <a *ngIf="guard.loggedinRoles['rolemanager'] || guard.loggedinRoles['developer']" mat-menu-item [routerLink]="'/routeconfiguration'">
             <mat-icon>developer_mode</mat-icon>
             Developers Settings

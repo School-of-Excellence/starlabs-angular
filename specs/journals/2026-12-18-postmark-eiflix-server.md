@@ -128,3 +128,47 @@ Not run locally (operator runs CI).
 
 **Pending:** operator deploys `createPostMarkEmailTemplate` (production), pushes the screen; then fix BTC Enrollment
 Confirmation (remove the `<link>`), and use the strip to work through the other stuck templates.
+
+## Round 6 — first CI run of the PMS tests
+- PMS-01 failed: the deleted control "Deleted Stuck Email comm" contains "Stuck Email comm", so the row lookup hit
+  2 rows (strict mode). Serial mode then stopped PMS-02..06 from running at all. Renamed to "Removed Template";
+  serial mode dropped. LESSON: seeded names in one world must never contain one another (hasText is a substring match).
+- WTA-04 (workshops, other session's test) failed on correct output: the unknown affiliate's seeded email
+  `wshop_aft_nobody@example.com` contained its own id, which the "raw id never shows" check forbids. New email
+  `wshop_aft_referrer@example.com`.
+- Because PMS-02..06 had never run, a 6-agent read-only review (3 reviewers + 3 refuters) checked them against the
+  code before the next push. Confirmed and fixed (spec only): snackbar locator could match the leaving "Sending…"
+  container plus the new one (strict mode, not retried) → filter by text; PMS-05's "Save blocked" could pass while
+  the name/alias async checks were still pending → wait for them, and use a clean template with a valid alias as the
+  control (Pending Email's alias has spaces); line numbers pinned (3 and 6); editor-loaded-which-template checks;
+  strip count asserted (2, deleted left out); a no-op status check dropped.
+- Not fixed (pre-existing, rare, covered by the CI retry): the edit/preview views bind `getCurrentTime()`, which can
+  throw NG0100 if a minute ticks over between Angular's two dev-mode checks.
+- Hub: `9b4700c` (comms), `20b2f9a` (workshops).
+- Rerun (attempt 2, 17:50 UTC): workshops shard 3 green (WTA-04 fixed); comms PMS-01/03/04/05/06 green, PMS-02 red
+  only on my count regex — the strip's text is "warning2 templates…" (icon ligature, no whitespace between elements),
+  so `(^|\s)2` never matched. Now `(?<!\d)2`. Hub `09b3c1f`.
+- Attempt 3 (18:06 UTC, hub `09b3c1f`): comms green — 53 passed · 0 failed · 15 skipped; PMS-01..06 all 6 passed
+  (24 s). Run 50292654639 (branch suites #220) is fully green: comms + all 5 workshops shards.
+- Cloud function `199fb50` pushed to `nanda-development` and fast-forwarded onto `development` (operator asked, 18:16
+  UTC). The push started `deploy-functions` (target starlabs-test on push); it failed at sign-in as before
+  (`FIREBASE_SERVICE_ACCOUNT` not set), so nothing was deployed by it. `manifest-check` passed on both branches.
+
+## 2026-12-19 — which address EiFlix Workshop mails come from (read-only check)
+- 16 `email archive` rows on `POSTMARK_STARLABS_V6` (Postmark: 17 sent, 1 soft bounce, rest delivered): 14 automatic
+  enrolment emails (BTC Confirmation) + 1 `wctemp1` from `starlabs@excellenceinstallation.com`, 1 hand-sent from
+  `eiflix@antanoharini.com`. The From is set by the sender (code `ENROL_EMAIL_FROM` / the Send screen), not the server.
+- Received mails show `"Team Antano & Harini" <starlabs@…>` with `Reply-To: tech@soexcellence.com`; the
+  `eiflix@antanoharini.com` send shows `"Team EiFlix"` and `Reply-To: eiflix@antanoharini.com` on the SAME server.
+  StarLabs never sets a name or Reply-To, so both come from Postmark's Sender Signature for that address
+  (account-level; this Postmark user can't open the Sender Signatures page — needs the account owner).
+- gcloud user auth needed interactive reauth; application-default credentials still worked for read-only REST.
+- Operator chose option 1, rule "by the template's server" (plan `specs/plans/2026-12-19-eiflix-workshop-sender.md`).
+  Built in cloud-function `workshop.js` (`workshopEmailFrom`, uncommitted, waiting on the operator); local jest:
+  all 136 pass (12 files), and the 3 new positive cases fail on the old code. Hub `WEE-04` pushed, self-skipping until CI's
+  cloud-function checkout (`development`) has the change. Production check before the change: 3 templates on V6
+  (winning saturday, BTC Confirmation, WC_Temp1); 3 workshops have an enrolment email chosen, 1 on V6.
+- WHY by server, not "all workshop emails": the sender's name and Reply-To live on the Postmark sender, so tying the
+  sender to the EiFlix server keeps "EiFlix server ⇒ EiFlix identity" true without a new setting; moving a template
+  to V6 switches it automatically. All workshops are EiFlix's (WhatsApp `eiflixworkshopv7`), but the old WH
+  templates sit on V2 and were left as they are.
