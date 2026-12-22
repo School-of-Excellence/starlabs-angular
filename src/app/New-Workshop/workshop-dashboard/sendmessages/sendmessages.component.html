@@ -1,616 +1,302 @@
-
-
-
-<div class="dialog-container">
-  <div class="dialog-header">
-    <div class="header-left">
-      <i class="fa-regular fa-paper-plane header-icon"></i>
-      <h2 class="title">Send Message</h2>
+<section class="wm" [class.wm-asking]="asking() || when()" [class.wm-running]="run()">
+  <header class="wm-head">
+    <span class="wm-logo" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" class="wm-i"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z" /><path d="M9 9.2c0 3 2.8 5.8 5.8 5.8" /></svg></span>
+    <h2>Send WhatsApp</h2>
+    <div class="wm-who">
+      @if (run(); as r) {
+        <span class="wm-who-btn">{{ r.total }} {{ r.total === 1 ? 'person' : 'people' }}</span>
+      } @else {
+        <button type="button" class="wm-who-btn" data-testid="sen-profiles-expanded-2" [attr.aria-expanded]="pop() === 'people'" (click)="$event.stopPropagation(); pop.set(pop() === 'people' ? '' : 'people')">
+          {{ receivers().length || 'No' }} {{ receivers().length === 1 ? 'person' : receivers().length ? 'people' : 'one' }} will get this
+          <svg width="14" height="14" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+        @if (skipped().length) {
+          <button type="button" class="wm-skip" data-testid="sen-skipped-open" (click)="$event.stopPropagation(); pop.set(pop() === 'people' ? '' : 'people')">{{ skipped().length }} will be skipped</button>
+        }
+      }
     </div>
-    <button data-testid="sen-close-1" mat-icon-button class="close-btn" (click)="close()">
-      <i class="fa-solid fa-xmark"></i>
-    </button>
-  </div>
-  
-  <mat-tab-group [(selectedIndex)]="selectedTabIndex" class="message-tabs">
-    <!-- Email tab disabled — email is sent through EmailInputComponent from the
-         calling screen instead. To restore: uncomment this block and put back
-         the selectedTabIndex logic in the .ts (WhatsApp becomes index 1 again).
-    <mat-tab>
-      <ng-template mat-tab-label>
-        <i class="fa-regular fa-envelope tab-icon"></i>
-        Email
-      </ng-template>
-      <div class="tab-content">
-        <form [formGroup]="mailForm" class="form">
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Subject</mat-label>
-              <textarea matInput formControlName="subject" rows="2" cdkTextareaAutosize placeholder="Enter email subject..."></textarea>
-              <mat-hint align="end">{{ mailForm.get('subject')?.value?.length || 0 }}/200</mat-hint>
-              <mat-error *ngIf="mailForm.get('subject')?.hasError('required')">Subject is required</mat-error>
-            </mat-form-field>
-          </div>
-          
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Message</mat-label>
-              <textarea matInput formControlName="message" rows="6" cdkTextareaAutosize placeholder="Type your message here..."></textarea>
-              <mat-hint align="end">{{ mailForm.get('message')?.value?.length || 0 }}/2000</mat-hint>
-              <mat-error *ngIf="mailForm.get('message')?.hasError('required')">Message is required</mat-error>
-            </mat-form-field>
-          </div>
-          <div class="email-preview">
-            <div class="preview-header">
-              <i class="fa-regular fa-eye"></i>
-              <span>Email Preview</span>
-            </div>
-            <div class="preview-body">
-              <div class="preview-card">
-                <div class="preview-logo">
-                  <img src="https://firebasestorage.googleapis.com/v0/b/starlabs-test.firebasestorage.app/o/logo%2FAH_Black_Logo_Only.png?alt=media&token=d6bde4f1-0508-44d1-86cd-a65bc15887a2" alt="Logo">
-                </div>
-                <div class="preview-greeting">Dear <strong>Recipient</strong>,</div>
-                <div class="preview-message">{{ mailForm.get('message')?.value || 'Your message will appear here...' }}</div>
-                <div class="preview-signature">
-                  Warm regards,<br><strong>A&H Workshop Team</strong>
-                </div>
-                <div class="preview-link">
-                  <a href="https://eiflix.com"><i class="fa-solid fa-link"></i> eiflix.com</a>
-                </div>
-              </div>
-            </div>
-          </div>
+    <app-whatsapp-scheduled [hidden]="!!run()" (changed)="scheduledNote.set(null)" />
+    @if (!run() || run()!.ended) {
+      <button type="button" class="wm-x close-btn" data-testid="sen-close-1" aria-label="Close" (click)="close()"><svg width="20" height="20" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    }
 
-          <div class="actions">
-            <button mat-stroked-button class="btn-cancel" (click)="close()">
-              <i class="fa-solid fa-xmark"></i> Cancel
-            </button>
-            <button mat-flat-button class="btn-primary" (click)="sendMail()">
-              <i class="fa-regular fa-paper-plane"></i> Send Email
-            </button>
-          </div>
-        </form>
+    @if (pop() === 'people') {
+      <div class="wm-people" data-testid="sen-people" (click)="$event.stopPropagation()">
+        <div class="wm-search"><ng-container [ngTemplateOutlet]="lens" /><input type="search" data-testid="sen-people-search" placeholder="Search a person" aria-label="Search a person" [value]="peopleSearch()" (input)="peopleSearch.set($any($event.target).value)"></div>
+        @if (peopleShown(); as list) {
+          @if (list.skipped.length) {
+            <h3 class="wm-warn">Skipped: {{ skipped().length }}</h3>
+            <ul>
+              @for (p of list.skipped; track $index) { <li data-testid="sen-skipped-person">{{ p.name }}<span>{{ p.reason }}</span></li> }
+              @if (list.moreSkipped) { <li><span>and {{ list.moreSkipped }} more</span></li> }
+            </ul>
+          }
+          @if (list.receivers.length) {
+            <h3>Will get it: {{ receivers().length }}</h3>
+            <ul>
+              @for (p of list.receivers; track $index) { <li data-testid="sen-receiver">{{ p.name }}<span>{{ p.phonenumber }}</span></li> }
+              @if (list.moreReceivers) { <li><span>and {{ list.moreReceivers }} more</span></li> }
+            </ul>
+          }
+          @if (!list.skipped.length && !list.receivers.length) { <p class="wm-soft wm-none">No one with that name.</p> }
+        }
       </div>
-    </mat-tab>
-    -->
-    
-    <mat-tab>
-      <ng-template mat-tab-label>
-        <i class="fa-brands fa-whatsapp tab-icon"></i>
-        WhatsApp
-      </ng-template>
-      <div class="tab-content">
-        <form [formGroup]="whatsappForm" class="form">
-          <div class="selected-profiles-section" *ngIf="data?.selectedprofiles?.length > 0">
-            <div data-testid="sen-profiles-expanded-2" class="profiles-header" (click)="profilesExpanded = !profilesExpanded">
-              <div class="profiles-header-left">
-                <i class="fa-solid fa-users"></i>
-                <span class="profiles-title">Selected Recipients</span>
-                <span class="profiles-count">{{ data.selectedprofiles.length }}</span>
-              </div>
-              <i class="fa-solid" [ngClass]="profilesExpanded ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-            </div>
-            <div class="profiles-content" *ngIf="profilesExpanded">
-              <mat-chip-set class="profiles-chips">
-                <mat-chip *ngFor="let profile of data.selectedprofiles" class="profile-chip" disabled>
-                  <i class="fa-regular fa-user"></i>
-                  {{ profile.name }}
-                </mat-chip>
-              </mat-chip-set>
-            </div>
-          </div>
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Select Template</mat-label>
-              <mat-select formControlName="templateName" (selectionChange)="onTemplateSelected($event)">          
-                <mat-select-trigger>{{ whatsappForm.get('templateName')?.value }}</mat-select-trigger>
-                
-                <mat-option>
-                  <ngx-mat-select-search 
-                    [formControl]="templateSearchCtrl"
-                    placeholderLabel="Search templates..."
-                    noEntriesFoundLabel="No templates found">
-                  </ngx-mat-select-search>
-                </mat-option>
-                
-                <mat-option *ngIf="isLoadingTemplates" disabled>
-                  <div class="loading-state">
-                    <mat-spinner diameter="18"></mat-spinner>
-                    <span>Loading templates...</span>
-                  </div>
-                </mat-option>
-                
-                <mat-option *ngIf="templatesLoadError && !isLoadingTemplates" disabled>
-                  <span class="error-state"><i class="fa-solid fa-circle-exclamation"></i> {{ templatesLoadError }}</span>
-                </mat-option>
-                
-                <ng-container *ngIf="!isLoadingTemplates && !templatesLoadError">
-                  <mat-option *ngFor="let template of filteredTemplates | async" [value]="template.elementName">
-                    <div class="template-option">
-                      <span class="template-name">
-                        {{ template.elementName }}
-                        <span class="template-badge">utility</span>
-                      </span>
-                      <button data-testid="sen-toggle-pin-3" mat-icon-button class="pin-btn" [class.pinned]="isPinned(template.elementName)"
-                        (click)="togglePin(template, $event); $event.stopPropagation(); false"
-                        (mousedown)="$event.stopPropagation()" type="button">
-                        <i class="fa-solid fa-thumbtack"></i>
-                      </button>
-                    </div>
-                  </mat-option>
-                </ng-container>
-                
-                <mat-option *ngIf="!isLoadingTemplates && !templatesLoadError && watiTemplates.length === 0" disabled>
-                  <span class="empty-state"><i class="fa-regular fa-folder-open"></i> No templates available</span>
-                </mat-option>
-              </mat-select>
-              <mat-error *ngIf="whatsappForm.get('templateName')?.hasError('required')">Template is required</mat-error>
-              <button data-testid="sen-refresh-templates-4" mat-icon-button matSuffix (click)="refreshTemplates(); $event.stopPropagation()" 
-                      [disabled]="isLoadingTemplates" title="Refresh templates" class="refresh-btn">
-                <i class="fa-solid fa-rotate"></i>
-              </button>
-            </mat-form-field>
-          </div>
-          <div *ngIf="pinnedTemplates.length > 0" class="pinned-section">
-            <div class="pinned-label">
-              <i class="fa-solid fa-thumbtack"></i> Quick Access
-            </div>
-            <div class="pinned-chips">
-              <mat-chip-set>
-                <mat-chip data-testid="sen-select-pinned-template-5" *ngFor="let template of pinnedTemplates"
-                  (click)="selectPinnedTemplate(template)"
-                  [highlighted]="whatsappForm.get('templateName')?.value === template.elementName">
-                  {{ template.elementName }}
-                  <button data-testid="sen-remove-pinned-template-6" matChipRemove (click)="removePinnedTemplate(template, $event)">
-                    <i class="fa-solid fa-xmark"></i>
-                  </button>
-                </mat-chip>
-              </mat-chip-set>
-            </div>
-          </div>
-          <div *ngIf="selectedTemplate" class="template-config">
-            <div class="config-left">
-              <div class="guide-row">
-                <div class="info-box" ngNonBindable>
-                  <i class="fa-solid fa-lightbulb"></i>
-                  Use <code>*{{name}}*</code> for participant name
-                </div>
-                <div class="info-box2" ngNonBindable>
-                  <i class="fa-solid fa-lightbulb"></i>
-                  Use <code>Win + .</code> for choose emoji 😁♥️
-                </div>
-                <div class="format-box">
-                  <span class="format-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Format:</span>
-                  <code>*bold*</code>
-                  <code>_italic_</code>
-                  <code>~strike~</code>
-                  <code>`mono`</code>
-                </div>
-              </div>
-              <div *ngIf="dynamicParams.length > 0" class="params-section">
-                <div class="params-header">
-                  <div class="params-title-wrapper">
-                    <i class="fa-regular fa-bookmark"
-                       [matMenuTriggerFor]="cacheMenu"
-                       [class.has-cache]="getCachedMessagesForTemplate().length > 0"
-                       matTooltip="Load from recent messages">
-                      </i>
-                    <span class="params-title-text">Parameters</span>
-                    <span *ngIf="getCachedMessagesForTemplate().length > 0" class="cache-badge">
-                      {{ getCachedMessagesForTemplate().length }}
-                    </span>
-                  </div>
-                  <div class="byte-counter" [class.exceeded]="totalMessageLength > 950">
-                      <i class="fa-solid fa-gauge-high"></i>
-                      {{ totalMessageLength }} / 950 bytes
-                      <span *ngIf="totalMessageLength > 950" class="exceeded-badge">Limit Exceeded</span>
-                  </div>
-                  <!-- <div class="byte-counter" [class.exceeded]="getTotalMessageLength() > 950">
-                    <i class="fa-solid fa-gauge-high"></i>
-                    {{ getTotalMessageLength() }} / 950 bytes
-                    <span *ngIf="getTotalMessageLength() > 950" class="exceeded-badge">Limit Exceeded</span>
-                  </div> -->
-                </div>
+    }
+  </header>
 
-                <!-- Cache Menu -->
-                <mat-menu #cacheMenu="matMenu" class="cache-menu">
-                  <div data-testid="sen-event-7" class="cache-menu-header" (click)="$event.stopPropagation()">
-                    <i class="fa-solid fa-clock-rotate-left"></i>
-                    <span>Recent Messages</span>
-                  </div>
-                  
-                  <div data-testid="sen-event-8" *ngIf="getCachedMessagesForTemplate().length === 0" class="cache-empty" (click)="$event.stopPropagation()">
-                    <i class="fa-regular fa-folder-open"></i>
-                    <span>No saved messages yet</span>
-                    <small>Messages will appear here after sending</small>
-                  </div>
-                  
-                  <ng-container *ngIf="getCachedMessagesForTemplate().length > 0">
-                    <button data-testid="sen-load-cached-message-9" mat-menu-item *ngFor="let cached of getCachedMessagesForTemplate()" 
-                            class="cache-item" (click)="loadCachedMessage(cached)">
-                      <div class="cache-item-content">
-                        <div class="cache-item-preview">{{ cached.previewText }}</div>
-                        <div class="cache-item-meta">
-                          <span class="cache-time">
-                            <i class="fa-regular fa-clock"></i>
-                            {{ formatCacheTimestamp(cached.timestamp) }}
-                          </span>
-                          <button data-testid="sen-delete-cached-message-10" mat-icon-button class="cache-delete-btn" 
-                                  (click)="deleteCachedMessage(cached, $event)"
-                                  matTooltip="Delete">
-                            <i class="fa-solid fa-trash-can"></i>
-                          </button>
-                        </div>
-                      </div>
-                    </button>
-                    
-                    <mat-divider></mat-divider>
-                    <button data-testid="sen-clear-all-cache-for-template-11" mat-menu-item class="cache-clear-all" (click)="clearAllCacheForTemplate()">
-                      <i class="fa-solid fa-broom"></i>
-                      <span>Clear all for this template</span>
-                    </button>
-                  </ng-container>
-                </mat-menu>
+  <nav class="wm-steps" aria-label="Parts of this dialog" [attr.inert]="handing() ? '' : null">
+    <button type="button" data-testid="sen-step-pick" [attr.aria-pressed]="step() === 'pick'" (click)="step.set('pick')">Template</button>
+    <button type="button" data-testid="sen-step-write" [attr.aria-pressed]="step() === 'write'" (click)="step.set('write')">Message</button>
+    <button type="button" data-testid="sen-step-look" [attr.aria-pressed]="step() === 'look'" (click)="step.set('look')">Preview</button>
+  </nav>
 
-                <div class="params-grid">
-                  <div *ngFor="let param of dynamicParams" class="param-field-wrapper">
-                    <mat-form-field appearance="outline" class="full-width">
-                      <mat-label>{{ param.paramName }}</mat-label>
-                      <textarea matInput [formControlName]="param.paramName" rows="3" cdkTextareaAutosize
-                        (keydown.enter)="$event.preventDefault()"
-                        (paste)="onPasteRemoveNewlines($event, param.paramName)"
-                        placeholder="Enter {{ param.paramName }}...">
-                      </textarea>
-                      <mat-error *ngIf="whatsappForm.get(param.paramName)?.hasError('required')">
-                        {{ param.paramName }} is required
-                      </mat-error>
-                    </mat-form-field>
-                    <!-- <div class="quick-insert">
-                      <span class="quick-insert-label">Quick insert:</span>
-                      <button type="button" class="suggestion-chip" (click)="insertAtCursor(param.paramName, '{{name}}')" ngNonBindable>
-                        <i class="fa-regular fa-user"></i> {{name}}
-                      </button>
-                    </div> -->
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="config-right">
-              <div class="preview-title">
-                <i class="fa-solid fa-mobile-screen-button"></i> Live Preview
-              </div>
-              
-              <div class="phone-mockup">
-                <div class="phone-status">
-                  <span>11:14</span>
-                  <div class="status-icons">
-                    <i class="fa-solid fa-signal"></i>
-                    <i class="fa-solid fa-wifi"></i>
-                    <i class="fa-solid fa-battery-full"></i>
-                  </div>
-                </div>
-                <div class="wa-header">
-                  <i class="fa-solid fa-chevron-left"></i>
-                  <div class="wa-avatar">A</div>
-                  <div class="wa-name">A&H <i class="fa-solid fa-circle-check"></i></div>
-                  <div class="wa-actions">
-                    <i class="fa-solid fa-video"></i>
-                    <i class="fa-solid fa-ellipsis-vertical"></i>
-                  </div>
-                </div>
-                <div class="wa-notice">
-                  <i class="fa-solid fa-lock"></i> Messages are end-to-end encrypted
-                </div>
-                <div class="wa-chat">
-                  <div class="wa-bubble">
-                    <div class="bubble-content" [innerHTML]="formatWhatsAppText(previewText)"></div>
-                    <div class="bubble-footer" *ngIf="footertext" [innerHTML]="formatWhatsAppText(footertext)"></div>
-                    <div class="bubble-meta">
-                      13:49 <i class="fa-solid fa-check-double"></i>
-                    </div>
-                  </div>
-                </div>
-                <div class="wa-input">
-                  <i class="fa-solid fa-plus"></i>
-                  <div class="wa-input-field"></div>
-                  <i class="fa-regular fa-face-smile"></i>
-                  <i class="fa-solid fa-camera"></i>
-                  <i class="fa-solid fa-microphone"></i>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="actions">
-            <button data-testid="sen-close-12" mat-stroked-button class="btn-cancel" (click)="close()">
-              <i class="fa-solid fa-xmark"></i> Cancel
-            </button>
-            <button data-testid="sen-save-to-cache-13" mat-flat-button class="btn-storelocal" (click)="saveToCache()">
-              <i class="fa-regular fa-bookmark"></i> Store Local
-            </button>
-            <button data-testid="sen-send-whats-app-14" mat-flat-button class="btn-whatsapp" (click)="sendWhatsApp()">
-              <i class="fa-brands fa-whatsapp"></i> Send WhatsApp
-            </button>
-          </div>
-        </form>
+  <div class="wm-main" [attr.data-step]="run() ? 'run' : step()" [attr.inert]="handing() ? '' : null">
+    @if (run(); as r) {
+    <!-- The send: how it goes, then what became of everyone -->
+    <div class="wm-col wm-run"><div class="wm-scroll"><div class="wm-write" data-testid="sen-run">
+      <div class="wm-run-head" tabindex="-1" role="status">
+        <span class="wm-run-mark wm-run-{{ said()!.tone }}" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" class="wm-i" [class.wm-spin]="!r.ended">
+            @switch (said()!.tone) {
+              @case ('busy') { <path d="M12 4a8 8 0 1 0 8 8" /> }
+              @case ('ok') { <path d="M5 12.5l4.5 4.5L19 7.5" /> }
+              @default { <path d="M12 7v6M12 16.8v.1" /> }
+            }
+          </svg>
+        </span>
+        <div><h3 data-testid="sen-run-title">{{ said()!.title }}</h3><p class="wm-soft" data-testid="sen-run-line">{{ said()!.line }}</p></div>
       </div>
-    </mat-tab>
-  </mat-tab-group>
-</div>
-
-<!-- <div class="dialog-container">
-  <div class="dialog-header">
-    <div class="header-left">
-      <i class="fa-regular fa-paper-plane header-icon"></i>
-      <h2 class="title">Send Message</h2>
+      <div class="wm-bar" role="progressbar" aria-label="People done" aria-valuemin="0" [attr.aria-valuemax]="r.total" [attr.aria-valuenow]="r.total - untried()" [class.wm-bar-end]="r.ended">
+        <i class="wm-bar-sent" [style.width.%]="bar().sent"></i><i class="wm-bar-failed" [style.width.%]="bar().failed"></i><i class="wm-bar-rest" [style.width.%]="bar().rest"></i><i class="wm-bar-now" [style.width.%]="bar().now"></i>
+      </div>
+      <dl class="wm-nums">
+        <div class="wm-num-sent"><dt>Sent</dt><dd data-testid="sen-run-sent">{{ r.sent }}</dd></div>
+        @if (r.failed || r.ended) { <div [class.wm-num-failed]="r.failed"><dt>Failed</dt><dd data-testid="sen-run-failed">{{ r.failed }}</dd></div> }
+        @if (r.held) { <div><dt>On hold</dt><dd data-testid="sen-run-held">{{ r.held }}</dd></div> }
+        @if (r.unsure) { <div><dt>Not confirmed</dt><dd data-testid="sen-run-unsure">{{ r.unsure }}</dd></div> }
+        @if (untried()) { <div><dt>{{ r.ended ? 'Never tried' : 'Still to go' }}</dt><dd data-testid="sen-run-left">{{ untried() }}</dd></div> }
+      </dl>
+      @if (r.ended && r.who.length) {
+        <div class="wm-not">
+          <h4>{{ r.unsure ? 'Not sent, or not confirmed' : 'Not sent' }}: {{ r.who.length }}</h4>
+          <ul>
+            @for (p of notSent().first; track $index) { <li data-testid="sen-run-person"><b>{{ p.name }}</b><span>{{ p.phone }}</span><em [class.wm-not-held]="p.reason === 'On hold'">{{ p.reason }}</em></li> }
+            @if (notSent().more) { <li><span>and {{ notSent().more }} more</span></li> }
+          </ul>
+        </div>
+      }
+    </div></div></div>
+    } @else {
+    <!-- 1. The templates -->
+    <div class="wm-col wm-c1">
+      <div class="wm-find">
+        <div class="wm-find-row">
+          <div class="wm-search"><ng-container [ngTemplateOutlet]="lens" /><input type="search" cdkFocusInitial data-testid="sen-search" placeholder="Search name or text" aria-label="Search templates" [value]="search()" (input)="search.set($any($event.target).value)"></div>
+          <button type="button" class="wm-ico" data-testid="sen-refresh-templates-4" title="Get the latest list from WATI" aria-label="Refresh templates" [disabled]="loading()" (click)="loadTemplates()"><svg width="17" height="17" viewBox="0 0 24 24" class="wm-i" [class.wm-spin]="loading()" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3" /><path d="M20 5v6h-6" /></svg></button>
+        </div>
+        <div class="wm-kinds">
+          <button type="button" data-testid="sen-kind-all" [attr.aria-pressed]="kind() === 'all'" (click)="kind.set('all')">All {{ counts().all }}</button>
+          <button type="button" data-testid="sen-kind-utility" [attr.aria-pressed]="kind() === 'utility'" (click)="kind.set('utility')">Utility {{ counts().utility }}</button>
+          <button type="button" data-testid="sen-kind-marketing" [attr.aria-pressed]="kind() === 'marketing'" (click)="kind.set('marketing')">Marketing {{ counts().marketing }}</button>
+        </div>
+      </div>
+      <div class="wm-scroll" [attr.aria-busy]="loading()">
+        @if (failed()) {
+          <div class="wm-state" [class.wm-state-small]="templates().length">
+            <b>{{ templates().length ? 'This list may be old' : 'The templates did not load' }}</b>WATI did not answer.<br>
+            <button type="button" class="wm-line-btn" data-testid="sen-try-again" (click)="loadTemplates()">Try again</button>
+          </div>
+        }
+        @if (templates().length) {
+          @if (pinned().length) {
+            <div class="wm-group">Pinned</div>
+            @for (row of pinned(); track row.name) {
+              <div class="wm-t" [class.wm-on]="selected()?.elementName === row.name">
+                <button type="button" class="wm-t-pick" data-testid="sen-select-pinned-template-5" [attr.aria-current]="selected()?.elementName === row.name" (click)="pick(row.template)"><ng-container [ngTemplateOutlet]="template" [ngTemplateOutletContext]="{ row }" /></button>
+                <button type="button" class="wm-pin" data-testid="sen-remove-pinned-template-6" aria-pressed="true" title="Remove from the top" [attr.aria-label]="'Unpin ' + row.name" (click)="togglePin(row)"><ng-container [ngTemplateOutlet]="pinIcon" /></button>
+              </div>
+            }
+          }
+          @if (others().length) {
+            <div class="wm-group">{{ pinned().length ? 'All others' : 'Templates' }}</div>
+            @for (row of others(); track row.name) {
+              <div class="wm-t" [class.wm-on]="selected()?.elementName === row.name">
+                <button type="button" class="wm-t-pick" data-testid="sen-template-pick" [attr.aria-current]="selected()?.elementName === row.name" (click)="pick(row.template)"><ng-container [ngTemplateOutlet]="template" [ngTemplateOutletContext]="{ row }" /></button>
+                <button type="button" class="wm-pin" data-testid="sen-toggle-pin-3" aria-pressed="false" title="Keep at the top" [attr.aria-label]="'Pin ' + row.name" (click)="togglePin(row)"><ng-container [ngTemplateOutlet]="pinIcon" /></button>
+              </div>
+            }
+          }
+          @if (!pinned().length && !others().length) {
+            <div class="wm-state"><b>{{ search().trim() ? 'No template matches “' + search().trim() + '”' : 'No template of this kind' }}</b>Only approved templates are listed.</div>
+          }
+        } @else if (loading()) {
+          @for (ghost of [1, 2, 3, 4, 5, 6]; track ghost) { <div class="wm-ghosts" aria-hidden="true"><i></i><i></i><i></i></div> }
+        } @else if (!failed()) {
+          <div class="wm-state"><b>No approved template yet</b>Only approved templates are listed.</div>
+        }
+      </div>
     </div>
-    <button mat-icon-button class="close-btn" (click)="close()">
-      <i class="fa-solid fa-xmark"></i>
-    </button>
+
+    <!-- 2. The message -->
+    <div class="wm-col wm-c2"><div class="wm-scroll"><div class="wm-write">
+      @if (selected(); as chosen) {
+        <div class="wm-write-head">
+          <div>
+            <h3 class="wm-chosen">{{ chosen.elementName }}</h3>
+            <p class="wm-soft">{{ fields().length ? 'Fill in the boxes. The rest of the text is fixed by WhatsApp.' : 'Fixed text' }}</p>
+          </div>
+          @if (recents().length) {
+            <div class="wm-recent">
+              <button type="button" class="wm-line-btn" data-testid="sen-event-7" [attr.aria-expanded]="pop() === 'recent'" (click)="$event.stopPropagation(); pop.set(pop() === 'recent' ? '' : 'recent')">Recent messages ({{ recents().length }})</button>
+              @if (pop() === 'recent') {
+                <div class="wm-recent-pop" data-testid="sen-event-8" (click)="$event.stopPropagation()">
+                  @for (r of recents(); track r.message) { <ng-container [ngTemplateOutlet]="recentRow" [ngTemplateOutletContext]="{ r, named: false }" /> }
+                  <button type="button" class="wm-forget" data-testid="sen-clear-all-cache-for-template-11" (click)="forgetAll()">Delete all for this template</button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        @for (f of fields(); track f.param; let i = $index) {
+          <div class="wm-f">
+            <div class="wm-f-top">
+              <label [attr.for]="'sen-box-' + i">{{ f.label }}</label>
+              <span class="wm-f-ctx">@if (f.place.part) {{{ f.place.part }}} @else {{{ f.place.before }}<mark>{{ f.label.toLowerCase() }}</mark>{{ f.place.after }}}</span>
+              @if (f.param !== 'name' || ownWords() || values()[f.param] !== NAME) {
+                <div class="wm-tools">
+                  <button type="button" class="wm-name-btn" data-testid="sen-insert-name" title="Puts each person's own name here" (click)="insert(i, NAME)">+ Person's name</button>
+                  <button type="button" data-testid="sen-bold" title="Bold" aria-label="Bold" (click)="wrap(i, '*')"><b>B</b></button>
+                  <button type="button" data-testid="sen-italic" title="Italic" aria-label="Italic" (click)="wrap(i, '_')"><i>I</i></button>
+                  <button type="button" data-testid="sen-strike" title="Strikethrough" aria-label="Strikethrough" (click)="wrap(i, '~')"><s>S</s></button>
+                  <button type="button" data-testid="sen-emoji-open" title="Emoji" aria-label="Emoji" [attr.aria-expanded]="pop() === 'emoji:' + f.param" (click)="$event.stopPropagation(); pop.set(pop() === 'emoji:' + f.param ? '' : 'emoji:' + f.param)">🙂</button>
+                </div>
+              }
+            </div>
+            @if (f.param !== 'name' || ownWords() || values()[f.param] !== NAME) {
+              <div class="wm-box">
+                <textarea #area rows="1" data-testid="sen-field" [id]="'sen-box-' + i" [value]="values()[f.param] ?? ''" (input)="write(area, f.param)" (keydown)="enter($event, f.param)" (focus)="writing.set(f.param)"></textarea>
+                @if (pop() === 'emoji:' + f.param) {
+                  <div class="wm-emo" data-testid="sen-emoji" (click)="$event.stopPropagation()">
+                    @for (emoji of emojis; track emoji) { <button type="button" data-testid="sen-emoji-pick" (click)="insert(i, emoji)">{{ emoji }}</button> }
+                  </div>
+                }
+              </div>
+              @if (enterIn() === f.param) { <p class="wm-tip" role="status" data-testid="sen-newline-tip">WhatsApp does not allow a new line inside a box.</p> }
+            } @else {
+              <div class="wm-each">Each person's own name <button type="button" data-testid="sen-own-words" (click)="writeOwnWords(f.param)">Write something else</button></div>
+            }
+          </div>
+        } @empty {
+          <div class="wm-note">Nothing to fill in. Everyone gets this message exactly as shown in the preview.</div>
+        }
+        @if (fields().length) {
+          <div class="wm-len" [class.wm-over]="length() > LONGEST" data-testid="sen-length">{{ length() > LONGEST ? length() + ' of ' + LONGEST + ': too long, WhatsApp may refuse it' : 'Length ' + length() + ' of ' + LONGEST }}</div>
+        }
+      } @else {
+        <div class="wm-start">
+          @if (gone()) { <p class="wm-gone" role="alert" data-testid="sen-template-gone">The template you chose is no longer approved. Choose another one.</p> }
+          @if (templates().length) {
+            <h3>Choose a template on the left</h3>
+            @if (recents().length) {
+              <p class="wm-soft">Or send something like last time. These are your last messages from this browser.</p>
+              @for (r of recents(); track r.message) { <ng-container [ngTemplateOutlet]="recentRow" [ngTemplateOutletContext]="{ r, named: true }" /> }
+            } @else { <p class="wm-soft">Then fill in the boxes and see the message on the phone.</p> }
+          } @else if (loading()) {
+            <h3>Getting your templates</h3><p class="wm-soft">This takes a moment the first time.</p>
+          } @else if (failed()) {
+            <h3>Waiting for the templates</h3><p class="wm-soft">Press Try again in the list.</p>
+          }
+        </div>
+      }
+    </div></div></div>
+    }
+
+    <!-- 3. The phone -->
+    <div class="wm-col wm-c3 wm-prev">
+      <div class="wm-prev-top">
+        @if (selected() && person(); as p) {
+          <div>As <b>{{ p.name }}</b> will see it, {{ at() + 1 }} of {{ receivers().length }}</div>
+          @if (receivers().length > 1) {
+            <button type="button" class="wm-ico" data-testid="sen-person-before" aria-label="Previous person" (click)="look(-1)"><svg width="17" height="17" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+            <button type="button" class="wm-ico" data-testid="sen-person-next" aria-label="Next person" (click)="look(1)"><svg width="17" height="17" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+          }
+        } @else { <div><b>Preview</b></div> }
+      </div>
+      <div class="wm-prev-body"><app-whatsapp-phone data-testid="sen-preview" aria-label="WhatsApp preview" role="group" [template]="selected()" [values]="values()" [person]="person()?.name ?? 'Name'" [part]="writing()" /></div>
+    </div>
   </div>
-  
-  <mat-tab-group [(selectedIndex)]="selectedTabIndex" class="message-tabs">
-    <mat-tab>
-      <ng-template mat-tab-label>
-        <i class="fa-regular fa-envelope tab-icon"></i>
-        Email
-      </ng-template>
-      <div class="tab-content">
-        <form [formGroup]="mailForm" class="form">
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Subject</mat-label>
-              <textarea matInput formControlName="subject" rows="2" cdkTextareaAutosize placeholder="Enter email subject..."></textarea>
-              <mat-hint align="end">{{ mailForm.get('subject')?.value?.length || 0 }}/200</mat-hint>
-              <mat-error *ngIf="mailForm.get('subject')?.hasError('required')">Subject is required</mat-error>
-            </mat-form-field>
-          </div>
-          
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Message</mat-label>
-              <textarea matInput formControlName="message" rows="6" cdkTextareaAutosize placeholder="Type your message here..."></textarea>
-              <mat-hint align="end">{{ mailForm.get('message')?.value?.length || 0 }}/2000</mat-hint>
-              <mat-error *ngIf="mailForm.get('message')?.hasError('required')">Message is required</mat-error>
-            </mat-form-field>
-          </div>
-          <div class="email-preview">
-            <div class="preview-header">
-              <i class="fa-regular fa-eye"></i>
-              <span>Email Preview</span>
-            </div>
-            <div class="preview-body">
-              <div class="preview-card">
-                <div class="preview-logo">
-                  <img src="https://firebasestorage.googleapis.com/v0/b/starlabs-test.firebasestorage.app/o/logo%2FAH_Black_Logo_Only.png?alt=media&token=d6bde4f1-0508-44d1-86cd-a65bc15887a2" alt="Logo">
-                </div>
-                <div class="preview-greeting">Dear <strong>Recipient</strong>,</div>
-                <div class="preview-message">{{ mailForm.get('message')?.value || 'Your message will appear here...' }}</div>
-                <div class="preview-signature">
-                  Warm regards,<br><strong>A&H Workshop Team</strong>
-                </div>
-                <div class="preview-link">
-                  <a href="https://eiflix.com"><i class="fa-solid fa-link"></i> eiflix.com</a>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <div class="actions">
-            <button mat-stroked-button class="btn-cancel" (click)="close()">
-              <i class="fa-solid fa-xmark"></i> Cancel
-            </button>
-            <button mat-flat-button class="btn-primary" (click)="sendMail()">
-              <i class="fa-regular fa-paper-plane"></i> Send Email
-            </button>
-          </div>
-        </form>
+  <footer class="wm-foot" [class.wm-when]="when()">
+    @if (run(); as r) {
+      <p data-testid="sen-run-note">
+        @if (r.ended) { {{ selected()?.elementName }} }
+        @else if (stopping()) { {{ r.now ? 'Stopping. The ' + (r.now.to - r.now.from + 1) + " that are on their way can't be taken back." : 'Stopping.' }} }
+        @else if (r.now) { Sending {{ r.now.from }} to {{ r.now.to }} of {{ r.total }} }
+        @else { {{ r.total - untried() }} of {{ r.total }} done }
+      </p>
+      @if (r.ended) {
+        <button type="button" class="wm-btn wm-line" data-testid="sen-run-again" (click)="another()">Send another message</button>
+        <button type="button" class="wm-btn wm-go wm-done" data-testid="sen-run-close" (click)="close()">Close</button>
+      } @else if (stopping()) {
+        <button type="button" class="wm-btn wm-line" data-testid="sen-run-stopping" disabled>Stopping…</button>
+      } @else if (canStop()) {
+        <button type="button" class="wm-btn wm-line" data-testid="sen-run-stop" (click)="stopping.set(true)">Stop</button>
+      }
+    } @else if (when()) {
+      @let w = when()!;
+      <div class="wm-when-top">
+        <b>When should it go out?</b>
+        <div class="wm-kinds wm-quick">
+          @for (q of quick(); track q.label) { <button type="button" data-testid="sen-when-quick" [disabled]="handing()" [attr.aria-pressed]="w.day === q.day && w.time === q.time" (click)="date.value = q.day; clock.value = q.time; setWhen({ day: q.day, time: q.time })">{{ q.label }}</button> }
+        </div>
       </div>
-    </mat-tab>
-    
-    <mat-tab>
-      <ng-template mat-tab-label>
-        <i class="fa-brands fa-whatsapp tab-icon"></i>
-        WhatsApp
-      </ng-template>
-      <div class="tab-content">
-        <form [formGroup]="whatsappForm" class="form">
-          <div class="selected-profiles-section" *ngIf="data?.selectedprofiles?.length > 0">
-            <div class="profiles-header" (click)="profilesExpanded = !profilesExpanded">
-              <div class="profiles-header-left">
-                <i class="fa-solid fa-users"></i>
-                <span class="profiles-title">Selected Recipients</span>
-                <span class="profiles-count">{{ data.selectedprofiles.length }}</span>
-              </div>
-              <i class="fa-solid" [ngClass]="profilesExpanded ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-            </div>
-            <div class="profiles-content" *ngIf="profilesExpanded">
-              <mat-chip-set class="profiles-chips">
-                <mat-chip *ngFor="let profile of data.selectedprofiles" class="profile-chip" disabled>
-                  <i class="fa-regular fa-user"></i>
-                  {{ profile.name }}
-                </mat-chip>
-              </mat-chip-set>
-            </div>
-          </div>
-          <div class="form-row">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Select Template</mat-label>
-              <mat-select formControlName="templateName" (selectionChange)="onTemplateSelected($event)">          
-                <mat-select-trigger>{{ whatsappForm.get('templateName')?.value }}</mat-select-trigger>
-                
-                <mat-option>
-                  <ngx-mat-select-search 
-                    [formControl]="templateSearchCtrl"
-                    placeholderLabel="Search templates..."
-                    noEntriesFoundLabel="No templates found">
-                  </ngx-mat-select-search>
-                </mat-option>
-                
-                <mat-option *ngIf="isLoadingTemplates" disabled>
-                  <div class="loading-state">
-                    <mat-spinner diameter="18"></mat-spinner>
-                    <span>Loading templates...</span>
-                  </div>
-                </mat-option>
-                
-                <mat-option *ngIf="templatesLoadError && !isLoadingTemplates" disabled>
-                  <span class="error-state"><i class="fa-solid fa-circle-exclamation"></i> {{ templatesLoadError }}</span>
-                </mat-option>
-                
-                <ng-container *ngIf="!isLoadingTemplates && !templatesLoadError">
-                  <mat-option *ngFor="let template of filteredTemplates | async" [value]="template.elementName">
-                    <div class="template-option">
-                      <span class="template-name">
-                        {{ template.elementName }}
-                        <span class="template-badge">utility</span>
-                      </span>
-                      <button mat-icon-button class="pin-btn" [class.pinned]="isPinned(template.elementName)"
-                        (click)="togglePin(template, $event); $event.stopPropagation(); false"
-                        (mousedown)="$event.stopPropagation()" type="button">
-                        <i class="fa-solid fa-thumbtack"></i>
-                      </button>
-                    </div>
-                  </mat-option>
-                </ng-container>
-                
-                <mat-option *ngIf="!isLoadingTemplates && !templatesLoadError && watiTemplates.length === 0" disabled>
-                  <span class="empty-state"><i class="fa-regular fa-folder-open"></i> No templates available</span>
-                </mat-option>
-              </mat-select>
-              <mat-error *ngIf="whatsappForm.get('templateName')?.hasError('required')">Template is required</mat-error>
-              <button mat-icon-button matSuffix (click)="refreshTemplates(); $event.stopPropagation()" 
-                      [disabled]="isLoadingTemplates" title="Refresh templates" class="refresh-btn">
-                <i class="fa-solid fa-rotate"></i>
-              </button>
-            </mat-form-field>
-          </div>
-          <div *ngIf="pinnedTemplates.length > 0" class="pinned-section">
-            <div class="pinned-label">
-              <i class="fa-solid fa-thumbtack"></i> Quick Access
-            </div>
-            <div class="pinned-chips">
-              <mat-chip-set>
-                <mat-chip *ngFor="let template of pinnedTemplates"
-                  (click)="selectPinnedTemplate(template)"
-                  [highlighted]="whatsappForm.get('templateName')?.value === template.elementName">
-                  {{ template.elementName }}
-                  <button matChipRemove (click)="removePinnedTemplate(template, $event)">
-                    <i class="fa-solid fa-xmark"></i>
-                  </button>
-                </mat-chip>
-              </mat-chip-set>
-            </div>
-          </div>
-          <div *ngIf="selectedTemplate" class="template-config">
-            <div class="config-left">
-              <div class="guide-row">
-                <div class="info-box" ngNonBindable>
-                  <i class="fa-solid fa-lightbulb"></i>
-                  Use <code>*{{name}}*</code> for participant name
-                </div>
-                <div class="info-box2" ngNonBindable>
-                  <i class="fa-solid fa-lightbulb"></i>
-                  Use <code>Win + .</code> for choose emoji 😁♥️
-                </div>
-                <div class="format-box">
-                  <span class="format-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Format:</span>
-                  <code>*bold*</code>
-                  <code>_italic_</code>
-                  <code>~strike~</code>
-                  <code>`mono`</code>
-                </div>
-              </div>
-              <div *ngIf="dynamicParams.length > 0" class="params-section">
-                <div class="params-header">
-                  <div class="params-title">
-                    <i class="fa-solid fa-sliders"></i> Parameters
-                  </div>
-                  <div class="byte-counter" [class.exceeded]="getTotalMessageLength() > 950">
-                    <i class="fa-solid fa-gauge-high"></i>
-                    {{ getTotalMessageLength() }} / 950 bytes
-                    <span *ngIf="getTotalMessageLength() > 950" class="exceeded-badge">Limit Exceeded</span>
-                  </div>
-                </div>
+      <div class="wm-when-row">
+        <label>Date<input #date type="date" class="wm-when-day" data-testid="sen-when-date" [min]="today()" [value]="start().day" [disabled]="handing()" (input)="setWhen({ day: date.value })"></label>
+        <label>Time<input #clock type="time" step="300" data-testid="sen-when-time" [value]="start().time" [disabled]="handing()" (input)="setWhen({ time: clock.value })"></label>
+        <label class="wm-bname">Broadcast name in WATI<input #bname type="text" data-testid="sen-when-name" [maxLength]="LONGEST_NAME" [value]="whenName()" [disabled]="handing()" (input)="setWhen({ name: bname.value })"></label>
+        <button type="button" class="wm-btn wm-line" data-testid="sen-when-back" [disabled]="handing()" (click)="closeWhen()">Go back</button>
+        <button type="button" class="wm-btn wm-go" data-testid="sen-when-ok" [disabled]="handing()" (click)="scheduleIt($event)">{{ handing() ? 'Scheduling…' : 'Schedule it' }}</button>
+      </div>
+      <p class="wm-when-note" [class.wm-over]="whenProblem()" [attr.role]="whenProblem() ? 'alert' : null" data-testid="sen-when-note">
+        @if (whenProblem()) { {{ whenProblem() }} }
+        @else if (handing()) { Handing {{ receivers().length }} {{ receivers().length === 1 ? 'person' : 'people' }} to WATI. This can take a minute or more. }
+        @else { Goes to {{ receivers().length }} {{ receivers().length === 1 ? 'person' : 'people' }}: {{ whenSaid() }}, your time. Someone put on hold after this still gets it, unless you cancel it. }
+      </p>
+    } @else if (asking()) {
+      <p role="alert" data-testid="sen-confirm"><b>Send “{{ selected()?.elementName }}” to {{ receivers().length }} {{ receivers().length === 1 ? 'person' : 'people' }}?</b> It goes out right away and can't be taken back.</p>
+      <button type="button" class="wm-btn wm-line wm-back" data-testid="sen-confirm-back" (click)="back()">Go back</button>
+      <button type="button" class="wm-btn wm-go" data-testid="sen-confirm-send" (click)="send($event)">Yes, send now</button>
+    } @else {
+      <p data-testid="sen-note" [class.wm-good]="scheduledNote()?.ok" [class.wm-over]="scheduledNote() && !scheduledNote()!.ok">
+        @if (!receivers().length) { No one here can get a WhatsApp message. }
+        @else if (scheduledNote()) { {{ scheduledNote()!.text }} }
+        @else if (!selected()) { Choose a template to begin. }
+        @else if (saved()) { Saved. You will find it under Recent messages. }
+        @else if (missing().length) { Still to fill in: <b>@for (f of missing(); track f.param; let last = $last) {{{ f.label }}{{ last ? '' : ', ' }}}</b> }
+        @else { Ready to send. }
+      </p>
+      <button type="button" class="wm-btn wm-quiet wm-cancel" data-testid="sen-close-12" (click)="close()">Cancel</button>
+      <button type="button" class="wm-btn wm-line" data-testid="sen-save-to-cache-13" title="Keeps it under Recent messages in this browser" [disabled]="!fields().length || missing().length === fields().length" (click)="save()">Save for later</button>
+      <button type="button" class="wm-btn wm-line wm-later" data-testid="sen-when-open" [disabled]="!ready()" (click)="openWhen()"><svg width="16" height="16" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>Schedule</button>
+      <button type="button" class="wm-btn wm-go wm-send" data-testid="sen-send-whats-app-14" [disabled]="!ready()" (click)="ask()">Send now{{ receivers().length ? ' to ' + receivers().length + (receivers().length === 1 ? ' person' : ' people') : '' }}</button>
+    }
+  </footer>
+</section>
 
-                <div class="params-grid">
-                  <div *ngFor="let param of dynamicParams" class="param-field-wrapper">
-                    <mat-form-field appearance="outline" class="full-width">
-                      <mat-label>{{ param.paramName }}</mat-label>
-                      <textarea matInput [formControlName]="param.paramName" rows="3" cdkTextareaAutosize
-                        (keydown.enter)="$event.preventDefault()"
-                        (paste)="onPasteRemoveNewlines($event, param.paramName)"
-                        placeholder="Enter {{ param.paramName }}...">
-                      </textarea>
-                      <mat-error *ngIf="whatsappForm.get(param.paramName)?.hasError('required')">
-                        {{ param.paramName }} is required
-                      </mat-error>
-                    </mat-form-field>
-                    <div class="quick-insert">
-                      <span class="quick-insert-label">Quick insert:</span>
-                      <button type="button" class="suggestion-chip" (click)="insertAtCursor(param.paramName, '{{name}}')" ngNonBindable>
-                        <i class="fa-regular fa-user"></i> {{name}}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="config-right">
-              <div class="preview-title">
-                <i class="fa-solid fa-mobile-screen-button"></i> Live Preview
-              </div>
-              
-              <div class="phone-mockup">
-                <div class="phone-status">
-                  <span>11:14</span>
-                  <div class="status-icons">
-                    <i class="fa-solid fa-signal"></i>
-                    <i class="fa-solid fa-wifi"></i>
-                    <i class="fa-solid fa-battery-full"></i>
-                  </div>
-                </div>
-                <div class="wa-header">
-                  <i class="fa-solid fa-chevron-left"></i>
-                  <div class="wa-avatar">A</div>
-                  <div class="wa-name">A&H <i class="fa-solid fa-circle-check"></i></div>
-                  <div class="wa-actions">
-                    <i class="fa-solid fa-video"></i>
-                    <i class="fa-solid fa-ellipsis-vertical"></i>
-                  </div>
-                </div>
-                <div class="wa-notice">
-                  <i class="fa-solid fa-lock"></i> Messages are end-to-end encrypted
-                </div>
-                <div class="wa-chat">
-                  <div class="wa-bubble">
-                    <div class="bubble-content" [innerHTML]="formatWhatsAppText(previewText)"></div>
-                    <div class="bubble-footer" *ngIf="footertext" [innerHTML]="formatWhatsAppText(footertext)"></div>
-                    <div class="bubble-meta">
-                      13:49 <i class="fa-solid fa-check-double"></i>
-                    </div>
-                  </div>
-                </div>
-                <div class="wa-input">
-                  <i class="fa-solid fa-plus"></i>
-                  <div class="wa-input-field"></div>
-                  <i class="fa-regular fa-face-smile"></i>
-                  <i class="fa-solid fa-camera"></i>
-                  <i class="fa-solid fa-microphone"></i>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="actions">
-            <button mat-stroked-button class="btn-cancel" (click)="close()">
-              <i class="fa-solid fa-xmark"></i> Cancel
-            </button>
-            <button mat-flat-button class="btn-whatsapp" (click)="sendWhatsApp()">
-              <i class="fa-brands fa-whatsapp"></i> Send WhatsApp
-            </button>
-          </div>
-        </form>
-      </div>
-    </mat-tab>
-  </mat-tab-group>
-</div> -->
+<ng-template #lens><svg width="16" height="16" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.8-3.8" /></svg></ng-template>
+<ng-template #pinIcon><svg width="15" height="15" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M9 4h6l-1 6 4 4H6l4-4z" /><path d="M12 14v6" /></svg></ng-template>
+<ng-template #template let-row="row">
+  <span class="wm-t-name">@for (piece of row.pieces; track $index) {{{ piece }}<wbr>}</span>
+  <span class="wm-t-text">{{ row.text }}</span>
+  <span class="wm-kind" [class.wm-marketing]="row.kind === 'marketing'" data-testid="sen-template-category">{{ row.kind === 'marketing' ? 'Marketing' : 'Utility' }}</span>
+</ng-template>
+<ng-template #recentRow let-r="r" let-named="named">
+  <div class="wm-r">
+    <button type="button" data-testid="sen-load-cached-message-9" (click)="pickRecent(r.message)">
+      @if (named) { <b>@for (piece of r.pieces; track $index) {{{ piece }}<wbr>}</b> }
+      <span>{{ r.text }}</span><small>{{ r.when }}</small>
+    </button>
+    <button type="button" class="wm-ico" data-testid="sen-delete-cached-message-10" title="Delete" aria-label="Delete this recent message" (click)="forget(r.message)"><svg width="15" height="15" viewBox="0 0 24 24" class="wm-i" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg></button>
+  </div>
+</ng-template>
