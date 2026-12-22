@@ -1,6 +1,6 @@
 import {
   WorkshopAccess, readAdminLists, readGrants, normaliseGrants, EMPTY_ADMIN_LISTS, NO_ACCESS, WORKSHOP_ACCESS_KEYS,
-  OPEN_DASHBOARD_KEYS, GRANTABLE_ACCESS_KEYS, CLEAR_LIST_ONLY_KEYS, WorkshopAccessKey, canSeeCommunication,
+  OPEN_DASHBOARD_KEYS, GRANTABLE_ACCESS_KEYS, CLEAR_LIST_ONLY_KEYS, WorkshopAccessKey, canSeeCommunication, canSeeScheduled,
 } from './workshop-access.model';
 
 const OPEN: WorkshopAccessKey[] = ['export', 'participantprogress', 'allassignments', 'allforms', 'allvideoask'];
@@ -180,5 +180,18 @@ describe('canSeeCommunication', () => {
   });
   it('nobody without a list, or with one that is not a list', () => {
     for (const data of [null, {}, { workshopcommunication: 'a' }]) expect(canSeeCommunication('a', data)).toBeFalse();
+  });
+});
+
+/** "Scheduled" on the workshops screen (operator 2026-12-22): anyone picked for something on every workshop. */
+describe('canSeeScheduled', () => {
+  const lists = { dashboardAdmins: ['full'], editAccess: ['editor'], newUsersAccess: ['users'], clearWorkshop: ['clear'] };
+  it('full dashboard access, editing or the new users screen; Clear alone is not enough', () => {
+    expect(['full', 'editor', 'users', 'clear', 'stranger'].map(id => canSeeScheduled(id, lists))).toEqual([true, true, true, false, false]);
+  });
+  it('nobody without a signed-in profile or without lists', () => {
+    for (const id of ['', null, undefined]) expect(canSeeScheduled(id, { ...lists, editAccess: [''] })).toBeFalse();
+    expect(canSeeScheduled('full', EMPTY_ADMIN_LISTS)).toBeFalse();
+    expect(canSeeScheduled('full', null as any)).toBeFalse();
   });
 });

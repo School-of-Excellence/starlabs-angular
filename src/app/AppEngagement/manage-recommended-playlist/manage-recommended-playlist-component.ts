@@ -28,10 +28,8 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import { Timestamp } from '@angular/fire/firestore';
-import { environment } from '../../../environments/environment.development';
-import { HttpClient } from '@angular/common/http';
 import { SnackbarService } from '../../shared/snackbar.service';
-import { debounceTime, firstValueFrom, Subject, takeUntil } from 'rxjs';
+import { debounceTime, Subject, takeUntil } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 
 @Component({
@@ -121,7 +119,6 @@ export class ManageRecommendedPlaylistComponent implements OnInit, OnDestroy {
     public clipboard: Clipboard,
     private dialog: MatDialog,
     private snackbarService: SnackbarService,  
-    private http : HttpClient,
     private guard: AuthguardService,  
   ) {
   }
@@ -950,16 +947,7 @@ export class ManageRecommendedPlaylistComponent implements OnInit, OnDestroy {
   }
   async sendWatti() {
     const { SendmessagesComponent } = await import('../../New-Workshop/workshop-dashboard/sendmessages/sendmessages.component');
-    const ref = this.dialog.open(SendmessagesComponent, {
-      width: '1000px',
-      maxWidth: '95vw',
-      maxHeight: '90vh',
-      data: { type: 'whatsapp' }
-    });
-
-    ref.afterClosed().subscribe(async (result) => {
-      await this.handleDialogResult(result);
-    });
+    SendmessagesComponent.open(this.dialog, this.sidePanelProfiles);
   }
 async sendNotificationinBreakthrough(){
     console.log(this.sidePanelProfiles,"thisssssssss")
@@ -1011,183 +999,6 @@ async sendNotificationinBreakthrough(){
         })
       }
     })
-  }
-  private getCloudFunctionUrl(functionName: string): string {
-    const projectId = environment.firebase.projectId;
-    const projectUrlMap: Record<string, string> = {
-      'test-environment-841c3': `https://us-central1-test-environment-841c3.cloudfunctions.net/${functionName}`,
-      'starlabs-test': `https://us-central1-starlabs-test.cloudfunctions.net/${functionName}`,
-      'fir-sample-aae4a': `https://us-central1-fir-sample-aae4a.cloudfunctions.net/${functionName}`,
-      'launch-your-legacy-development': `https://us-central1-fir-sample-aae4a.cloudfunctions.net/${functionName}`,
-    };
-    return projectUrlMap[projectId] || '';
-  }
-  private async handleDialogResult(result: any) {
-    if (result?.action === 'sent') {
-      if (result.type === 'mail') {
-        console.log(this.sidePanelProfiles, 'message participants');
-        console.log('Message sent:', result);
-        const { subject, message } = result;
-        const recipients = this.sidePanelProfiles
-          .filter(participant => {
-            const metadata = participant['metadata'];
-            return metadata && metadata['email'] && metadata['name'];
-          })
-          .map(participant => {
-            const metadata = participant['metadata'];
-            return {
-              profileid: participant['profileid'],
-              email: metadata['email'],
-              name: metadata['name']
-            };
-          });
-
-        if (recipients.length === 0) {
-          this.snackbarService.show('No valid recipients found');
-          return;
-        }
-
-        const bulkPayload = {
-          type: 'mail',
-          subject,
-          message,
-          recipients 
-        };
-
-        // let url: string = '';
-        const url = this.getCloudFunctionUrl('workshopprogressmessage');
-
-        // if (environment.firebase.projectId === 'test-environment-841c3') {
-        //   console.log('Test Env 1');
-        //   url = 'https://us-central1-test-environment-841c3.cloudfunctions.net/workshopprogressmessage';
-        // } else if (environment.firebase.projectId === 'starlabs-test') {
-        //   console.log('Test Env 2');
-        //   url = 'https://us-central1-starlabs-test.cloudfunctions.net/workshopprogressmessage';
-        // } else if (
-        //   environment.firebase.projectId === 'fir-sample-aae4a' ||
-        //   environment.firebase.projectId === 'launch-your-legacy-development'
-        // ) {
-        //   console.log('Production Env');
-        //   url = 'https://us-central1-fir-sample-aae4a.cloudfunctions.net/workshopprogressmessage';
-        // }
-
-        try {
-          const response = await firstValueFrom(
-            this.http.post(url, bulkPayload, { responseType: 'json' })
-          );
-
-          console.log('Bulk email response:', response);
-
-          const result = response as any;
-          const successfulSends = result.successCount || 0;
-          const failedSends = result.failureCount || 0;
-          const totalParticipants = recipients.length;
-
-          let snackBarMessage = '';
-          if (successfulSends === totalParticipants) {
-            snackBarMessage = `Message successfully sent to all ${totalParticipants} participants!`;
-          } else if (successfulSends > 0) {
-            snackBarMessage = `Sent to ${successfulSends} participants. Failed to send to ${failedSends}.`;
-          } else {
-            snackBarMessage = `Failed to send message to all participants.`;
-          }
-          this.snackbarService.show(snackBarMessage);
-
-        } catch (error) {
-          console.error('Failed to send bulk emails:', error);
-          this.snackbarService.show('Failed to send bulk emails');
-        }
-
-      } else if (result.type === 'whatsapp') {
-        console.log(this.sidePanelProfiles, 'WhatsApp participants');
-        console.log('WhatsApp message:', result);
-        const { templateName, customParams } = result;
-        const participants = this.sidePanelProfiles
-          .filter(participant => {
-            const metadata = participant['metadata'];
-            return metadata && metadata['phonenumber'] && metadata['name'];
-          })
-          .map(participant => {
-            const metadata = participant['metadata'];
-            const name = metadata['name'];
-            let cc = metadata['countryCode'] || metadata['countrycode'] || '';
-              cc = cc.trim();
-              if (cc && !cc.startsWith('+')) {
-                cc = '+' + cc;
-              }
-            let phone = metadata['phonenumber']?.toString().trim() || '';
-            phone = phone.replace(/^\+/, '');
-            const fullPhoneNumber = cc ? `${cc}${phone}` : phone;
-            const processedParams = customParams.map((param: any) => ({
-              name: param.name,
-              value: param.value.replace(/\{\{name\}\}/g, name)
-            }));
-
-            return {
-              profileid: participant['profileid'],
-              phonenumber: fullPhoneNumber,
-              name,
-              customParams: processedParams
-            };
-          });
-
-        if (participants.length === 0) {
-          this.snackbarService.show('No valid participants found');
-          return;
-        }
-
-        const bulkPayload = {
-          type: 'whatsapp',
-          templateName,
-          participants 
-        };
-        const url = this.getCloudFunctionUrl('workshopprogressmessage');
-        // let url: string = '';
-
-        // if (environment.firebase.projectId === 'test-environment-841c3') {
-        //   console.log('Test Env 1');
-        //   url = 'https://us-central1-test-environment-841c3.cloudfunctions.net/workshopprogressmessage';
-        // } else if (environment.firebase.projectId === 'starlabs-test') {
-        //   console.log('Test Env 2');
-        //   url = 'https://us-central1-starlabs-test.cloudfunctions.net/workshopprogressmessage';
-        // } else if (
-        //   environment.firebase.projectId === 'fir-sample-aae4a' ||
-        //   environment.firebase.projectId === 'launch-your-legacy-development'
-        // ) {
-        //   console.log('Production Env');
-        //   url = 'https://us-central1-fir-sample-aae4a.cloudfunctions.net/workshopprogressmessage';
-        // }
-
-        try {
-          const response = await firstValueFrom(
-            this.http.post(url, bulkPayload, { responseType: 'json' })
-          );
-
-          console.log('Bulk WhatsApp response:', response);
-
-          const result = response as any;
-          const successfulSends = result.successCount || 0;
-          const failedSends = result.failureCount || 0;
-          const totalParticipants = participants.length;
-          const broadcastName = result.broadcastName || ' ';
-          let snackBarMessage = '';
-          if (successfulSends === totalParticipants) {
-            snackBarMessage = `WhatsApp broadcast "${broadcastName}" sent successfully to all ${totalParticipants} participants!`;
-          } else if (successfulSends > 0) {
-            snackBarMessage = `Broadcast "${broadcastName}": Sent to ${successfulSends} participants. Failed: ${failedSends}.`;
-          } else {
-            snackBarMessage = `Failed to send WhatsApp message to all participants.`;
-          }
-          this.snackbarService.show(snackBarMessage);
-
-        } catch (error) {
-          console.error('Failed to send bulk WhatsApp:', error);
-          this.snackbarService.show('Failed to send bulk WhatsApp messages');
-        }
-      }
-    } else if (result?.action === 'closed') {
-      console.log('closed');
-    }
   }
   // async onToggleGroupDelete(row: any) {
   //   const newValue = !row.delete;

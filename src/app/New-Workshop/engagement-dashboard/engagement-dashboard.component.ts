@@ -17,15 +17,13 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from "@angular/material/progress-spinner";
-import { HttpClient } from '@angular/common/http';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { MatDialog } from '@angular/material/dialog';
-import { Subject, takeUntil, firstValueFrom } from 'rxjs';
+import { Subject, takeUntil } from 'rxjs';
 import { AhNotificationComponent } from '../../Participants Profile Management/participants-analytics/ah-notification/ah-notification.component';
 import { SendmessagesComponent } from '../workshop-dashboard/sendmessages/sendmessages.component';
 import { SnackbarService } from '../../shared/snackbar.service';
 import { AuthguardService } from '../../authguard.service';
-import { environment } from '../../../environments/environment.development';
 
 interface JourneyDisplay {
   id: string; name: string; count: number; engaged: number;
@@ -129,7 +127,6 @@ export class EngagementDashboardComponent implements OnInit, OnDestroy {
   constructor(
     private router: Router,
     private firestore: Firestore,
-    private http: HttpClient,
     private snackbarService: SnackbarService,
     private storage: Storage,
     public dialog: MatDialog,
@@ -944,12 +941,11 @@ export class EngagementDashboardComponent implements OnInit, OnDestroy {
     this.downloadCsv(lines.join('\r\n'), `Engagement_${this.selectedMonth}_${this.currentYear}.csv`);
   }
 
-  sendMail() { this.openMessageDialog('mail'); }
-  sendWatti() { setTimeout(() => this.openMessageDialog('whatsapp'), 150); }
+  sendMail() { this.openMessageDialog(); }
+  sendWatti() { setTimeout(() => this.openMessageDialog(), 150); }
 
-  private openMessageDialog(type: 'mail' | 'whatsapp') {
-    this.dialog.open(SendmessagesComponent, { width: '90vw', height: '90vh', maxWidth: '100vw', maxHeight: '100vh', data: { type } })
-      .afterClosed().subscribe(result => this.handleDialogResult(result));
+  private openMessageDialog() {
+    SendmessagesComponent.open(this.dialog, this.panelParticipants);
   }
 
   sendNotificationinBreakthrough() {
@@ -973,36 +969,6 @@ export class EngagementDashboardComponent implements OnInit, OnDestroy {
         });
         alert(`A&H Update sent to ${profileIDs.length} users`);
       });
-  }
-
-  private async handleDialogResult(result: any) {
-    if (result?.action !== 'sent') return;
-    const url = this.getCloudFunctionUrl();
-    const validParticipants = this.panelParticipants.filter(p => p.metadata?.email && p.metadata?.name);
-    if (!validParticipants.length) { this.snackbarService.show('No valid recipients'); return; }
-
-    try {
-      if (result.type === 'mail') {
-        const recipients = validParticipants.map(p => ({ profileid: p.profileid, email: p.metadata.email, name: p.metadata.name }));
-        const response: any = await firstValueFrom(this.http.post(url, { type: 'mail', subject: result.subject, message: result.message, recipients }));
-        this.snackbarService.show(response.successCount === recipients.length ? `Sent to all ${recipients.length}!` : `Sent: ${response.successCount}, Failed: ${response.failureCount}`);
-      } else {
-        const participants = validParticipants.map(p => {
-          let cc = (p.metadata.countryCode || p.metadata.countrycode || '').trim().replace(/^\+?/, '+');
-          const phone = (p.metadata.phonenumber?.toString().trim() || '').replace(/^\+/, '');
-          return { profileid: p.profileid, phonenumber: cc ? `${cc}${phone}` : phone, name: p.metadata.name,
-            customParams: result.customParams.map((param: any) => ({ name: param.name, value: param.value.replace(/\{\{name\}\}/g, p.metadata.name) })) };
-        });
-        const response: any = await firstValueFrom(this.http.post(url, { type: 'whatsapp', templateName: result.templateName, participants }));
-        this.snackbarService.show(response.successCount === participants.length ? `WhatsApp sent to all ${participants.length}!` : `Sent: ${response.successCount}, Failed: ${response.failureCount}`);
-      }
-    } catch (e) { console.error('Send error:', e); this.snackbarService.show('Failed to send'); }
-  }
-
-  private getCloudFunctionUrl(): string {
-    const projectId = environment.firebase.projectId;
-    return projectId.includes('test') ? `https://us-central1-${projectId}.cloudfunctions.net/workshopprogressmessage` :
-      'https://us-central1-fir-sample-aae4a.cloudfunctions.net/workshopprogressmessage';
   }
 
   canSaveEngagement(): boolean {

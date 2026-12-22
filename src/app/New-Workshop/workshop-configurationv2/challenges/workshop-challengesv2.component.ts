@@ -20,6 +20,7 @@ import { UpdateDeliveryComponent } from '../../../Product Designer/delivery-set/
 import { QuizComponent } from '../../quiz/quiz.component';
 import { UploadEpisodeDialogComponent } from '../../../content/episodes-dashboard/upload-episode-dialog/upload-episode-dialog.component';
 import { MailTemplateOption, MAIL_TEMPLATES_COLLECTION, templateFromDoc, reservedVariables } from '../settings/mail-template-map';
+import { watiTemplateParams } from '../../wati-template';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'blocked' | 'saved' | 'error';
 
@@ -774,25 +775,8 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
     return [...newest.values()].sort((a, b) => b.at - a.at).map(x => x.option);
   }
 
-  /**
-   * A template's variables, in the order they appear: `{{…}}` in the header, the body and the
-   * buttons, then any other name in WATI's `customParams`.
-   */
-  static watiTemplateParams(t: any): string[] {
-    const out: string[] = [];
-    const add = (n: any) => { const k = String(n ?? '').trim(); if (k && !out.includes(k)) out.push(k); };
-    const scan = (text: any) => {
-      const re = /\{\{\s*(\w+)\s*\}\}/g;
-      const s = typeof text === 'string' ? text : (text == null ? '' : JSON.stringify(text));
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(s)) !== null) add(m[1]);
-    };
-    scan(t?.header?.headerOriginal ?? t?.header?.text);
-    scan(t?.bodyOriginal ?? t?.body);
-    scan(t?.buttons);
-    (Array.isArray(t?.customParams) ? t.customParams : []).forEach((p: any) => add(p?.paramName));
-    return out;
-  }
+  /** A template's variables (wati-template.ts, shared with the Send WhatsApp dialog). */
+  static watiTemplateParams(t: any): string[] { return watiTemplateParams(t); }
 
   watiTemplateOf(owner: AbstractControl): WatiTemplateOption | undefined {
     const name = this.chosenWati(owner);

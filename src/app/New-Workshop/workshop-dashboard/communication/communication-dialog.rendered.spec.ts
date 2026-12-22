@@ -1,7 +1,9 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { CommunicationDialogComponent } from './communication-dialog.component';
+import { WhatsappScheduleService } from '../../whatsapp-schedule.service';
 
 /**
  * Rendered checks — what actually happens when the operator clicks the real
@@ -26,6 +28,9 @@ describe('CommunicationDialogComponent (rendered)', () => {
       providers: [
         provideNoopAnimations(),
         { provide: MatDialogRef, useValue: { close: () => {} } },
+        { provide: WhatsappScheduleService, useValue: {   // the Scheduled button in the header: no Firestore, no WATI
+          on: signal(false), waiting: signal([]), loading: signal(false), failed: signal(false), cut: signal(false), load: async () => {}, count: async () => {},
+        } },
         { provide: MAT_DIALOG_DATA, useValue: {
           workshopId: 'w1', workshopTitle: 'Test', workshopRef: {},
           send: { email: (r: any[]) => { sent.email = r; }, whatsapp: (r: any[]) => { sent.whatsapp = r; }, notification: (r: any[]) => { sent.notification = r; } },

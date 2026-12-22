@@ -73,7 +73,7 @@ a day whose text has one goes to nobody (the reminder and the enrolment message 
    next to it reads the templates once more, otherwise only a page reload would help and lose the unsaved rules.
 3. **New workshop:** "Save the Enrollment page first — it creates the workshop." The section appears by itself once it exists.
 4. **Daily message:** `sendWatiWorkshopMessage` joins the lines of every value (`watiTemplateValue`), as the reminder does. Only
-   `workshopautocommunicationschedule` uses it. Not committed there; the operator deploys.
+   `workshopautocommunicationschedule` uses it. The operator deploys.
 
 Left open: a template that gains a variable while auto communication is already ON sends it blank until someone opens the section. The
 screen can't see it; the 9 PM job would have to compare. The enrolment email behaves the same.
@@ -82,3 +82,8 @@ Checked in the running app on the emulator with WATI answered locally, jest 47/4
 changed, WAC-13 and 14 new, WAS-06 with a text on several lines; the Playwright cases were not run. Two reviewers found the missing-template
 and the read-once gaps, and that WAC-10 would have failed in CI: **the emulator words a refusal "false for 'get' @ L5", never
 "insufficient permissions"**, so a console guard has to match the app's own words.
+
+Later the same night: `workshop.js` committed alone as cloud-function `751db60` and pushed to `nanda-development` and `development`
+(operator). It carries auto communication, the daily WhatsApp changes and the EiFlix sender. The uncommitted edits in `communication.js`
+and `user_registration.js` are not ours and were left out. A push to that `development` starts `deploy-functions` → **starlabs-test** only;
+production stays a manual deploy. WAS-01..06 and WEE-04 no longer skip themselves in CI.
