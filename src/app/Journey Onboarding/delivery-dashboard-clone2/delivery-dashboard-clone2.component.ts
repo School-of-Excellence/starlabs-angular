@@ -9186,21 +9186,26 @@ export class DeliveryDashboardClone2Component {
     whyResults: { pid: string; product: string; card: string; status: string; summary: string; inNow: string[];
         rows: { key: string; label: string; isIn: boolean; reason: string }[] }[] = [];
     readonly whySections = [
-        { key: 'overall', label: 'Product Overview · Overall (Total)' },
-        { key: 'eligible', label: 'Product Overview · Eligible' },
-        { key: 'notEligible', label: 'Product Overview · Not Eligible' },
-        { key: 'purchased', label: 'Product Overview · Purchased' },
-        { key: 'bonus', label: 'Product Overview · Bonus' },
-        { key: 'addons', label: 'Product Overview · Add-on' },
-        { key: 'yetToStart', label: 'Funnel · Yet to Start' },
-        { key: 'init', label: 'Funnel · Init' },
-        { key: 'started', label: 'Funnel · Started' },
-        { key: 'ongoing', label: 'Funnel · Ongoing' },
-        { key: 'delivered', label: 'Delivered / Done' },
-        { key: 'awaiting', label: 'Awaiting Initiation' },
-        { key: 'ready', label: 'Ready to Start' },
+        // Same sections as the v3 screen (operator 2026-12-22): the old Init / Started funnel columns are gone, and
+        // Pre-process, D&I, Snooze mode, No status and Care Queue are new.
+        { key: 'overall', label: 'Product pipeline · Total' },
+        { key: 'eligible', label: 'Product pipeline · Eligible' },
+        { key: 'notEligible', label: 'Product pipeline · Not eligible' },
+        { key: 'purchased', label: 'Product pipeline · Purchased' },
+        { key: 'bonus', label: 'Product pipeline · Bonus' },
+        { key: 'addons', label: 'Product pipeline · Add-on' },
+        { key: 'yetToStart', label: 'Product pipeline · Yet to start' },
+        { key: 'preProcess', label: 'Product pipeline · Pre-process' },
+        { key: 'dni', label: 'Product pipeline · D&I' },
+        { key: 'snooze', label: 'Product pipeline · Snooze mode' },
+        { key: 'delivered', label: 'Product pipeline · Completed / Delivered' },
+        { key: 'awaiting', label: 'Funnel · Awaiting initiation' },
+        { key: 'ready', label: 'Funnel · Ready to start' },
+        { key: 'ongoing', label: 'Funnel · In delivery' },
         { key: 'stuck', label: 'Needs attention · Stuck' },
         { key: 'idle', label: 'Needs attention · Not consuming' },
+        { key: 'noStatus', label: 'Needs attention · No status' },
+        { key: 'care', label: 'Needs attention · Care Queue' },
     ];
 
     openWhyDialog() {
@@ -9313,7 +9318,6 @@ export class DeliveryDashboardClone2Component {
         const loaded = this.allMatchedProductsRaw.filter(mine);
         const latest = loaded.find(r => this.latestRecordKeys.has(r?.id || r?.docid)) || null;
         const s = st(latest);
-        const sd = latest?.statusdate || {};
         const cust = (meta['customerstatus'] || '').toString().toLowerCase().trim();
         const mode = (meta['participantmode'] || '').toString().toLowerCase().trim();
         const paid = parseInt(meta['pp_totalpaid'] ?? '0') || 0;
@@ -9378,15 +9382,6 @@ export class DeliveryDashboardClone2Component {
             : `Package is ${pkgKind === 'Purchased' ? 'a regular one' : `"${pkgKind}"`} — counted in ${pkgKind}, not ${want}.`;
 
         const funnel: any = this.funnelData?.[pid] || {};
-        const statusStep = (want: string, dateKey: string) => {
-            if (gate) return gate;
-            if (s !== want) return `Latest record is ${statusTxt}${latestNote} — this step needs "${want}".`;
-            if (!eligible) return eligibility();
-            const d = this.getDateFromFieldPublic(sd[dateKey]);
-            if (this.isDateInRange(d)) return PASS;
-            return `${want === 'initiated' ? 'Initiated' : 'Went ongoing'} on ${fmt(sd[dateKey])} — outside ${period}.`;
-        };
-
         const deliveredReason = () => {
             if (filterHidden) return gate;
             const done = this.completedRecordsRaw.filter(mine);
@@ -9435,6 +9430,73 @@ export class DeliveryDashboardClone2Component {
         const readyIn = has(funnel.awaiting)
             && (this.originalData?.['readyForInitiation']?.data || []).some((r: any) => r?.profileid === id);
 
+        // ----- v3 delivery phases: Snooze mode → D&I → Pre-process → Initiated (first match wins) -----
+        const PHASE = this.V3_PHASE_LABEL;
+        const active = (r: any) => ['initiated', 'started', 'ongoing'].includes(st(r));
+        const phaseRec = [...(funnel.initiated || []), ...(funnel.ongoing || [])].find(mine) || loaded.find(active) || null;
+        const phaseIn = (p: V3Phase) => !filterHidden && this.v3PhaseOf(funnel, p).some(mine);
+        const apptWhen = (a: any) => fmt(a?.['starttime'] || a?.['created']);
+        const phaseReason = (want: V3Phase) => {
+            if (gate) return gate;
+            const r = phaseRec;
+            if (!r) return `Latest record is ${statusTxt}${latestNote} — ${PHASE[want]} needs "initiated", "started" or "ongoing".`;
+            const got = this.v3Phase(r);
+            if (got === want) return PASS;
+            if (want === 'snooze') return `Product mode is "${r?.mode || 'not set'}" — Snooze mode needs Snooze Mode.`;
+            if (got === 'snooze') return `Product mode is Snooze Mode — counted in Snooze mode, which is checked first.`;
+            const ppid = this.v3Ppid(r);
+            if (!this.v3ApptDone.has(ppid)) return 'Sessions are still loading — reopen in a moment.';
+            const appts = this.v3Appts.get(ppid) || [];
+            const live = appts.filter(a => a['cancelled'] !== true);
+            if (want === 'dni') {
+                if (!appts.length) return 'No session booked or attended yet — D&I needs one from Diagnostics on.';
+                if (!live.length) return `All ${appts.length} session${appts.length === 1 ? ' is' : 's are'} cancelled — D&I needs one that is not cancelled.`;
+                const names = Array.from(new Set(live.map(a => this.v3ApptTypeName(a) || 'untyped'))).join(', ');
+                return `Only welcome / onboarding calls so far (${names}) — D&I needs a session from Diagnostics on.`;
+            }
+            if (got === 'dni') {
+                const a = live.find(x => !this.v3IsWelcome(this.v3ApptTypeName(x)));
+                return `Has a session from Diagnostics on (${this.v3ApptTypeName(a) || 'untyped'}, ${apptWhen(a)}) — counted in D&I.`;
+            }
+            if (want === 'pre') {
+                if (!this.v3SeqVersion) return 'Delivery sequences are still loading — reopen in a moment.';
+                return `Their delivery sequence (delivery type "${r?.deliverytype || 'not set'}") has no forms or VideoAsks before Diagnostics — counted as Initiated under Yet to start.`;
+            }
+            // want 'yet', got 'pre'
+            return st(r) === 'started'
+                ? 'Status is "started" — always counted in Pre-process.'
+                : `Their delivery sequence (delivery type "${r?.deliverytype || 'not set'}") has forms or VideoAsks before Diagnostics — counted in Pre-process.`;
+        };
+        const yetIn = has(funnel.awaiting) || phaseIn('yet');
+        const yetReason = () => phaseRec ? phaseReason('yet') : readiness();
+
+        // In delivery: every enrolment with status "ongoing" (not only the latest cycle).
+        const ongoingReason = () => gate
+            || (ongoingLoaded.length ? PASS : `No record of this product is "ongoing" (records: ${statuses}) — In delivery needs "ongoing".`);
+
+        // No status: eligible (no status yet) but not passing the stricter Ready to start rule.
+        const noStatusIn = !filterHidden && this.v3NoStatusRecords.some(mine);
+        const noStatusReason = () => (gate || !ns) ? ovNotStarted()
+            : !ovEligible ? `Not eligible — ${ovEligibility()}`
+            : has(funnel.awaiting) ? 'Passes the Ready to start rule — counted in Yet to start, not No status.'
+            : PASS;
+
+        // Care Queue: initiated, in delivery, or eligible and not started, with the subscription ending in the next 90 days.
+        const careIn = !filterHidden && this.v3CareQueue.some(mine);
+        const careReason = () => {
+            if (gate) return gate;
+            const pool = [...loaded.filter(active), ...(ns && ovEligible ? [ns] : [])];
+            if (!pool.length) return `Not initiated, in delivery, or eligible and not started (records: ${statuses}) — Care Queue checks only those.`;
+            const ends = pool.map(r => this.v3SubEnd(r)).filter((d): d is Date => !!d);
+            if (!ends.length) return 'No subscription end date on the record.';
+            const end = new Date(Math.max(...ends.map(d => d.getTime())));
+            const today = new Date(); today.setHours(0, 0, 0, 0);
+            const days = Math.ceil((end.getTime() - today.getTime()) / 86400000);
+            if (days < 0) return `Subscription ended on ${fmt(end)} — Care Queue needs an end date from today on.`;
+            if (days > this.V3_CARE_DAYS) return `Subscription ends on ${fmt(end)}, ${days} days away — Care Queue needs ${this.V3_CARE_DAYS} or fewer.`;
+            return PASS;
+        };
+
         const rows = ([
             ['overall', has(this.groupedAll[pid]), ovNotStarted],
             ['eligible', has(this.groupedFiltered[pid]), () => (gate || !ns) ? ovNotStarted() : ovEligibility()],
@@ -9442,15 +9504,18 @@ export class DeliveryDashboardClone2Component {
             ['purchased', has(this.groupedPurchased[pid]), () => pkgReason('Purchased')],
             ['bonus', has(this.groupedBonus[pid]), () => pkgReason('Bonus')],
             ['addons', has(this.groupedAddons[pid]), () => pkgReason('Add-on')],
-            ['yetToStart', has(funnel.awaiting), readiness],
-            ['init', has(funnel.initiated), () => statusStep('initiated', 'initiated')],
-            ['started', has(funnel.started), () => statusStep('ongoing', 'ongoing')],
-            ['ongoing', has(funnel.ongoing), () => gate || (s === 'ongoing' ? PASS : `Latest record is ${statusTxt}${latestNote} — Ongoing needs "ongoing".`)],
+            ['yetToStart', yetIn, yetReason],
+            ['preProcess', phaseIn('pre'), () => phaseReason('pre')],
+            ['dni', phaseIn('dni'), () => phaseReason('dni')],
+            ['snooze', phaseIn('snooze'), () => phaseReason('snooze')],
             ['delivered', has(funnel.completed), deliveredReason],
             ['awaiting', awaitingIn, awaitingReason],
             ['ready', readyIn, readiness],
+            ['ongoing', has(funnel.ongoing), ongoingReason],
             ['stuck', stuckIn, stuckReason],
             ['idle', idleIn, idleReason],
+            ['noStatus', noStatusIn, noStatusReason],
+            ['care', careIn, careReason],
         ] as [string, boolean, () => string][]).map(([key, isIn, why]) => ({
             key,
             label: this.whySections.find(x => x.key === key)?.label || key,

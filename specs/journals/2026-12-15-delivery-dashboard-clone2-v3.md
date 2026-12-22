@@ -92,3 +92,15 @@ not index them, so "sessions in" times there (88 s before, 21 s after) say littl
 
 The three enhancements asked for again the same day (EI Solutions' two sequences, default DFU products, Not eligible
 reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.
+
+## 2026-12-22 — "Why not here?" follows the v3 sections
+
+- The checker was still the old screen's (identical code): Funnel Init / Started / Ongoing, nothing for the v3 columns.
+  Its "Started" meant "went ongoing in the period", which no v3 column means, so it could contradict the screen.
+- Now 18 sections, named as on the screen: Product pipeline (Total … Yet to start, Pre-process, D&I, Snooze mode,
+  Completed), Funnel (Awaiting, Ready, In delivery), Needs attention (Stuck, Not consuming, No status, Care Queue).
+- Pre-process / D&I / Snooze reuse `v3Phase` (first match wins), so the reason names the column the person is in
+  instead ("counted in D&I", with the session that put them there). "Sessions are still loading" while
+  `v3ApptDone` lacks the enrolment, so an unloaded person is not reported as "no session".
+- In delivery now explains the every-ongoing-enrolment rule instead of "latest record is …".
+- Checked on real data (read-only) with a D&I, a Pre-process, an Initiated, a No status and a Care Queue person.
