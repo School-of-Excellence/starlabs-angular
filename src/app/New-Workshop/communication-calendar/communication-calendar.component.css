@@ -1,0 +1,194 @@
+/* Communication Calendar (2026-12-21): the Daily Question's look. Tokens live on .cmc-root, never on :root; every class is
+   cmc-* (Bootstrap and Material sheets are global). Category colours: data-tone 1..6 by place in the list, 0 = removed. */
+:host { display:block; }
+.cmc-root{--primary:#1a3c5e;--primary-light:#2a5a8e;--primary-deep:#14304b;--primary-line:#b8c7d9;--accent-ink:#7d5f26;--accent-tint:#fbf7ee;--accent-line:#e6d6b2;
+  --bg:#f4f6f9;--surface:#fff;--head:#fafbfc;--border:#dde3ec;--border-light:#edf0f5;--t1:#1a2535;--t2:#56647b;--t3:#617086;--danger:#c0392b;--danger-bg:#fdecea;
+  --ring:0 0 0 3px rgba(42,90,142,.2);min-height:100%;font:400 14px/1.45 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--t1);letter-spacing:normal;text-align:left;
+  font-variant-numeric:lining-nums tabular-nums;background:var(--bg);}
+:where(.cmc-root),:where(.cmc-root) *,:where(.cmc-root) *::before,:where(.cmc-root) *::after{box-sizing:border-box;}
+:where(.cmc-root) :where(button,input,select,textarea){font:inherit;color:inherit;letter-spacing:inherit;margin:0;}
+:where(.cmc-root) :where(button){cursor:pointer;-webkit-appearance:none;appearance:none;background:none;border:0;padding:0;text-transform:none;text-align:inherit;}
+.cmc-root.cmc-root :is(h1,h2,h3,p){margin:0;padding:0;letter-spacing:normal;}
+/* .cmc-root + the scoping attribute outweigh a single class: what turns this outline off needs .cmc-root too */
+.cmc-root :focus-visible{outline:2px solid var(--primary-light);outline-offset:2px;}
+.cmc-ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.cmc-ic--sm{width:15px;height:15px;}
+.cmc-page{max-width:1280px;margin:0 auto;padding:28px 24px 32px;}
+.cmc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:18px;}
+.cmc-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink);}
+.cmc-root.cmc-root h1.cmc-title{margin:4px 0 2px;font:600 30px/1.15 'Playfair Display',Georgia,serif;color:var(--primary);}
+.cmc-sheet{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 1px 2px rgba(26,37,53,.04),0 10px 30px -20px rgba(26,37,53,.22);overflow:hidden;}
+.cmc-sheet-head{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-light);}
+.cmc-root.cmc-root h2.cmc-h2{font:600 19px/1.2 'Playfair Display',Georgia,serif;color:var(--primary);}
+.cmc-monthnav{display:flex;align-items:center;gap:8px;}
+.cmc-month{min-width:170px;text-align:center;}
+.cmc-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 22px;border:1px solid var(--primary);border-radius:9px;background:var(--primary);color:#fff;font-size:13.5px;font-weight:600;}
+.cmc-primary:hover{background:var(--primary-deep);}
+.cmc-primary:disabled{background:#e9edf3;border-color:var(--border);color:#6f7d90;cursor:default;}
+.cmc-tool{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 15px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--t1);font-size:13.5px;font-weight:500;white-space:nowrap;}
+.cmc-tool:hover{border-color:var(--primary-line);background:#fbfcfe;}
+.cmc-tool--sm{height:34px;padding:0 12px;font-size:13px;border-radius:8px;}
+.cmc-iconbtn{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border:1px solid transparent;border-radius:8px;color:var(--t2);}
+.cmc-iconbtn:hover{border-color:var(--border);color:var(--primary);}
+.cmc-iconbtn--b{border-color:var(--border);background:var(--surface);}
+.cmc-iconbtn--x:hover{border-color:transparent;background:var(--danger-bg);color:var(--danger);}
+.cmc-link{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:32px;padding:0 6px;margin-left:-6px;border-radius:7px;color:var(--primary-light);font-size:13px;font-weight:600;}
+.cmc-link:hover{background:#eef3f9;}
+/* categories: colour by position in the list */
+.cmc-cat{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;min-width:0;}
+.cmc-cat--lg{height:26px;padding:0 10px;font-size:13px;border-radius:7px;}
+.cmc-cat{background:#e9ebf1;color:#5a6172;}
+.cmc-cat[data-tone="1"]{background:#e6edf5;color:#1a3c5e;}.cmc-cat[data-tone="2"]{background:#e3f3e9;color:#226443;}.cmc-cat[data-tone="3"]{background:#f0eafb;color:#5a3d99;}
+.cmc-cat[data-tone="4"]{background:#fbf1dc;color:#7d5a16;}.cmc-cat[data-tone="5"]{background:#fce9ee;color:#99294b;}.cmc-cat[data-tone="6"]{background:#dff3f4;color:#1c5f66;}
+.cmc-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;}
+.cmc-dot{background:#8a93a3;}
+.cmc-dot[data-tone="1"]{background:#1a3c5e;}.cmc-dot[data-tone="2"]{background:#2e7d52;}.cmc-dot[data-tone="3"]{background:#7450bd;}
+.cmc-dot[data-tone="4"]{background:#c8952e;}.cmc-dot[data-tone="5"]{background:#c4476c;}.cmc-dot[data-tone="6"]{background:#2b8d97;}
+/* calendar */
+.cmc-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
+.cmc-wd{padding:9px 12px;background:var(--head);border-bottom:1px solid var(--border-light);font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);}
+.cmc-day{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:7px;min-width:0;min-height:118px;padding:9px 10px 11px;background:var(--surface);}
+.cmc-cal>.cmc-day{border-right:1px solid var(--border-light);border-bottom:1px solid var(--border-light);}
+.cmc-cal>.cmc-day:nth-child(7n){border-right:0;}.cmc-cal>.cmc-day:nth-last-child(-n+7){border-bottom:0;}
+button.cmc-day:not(:disabled):hover{background:#f6f9fc;}
+button.cmc-day:disabled{cursor:default;}
+.cmc-cal.is-waiting .cmc-day-n{color:#a9b4c2;}
+.cmc-day-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:20px;}
+.cmc-day-n{font-size:13px;font-weight:700;}
+.cmc-day.is-past .cmc-day-n{color:var(--t3);font-weight:600;}
+.cmc-day.is-out{background:#fafbfc;}.cmc-day.is-out .cmc-day-n{color:#a9b4c2;font-weight:600;}
+.cmc-day.is-today{box-shadow:inset 0 0 0 2px var(--primary);z-index:1;}
+.cmc-today{display:inline-flex;align-items:center;height:18px;padding:0 7px;border:1px solid var(--accent-line);border-radius:999px;background:var(--accent-tint);color:var(--accent-ink);font-size:11px;font-weight:700;}
+.cmc-ent{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.cmc-ent-top{display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;}
+.cmc-ent-time{margin-left:auto;font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--t2);}
+.cmc-n{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#eef1f5;color:var(--t2);font-size:11px;font-weight:700;}
+.cmc-ent-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:1.35;color:var(--t1);}
+.cmc-day.is-past .cmc-ent-t{color:var(--t2);}
+.cmc-ent-w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:1.35;color:var(--t3);}
+.cmc-more{font-size:12px;font-weight:600;color:var(--t2);}
+.cmc-day-empty{flex:1;display:grid;place-items:center;border:1px dashed var(--border);border-radius:8px;color:#a9b4c2;}
+button.cmc-day:not(:disabled):hover .cmc-day-empty{border-color:var(--primary-line);color:var(--primary);}
+.cmc-dots{display:none;}
+/* day dialog */
+/* The page sits inside mat-drawer-content (its own stacking context), so the app toolbar is drawn above this scrim whatever
+   its z-index. The top padding clears it: keep clamp(40px, 7.4vh, 64px) IN SYNC with .toolbar in app.component.css. */
+.cmc-scrim{position:fixed;inset:0;z-index:1050;display:flex;align-items:center;justify-content:center;padding:calc(clamp(40px,7.4vh,64px) + 14px) 0 14px;background:rgba(16,28,44,.42);}
+.cmc-dialog{display:flex;flex-direction:column;width:95vw;max-height:100%;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 26px 50px -22px rgba(14,32,52,.42),0 2px 6px rgba(14,32,52,.08);}
+/* the top edge stays put when View and Edit differ in height, so the tabs don't move under the pointer */
+.cmc-dialog--day{align-self:flex-start;}
+.cmc-dialog--sm{width:440px;max-width:95vw;}
+.cmc-root .cmc-dialog:focus{outline:none;}
+.cmc-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 14px 12px 20px;}
+.cmc-root.cmc-root .cmc-dialog-title{font:600 21px/1.2 'Playfair Display',Georgia,serif;color:var(--primary);}
+.cmc-dialog-head--day{justify-content:flex-start;gap:12px 18px;}
+.cmc-dialog-head--day>.cmc-iconbtn{margin-left:auto;}
+.cmc-tabs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:#e9edf3;}
+.cmc-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;padding:0 15px 0 12px;border-radius:8px;color:var(--t2);font-size:13px;font-weight:600;}
+.cmc-tab:hover{color:var(--primary);}
+.cmc-tab[aria-selected="true"]{background:#fff;color:var(--primary);box-shadow:0 1px 3px rgba(26,37,53,.16);}
+.cmc-dialog-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:0 20px 18px;overflow-y:auto;}
+.cmc-dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid var(--border-light);background:var(--head);border-radius:0 0 14px 14px;}
+.cmc-sec{display:flex;flex-direction:column;gap:10px;padding:16px 0;border-top:1px solid var(--border-light);}
+.cmc-sec-head{display:flex;align-items:center;gap:8px;}
+.cmc-end{margin-left:auto;}
+.cmc-time{display:inline-flex;align-items:center;gap:8px;margin:0 0 0 8px;font-size:12.5px;font-weight:600;color:var(--t2);}
+.cmc-ws{flex:0 1 380px;min-width:0;margin-left:14px;}
+.cmc-ws-pick{flex:1;}
+.cmc-filter{flex:0 1 280px;min-width:0;margin-left:auto;}
+.cmc-input.cmc-input--time{width:auto;min-width:118px;height:32px;padding:0 8px;font-weight:500;color:var(--t1);}
+.cmc-msg{display:flex;flex-direction:column;gap:3px;}
+.cmc-msg-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;}
+.cmc-msg-top .cmc-iconbtn{width:28px;height:28px;margin-right:3px;}
+/* a message's name: reads as a label, is a field. The negative margin keeps its text in line with the box below. */
+.cmc-name{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px;margin:0 0 0 -8px;padding:0 8px;border:1px solid transparent;border-radius:7px;color:var(--t2);cursor:text;}
+.cmc-name-in{width:260px;min-width:0;padding:0;border:0;background:none;font-size:12.5px;font-weight:600;text-overflow:ellipsis;}
+@supports (field-sizing:content){.cmc-name-in{width:auto;min-width:24px;max-width:100%;field-sizing:content;}}
+.cmc-name-ic{width:12px;height:12px;color:var(--t3);opacity:.7;}
+.cmc-name:hover{border-color:var(--border);background:#fbfcfe;}
+.cmc-name:focus-within{border-color:var(--primary-light);background:#fff;color:var(--t1);box-shadow:var(--ring);}
+.cmc-name:focus-within .cmc-name-ic{visibility:hidden;}
+.cmc-root .cmc-name-in:focus{outline:none;}
+.cmc-textarea{display:block;width:100%;min-height:66px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13.5px;line-height:1.5;resize:vertical;field-sizing:content;max-height:60vh;}
+.cmc-textarea:disabled,.cmc-input:disabled{background:#f7f9fb;color:var(--t2);}
+.cmc-input{height:40px;width:100%;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13.5px;}
+.cmc-root :is(.cmc-textarea,.cmc-input):focus{outline:none;border-color:var(--primary-light);box-shadow:var(--ring);}
+/* notes: the last field of a block, tinted so it doesn't read as one more message */
+.cmc-notes{gap:6px;margin-top:2px;}
+.cmc-flabel{font-size:12.5px;font-weight:600;color:var(--accent-ink);}
+.cmc-textarea--notes{min-height:44px;border-color:var(--accent-line);background:var(--accent-tint);}
+.cmc-adder{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:16px;border-top:1px solid var(--border-light);}
+.cmc-adder-l{margin-right:4px;font-size:13px;font-weight:600;color:var(--t2);}
+.cmc-addcat{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px 0 10px;border:1px dashed var(--primary-line);border-radius:8px;background:#fff;color:var(--primary);font-size:13px;font-weight:600;}
+.cmc-addcat:hover{border-style:solid;background:#eef3f9;}
+.cmc-crows{display:flex;flex-direction:column;gap:8px;margin-bottom:8px;}
+.cmc-crow{display:flex;align-items:center;gap:10px;}
+.cmc-err{margin-top:10px;font-size:13px;font-weight:500;color:var(--danger);}
+.cmc-failed{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--border-light);background:var(--danger-bg);font-weight:500;color:var(--danger);}
+.cmc-loading{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);}
+.cmc-spin{display:inline-block;width:15px;height:15px;border:2px solid #d3dde9;border-top-color:var(--primary);border-radius:50%;animation:cmc-spin .8s linear infinite;}
+@keyframes cmc-spin{to{transform:rotate(360deg);}}
+.cmc-root button:disabled{cursor:default;}
+.cmc-tool:disabled,.cmc-link:disabled,.cmc-addcat:disabled,.cmc-iconbtn:disabled{opacity:.55;pointer-events:none;}
+/* View: the day as a timeline. Time | dot on a line | card; the notes stand beside the messages where there is room. */
+.cmc-dialog-body.cmc-view{padding:22px 24px 8px;border-top:1px solid var(--border-light);background:var(--bg);}
+.cmc-dialog-body.cmc-view:last-child{border-radius:0 0 14px 14px;}
+.cmc-v{display:grid;grid-template-columns:84px 34px minmax(0,1fr);flex:none;}
+.cmc-v-time{padding-top:17px;text-align:right;font-size:15px;font-weight:700;line-height:22px;white-space:nowrap;color:var(--primary);}
+.cmc-v-time.is-none{font-size:13px;font-weight:500;color:var(--t3);}
+.cmc-v-rail{position:relative;}
+.cmc-v-rail::before{content:'';position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#d5dde8;}
+.cmc-v:first-child .cmc-v-rail::before{top:28px;}
+.cmc-v:last-child .cmc-v-rail::before{bottom:auto;height:28px;}
+.cmc-v:only-child .cmc-v-rail::before{display:none;}
+.cmc-v-rail .cmc-dot{position:absolute;top:22px;left:50%;width:12px;height:12px;margin-left:-6px;box-shadow:0 0 0 4px var(--bg);}
+.cmc-v-card{display:flex;min-width:0;margin-bottom:16px;border:1px solid var(--border);border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(26,37,53,.04),0 8px 20px -16px rgba(26,37,53,.25);overflow:hidden;}
+.cmc-v-main{display:flex;flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:14px;min-width:0;padding:15px 20px 20px 16px;}
+.cmc-v-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0;}
+.cmc-v-ws{min-width:0;font-size:13.5px;font-weight:500;color:var(--t2);overflow-wrap:anywhere;}
+.cmc-v-more{align-self:center;margin:0 0 14px;}
+.cmc-v-msgs{display:flex;flex-direction:column;gap:16px;width:100%;padding-left:2px;}
+.cmc-v-msg+.cmc-v-msg{padding-top:16px;border-top:1px solid var(--border-light);}
+.cmc-root.cmc-root .cmc-v-title{margin-bottom:4px;font:700 14px/1.4 'DM Sans',system-ui,sans-serif;color:var(--primary);overflow-wrap:anywhere;}
+.cmc-v-text{max-width:80ch;font-size:15px;line-height:1.6;color:var(--t1);white-space:pre-wrap;overflow-wrap:anywhere;}
+.cmc-v-none,.cmc-v-empty{font-size:14px;color:var(--t3);}
+.cmc-v-empty{padding:34px 0 40px;text-align:center;}
+.cmc-v-notes{flex:0 0 30%;max-width:380px;min-width:0;padding:18px 20px 20px;border-left:1px solid var(--accent-line);background:var(--accent-tint);}
+.cmc-root.cmc-root .cmc-v-notes-l{margin-bottom:4px;font:700 13px/1.4 'DM Sans',system-ui,sans-serif;color:var(--accent-ink);}
+.cmc-v-notes .cmc-v-text{font-size:14px;}
+@media (max-width:900px){
+  .cmc-v-card{flex-direction:column;}
+  .cmc-v-notes{flex:none;max-width:none;padding:13px 18px 16px;border-left:0;border-top:1px solid var(--accent-line);}
+}
+/* phone */
+@media (max-width:640px){
+  .cmc-page{padding:18px 16px 28px;}
+  .cmc-root.cmc-root h1.cmc-title{font-size:25px;}
+  .cmc-sheet-head{padding:12px;}
+  .cmc-monthnav{flex:1;min-width:0;gap:6px;}
+  .cmc-month{flex:1;min-width:0;font-size:16px;}
+  .cmc-sheet-head{flex-wrap:wrap;}
+  .cmc-filter{flex:1 0 100%;}
+  .cmc-sec-head{flex-wrap:wrap;}
+  .cmc-ws{order:1;flex:1 0 100%;margin-left:0;}
+  .cmc-wd{padding:8px 2px;text-align:center;letter-spacing:0;font-size:11px;}
+  .cmc-day{min-height:62px;padding:6px 4px;align-items:center;}
+  .cmc-day-top{justify-content:center;}
+  .cmc-today,.cmc-ent,.cmc-more,.cmc-day-empty{display:none;}
+  .cmc-dots{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;}
+  .cmc-dots .cmc-dot{width:7px;height:7px;}
+  .cmc-dialog-head{padding:14px 10px 12px 16px;}
+  .cmc-dialog-head--day{flex-wrap:wrap;}
+  .cmc-tabs{order:3;display:flex;flex:1 0 100%;margin-right:6px;}
+  .cmc-tab{flex:1;}
+  .cmc-dialog-body.cmc-view{padding:14px 14px 4px 10px;}
+  .cmc-v{grid-template-columns:24px minmax(0,1fr);}
+  .cmc-v-time{grid-column:2;padding:4px 0 8px 4px;text-align:left;}
+  .cmc-v-rail{grid-column:1;grid-row:1 / span 2;}
+  .cmc-v-rail .cmc-dot{top:9px;}
+  .cmc-v:first-child .cmc-v-rail::before{top:15px;}
+  .cmc-v:last-child .cmc-v-rail::before{height:15px;}
+  .cmc-v-card{grid-column:2;}
+  .cmc-dialog-body{padding:0 16px 16px;}
+  .cmc-dialog-foot{padding:12px 16px;}
+}

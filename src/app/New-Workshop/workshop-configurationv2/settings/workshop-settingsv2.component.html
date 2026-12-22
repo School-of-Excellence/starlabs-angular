@@ -678,6 +678,22 @@
         </div>
       </section>
 
+      <!-- ── COMMUNICATION · Auto communication (saves on its own; kept alive while closed, so nothing typed is lost) ── -->
+      <section class="card" id="st-autocomm">
+        <div data-testid="ws-toggle-section-autocomm" class="sec-head" [class.closed]="isCollapsed('autocomm')" (click)="toggleSection('autocomm')">
+          <span class="chev"><ng-container [ngTemplateOutlet]="isCollapsed('autocomm') ? icChevRight : icChevDown"></ng-container></span>
+          <h2 class="sec-title">Auto communication</h2>
+          <span class="count" [class.on]="autoCommOn" [class.zero]="!autoCommOn">{{ autoCommOn ? 'On' : 'Off' }}</span>
+          <span class="grow"></span>
+          <span class="sec-hint">Communication · the reminder for each challenge</span>
+        </div>
+        <div class="sec-body" [hidden]="isCollapsed('autocomm')">
+          <app-auto-communication [workshop]="autoCommWorkshop" [blocked]="isNew ? blockedReason : ''"
+            [emailTemplates]="mailTemplates" [emailTemplatesLoaded]="mailTemplatesLoaded" [emailTemplatesError]="mailTemplatesError"
+            (needEmailTemplates)="ensureMailTemplatesLoaded($event)" [emailTemplatesLoading]="mailTemplatesLoading" (enabledChange)="autoCommOn = $event"></app-auto-communication>
+        </div>
+      </section>
+
       <!-- ── COMMUNICATION · Messages ── -->
       <section class="card" id="st-messages">
         <div data-testid="ws-toggle-section-73" class="sec-head" [class.closed]="isCollapsed('messages')" (click)="toggleSection('messages')">

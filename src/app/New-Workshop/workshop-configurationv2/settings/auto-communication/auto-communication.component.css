@@ -1,0 +1,41 @@
+/* Settings → Auto communication: the v2 vocabulary plus the challenge rows of the approved mockup. */
+@import '../../wc2-shared.css';
+
+:host { min-height: 0; background: transparent; display: flex; flex-direction: column; gap: 16px; }
+
+.ac-top { display: flex; align-items: flex-start; gap: 12px; }
+.ac-top .toggle-label { margin-bottom: 3px; }
+
+.ac-list { border: 1px solid var(--border); border-radius: 10px; }   /* no overflow: hidden, it would cut the open lists */
+.ac-ch + .ac-ch { border-top: 1px solid var(--border-light); }
+.ac-ch-h { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.ac-ch-h:hover { background: #fafbfd; }
+.num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid #e3cf9f; background: #fbf6ea; color: #8a6a24; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ac-t { flex: 1 1 0; min-width: 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ac-sum { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.st { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: #eceff4; color: #5a6880; }
+.st.ip { background: var(--info-bg); color: var(--info); }
+.ac-v { font-size: 12px; color: var(--t2); white-space: nowrap; }
+
+.ac-body { padding: 4px 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.ac-rule { border: 1px solid var(--border); border-radius: 10px; background: #fafbfd; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ac-rule-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ac-l { font-size: 13px; color: var(--t2); }
+.ac-num { width: 72px; }
+.seg.sm { height: 36px; margin-left: 8px; }
+
+.ac-channel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pop { scroll-margin: 70px 0 16px; }   /* revealPopover(): clear of the page header */
+.ac-pop { width: 100%; min-width: 300px; }
+.ac-pop .pop-row .n { overflow-wrap: anywhere; }
+.ac-var { display: grid; grid-template-columns: minmax(84px, 116px) minmax(0, 1fr); gap: 8px; align-items: center; }
+.ac-token { justify-self: start; font-family: 'DM Mono', ui-monospace, monospace; font-size: 12.5px; color: var(--t1); background: #eef1f6; border-radius: 6px; padding: 3px 8px; overflow-wrap: anywhere; }
+.input.textarea.ac-static { grid-column: 2; min-height: 56px; }
+
+.ac-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 4px; }
+
+@media (max-width: 1200px) {
+  .ac-ch-h { flex-wrap: wrap; }
+  .ac-t { flex-basis: calc(100% - 90px); }
+  .ac-sum { order: 1; }   /* the two statuses go under the title; the arrow stays at its right */
+}

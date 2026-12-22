@@ -251,3 +251,11 @@ export function canEditWorkshops(profileId: string | null | undefined, lists: Wo
 export function canOpenNewUsers(profileId: string | null | undefined, lists: WorkshopAdminLists): boolean {
   return !!profileId && (lists?.newUsersAccess || []).includes(profileId);
 }
+
+/**
+ * "Communication" in the app bar's gear menu: only the people listed in the shared document (operator 2026-12-21). Kept by hand
+ * there, like the clear list; no editor writes it.
+ */
+export function canSeeCommunication(profileId: string | null | undefined, adminDoc: any): boolean {
+  return !!profileId && asIdList(adminDoc?.workshopcommunication).includes(profileId);
+}

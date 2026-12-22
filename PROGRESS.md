@@ -5,7 +5,7 @@
   (`development` → `production`), Firebase deploy 09:38 UTC succeeded. It carries everything below.
 - **Cloud function `a8abc36`** on `nanda-development` and `development`. `notifyMobileApp` and `appointmentremainder`
   were deployed to production at 08:27 UTC; the 08:33 scheduler run logged cleanly, in the new order.
-- **Hub `starlabs-e2e-tests` `main` @ `4ca8b5b`.** CI on the pushed StarLabs (branch suites run 50258001789) is green:
+- **Hub `starlabs-e2e-tests` `main` @ `09b3c1f`.** Postmark status (PMS-01..06) green in branch suites #220. Earlier: CI on the pushed StarLabs (branch suites run 50258001789) is green:
   the queue suite and all 5 workshops parts.
 
 ## Last session changes (2026-12-18)
@@ -35,11 +35,29 @@
    `f74d78f` on `nanda-development` (not on `development` yet), three email functions deployed 10:52 UTC. "BTC
    Confirmation" is in Postmark (49035303) after an operator-approved approval-mark flip. Still stuck: "BTC Enrollment
    Confirmation" (V2) and "winning saturday" (V6). Journal: `specs/journals/2026-12-18-postmark-eiflix-server.md`.
-0b. **Postmark status on Email templates — built, waiting on the operator** (plan `specs/plans/2026-12-18-postmark-template-errors.md`,
-   journal Round 5). (1) Deploy `createPostMarkEmailTemplate` to production (cloud-function commit `199fb50`, not pushed).
-   (2) Commit + push the `create-email-template` screen (+ `.postmark.ts` and its unit spec); hub tests PMS-01..06 are
-   on hub `ac4d999`. (3) Then fix BTC Enrollment Confirmation (remove its Google Fonts `<link>`) and work through the
-   strip's stuck templates with Send again.
+0b. **Postmark status on Email templates — live, CI green.** `createPostMarkEmailTemplate` deployed to production
+   (12:12 UTC, rev 00022) and saving Postmark's refusals; the screen is in `90b2630e`; branch suites #220 green after
+   3 attempts (hub `9b4700c`, `20b2f9a`, `09b3c1f`; journal Round 6). Cloud-function `199fb50` is pushed and on
+   `development` (fast-forward). Left: (2) BTC Enrollment Confirmation: Edit to fix, remove its Google Fonts `<link>`, save, approve; (3) work through
+   the 77 stuck templates (yellow bar → Show them → Send again).
+0c. **EiFlix Workshop emails from `eiflix@antanoharini.com`** (plan `specs/plans/2026-12-19-eiflix-workshop-sender.md`).
+   Built in cloud-function `workshop.js`, **not committed** (waiting on the operator); local jest green; hub WEE-04
+   pushed (`abd7d81`, skips until `development` has the change). Then deploy `workshopenrolledwatti` +
+   `claimWorkshopCallPopup`, and check the next 7-Day A&H Breakthrough Challenge enrolment arrives as "Team EiFlix".
+0d. **Communication Calendar (`/communicationcalendar`, new):** built 2026-12-21, a day holds blocks (a category may
+   repeat), each with a time, a workshop, named messages and notes; a saved day opens on a
+   View tab, Edit beside it; stores only, sends nothing (`specs/journals/2026-12-21-communication-calendar.md`). Also **"Communication" in the app bar's gear
+   menu**: a floating widget with today's messages to copy from, on every screen and on top of dialogs. Filters: workshop (both), category (widget).
+   Left, all for the operator: **production Firestore rule for `workshopcommunicationcalendar` → `allow read, write`** (it was `read, create`:
+   changing a saved block failed), push, a route access entry, profile ids in `Workshop Admin` → `workshopcommunication` for the menu
+   item. Hub (`0db9883`): CMC-01..21, CMW-01..10, not run yet.
+0e. **Workshop Auto communication (Settings → Communication):** built 2026-12-21, **not committed**
+   (`specs/plans/2026-12-21-workshop-auto-communication.md`). StarLabs section + `sendChallengeAutoCommunication` in
+   cloud-function `workshop.js`, called by the 9 PM `workshopautocommunicationschedule`. Function deployed 2026-12-21 17:00. Left: the
+   operator pushes StarLabs (after merging `development`, see the journal), then switches it on per workshop. Hub (`262f162`): WAC-01..14,
+   WAS-01..06 (the 9 PM send; skipped until `workshop.js` is on the cloud function's `development`). Night: the
+   three screen problems and the daily WhatsApp line break are fixed (journal, last part; WAC-13/14); the operator deploys
+   `workshopautocommunicationschedule` once more, `workshop.js` is not committed.
 1. **One real check in production:** send a test notification with Breakthroughs + EiFlix ticked, and schedule one
    ~10 minutes ahead. Confirm both arrive (on time, on both apps).
 2. **Cloud function repo:**

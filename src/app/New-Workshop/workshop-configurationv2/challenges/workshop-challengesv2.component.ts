@@ -726,8 +726,11 @@ export class WorkshopChallengesv2Component implements OnInit, AfterViewInit, OnD
       });
   }
 
-  private async fetchWatiTemplates(): Promise<any[]> {
-    const snap = await getDoc(doc(this.firestore, 'classify', 'eventwati'));
+  private fetchWatiTemplates(): Promise<any[]> { return WorkshopChallengesv2Component.loadWatiTemplates(this.firestore); }
+
+  /** Every template of the WATI account (also used by Settings → Auto communication). */
+  static async loadWatiTemplates(firestore: Firestore): Promise<any[]> {
+    const snap = await getDoc(doc(firestore, 'classify', 'eventwati'));
     const data: any = snap.data() || {};
     const apikey = String(data['apikey'] ?? '').trim();
     const serverid = String(data['serverid'] ?? '').trim();

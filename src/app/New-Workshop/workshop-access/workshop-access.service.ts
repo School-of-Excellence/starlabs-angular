@@ -8,6 +8,7 @@ import {
   WorkshopAccess,
   WorkshopAccessGrants,
   WorkshopAdminLists,
+  canSeeCommunication,
   normaliseGrants,
   readAdminLists,
   readGrants,
@@ -148,6 +149,16 @@ export class WorkshopAccessService {
       })();
     }
     return this.adminListsPromise;
+  }
+
+  /**
+   * "Communication" in the app bar's gear menu. Read every time and not kept with the lists above: the app bar asks at every
+   * sign-in, and the workshop screens should not then work with lists read long before they were opened.
+   */
+  async seesCommunication(profileId: string | null | undefined): Promise<boolean> {
+    if (!profileId) return false;
+    const snap = await getDoc(doc(this.firestore, ADMIN_COLLECTION, ADMIN_DOC));
+    return canSeeCommunication(profileId, snap.exists() ? snap.data() : null);
   }
 
   refreshAdminLists(): Promise<WorkshopAdminLists> {
