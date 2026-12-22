@@ -1,23 +1,74 @@
 # PROGRESS
 
-## Current state
-- **starlabs-angular `feature/scope-enhancement-atc-map`**: screen `/scope-enhancement-atc-map`
-  (`src/app/ATC-Ops/scope-enhancement-map/`) is feature-complete on the branch. **Not pushed, not deployed.** Route config is done.
-- **Prod data loaded 2026-11-30:** `fir-sample-aae4a` `firestore-atc/atc_se_transcript` has 399 docs (uP!/LYL 378 = 113/173/92,
-  LFL 21), loaded via `map-scope-enhancement-to-required-atc/scripts/import_episodes.js` (dry run by default, `--commit=<project>`).
-- Build: `NODE_OPTIONS=--max-old-space-size=8192 ng build --configuration development` exit 0. Unit spec 41/41.
+## Current state (2026-12-18)
+- **StarLabs released to production** by the operator: PR 498 (`nanda-development` → `development`), PR 499
+  (`development` → `production`), Firebase deploy 09:38 UTC succeeded. It carries everything below.
+- **Cloud function `a8abc36`** on `nanda-development` and `development`. `notifyMobileApp` and `appointmentremainder`
+  were deployed to production at 08:27 UTC; the 08:33 scheduler run logged cleanly, in the new order.
+- **Hub `starlabs-e2e-tests` `main` @ `09b3c1f`.** Postmark status (PMS-01..06) green in branch suites #220. Earlier: CI on the pushed StarLabs (branch suites run 50258001789) is green:
+  the queue suite and all 5 workshops parts.
 
-## Last session changes (2026-11-30) — journal `specs/journals/2026-11-26-scope-enhancement-atc-map.md`
-- Two exports in one collection: each doc carries `source` (export rules). Product filter (uP!/LYL/B!G/LFL); "Core" is never shown.
-- classify dropped. Specialist names missing from the export (12 LFL authors stored the id) are looked up in `profile_data`, for those ids only.
-- Dropbox video link in the transcript dialog with a format check (file link, rlkey, video extension) → direct-download URL.
-- No document ids in the UI or console (`safeErrorMessage` redacts paths/ids). Product chip next to the participant. Dates in IST.
-- Remove button clears a wrongly saved transcript + video link (episode kept, removedby recorded).
-- Bugs found by specs: title-cased id fallback; queue id stored as queue name when the name was missing (prod unaffected).
-- Emulator walkthroughs (synthetic, `/tmp/sem-emu/shots3..7.js`) all green.
+## Last session changes (2026-12-18)
+- **Notification dialog redesigned** (approved mockup). New layout, scheduling straight from Compose (Later), and a
+  Saved tab with statuses, filters and pages.
+  - **Bugs fixed on the way:** × closed with an empty result that screens read as "send"; "keep in list" turned
+    itself back on when editing; the people list showed "Unknown".
+- **Apps as checkboxes:** Breakthroughs / EiFlix / Solar Voice, with no "All". The choice is stored as one text:
+  one app, `all`, or two joined by a comma. The cloud function (`receivingapps.js`) reads the same rules.
+- **Scheduled notifications.** The 5-minute job lost any notification saved less than ~5 min ahead, sent the rest
+  early, and always to Breakthroughs only.
+  - **Now:** sent when due, caught up to 30 min late, claimed once in a transaction, apps kept. Same function.
+  - **In StarLabs:** older unsent ones show as "Missed".
+- **Images:** a failed upload now stops Save / Schedule with a message, where before the notification went out
+  without the image. Send now on a saved notification keeps its image: the dialog hands the screens the saved
+  image as a file, so none of the ~24 screens changed.
+- **Also:** a From affiliate column in the new users Excel export; the workshop editor's Outcomes Title box can be
+  typed in again (a help line squeezed it to 0 px).
+- **CI: the first run had 4 failures, all test-side**, the app right every time. Fixed in hub `8cf7d11` and `4ca8b5b`:
+  - ED2-11 and WDC-07 still used the old ×.
+  - The MDC snack-bar label class matches two elements.
+  - WND-07 read "dialog open" from a Compose-only element.
+- **Tests:** WNA-01/02, WNS-01, WND-01…08, WCO-01, NAX-01/02. Plans and journals are dated 2026-12-18.
 
 ## Pending
-1. e2e DONE (operator-approved): hub `starlabs-e2e-tests` branch `test/scope-enhancement-atc-map` (`e76c2c0`), SEM-01..11
-   green locally; readiness gate = ✅ TEST SUITES MATCHED. Push the hub branch + open its PR alongside the app branch.
-2. Push the app branch (`git push -u origin HEAD`) + preview/PR into `development`, deploy. Then on prod: paste one transcript (proves the app's Firestore rules allow the write).
-3. `graphify` python module is missing on this machine, so the graph was not rebuilt.
+0. **EiFlix Workshop Postmark server (V6) is live.** Key stored (production + starlabs-test), cloud function
+   `f74d78f` on `nanda-development` (not on `development` yet), three email functions deployed 10:52 UTC. "BTC
+   Confirmation" is in Postmark (49035303) after an operator-approved approval-mark flip. Still stuck: "BTC Enrollment
+   Confirmation" (V2) and "winning saturday" (V6). Journal: `specs/journals/2026-12-18-postmark-eiflix-server.md`.
+0b. **Postmark status on Email templates — live, CI green.** `createPostMarkEmailTemplate` deployed to production
+   (12:12 UTC, rev 00022) and saving Postmark's refusals; the screen is in `90b2630e`; branch suites #220 green after
+   3 attempts (hub `9b4700c`, `20b2f9a`, `09b3c1f`; journal Round 6). Cloud-function `199fb50` is pushed and on
+   `development` (fast-forward). Left: (2) BTC Enrollment Confirmation: Edit to fix, remove its Google Fonts `<link>`, save, approve; (3) work through
+   the 77 stuck templates (yellow bar → Show them → Send again).
+0c. **EiFlix Workshop emails from `eiflix@antanoharini.com`** (plan `specs/plans/2026-12-19-eiflix-workshop-sender.md`).
+   Built in cloud-function `workshop.js`, **not committed** (waiting on the operator); local jest green; hub WEE-04
+   pushed (`abd7d81`, skips until `development` has the change). Then deploy `workshopenrolledwatti` +
+   `claimWorkshopCallPopup`, and check the next 7-Day A&H Breakthrough Challenge enrolment arrives as "Team EiFlix".
+0d. **Communication Calendar (`/communicationcalendar`, new):** built 2026-12-21, a day holds blocks (a category may
+   repeat), each with a time, a workshop, named messages and notes; a saved day opens on a
+   View tab, Edit beside it; stores only, sends nothing (`specs/journals/2026-12-21-communication-calendar.md`). Also **"Communication" in the app bar's gear
+   menu**: a floating widget with today's messages to copy from, on every screen and on top of dialogs. Filters: workshop (both), category (widget).
+   Left, all for the operator: **production Firestore rule for `workshopcommunicationcalendar` → `allow read, write`** (it was `read, create`:
+   changing a saved block failed), push, a route access entry, profile ids in `Workshop Admin` → `workshopcommunication` for the menu
+   item. Hub (`0db9883`): CMC-01..21, CMW-01..10, not run yet.
+0e. **Workshop Auto communication (Settings → Communication):** built 2026-12-21, **not committed**
+   (`specs/plans/2026-12-21-workshop-auto-communication.md`). StarLabs section + `sendChallengeAutoCommunication` in
+   cloud-function `workshop.js`, called by the 9 PM `workshopautocommunicationschedule`. Function deployed 2026-12-21 17:00. Left: the
+   operator pushes StarLabs (after merging `development`, see the journal), then switches it on per workshop. Hub (`262f162`): WAC-01..14,
+   WAS-01..06 (the 9 PM send; skipped until `workshop.js` is on the cloud function's `development`). Night: the
+   three screen problems and the daily WhatsApp line break are fixed (journal, last part; WAC-13/14); the operator deploys
+   `workshopautocommunicationschedule` once more, `workshop.js` is not committed.
+1. **One real check in production:** send a test notification with Breakthroughs + EiFlix ticked, and schedule one
+   ~10 minutes ahead. Confirm both arrive (on time, on both apps).
+2. **Cloud function repo:**
+   - Someone else's uncommitted edits are still in the working copy (`communication.js` minInstances,
+     `user_registration.js`).
+   - `deploy-functions` needs its `FIREBASE_SERVICE_ACCOUNT` secret.
+   - The pre-deploy loop test does not load `notifyMobileApp` ("NO COVERAGE"), so its "pass" proves nothing for it.
+   - The unit tests in `functions/test/` are gitignored and never run in CI.
+3. **Tests that need a retry now and then:** `eiflix-home-config`, `form-template-workshop`, and WS-64
+   (`workshops-list`: two "Active Workshop" rows, passed on retry 2026-12-18).
+4. **Video popup:** one real send still to test. **Enrolment email:** only 1 workshop has a template chosen.
+   **KPI dashboard:** marketing people without the admin, ah or developer role cannot open it.
+5. **Later:** KPI Top cities card (no city is stored yet); WATI template list behind a cloud function; `graphify` is
+   not installed here. Never deploy functions while main is `index.emulator.js`.

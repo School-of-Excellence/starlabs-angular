@@ -29,3 +29,20 @@
 .endedColor{
   color: rgb(210, 65, 65);
 }
+/* Call feedback under each recording (operator 2026-12-21). */
+.or-rec-row td { border-bottom: 0; }
+.or-feedback-row td { padding-top: 0; }
+.or-feedback-row:hover { --bs-table-hover-bg: transparent; }
+.or-feedback-box { margin-top: -8px; }
+.or-feedback { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.or-feedback-title { font-weight: 600; color: #475569; margin-bottom: 4px; }
+.or-feedback-none { color: #94a3b8; }
+.or-feedback-entry + .or-feedback-entry { border-top: 1px solid #e2e8f0; margin-top: 6px; padding-top: 6px; }
+.or-feedback-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.or-feedback-name { font-weight: 600; }
+.or-feedback-stars { color: #d1d5db; letter-spacing: 1px; font-size: 15px; }
+.or-feedback-stars .on { color: #f59e0b; }
+.or-feedback-meta { color: #64748b; }
+.or-feedback-issues { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.or-feedback-issue { background: #fee2e2; color: #991b1b; border-radius: 12px; padding: 1px 8px; }
+.or-feedback-comment { margin-top: 4px; white-space: pre-wrap; }

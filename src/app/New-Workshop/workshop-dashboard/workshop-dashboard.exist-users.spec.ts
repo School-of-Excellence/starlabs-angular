@@ -683,6 +683,53 @@ describe('WorkshopDashboard — Users Not in Chat Group', () => {
         expect(c.enrolledGenApplied).toBe(2);
       });
 
+      it('(d) the page shows on the details; progress fills in after, and its panels wait for it (2026-12-01)', async () => {
+        const c = orders();
+        const shown: string[] = [];
+        c.snackbarService = { show: (m: string) => shown.push(m) };
+        c.refreshTable = () => { };
+        let recalcs = 0;
+        c.recalculateStatistics = () => { recalcs++; };                 // the derived lists, rebuilt before the reveal
+        c.progressState = 'loading';                                    // the field's start value (the harness skips initialisers)
+        const h1 = snapshot(c, SEED);
+        c.metaReads.get(1).resolve({ docdata: D1(c) }); await h1;
+        expect(c.loading).toBe(false);                                  // shown without waiting for progress
+        expect(c.calls.detect).toBe(1);
+        expect(c.progressPending()).toBe(true);                         // progress panels refuse meanwhile
+        expect(shown.length).toBe(1);
+        c.onProgressFirst('ready');
+        expect(c.progressState).toBe('ready');
+        expect(recalcs).toBe(1);
+        expect(c.progressPending()).toBe(false);
+        c.onProgressFirst('failed');                                    // only the first snapshot decides
+        expect(c.progressState).toBe('ready');
+      });
+
+      it('(f) a failed progress read refuses the progress actions too (no Extend / export on empty progress)', () => {
+        const c = orders();
+        const shown: string[] = [];
+        c.snackbarService = { show: (m: string) => shown.push(m) };
+        c.refreshTable = () => { };
+        c.progressState = 'loading';
+        c.onProgressFirst('failed');
+        expect(c.progressState).toBe('failed');
+        expect(c.progressPending()).toBe(true);
+        expect(shown[0]).toContain('could not be loaded');
+        expect(c.personNoDataNote({ profileid: 'e1' })).toBe('Progress could not be loaded');
+      });
+
+      it('(e) a failed details read no longer leaves the page loading for good', async () => {
+        const c = orders();
+        const shown: string[] = [];
+        c.snackbarService = { show: (m: string) => shown.push(m) };
+        c.recomputeDerivedState = () => { };
+        const h1 = snapshot(c, SEED);
+        c.metaReads.get(1).reject(Object.assign(new Error('offline'), { code: 'unavailable' })); await h1;
+        expect(c.loading).toBe(false);
+        expect(shown.length).toBe(1);
+        expect(c.participantMetaDocdata).toBeNull();                    // nothing applied
+      });
+
       it('(c) the older read lands while the newer is out: no lookup for the newer ids until theirs lands', async () => {
         const c = orders();
         const asked: string[][] = [];

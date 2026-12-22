@@ -187,7 +187,14 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
 
   async getMyAppointment(){
     this.matDialog.open(LoadingProgressComponent, {disableClose : true, data : {type : "spinner", msg : "Getting Appointments..."}})
+    try {
+      await this.loadAppointments()
+    } finally {
+      this.matDialog.closeAll()      // never leave the spinner up when a read fails
+    }
+  }
 
+  private async loadAppointments(){
     var participantProductcollection = collection(this.firestore, "participantsproduct")
     var productQuery = query(participantProductcollection, where("status", "in", ["initiated", "ongoing"]))
     await getDocs(productQuery).then(async participantproducts=>{
@@ -214,7 +221,6 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
           var products = participantdelivery.data()["products"].filter(e => participantproductid.includes(e.participantproductid))
           for (let j = 0; j < products.length; j++) {
             const productitem = products[j];
-            var deliverySequence = []
             var deliveryActivity = []
             if(this.superRole){
               deliveryActivity = productitem.delivery.filter(e => e.type == "appointment" && (e.status == "ready" || e.status == null))
@@ -222,20 +228,11 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
             else{
               deliveryActivity = productitem.delivery.filter(e => e.type == "appointment" && e.status == "ready")
             }
-            for (let k = 0; k < deliveryActivity.length; k++) {
-              const activity = deliveryActivity[k];
-              var deliverable = mapDeliverables[activity.sequenceref.path]
-              deliverySequence.push({
-                id: deliverable.data()["deliveryref"].id,
-                deliverypath: deliverable.ref.path,
-                participantdelivery: participantdelivery.data(),
-                status: activity.status,
-                productid: productitem.productref.id
-              })
-            }
+            var sequence = this.appointmentsFor(deliveryActivity, mapDeliverables, participantdelivery.data(), productitem.productref.id)
             productSequence.push({
               productid: productitem.productref.id,
-              appointment: deliverySequence
+              appointment: sequence.appointment,
+              missing: sequence.missing
             })
           }
           this.clientJourney.push({
@@ -247,7 +244,25 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
         }
       })
     })
-    this.matDialog.closeAll()
+  }
+
+  /* The product's appointments that can be booked. The sequence can list one whose deliverable was deleted, belongs
+     to someone else or isn't ready: booking writes to that deliverable, so it is left out and counted as missing
+     instead of failing the whole list (2026-12-16). */
+  appointmentsFor(activities: any[], deliverables: any, participantdelivery: any, productid: string){
+    const appointment = []
+    let missing = 0
+    for (const activity of activities) {
+      const deliverable = deliverables[activity.sequenceref?.path]
+      const typeId = deliverable?.data()["deliveryref"]?.id
+      if(!typeId){
+        missing++
+        console.warn("Appointment skipped, no usable deliverable:", activity.sequenceref?.path)
+        continue
+      }
+      appointment.push({ id: typeId, deliverypath: deliverable.ref.path, participantdelivery, status: activity.status, productid })
+    }
+    return { appointment, missing }
   }
 
   async onAppointmentSelect(){

@@ -114,6 +114,8 @@ export const routes: Routes = [
   {path: 'queuevenue', loadComponent: () => import('./queue system/queue-venue/queue-venue.component').then(m => m.QueueVenueComponent), canActivate:[authGuard]},
   {path: 'dynamicstudio', loadComponent: () => import('./queue system/dynamic-studio-v2/dynamic-studio-v2.component').then(m => m.DynamicStudioV2Component), canActivate:[authGuard]},
   {path: 'view-participants-form', loadComponent: () => import('./Participants Profile Management/view-participants-form/view-participants-form.component').then(m => m.ViewParticipantsFormComponent), canActivate:[authGuard]},
+  {path: 'my-forms', loadComponent: () => import('./Participants Profile Management/my-forms/my-forms.component').then(m => m.MyFormsComponent), canActivate:[authGuard]},
+  {path: 'my-forms-config', loadComponent: () => import('./Participants Profile Management/my-forms-config/my-forms-config.component').then(m => m.MyFormsConfigComponent), canActivate:[authGuard]},
   {path: 'videodashboard', loadComponent: () => import('./content/episodes-dashboard/episodes-dashboard.component').then(m => m.EpisodesDashboardComponent), canActivate:[authGuard]},
   {path: 'videodashboard/upload', loadComponent: () => import('./content/episodes-dashboard/upload-studio/upload-studio.component').then(m => m.UploadStudioComponent), canActivate:[authGuard], canDeactivate:[pendingUploadsGuard]},
   {path: 'contentanalytics', loadComponent: () => import('./content/content-analytics/content-analytics.component').then(m => m.ContentAnalyticsComponent), canActivate:[authGuard]},
@@ -309,6 +311,9 @@ export const routes: Routes = [
   {path: 'bigengagementdashboard', loadComponent: () => import('./New-Workshop/capacity-dashboard/capacity-dashboard.component').then(m => m.CapacityDashboardComponent),canActivate:[authGuard]},
   {path: 'bigeventmentor', loadComponent: () => import('./New-Workshop/bigeventmentor/bigeventmentor.component').then(m => m.BigeventmentorComponent),canActivate:[authGuard]},
   {path: 'eiflixoperationsdashboard', loadComponent: () => import('./New-Workshop/eiflixoperationsdashboard/eiflixoperationsdashboard.component').then(m => m.EiflixoperationsdashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixkpidashboard', loadComponent: () => import('./New-Workshop/eiflix-kpi-dashboard/eiflix-kpi-dashboard.component').then(m => m.EiflixKpiDashboardComponent),canActivate:[authGuard]},
+  {path: 'eiflixdailyquestion', loadComponent: () => import('./New-Workshop/eiflix-daily-question/eiflix-daily-question.component').then(m => m.EiflixDailyQuestionComponent),canActivate:[authGuard]},
+  {path: 'communicationcalendar', loadComponent: () => import('./New-Workshop/communication-calendar/communication-calendar.component').then(m => m.CommunicationCalendarComponent),canActivate:[authGuard]},
   {path: 'campaigndashboard', loadComponent: () => import('./New-Workshop/campaigndashboard/campaigndashboard.component').then(m => m.CampaigndashboardComponent)},
   {path: 'wccalendar', loadComponent: () => import('./New-Workshop/wccalendar/wccalendar.component').then(m => m.WccalendarComponent)},
   

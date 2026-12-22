@@ -1,0 +1,128 @@
+.mfc {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px 0;
+}
+
+.mfc__head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.mfc__head p {
+  margin: 4px 0 16px;
+  color: #666;
+}
+
+.mfc__note,
+.mfc__error {
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+
+.mfc__note {
+  background: #fff4e0;
+  color: #7a4b00;
+}
+
+.mfc__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: #fdecea;
+  color: #8a1c12;
+}
+
+.mfc__mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin-bottom: 16px;
+}
+
+.mfc__hint {
+  display: block;
+  font-size: 13px;
+  color: #666;
+}
+
+.mfc__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 12px;
+}
+
+.mfc__search {
+  flex: 1 1 260px;
+}
+
+.mfc__count {
+  color: #666;
+  font-size: 14px;
+}
+
+.mfc__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mfc__rows li {
+  padding: 8px 16px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.mfc__rows li:last-child {
+  border-bottom: 0;
+}
+
+/* Name on the left, switch on the right; the whole row switches it */
+.mfc__toggle {
+  display: block;
+  --mat-slide-toggle-label-text-size: 14px;
+}
+
+.mfc__toggle ::ng-deep .mdc-form-field {
+  display: flex;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.mfc__toggle ::ng-deep .mdc-form-field > label {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mfc__rows .mfc__empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: #666;
+}
+
+/* Stays in reach under a long list */
+.mfc__save {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 12px 0;
+  border-top: 1px solid #e0e0e0;
+  background: #fafafa;
+}
+
+.mfc__status {
+  color: #666;
+  font-size: 14px;
+}

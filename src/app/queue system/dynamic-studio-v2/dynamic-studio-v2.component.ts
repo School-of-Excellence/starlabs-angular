@@ -1,4 +1,6 @@
 import { Component, OnInit, ChangeDetectorRef, QueryList, ElementRef, ViewChildren, ViewChild, NgZone, TemplateRef, inject } from '@angular/core';
+import { CallTabService } from '../../LiveKit/ready-check/call-tab.service';
+import { UpdateGateService } from '../../LiveKit/ready-check/update-gate.service';
 import { AtcAudioComponent } from '../../ATC/atc-audio/atc-audio.component';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { MatDialog, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
@@ -9,7 +11,7 @@ import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { collection, collectionData, doc, docData, Firestore, getDoc, getDocs, getCountFromServer, orderBy, query, updateDoc , arrayUnion, deleteDoc, setDoc, serverTimestamp, arrayRemove, addDoc, writeBatch, collectionSnapshots, documentId, limit, where,FieldPath, DocumentReference, getFirestore } from '@angular/fire/firestore';
+import { collection, collectionData, doc, docData, Firestore, getDoc, getDocs, getCountFromServer, orderBy, query, updateDoc , arrayUnion, deleteDoc, setDoc, serverTimestamp, arrayRemove, addDoc, writeBatch, collectionSnapshots, documentId, limit, where,FieldPath, DocumentReference, getFirestore, deleteField } from '@angular/fire/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { environment } from '../../../environments/environment';
 import { CommonModule } from '@angular/common';
@@ -81,6 +83,9 @@ import {
   styleUrl: './dynamic-studio-v2.component.css'
 })
 export class DynamicStudioV2Component {
+  // Join opens the call in a new tab Safari won't block (plan 2026-11-27-join-ready-check, Phase 1).
+  private callTab = inject(CallTabService);
+  private updateGate = inject(UpdateGateService);
   @ViewChildren('itemElement') itemElements: QueryList<ElementRef>;
   @ViewChild('formDialogTpl') formDialogTpl!: TemplateRef<any>;
   @ViewChild('atcDialogTpl') atcDialogTpl!: TemplateRef<any>;
@@ -5051,6 +5056,9 @@ export class DynamicStudioV2Component {
   }
 
   async joinOpenViduRoom(){
+    // Open the new tab NOW, inside the click (before any await) — see CallTabService.
+    const callWin = this.callTab.open()
+    if (!(await this.updateGate.allowJoin(callWin))) return // newer STARLABS version → update popup, no call (plan 2026-12-01-call-update-gate)
     var loading = this.dialog.open(LoadingProgressComponent, {
       data: {msg: "Setting uP!..."},
       disableClose: true
@@ -5092,19 +5100,20 @@ export class DynamicStudioV2Component {
         }
         else{
           if(!doc.data()["active"]){
-            await updateDoc(roomDoc, {active: true})
+            await updateDoc(roomDoc, {active: true, waiting: deleteField(), admitted: deleteField(), denied: deleteField()}) // reopened: fresh waiting room (plan 2026-11-27-openvidu-call-resilience)
           }
         }
       })
 
       loading.close()
 
-      // Same tab (2026-11-24): a new tab opened after the awaits above is no longer a click,
-      // so Safari blocked it as a pop-up. Browser Back returns to the studio.
-      this.router.navigate(['/joinroom', liveAssignmentID]);
+      // New tab again (2026-11-27, replaces the 2026-11-24 same-tab change): the tab was opened
+      // inside the click above, so Safari allows it; this only points it at the call.
+      this.callTab.go(callWin, liveAssignmentID)
     }
     catch(err){
       loading.close()
+      this.callTab.abort(callWin)
       console.log(err)
     }
   }

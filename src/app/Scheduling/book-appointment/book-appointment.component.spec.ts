@@ -74,4 +74,25 @@ describe('BookAppointmentComponent', () => {
     expect(component.shownProducts(products).map(p => p.productid)).toEqual(['P1']);
     expect(component.shownAppointments(products[0]).map(a => a.id)).toEqual(['b']);
   });
+
+  /* Production crash, 2026-12-16: "Cannot read properties of undefined (reading 'data')". */
+  it('leaves out an appointment whose deliverable is missing and keeps the rest', () => {
+    const ready = (id: string) => ({ sequenceref: { path: 'deliverables/' + id }, status: 'ready' });
+    const deliverables = {
+      'deliverables/d1': { ref: { path: 'deliverables/d1' }, data: () => ({ deliveryref: { id: 'typeA' } }) },
+      'deliverables/d3': { ref: { path: 'deliverables/d3' }, data: () => ({}) },
+    };
+    const out = component.appointmentsFor([ready('gone'), ready('d1'), ready('d3'), { status: 'ready' }], deliverables, {}, 'P1');
+    expect(out.appointment.map(a => [a.id, a.deliverypath, a.productid])).toEqual([['typeA', 'deliverables/d1', 'P1']]);
+    expect(out.missing).toBe(3);
+  });
+
+  it('closes the spinner when loading the appointments fails', async () => {
+    const c: any = component;
+    const close = spyOn(c.matDialog, 'closeAll');
+    spyOn(c.matDialog, 'open');
+    spyOn(c, 'loadAppointments').and.rejectWith(new Error('read failed'));
+    await expectAsync(component.getMyAppointment()).toBeRejected();
+    expect(close).toHaveBeenCalled();
+  });
 });

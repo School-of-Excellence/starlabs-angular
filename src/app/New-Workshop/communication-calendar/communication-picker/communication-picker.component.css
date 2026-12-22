@@ -1,0 +1,28 @@
+/* The dropdown of the Communication Calendar and its widget. The panel lives in the overlay container, outside its host: it
+   sets its own type and colours. Every class is cpk-*. */
+:host{display:inline-flex;min-width:0;}
+.cpk-btn,.cpk-panel{box-sizing:border-box;font:400 13.5px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:normal;text-align:left;color:#1a2535;}
+.cpk-panel *{box-sizing:border-box;}
+.cpk-btn{display:inline-flex;align-items:center;gap:6px;width:100%;min-width:0;height:34px;margin:0;padding:0 8px 0 11px;border:1px solid #dde3ec;border-radius:8px;background:#fff;color:#56647b;font-size:13px;
+  font-weight:500;text-transform:none;-webkit-appearance:none;appearance:none;cursor:pointer;}
+.cpk-btn:hover{border-color:#b8c7d9;background:#fbfcfe;}
+.cpk-btn.is-set{border-color:#b8c7d9;background:#f1f5fa;font-weight:600;color:#1a3c5e;}
+.cpk-btn.is-open,.cpk-btn:focus-visible{outline:none;border-color:#2a5a8e;box-shadow:0 0 0 3px rgba(42,90,142,.2);}
+.cpk-btn:disabled{opacity:.6;cursor:default;}
+.cpk-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cpk-ic{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+
+.cpk-panel{display:flex;flex-direction:column;min-width:200px;max-width:min(360px,calc(100vw - 16px));max-height:min(340px,calc(100vh - 16px));border:1px solid #cfd8e4;border-radius:10px;background:#fff;
+  box-shadow:0 2px 6px rgba(14,32,52,.08),0 18px 38px -14px rgba(14,32,52,.42);overflow:hidden;}
+.cpk-panel--wide{width:360px;}
+.cpk-find{display:flex;align-items:center;gap:8px;flex:none;padding:0 12px;border-bottom:1px solid #edf0f5;color:#617086;}
+.cpk-search{flex:1;min-width:0;height:42px;margin:0;padding:0;border:0;background:none;font:inherit;color:#1a2535;outline:none;}
+.cpk-list{flex:0 1 auto;min-height:0;padding:5px;overflow-y:auto;overscroll-behavior:contain;outline:none;}
+.cpk-row{display:flex;align-items:center;gap:10px;min-height:34px;padding:6px 10px;border-radius:7px;color:#1a3c5e;cursor:pointer;}
+.cpk-row.is-active{background:#eef3f9;}
+.cpk-row-t{display:flex;flex:1;flex-direction:column;min-width:0;}
+.cpk-name{overflow-wrap:anywhere;color:#1a2535;}
+.cpk-row[aria-selected="true"] .cpk-name{font-weight:600;color:#1a3c5e;}
+.cpk-hint{font-size:12px;color:#617086;}
+.cpk-panel p.cpk-note{margin:0;padding:10px 12px 12px;color:#56647b;}
+.cpk-retry{margin:0;padding:0 2px;border:0;background:none;font:inherit;font-weight:600;color:#2a5a8e;text-decoration:underline;cursor:pointer;}

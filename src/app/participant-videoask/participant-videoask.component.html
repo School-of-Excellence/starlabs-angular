@@ -270,6 +270,25 @@
         <td mat-cell *matCellDef="let row">{{templateMap[row['videoaskid']] || row['videoaskid']}}</td>
       </ng-container>
 
+      <ng-container matColumnDef="questiontext">
+        <th mat-header-cell *matHeaderCellDef>Video Ask Question</th>
+        <td mat-cell *matCellDef="let row">
+          <ng-container *ngIf="question(row) as q; else noquestion">
+            <img *ngIf="q.type === 'image'" data-testid="pva-question-image" class="questionmedia zoomable" [src]="q.url" alt="Video ask question"
+                 title="Click to enlarge" (click)="expandedQuestion = q.url">
+            <ng-container *ngIf="q.type === 'video'">
+              <div data-testid="pva-playquestion" *ngIf="!isQuestionPlaying(row.docid)" class="videoplaceholder" (click)="playQuestion(row)" title="Click to play the question">
+                <mat-icon class="playicon">play_circle_filled</mat-icon>
+              </div>
+              <video *ngIf="isQuestionPlaying(row.docid)" data-testid="pva-question-video" controls autoplay preload="none" width="170" height="300">
+                <source [src]="q.url" type="video/mp4">
+              </video>
+            </ng-container>
+          </ng-container>
+          <ng-template #noquestion><span class="kindtag">—</span></ng-template>
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="event">
         <th mat-header-cell *matHeaderCellDef mat-sort-header>Event</th>
         <td mat-cell *matCellDef="let row">
@@ -341,6 +360,12 @@
     </p>
 
     <mat-paginator [pageSizeOptions]="[5,10,25,50,100]"></mat-paginator>
+  </div>
+
+  <!-- enlarged video ask question image; click anywhere or Esc to close -->
+  <div *ngIf="expandedQuestion" class="questionoverlay" data-testid="pva-question-overlay" (click)="closeQuestion()">
+    <img [src]="expandedQuestion" alt="Video ask question">
+    <mat-icon class="questionclose">close</mat-icon>
   </div>
 
 </div>

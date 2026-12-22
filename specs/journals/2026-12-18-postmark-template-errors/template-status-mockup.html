@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email templates — Postmark status mockup (2026-12-18)</title>
+<style>
+/* ───────────── Tokens: the Email templates screen's own palette (create-email-template.component.css) ───────────── */
+:root {
+  --etp-navy: #0f172a;
+  --etp-navy-2: #1e3a5f;
+  --etp-blue: #3b82f6;
+  --etp-blue-dk: #2563eb;
+  --etp-blue-bg: #eaf2ff;
+  --etp-ok: #0f8a5f;
+  --etp-ok-bg: #e6f7ef;
+  --etp-warn: #a65c00;
+  --etp-warn-bg: #fff3df;
+  --etp-warn-line: #f5c46b;
+  --etp-bad: #c62f2f;
+  --etp-bad-bg: #fdecec;
+  --etp-bad-line: #f3b0b0;
+  --etp-wait: #5b6475;
+  --etp-wait-bg: #eef1f5;
+  --etp-surface: #ffffff;
+  --etp-surface-2: #f8fafc;
+  --etp-line: #e2e8f0;
+  --etp-ink: #0f172a;
+  --etp-ink-2: #64748b;
+  --etp-ink-3: #94a3b8;
+  --etp-radius: 12px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9edf2; font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--etp-ink); }
+
+/* ───────────── Mockup page chrome (not part of the design) ───────────── */
+.mk-page { max-width: 1260px; margin: 0 auto; padding: 32px 20px 90px; }
+.mk-h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; letter-spacing: 0; }
+.mk-sub { color: var(--etp-ink-2); margin: 0 0 22px; font-size: 15px; line-height: 1.5; max-width: 900px; }
+.mk-notes { background: #fff; border: 1px solid var(--etp-line); border-radius: var(--etp-radius); padding: 18px 22px; margin-bottom: 30px; font-size: 14px; line-height: 1.55; }
+.mk-notes h2 { font-size: 16px; margin: 0 0 8px; line-height: 1.3; }
+.mk-notes ol, .mk-notes ul { margin: 6px 0 0; padding-left: 20px; }
+.mk-notes li { margin: 4px 0; }
+.mk-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 28px; }
+.mk-layer { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 7px; margin-right: 4px; vertical-align: 1px; }
+.mk-l1 { background: #e7f0ff; color: #1d4ed8; }
+.mk-l2 { background: #e8f6ee; color: #0f7a52; }
+.mk-l3 { background: #f6eedd; color: #7a5a1c; }
+.mk-frame-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--etp-ink-2); margin: 40px 0 10px; }
+.mk-caption { font-size: 13px; color: var(--etp-ink-2); margin: 10px 2px 0; line-height: 1.5; max-width: 980px; }
+.mk-pin { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #7a5a1c; color: #fff; font-size: 11px; font-weight: 700; margin: 0 4px; vertical-align: 1px; flex: none; }
+.mk-row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+
+/* ───────────── Shared bits ───────────── */
+.etp-ico { width: 18px; height: 18px; flex: none; fill: currentColor; }
+.etp-ico-sm { width: 15px; height: 15px; }
+.etp-card { background: var(--etp-surface); border: 1px solid var(--etp-line); border-radius: var(--etp-radius); box-shadow: 0 1px 3px rgba(15, 23, 42, .06); overflow: hidden; font-size: 14px; line-height: 1.45; letter-spacing: 0; }
+.etp-head { display: flex; align-items: center; gap: 12px; padding: 16px 22px; color: #fff; background: linear-gradient(135deg, var(--etp-navy) 0%, #1a2744 60%, var(--etp-navy-2) 100%); }
+.etp-head-title { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin: 0; }
+.etp-count { margin-left: auto; font-size: 13px; background: rgba(255, 255, 255, .14); border-radius: 999px; padding: 4px 12px; }
+
+/* Summary strip  (Layer 2) */
+.etp-strip { display: flex; align-items: center; gap: 12px; padding: 12px 22px; background: var(--etp-warn-bg); border-bottom: 1px solid var(--etp-warn-line); color: #6b3d00; font-size: 14px; }
+.etp-strip b { color: #5a3300; }
+.etp-strip .etp-link-btn { margin-left: auto; }
+
+/* Filters */
+.etp-filters { display: flex; gap: 12px; flex-wrap: wrap; padding: 14px 22px; border-bottom: 1px solid var(--etp-line); background: var(--etp-surface-2); }
+.etp-field { display: flex; align-items: center; gap: 8px; min-width: 170px; flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; padding: 9px 12px; color: var(--etp-ink-2); font-size: 14px; }
+.etp-field-wide { flex: 2.2; }
+.etp-field .etp-val { color: var(--etp-ink); }
+.etp-field .etp-caret { margin-left: auto; color: var(--etp-ink-3); }
+.etp-field-on { border-color: var(--etp-blue); box-shadow: 0 0 0 1px var(--etp-blue); }
+
+/* Table */
+.etp-scroll { overflow-x: auto; }
+.etp-table { width: 100%; border-collapse: collapse; min-width: 1060px; }
+.etp-table th { text-align: left; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--etp-ink-2); padding: 11px 10px; background: #f1f5f9; border-bottom: 1px solid var(--etp-line); white-space: nowrap; }
+.etp-table td { padding: 13px 10px; border-bottom: 1px solid var(--etp-line); vertical-align: top; }
+.etp-table tr:last-child td { border-bottom: 0; }
+.etp-row-warn td { background: #fffcf5; }
+.etp-row-bad td { background: #fffafa; }
+.etp-name { font-weight: 600; color: var(--etp-ink); }
+.etp-alias { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--etp-ink-3); margin-left: 6px; }
+.etp-subj { color: var(--etp-ink-2); font-size: 13px; margin-top: 2px; }
+.etp-tag { display: inline-block; font-size: 12px; font-weight: 500; border-radius: 999px; padding: 3px 10px; background: #eef2ff; color: #3730a3; white-space: nowrap; }
+.etp-tag-server { background: #f3e8ff; color: #6b21a8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.etp-valid { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--etp-ink-2); white-space: nowrap; }
+.etp-valid-ok { color: var(--etp-blue-dk); }
+.etp-date { font-size: 13px; color: var(--etp-ink-2); white-space: nowrap; }
+
+/* Status chip — the new heart of the design (Layer 2) */
+.etp-status { display: flex; flex-direction: column; gap: 6px; max-width: 290px; }
+.etp-chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 4px 11px 4px 8px; white-space: nowrap; }
+.etp-chip-ok { background: var(--etp-ok-bg); color: var(--etp-ok); }
+.etp-chip-wait { background: var(--etp-wait-bg); color: var(--etp-wait); }
+.etp-chip-send { background: var(--etp-blue-bg); color: var(--etp-blue-dk); }
+.etp-chip-warn { background: var(--etp-warn-bg); color: var(--etp-warn); box-shadow: inset 0 0 0 1px var(--etp-warn-line); }
+.etp-chip-bad { background: var(--etp-bad-bg); color: var(--etp-bad); box-shadow: inset 0 0 0 1px var(--etp-bad-line); }
+.etp-why { font-size: 13px; line-height: 1.45; color: var(--etp-ink-2); }
+.etp-why-bad { color: #7f1d1d; }
+.etp-why-warn { color: #6b3d00; }
+.etp-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #bfd6fb; border-top-color: var(--etp-blue-dk); animation: etp-spin .9s linear infinite; flex: none; }
+@keyframes etp-spin { to { transform: rotate(360deg); } }
+
+/* Actions */
+.etp-actions { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
+.etp-table td:last-child, .etp-table th:last-child { width: 1%; white-space: nowrap; }
+.etp-table td:first-child { min-width: 230px; }
+.etp-icon-btn { width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: var(--etp-ink-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.etp-icon-btn:hover { background: #f1f5f9; }
+.etp-icon-btn-approve { color: var(--etp-ok); }
+.etp-icon-btn-del { color: var(--etp-bad); }
+.etp-text-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.etp-text-btn-warn { background: #fff; color: var(--etp-warn); border: 1px solid var(--etp-warn-line); }
+.etp-text-btn-bad { background: #fff; color: var(--etp-bad); border: 1px solid var(--etp-bad-line); }
+.etp-link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--etp-blue-dk); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+
+/* Snackbars (after Approve / Send again) */
+.etp-snack { display: flex; align-items: flex-start; gap: 10px; width: 380px; max-width: 100%; background: #1f2937; color: #f1f5f9; border-radius: 10px; padding: 13px 14px; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 28px rgba(15, 23, 42, .28); }
+.etp-snack .etp-ico { margin-top: 1px; }
+.etp-snack-body { flex: 1; }
+.etp-snack-act { color: #93c5fd; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; align-self: center; white-space: nowrap; }
+.etp-snack-ok .etp-ico { color: #6ee7b7; }
+.etp-snack-warn .etp-ico { color: #fcd34d; }
+.etp-snack-bad .etp-ico { color: #fca5a5; }
+.etp-snack .etp-spin { border-color: #475569; border-top-color: #93c5fd; margin-top: 3px; }
+
+/* Create / Edit view (Layer 1) */
+.etp-edit { padding: 18px 22px 22px; }
+.etp-label { font-size: 13px; font-weight: 600; color: var(--etp-ink-2); margin: 0 0 6px; }
+.etp-input { border: 1px solid #cbd5e1; border-radius: 8px; padding: 11px 12px; margin-bottom: 16px; color: var(--etp-ink); }
+.etp-code { border: 1px solid #cbd5e1; border-radius: 8px 8px 0 0; background: #0f172a; color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.7; padding: 10px 0; overflow-x: auto; }
+.etp-code-line { display: flex; white-space: pre; padding: 0 14px 0 0; }
+.etp-code-no { width: 44px; text-align: right; padding-right: 14px; color: #64748b; flex: none; user-select: none; }
+.etp-code-hit { background: rgba(239, 68, 68, .18); box-shadow: inset 3px 0 0 #ef4444; }
+.etp-code-hit .etp-code-no { color: #fca5a5; }
+.etp-code-gap { color: #475569; padding-left: 58px; }
+.etp-check { border: 1px solid var(--etp-bad-line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--etp-bad-bg); padding: 12px 14px; }
+.etp-check-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--etp-bad); margin-bottom: 6px; }
+.etp-check ul { margin: 0; padding-left: 20px; color: #7f1d1d; font-size: 13.5px; line-height: 1.55; }
+.etp-check li { margin: 4px 0; }
+.etp-check code, .etp-why code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: rgba(255, 255, 255, .7); border-radius: 4px; padding: 0 4px; }
+.etp-check-goto { color: var(--etp-bad); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.etp-savebar { display: flex; align-items: center; gap: 12px; justify-content: flex-end; padding: 14px 22px; border-top: 1px solid var(--etp-line); background: var(--etp-surface-2); }
+.etp-savebar-note { color: var(--etp-bad); font-size: 13px; margin-right: auto; display: flex; align-items: center; gap: 6px; }
+.etp-btn { height: 38px; padding: 0 18px; border-radius: 8px; font: inherit; font-weight: 600; font-size: 14px; border: 1px solid #cbd5e1; background: #fff; color: var(--etp-ink); cursor: pointer; }
+.etp-btn-primary { background: var(--etp-blue-dk); color: #fff; border-color: var(--etp-blue-dk); }
+.etp-btn[disabled] { background: #e2e8f0; color: #94a3b8; border-color: #e2e8f0; cursor: not-allowed; }
+
+/* Preview panel (Layer 3 reason next to Approve) */
+.etp-preview { width: 440px; max-width: 100%; }
+.etp-preview-body { padding: 16px 18px; }
+.etp-reason { border: 1px solid var(--etp-bad-line); background: var(--etp-bad-bg); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.etp-reason-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--etp-bad); margin-bottom: 4px; }
+.etp-reason p { margin: 0; color: #7f1d1d; font-size: 13.5px; line-height: 1.5; }
+.etp-reason-raw { margin-top: 8px !important; color: #9f5555 !important; font-size: 12px !important; }
+.etp-thumb { border: 1px solid var(--etp-line); border-radius: 10px; height: 150px; background: linear-gradient(135deg, #0a2a8c 0%, #1747d6 100%); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; color: #fff; margin-bottom: 14px; }
+.etp-thumb b { font-size: 18px; letter-spacing: .04em; }
+.etp-thumb span { font-size: 12px; opacity: .8; }
+.etp-preview-actions { display: flex; gap: 10px; }
+.etp-preview-actions .etp-btn { flex: 1; }
+
+@media (max-width: 720px) {
+  .etp-head { flex-wrap: wrap; }
+  .etp-count { margin-left: 0; }
+  .etp-strip { flex-wrap: wrap; }
+  .etp-strip .etp-link-btn { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<!-- Icons (inline so the file works offline) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.4 14.2-4.2-4.2 1.4-1.4 2.8 2.8 5.8-5.8 1.4 1.4-7.2 7.2Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm.5-13H11v6l5.2 3.1.8-1.3-4.5-2.7V7Z"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21Zm12-3h-2v-2h2v2Zm0-4h-2v-4h2v4Z"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 0 1 5.7 7.9l1.5 1.5A8 8 0 0 0 12 4Zm0 14a6 6 0 0 1-5.7-7.9L4.8 8.6A8 8 0 0 0 12 20v3l4-4-4-4v3Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5ZM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.2V21h3.8l11-11.1-3.7-3.7L3 17.2Zm17.7-10.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.8 1.9-1.8Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1Zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11v14Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 4-8 5-8-5V6l8 5 8-5v2Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5-5-5Zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5H7Z"/></symbol>
+</svg>
+
+<div class="mk-page">
+  <h1 class="mk-h1">Email templates: show when Postmark didn't get a template</h1>
+  <p class="mk-sub">Mockup for sign-off. Today the screen says "Approved" the moment someone clicks Approve, even when Postmark refuses the template. 77 templates are in that state right now and can't be picked anywhere. This shows the three layers we discussed, on the real Email templates screen.</p>
+
+  <div class="mk-notes">
+    <h2>What changes</h2>
+    <div class="mk-cols">
+      <div>
+        <span class="mk-layer mk-l1">Layer 1</span><b>Catch it before Save</b> (screen only)
+        <ul>
+          <li>Save checks the HTML for things Postmark always refuses: a linked stylesheet, a <code>{{</code> with no <code>}}</code>, an unclosed <code>{{#each}}</code>.</li>
+          <li>It points at the line and blocks Save until fixed.</li>
+        </ul>
+      </div>
+      <div>
+        <span class="mk-layer mk-l2">Layer 2</span><b>Show the real state</b> (screen only)
+        <ul>
+          <li>Status says <b>In Postmark</b> only when Postmark really has it.</li>
+          <li>Approved but missing in Postmark → <b>Not in Postmark</b>, with <b>Send again</b>.</li>
+          <li>After Approve the screen waits for Postmark (up to a minute) instead of saying "approved" at once.</li>
+          <li>A strip at the top counts the stuck ones; a new Status filter lists them.</li>
+        </ul>
+      </div>
+      <div>
+        <span class="mk-layer mk-l3">Layer 3</span><b>Postmark's reason</b> (needs the cloud function change)
+        <ul>
+          <li>The cloud function saves Postmark's reason on the template.</li>
+          <li>The screen shows it in plain words: <b>Postmark refused it</b> + what to fix.</li>
+          <li>Edit → Approve then works for a template Postmark never created.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin:14px 0 0;color:var(--etp-ink-2)"><b>Stays the same:</b> the filters, columns, Server dropdown and the Validation column; only the Status column, the messages after Approve, and the check on Save are new.</p>
+  </div>
+
+  <!-- ═════════════════════ FRAME 1 — The list ═════════════════════ -->
+  <div class="mk-frame-title">1 · The list: every template shows whether Postmark has it</div>
+  <section class="etp-card" aria-label="Email templates list">
+    <div class="etp-head">
+      <h2 class="etp-head-title"><svg class="etp-ico"><use href="#i-mail"/></svg>Email Templates</h2>
+      <span class="etp-count"><b>6</b> of <b>214</b></span>
+    </div>
+
+    <div class="etp-strip" data-testid="cet-not-in-postmark-strip">
+      <svg class="etp-ico"><use href="#i-warn"/></svg>
+      <span><b>77 templates are approved but not in Postmark.</b> No one can pick or send them until they are.</span>
+      <button class="etp-link-btn" type="button">Show them</button>
+      <span class="mk-pin" title="Layer 2">2</span>
+    </div>
+
+    <div class="etp-filters">
+      <div class="etp-field etp-field-wide"><svg class="etp-ico etp-ico-sm"><use href="#i-search"/></svg>Search templates…</div>
+      <div class="etp-field">Category <span class="etp-val">· All</span><svg class="etp-ico etp-ico-sm etp-caret"><use href="#i-down"/></svg></div>
+      <div class="etp-field etp-field-on">Status <span class="etp-val">· All statuses</span><svg class="etp-ico etp-ico-sm etp-caret"><use href="#i-down"/></svg></div>
+      <div class="etp-field">Server <span class="etp-val">· All</span><svg class="etp-ico etp-ico-sm etp-caret"><use href="#i-down"/></svg></div>
+    </div>
+
+    <div class="etp-scroll">
+      <table class="etp-table">
+        <thead>
+          <tr>
+            <th>Template details</th>
+            <th>Category</th>
+            <th>Server</th>
+            <th>Status</th>
+            <th>Validation</th>
+            <th>Created</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- In Postmark -->
+          <tr>
+            <td><span class="etp-name">BTC Confirmation</span><span class="etp-alias">btc_confirmation</span><div class="etp-subj">You're in! Your prerequisites are open on EiFlix</div></td>
+            <td><span class="etp-tag">Workshop</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V6</span></td>
+            <td><div class="etp-status"><span class="etp-chip etp-chip-ok"><svg class="etp-ico etp-ico-sm"><use href="#i-ok"/></svg>In Postmark</span></div></td>
+            <td><span class="etp-valid etp-valid-ok"><svg class="etp-ico etp-ico-sm"><use href="#i-ok"/></svg>Validated</span></td>
+            <td class="etp-date">18 Dec 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+
+          <!-- Waiting for approval (unchanged behaviour, clearer words) -->
+          <tr>
+            <td><span class="etp-name">Welcome call reminder</span><span class="etp-alias">welcome_call_reminder</span><div class="etp-subj">Your welcome call starts in 1 hour</div></td>
+            <td><span class="etp-tag">Monthly Events</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V4</span></td>
+            <td><div class="etp-status"><span class="etp-chip etp-chip-wait"><svg class="etp-ico etp-ico-sm"><use href="#i-clock"/></svg>Waiting for approval</span></div></td>
+            <td><span class="etp-valid"><svg class="etp-ico etp-ico-sm"><use href="#i-clock"/></svg>Pending</span></td>
+            <td class="etp-date">18 Dec 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-approve" title="Approve"><svg class="etp-ico"><use href="#i-check"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+
+          <!-- Sending (just approved) -->
+          <tr>
+            <td><span class="etp-name">Pick of the week</span><span class="etp-alias">pick_of_the_week</span><div class="etp-subj">This week's pick for you</div></td>
+            <td><span class="etp-tag">Workshop</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V4</span></td>
+            <td><div class="etp-status">
+              <span class="etp-chip etp-chip-send"><span class="etp-spin" aria-hidden="true"></span>Sending to Postmark…</span>
+              <span class="etp-why">Approved just now. This takes a few seconds.</span>
+            </div></td>
+            <td><span class="etp-valid etp-valid-ok"><svg class="etp-ico etp-ico-sm"><use href="#i-ok"/></svg>Validated</span></td>
+            <td class="etp-date">29 Oct 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+
+          <!-- Not in Postmark (Layer 2 — no reason known) -->
+          <tr class="etp-row-warn">
+            <td><span class="etp-name">winning saturday</span><span class="etp-alias">winning_saturday</span><div class="etp-subj">Your Saturday win</div></td>
+            <td><span class="etp-tag">Workshop</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V6</span></td>
+            <td><div class="etp-status">
+              <span class="etp-chip etp-chip-warn"><svg class="etp-ico etp-ico-sm"><use href="#i-warn"/></svg>Not in Postmark</span>
+              <span class="etp-why etp-why-warn">Approved on 28 Nov, but Postmark never got it, so it can't be picked or sent.</span>
+              <span><button class="etp-text-btn etp-text-btn-warn" type="button"><svg class="etp-ico etp-ico-sm"><use href="#i-sync"/></svg>Send again</button> <span class="mk-pin" title="Layer 2">2</span></span>
+            </div></td>
+            <td><span class="etp-valid etp-valid-ok"><svg class="etp-ico etp-ico-sm"><use href="#i-ok"/></svg>Validated</span></td>
+            <td class="etp-date">28 Nov 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+
+          <!-- Postmark refused it (Layer 3 — reason from the cloud function) -->
+          <tr class="etp-row-bad">
+            <td><span class="etp-name">WH_Enrollment_Auto</span><span class="etp-alias">wh_enrollment_auto</span><div class="etp-subj">Welcome to the Winning Habits workshop</div></td>
+            <td><span class="etp-tag">Workshop</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V4</span></td>
+            <td><div class="etp-status">
+              <span class="etp-chip etp-chip-bad"><svg class="etp-ico etp-ico-sm"><use href="#i-bad"/></svg>Postmark refused it</span>
+              <span class="etp-why etp-why-bad">It links to an outside stylesheet (Google Fonts). Postmark doesn't allow that. Edit it, remove that line, then approve again.</span>
+              <span><button class="etp-text-btn etp-text-btn-bad" type="button"><svg class="etp-ico etp-ico-sm"><use href="#i-edit"/></svg>Edit to fix</button> <span class="mk-pin" title="Layer 3">3</span></span>
+            </div></td>
+            <td><span class="etp-valid"><svg class="etp-ico etp-ico-sm"><use href="#i-clock"/></svg>Pending</span></td>
+            <td class="etp-date">17 Nov 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-approve" title="Approve"><svg class="etp-ico"><use href="#i-check"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+
+          <!-- Draft -->
+          <tr>
+            <td><span class="etp-name">January newsletter</span><span class="etp-alias">january_newsletter</span><div class="etp-subj">What's coming in January</div></td>
+            <td><span class="etp-tag">Macro Events</span></td>
+            <td><span class="etp-tag etp-tag-server">POSTMARK_STARLABS_V2</span></td>
+            <td><div class="etp-status"><span class="etp-chip etp-chip-wait"><svg class="etp-ico etp-ico-sm"><use href="#i-edit"/></svg>Draft</span></div></td>
+            <td><span class="etp-valid"><svg class="etp-ico etp-ico-sm"><use href="#i-clock"/></svg>Pending</span></td>
+            <td class="etp-date">16 Dec 2026</td>
+            <td><div class="etp-actions">
+              <button class="etp-icon-btn" title="Preview"><svg class="etp-ico"><use href="#i-eye"/></svg></button>
+              <button class="etp-icon-btn" title="Edit"><svg class="etp-ico"><use href="#i-edit"/></svg></button>
+              <button class="etp-icon-btn" title="Duplicate"><svg class="etp-ico"><use href="#i-copy"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-approve" title="Approve"><svg class="etp-ico"><use href="#i-check"/></svg></button>
+              <button class="etp-icon-btn etp-icon-btn-del" title="Delete"><svg class="etp-ico"><use href="#i-del"/></svg></button>
+            </div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <p class="mk-caption">
+    <b>Status, one word for each case:</b> In Postmark · Waiting for approval · Sending to Postmark… · Not in Postmark · Postmark refused it · Draft.
+    The Status filter gets the same choices, and "Show them" in the strip picks <i>Not in Postmark</i> + <i>Postmark refused it</i>.
+    Without Layer 3, a refused template shows as <i>Not in Postmark</i> (no reason) and <b>Send again</b> is the way to retry.
+  </p>
+
+  <!-- ═════════════════════ FRAME 2 — After Approve / Send again ═════════════════════ -->
+  <div class="mk-frame-title">2 · After Approve or Send again: the screen waits for Postmark's answer</div>
+  <div class="mk-row">
+    <div>
+      <div class="etp-snack" role="status"><span class="etp-spin" aria-hidden="true"></span><div class="etp-snack-body">Sending "Pick of the week" to Postmark…</div></div>
+      <p class="mk-caption">Right after the click. Today this says "Template approved successfully" straight away.</p>
+    </div>
+    <div>
+      <div class="etp-snack etp-snack-ok" role="status"><svg class="etp-ico"><use href="#i-ok"/></svg><div class="etp-snack-body">"Pick of the week" is in Postmark. It can now be picked for workshops and emails.</div><span class="etp-snack-act">OK</span></div>
+      <p class="mk-caption">Postmark took it (usually 2 to 10 seconds).</p>
+    </div>
+    <div>
+      <div class="etp-snack etp-snack-bad" role="alert"><svg class="etp-ico"><use href="#i-bad"/></svg><div class="etp-snack-body">Postmark refused "WH_Enrollment_Auto": it links to an outside stylesheet. Edit it and approve again.</div><span class="etp-snack-act">Edit</span></div>
+      <p class="mk-caption"><span class="mk-layer mk-l3">Layer 3</span>Postmark said no, with the reason in plain words.</p>
+    </div>
+    <div>
+      <div class="etp-snack etp-snack-warn" role="alert"><svg class="etp-ico"><use href="#i-warn"/></svg><div class="etp-snack-body">Postmark hasn't confirmed "winning saturday" after a minute. It's marked Not in Postmark. Try Send again, or ask for the logs to be checked.</div><span class="etp-snack-act">OK</span></div>
+      <p class="mk-caption"><span class="mk-layer mk-l2">Layer 2 only</span>No answer within a minute (or no reason recorded yet).</p>
+    </div>
+  </div>
+
+  <!-- ═════════════════════ FRAME 3 — Before Save ═════════════════════ -->
+  <div class="mk-frame-title">3 · Create / Edit: Save checks the HTML first</div>
+  <section class="etp-card" aria-label="Edit email template" style="max-width:980px">
+    <div class="etp-head"><h2 class="etp-head-title"><svg class="etp-ico"><use href="#i-edit"/></svg>Edit Email Template</h2></div>
+    <div class="etp-edit">
+      <div class="etp-label">Subject *</div>
+      <div class="etp-input">Welcome to the Winning Habits workshop</div>
+      <div class="etp-label">Email Content * <span style="font-weight:400;color:var(--etp-ink-3)">(HTML view)</span></div>
+      <div class="etp-code" aria-label="HTML">
+        <div class="etp-code-line"><span class="etp-code-no">7</span>&lt;meta name="x-apple-disable-message-reformatting"&gt;</div>
+        <div class="etp-code-line"><span class="etp-code-no">8</span>&lt;title&gt;Welcome to Winning Habits&lt;/title&gt;</div>
+        <div class="etp-code-line etp-code-hit"><span class="etp-code-no">9</span>&lt;link href="https://fonts.googleapis.com/css2?family=Montserrat…" rel="stylesheet"&gt;</div>
+        <div class="etp-code-line"><span class="etp-code-no">10</span>&lt;style&gt;</div>
+        <div class="etp-code-line etp-code-gap">⋮</div>
+        <div class="etp-code-line etp-code-hit"><span class="etp-code-no">58</span>    &lt;p&gt;Dear {{name,&lt;/p&gt;</div>
+        <div class="etp-code-line"><span class="etp-code-no">59</span>    &lt;a href="{{login_link}}"&gt;Log in&lt;/a&gt;</div>
+      </div>
+      <div class="etp-check" role="alert" data-testid="cet-postmark-check">
+        <div class="etp-check-title"><svg class="etp-ico"><use href="#i-bad"/></svg>Postmark won't accept this yet: 2 things to fix</div>
+        <ul>
+          <li><span class="etp-check-goto">Line 9</span>: links to an outside stylesheet (<code>fonts.googleapis.com</code>). Postmark only allows styles inside <code>&lt;style&gt;</code>. Remove the line; most email apps ignore web fonts anyway.</li>
+          <li><span class="etp-check-goto">Line 58</span>: <code>{{name</code> is missing its closing <code>}}</code>.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="etp-savebar">
+      <span class="etp-savebar-note"><svg class="etp-ico etp-ico-sm"><use href="#i-bad"/></svg>Fix the 2 things above to save. <span class="mk-pin" title="Layer 1">1</span></span>
+      <button class="etp-btn" type="button">Cancel</button>
+      <button class="etp-btn etp-btn-primary" type="button" disabled>Update Template</button>
+    </div>
+  </section>
+  <p class="mk-caption"><span class="mk-layer mk-l1">Layer 1</span>Only rules Postmark always enforces are checked, so Save is never blocked by a guess. Anything else Postmark dislikes still shows up as Layer 2 / 3 after Approve.</p>
+
+  <!-- ═════════════════════ FRAME 4 — Preview ═════════════════════ -->
+  <div class="mk-frame-title">4 · Preview: the reason sits next to Approve</div>
+  <div class="mk-row">
+    <section class="etp-card etp-preview" aria-label="Template preview">
+      <div class="etp-head"><h2 class="etp-head-title"><svg class="etp-ico"><use href="#i-eye"/></svg>WH_Enrollment_Auto</h2></div>
+      <div class="etp-preview-body">
+        <div class="etp-reason" data-testid="cet-postmark-error-2">
+          <div class="etp-reason-title"><svg class="etp-ico"><use href="#i-bad"/></svg>Postmark refused this template</div>
+          <p>It links to an outside stylesheet (Google Fonts). Postmark doesn't allow that. Edit it, remove that line, then approve again.</p>
+          <p class="etp-reason-raw">Last tried 17 Nov, 07:51</p>
+        </div>
+        <div class="etp-thumb"><b>WINNING HABITS</b><span>Email preview</span></div>
+        <div class="etp-preview-actions">
+          <button class="etp-btn" type="button">Edit Template</button>
+          <button class="etp-btn etp-btn-primary" type="button">Approve Template</button>
+        </div>
+      </div>
+    </section>
+    <div style="flex:1;min-width:260px">
+      <p class="mk-caption" style="margin-top:0"><span class="mk-layer mk-l3">Layer 3</span>The same reason as in the list, so whoever opens the template sees why it isn't live before approving it again.</p>
+      <p class="mk-caption"><b>Wording rule:</b> Postmark's own text (for example "The 'HtmlBody' could not be parsed") is turned into plain words. Unknown reasons show as "Postmark refused it:" followed by Postmark's sentence, so nothing is hidden.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1231,6 +1231,10 @@ td.mat-mdc-cell span {
   background: rgba(140, 0, 20, 0.14);
   color: var(--sem-red-deep);
 }
+.state.state-opportunity {
+  background: rgba(0, 122, 255, 0.14);
+  color: #0058b8;
+}
 .state.state-not-assessed {
   background: rgba(120, 120, 128, 0.14);
   color: var(--sem-gray-fg);
@@ -3019,6 +3023,7 @@ td.mat-mdc-cell span {
 .hb-segment.state-unhappy, .hl-dot.state-unhappy { background: var(--sem-red-strong); }
 .hb-segment.state-at-risk, .hl-dot.state-at-risk { background: #cc5500; }
 .hb-segment.state-critical, .hl-dot.state-critical { background: var(--sem-red-deep); }
+.hb-segment.state-opportunity, .hl-dot.state-opportunity { background: #007aff; }
 .hb-segment.state-not-assessed, .hl-dot.state-not-assessed { background: rgba(120, 120, 128, 0.45); }
 
 .health-card .health-legend {
@@ -3237,6 +3242,12 @@ td.mat-mdc-cell span {
 .ov-foot { font-size: var(--fs-200); color: var(--ink-3); margin: 10px 0 0; }
 .ov-sub { font-size: var(--fs-200); color: var(--ink-3); margin: -4px 0 8px; }
 .ov-sub b { color: var(--ink); }
+.health-card .ios2-head { flex-wrap: wrap; }
+.ov-hfilters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.ov-hfilters + .ov-scope { margin-left: 8px; }
+::ng-deep .ov-fsel-panel.mat-mdc-select-panel { min-width: 220px; max-width: 340px; max-height: 320px; }
+.ov-fsel { width: auto; min-width: 84px; max-width: 160px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 999px;
+  font-size: var(--fs-200); color: var(--ink); }
 .ov-muted { color: var(--ink-3) !important; font-weight: var(--fw-regular) !important; }
 .ov-strong { font-weight: var(--fw-bold); }
 
@@ -3345,7 +3356,8 @@ button.hq-type:hover { background: var(--tile); }
 button.hq-type:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .hq-k { font-size: var(--fs-300); color: var(--ink-2); }
 .hq-k b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.hq-frac:focus-visible, @media (max-width: 720px) {
+.hq-frac:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 720px) {
   .hq-logs { border-left: 0; padding-left: 0; }
 }
 
@@ -3365,3 +3377,6 @@ button.hq-type:focus-visible { outline: 2px solid var(--blue); outline-offset: 2
 .ahd-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit;
   font-size: 13px; color: var(--ink); }
 .ahd-search:focus-within { border-color: var(--blue); }
+
+.state.state-opportunity { background: rgba(0, 122, 255, 0.14); color: #0058b8; }
+.hb-segment.state-opportunity, .hl-dot.state-opportunity { background: #007aff; }

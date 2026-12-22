@@ -826,21 +826,30 @@ export class BigLadderComponent implements OnInit {
       const eiflixConsumption = this.eiflixConsumptionMap[profileId] ?? new Set();
       const queueActivityLog = this.queueActivityLog[profileId] ?? [];
       const bigParticipantLevel = this.bigParticipantLevel[profileId] ?? [];
-      const extendedlifeimpact = await this.getExtendedImpactFullYears(profileId);
-
       const participantMetrics = {
         ...metadata,
+        profileid: profileId,
         eventAttended: [...eventsAttended],
         bigActivity: bigActivity,
         eiflixConsumption: [...eiflixConsumption],
         queueActivityLog: queueActivityLog,
         bigParticipantLevel: bigParticipantLevel,
-        extendedlifeimpact : extendedlifeimpact
+        extendedlifeimpact : null,   // read from ATC only when its tab is shown (showImpactTab)
       };
 
       this.sidePanelParticipant = participantMetrics;
       this.sidePanelCurrentTab = panelView;
+      if (panelView === 'extendedlifeimpact') await this.showImpactTab();
     }
+  } 
+
+  /* The Extended Life Impact tab is the only part of the panel that reads ATC (firestore-atc atc_alpha), so the read
+     happens when that tab is shown, once per opened participant, not on every panel open (2026-12-18 pull). */
+  async showImpactTab() {
+    this.sidePanelCurrentTab = 'extendedlifeimpact';
+    const participant = this.sidePanelParticipant;
+    if (!participant || participant.extendedlifeimpact != null) return;
+    participant.extendedlifeimpact = await this.getExtendedImpactFullYears(participant.profileid);
   }
 
 

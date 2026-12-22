@@ -4,6 +4,7 @@
 
 :host { min-height: 0; background: transparent; }
 :host([hidden]) { display: none; }
+.sec-body[hidden] { display: none; }   /* Auto communication stays alive while its section is closed */
 
 .sec-body.rows { padding: 4px 24px 12px; gap: 0; }
 .setting { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border-light); }
@@ -123,6 +124,8 @@
 
 /* ── Mail template · email template ── */
 .mt-map { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* First in the section now that the old Subject / Description / Live call text boxes are gone: no divider above it. */
+.sec-body > .mt-map:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .mt-head { display: flex; flex-direction: column; gap: 4px; }
 .mt-pick-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mt-pick { flex: 0 1 420px; }

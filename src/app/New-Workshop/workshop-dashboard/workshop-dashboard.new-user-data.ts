@@ -13,7 +13,7 @@
 // dashboard already uses. Emulator builds point it at the local emulator, exactly as main.ts does for the full SDK.
 // Read-only. Not a component (no hooks), so the readiness gate does not ask this file for any.
 import type { FirebaseApp } from 'firebase/app';
-import { Firestore, collection, connectFirestoreEmulator, getDocs, getFirestore } from 'firebase/firestore/lite';
+import { Firestore, collection, connectFirestoreEmulator, getDocs, getFirestore, query, where } from 'firebase/firestore/lite';
 import { environment } from '../../../environments/environment';
 
 /** Lite instances already pointed at the emulator (connecting twice throws). */
@@ -39,5 +39,26 @@ export async function readNewUserData(app: FirebaseApp): Promise<Record<string, 
     data['id'] = d.id;
     byId[d.id] = data;
   });
+  return byId;
+}
+
+/**
+ * `participant metadata` for the enrolled people (2026-12-01, load time): docs whose `profileid` is in `ids`, by doc id.
+ * WHY Lite here too. The dashboard cannot paint until it has these (names, journeys, statuses). Read with the full SDK,
+ * the ~40 batches of 30 sat on the same Listen channel as the large `participant workshop` download and came back behind
+ * it. As Lite requests they go out in parallel, each on its own, and the hub's new_user_data holds (WNU-03/04, signups)
+ * do not match them (they hold only runQuery bodies that read new_user_data). Whole documents, as before — the same data
+ * the full SDK returned; the dashboard already mixes Lite docs into its map (new users), so Lite Timestamps and
+ * references are read the same way (`.toDate()`, `.id`). Throws when a batch fails; the caller retries, then falls back.
+ */
+export async function readParticipantMetaByProfileIds(app: FirebaseApp, ids: readonly string[]): Promise<Record<string, any>> {
+  const db = newUserDb(app);
+  const unique = [...new Set(ids.filter(id => typeof id === 'string' && id))];
+  const parts: string[][] = [];
+  for (let i = 0; i < unique.length; i += 30) parts.push(unique.slice(i, i + 30));
+  const snaps = await Promise.all(parts.map(part =>
+    getDocs(query(collection(db, 'participant metadata'), where('profileid', 'in', part)))));
+  const byId: Record<string, any> = {};
+  for (const snap of snaps) snap.forEach(d => { byId[d.id] = d.data(); });
   return byId;
 }

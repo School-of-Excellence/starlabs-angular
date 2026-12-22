@@ -1,45 +1,100 @@
-<div style="padding: 20px; max-width: 400px;">
-  <h2 mat-dialog-title>Enroll Participant</h2>
+<!-- Enroll participants (operator 2026-12-01). Hook prefix: enr. Dashboard (Heritage Ledger) look, white / light.
+     A searchable list of everyone not yet enrolled — existing participants and new users (tagged "New user") — searched
+     by name or email. enr-enroll-1 / enr-cancel-2 keep their old ids (hub references). -->
+<div class="enr" data-testid="enr-dialog">
+  <header class="enr-head">
+    <div class="enr-head-t">
+      <h2 class="enr-title" id="enr-heading">Enroll participants</h2>
+      <p class="enr-sub" *ngIf="data.workshopTitle">{{ data.workshopTitle }}</p>
+    </div>
+    <button type="button" class="enr-x" data-testid="enr-close" aria-label="Close" (click)="cancel()" [disabled]="saving">
+      <svg class="enr-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+    </button>
+  </header>
 
-  <div *ngIf="isLoading" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 0;">
-    <mat-spinner [diameter]="40"></mat-spinner>
-    <span>Loading participants...</span>
+  <div class="enr-tools">
+    <label class="enr-search">
+      <svg class="enr-ic enr-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+      <input data-testid="enr-search" type="text" name="enrSearch" [(ngModel)]="search" (ngModelChange)="onSearch()"
+             placeholder="Search by name or email" aria-label="Search people by name or email"
+             autocomplete="off" spellcheck="false" cdkFocusInitial>
+      <button type="button" class="enr-search-x" data-testid="enr-search-clear" *ngIf="search" (click)="clearSearch()" aria-label="Clear the search">
+        <svg class="enr-ic enr-ic--sm" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+      </button>
+    </label>
+    <div class="enr-seg" role="group" aria-label="Show">
+      <button type="button" data-testid="enr-who-all" [class.enr-on]="who === 'all'" [attr.aria-pressed]="who === 'all'" (click)="setWho('all')">Everyone</button>
+      <button type="button" data-testid="enr-who-existing" [class.enr-on]="who === 'existing'" [attr.aria-pressed]="who === 'existing'" (click)="setWho('existing')">Existing</button>
+      <button type="button" data-testid="enr-who-new" [class.enr-on]="who === 'new'" [attr.aria-pressed]="who === 'new'" (click)="setWho('new')">New users</button>
+    </div>
   </div>
 
-  <ng-container *ngIf="!isLoading">
-  <mat-form-field appearance="outline" class="full-width">
-    <mat-label>Select Participants</mat-label>
-    <mat-select [formControl]="nameControl" multiple>
-      <mat-option *ngFor="let profile of profilestoenroll" [value]="profile">
-        {{ mapProfile[profile] }}
-      </mat-option>
-    </mat-select>
-  </mat-form-field>
+  <div class="enr-body">
+    <div class="enr-msg enr-msg--err" role="alert" data-testid="enr-load-error" *ngIf="loadError">{{ loadError }}</div>
 
-  <mat-chip-listbox aria-label="Selected Participants" style="margin-bottom: 10px;">
-    <mat-chip *ngFor="let profile of nameControl.value"
-              [removable]="true"
-              (removed)="removeProfile(profile)">
-      {{ mapProfile[profile] }}
-      <mat-icon matChipRemove>cancel</mat-icon>
-    </mat-chip>
-  </mat-chip-listbox>
+    <div class="enr-msg" role="status" data-testid="enr-loading" *ngIf="!loadError && !ready">
+      <span class="enr-spin enr-spin--lg" aria-hidden="true"></span>Loading people…
+    </div>
 
-  <div style="display: flex; gap: 10px; margin-top: 10px;">
-    <button data-testid="enr-enroll-1"
-      mat-raised-button
-      color="primary"
-      (click)="Enroll()"
-      style="flex: 1;">
-      Enroll
-    </button>
+    <ng-container *ngIf="!loadError && ready">
+      <!-- One source can land before the other: show what is here, and say what is still coming. -->
+      <p class="enr-note" data-testid="enr-loading-existing" *ngIf="directory === null"><span class="enr-spin" aria-hidden="true"></span>Loading existing participants…</p>
+      <p class="enr-note" data-testid="enr-loading-new" *ngIf="newUsersState === 'loading'"><span class="enr-spin" aria-hidden="true"></span>Loading new users…</p>
+      <p class="enr-note enr-note--warn" data-testid="enr-existing-failed" *ngIf="directoryFailed">Existing participants could not be loaded. Close this and try again.</p>
+      <p class="enr-note enr-note--warn" data-testid="enr-new-failed" *ngIf="newUsersState === 'none' && data.newUsers">New users could not be loaded, so only existing participants are listed.</p>
 
-    <button data-testid="enr-cancel-2"
-      mat-button
-      (click)="cancel()"
-      style="flex: 1;">
-      Cancel
-    </button>
+      <ul class="enr-list" aria-label="People to enroll" *ngIf="shown.length">
+        <li *ngFor="let c of shown; trackBy: trackById">
+          <label class="enr-row" data-testid="enr-option" [class.enr-is-picked]="selected.has(c.id)">
+            <input type="checkbox" class="enr-check" data-testid="enr-option-check"
+                   [checked]="selected.has(c.id)" [disabled]="saving" (change)="toggle(c)">
+            <span class="enr-avatar" aria-hidden="true">{{ initials(c) }}</span>
+            <span class="enr-person">
+              <span class="enr-name" data-testid="enr-option-name">{{ c.name || 'No name' }}</span>
+              <span class="enr-email" data-testid="enr-option-email">{{ c.email || 'No email' }}</span>
+            </span>
+            <span class="enr-tag" data-testid="enr-option-new" *ngIf="c.isNew">New user</span>
+          </label>
+        </li>
+      </ul>
+
+      <div class="enr-more" *ngIf="total > shown.length">
+        <span data-testid="enr-more-count">Showing {{ shown.length }} of {{ total }}. Search to find someone faster.</span>
+        <button type="button" class="enr-link" data-testid="enr-more" (click)="showMore()">Show more</button>
+      </div>
+
+      <div class="enr-msg" data-testid="enr-empty" *ngIf="!shown.length && directory !== null && newUsersState !== 'loading'">
+        {{ nobodyLeft ? 'Everyone is already enrolled in this workshop.'
+          : (directoryFailed && !search ? 'No one could be listed. Close this and try again.' : 'No one matches. Try another name or email.') }}
+      </div>
+    </ng-container>
   </div>
-  </ng-container>
+
+  <div class="enr-picked" data-testid="enr-selected" *ngIf="selected.size">
+    <span class="enr-picked-l">Selected</span>
+    <span class="enr-chip" data-testid="enr-chip" *ngFor="let c of selectedList; trackBy: trackById">
+      <span class="enr-chip-t">{{ c.name || c.email }}</span>
+      <span class="enr-chip-new" *ngIf="c.isNew">New</span>
+      <button type="button" class="enr-chip-x" data-testid="enr-chip-remove" (click)="unselect(c)" [disabled]="saving"
+              [attr.aria-label]="'Remove ' + (c.name || c.email)">
+        <svg class="enr-ic enr-ic--xs" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+      </button>
+    </span>
+    <button type="button" class="enr-link" data-testid="enr-clear-selection" (click)="clearSelection()" [disabled]="saving">Clear all</button>
+  </div>
+
+  <footer class="enr-foot">
+    <div class="enr-foot-t">
+      <p class="enr-err" role="alert" data-testid="enr-error" *ngIf="error">{{ error }}</p>
+      <p class="enr-slow" role="status" data-testid="enr-slow" *ngIf="slow">Still saving. Keep this open until it finishes.</p>
+      <span class="enr-count" data-testid="enr-count" *ngIf="!error && !slow">{{ selected.size ? selected.size + ' selected' : 'Pick one or more people' }}</span>
+    </div>
+    <div class="enr-actions">
+      <button data-testid="enr-cancel-2" type="button" class="enr-btn" (click)="cancel()" [disabled]="saving">Cancel</button>
+      <button data-testid="enr-enroll-1" type="button" class="enr-btn enr-btn--primary" (click)="enroll()"
+              [disabled]="saving || !selected.size" [attr.aria-busy]="saving">
+        <span class="enr-spin enr-spin--light" *ngIf="saving" aria-hidden="true"></span>{{ saving ? 'Enrolling…' : 'Enroll' }}
+      </button>
+    </div>
+  </footer>
 </div>

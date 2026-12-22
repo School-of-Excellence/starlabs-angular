@@ -18,6 +18,14 @@
         <span class="summary-count">{{ summaryStats.videoCounts[key] || 0 }}</span>
         <span class="summary-label">{{ videoTypeMap[key] }}</span>
       </div>
+      <!-- Scope Enhancement recordings not yet in Participant Videos (see se-waiting.ts) -->
+      <button data-testid="emn-se-waiting-card-90" type="button" class="summary-card se-waiting-card"
+              [class.se-waiting-card-ready]="seTotals.ready > 0"
+              (click)="openSeWaiting(); $event.stopPropagation()"
+              title="Scope Enhancement recordings waiting for a Live Event">
+        <span class="summary-count">{{ seLoading && !seTotals.all ? '…' : seTotals.all }}</span>
+        <span class="summary-label">Waiting for Live Event</span>
+      </button>
     </div>
   </div>
     
@@ -1120,3 +1128,64 @@
       </div>
     </div>
   </div>
+<!-- SCOPE ENHANCEMENT — WAITING FOR A LIVE EVENT (plan: specs/plans/2026-12-09-se-recording-to-participant-videos.md) -->
+<div data-testid="emn-close-se-waiting-91" class="overlay-backdrop" *ngIf="showSeWaiting" (click)="closeSeWaiting()">
+  <div data-testid="emn-se-waiting-panel-92" class="se-waiting-panel" (click)="$event.stopPropagation()">
+    <div class="add-video-header">
+      <h2 class="add-video-title">Scope Enhancement videos waiting</h2>
+      <button data-testid="emn-close-se-waiting-93" mat-icon-button (click)="closeSeWaiting()" [disabled]="seUpdating">
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+
+    <p class="se-waiting-help">
+      Scope Enhancement recordings are added here automatically once fully uploaded, using the queue's
+      <b>Live Event</b> (queue creation screen → "Map Live Event to Queue"). If the queue had no Live Event yet,
+      set it there, then click <b>Update unmapped videos</b>.
+    </p>
+
+    <div class="se-waiting-loading" *ngIf="seLoading"><mat-spinner diameter="28"></mat-spinner></div>
+
+    <div class="se-waiting-empty" *ngIf="!seLoading && !seRows.length">Nothing waiting — every Scope Enhancement video is mapped.</div>
+
+    <table class="se-waiting-table" *ngIf="!seLoading && seRows.length">
+      <thead>
+        <tr>
+          <th>Queue</th><th>Live Event</th><th>Ready to add</th><th>Waiting for Live Event</th>
+          <th>Upload not complete</th><th>No video link</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let row of seRows">
+          <td>{{ row.queueName }}</td>
+          <td>
+            <span *ngIf="row.liveEventName" class="se-live-set">{{ row.liveEventName }}</span>
+            <span *ngIf="!row.liveEventName" class="se-live-missing">Not set</span>
+          </td>
+          <td class="se-num" [class.se-num-ready]="row.ready.length">{{ row.ready.length }}</td>
+          <td class="se-num">{{ row.waitingLiveEvent.length }}</td>
+          <td class="se-num">{{ row.notComplete.length }}</td>
+          <td class="se-num">{{ row.noLink.length }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="se-waiting-result" *ngIf="seResult">{{ seResult }}</div>
+
+    <div class="note-footer se-waiting-footer" *ngIf="!seConfirm">
+      <button data-testid="emn-se-update-unmapped-94" class="save-video-btn"
+              [disabled]="seLoading || seUpdating || !seTotals.ready" (click)="seConfirm = true">
+        Update unmapped videos ({{ seTotals.ready }})
+      </button>
+    </div>
+    <div class="note-footer se-waiting-footer" *ngIf="seConfirm">
+      <span class="se-confirm-text">
+        Add {{ seTotals.ready }} video(s) to Participant Videos, titled with each queue's Live Event?
+      </span>
+      <button data-testid="emn-se-cancel-update-95" class="se-cancel-btn" [disabled]="seUpdating" (click)="seConfirm = false">Cancel</button>
+      <button data-testid="emn-se-confirm-update-96" class="save-video-btn" [disabled]="seUpdating" (click)="updateUnmappedVideos()">
+        {{ seUpdating ? 'Adding…' : 'Yes, add them' }}
+      </button>
+    </div>
+  </div>
+</div>

@@ -17,6 +17,7 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatCardModule } from '@angular/material/card';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { BreakpointObserver } from '@angular/cdk/layout';
+import { Overlay } from '@angular/cdk/overlay';
 import { filter, Subscription } from 'rxjs';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -29,6 +30,8 @@ import { MatSnackBar, MatSnackBarRef } from '@angular/material/snack-bar';
 import { UpdatesnackbarComponent } from './updatesnackbar/updatesnackbar.component';
 import { SafeImgDirective } from './shared/safe-img.directive';
 import { Title } from '@angular/platform-browser';
+import { UpdateGateService } from './LiveKit/ready-check/update-gate.service';
+import { WorkshopAccessService } from './New-Workshop/workshop-access/workshop-access.service';
 import { ProfilePictureComponent } from './ProfilePicture/profile-picture/profile-picture.component';
 
 interface NavItem {
@@ -120,6 +123,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   searchQuery: string = '';
   currentUrl: string = '';
+  /** "Communication" in the gear menu: only for the people listed for it (workshop-access.service, seesCommunication). */
+  canSeeCommunication = false;
 
   private location = inject(Location);
   public router = inject(Router);
@@ -129,6 +134,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private breakpointObserver = inject(BreakpointObserver);
 
   private channel = new BroadcastChannel('app-update-channel');
+  // Created at start so the OpenVidu join gate remembers an update found by the checks below (plan 2026-12-01-call-update-gate).
+  private updateGate = inject(UpdateGateService);
+  private overlay = inject(Overlay);
+  private workshopAccess = inject(WorkshopAccessService);
   private snackBarRef: MatSnackBarRef<UpdatesnackbarComponent> | null = null;
 
 
@@ -249,6 +258,7 @@ export class AppComponent implements OnInit, OnDestroy {
             this.guard.loggedinProfile = this.profileData;
 
             this.guard.setCache('cache_loggedInProfile', this.profileData);
+            void this.checkCommunication();
 
             // if (Object.keys(this.guard.loggedinRoles).length == 0 || !cachedRoles) {
               const roleRef = this.profileData["role_ref"].path;
@@ -293,6 +303,7 @@ export class AppComponent implements OnInit, OnDestroy {
       } else {
         this.guard.loggedinProfile = {}
         this.guard.loggedinRoles = {}
+        this.canSeeCommunication = false;
       }
     });
   }
@@ -529,6 +540,28 @@ export class AppComponent implements OnInit, OnDestroy {
            !this.router.url.includes('participant-profile');
   }
   */
+
+  /** At sign-in, so the item is there when the gear menu opens, and again each time it opens: someone added meanwhile needs no reload. */
+  async checkCommunication(): Promise<void> {
+    const profileId = this.profileData['profileid'];
+    try {
+      const sees = await this.workshopAccess.seesCommunication(profileId);
+      if (profileId === this.profileData['profileid']) this.canSeeCommunication = sees && !!this.firebaseAuth.currentUser;
+    } catch (error) {
+      console.warn('Could not check who has Communication; it stays as it was', error);
+    }
+  }
+
+  /** The floating Communication widget; its code is loaded on the first click. */
+  async openCommunication(): Promise<void> {
+    try {
+      const { openCommunicationWidget } = await import('./New-Workshop/communication-calendar/communication-widget/communication-widget.component');
+      openCommunicationWidget(this.overlay);
+    } catch (error) {
+      console.error('Communication widget did not load', error);
+      this.snackBar.open('Could not open Communication. Reload the page and try again.', 'Close', { duration: 6000 });
+    }
+  }
 
   filterNavItems() {
     console.log("Profile Roles", this.profileEligibleRoles)

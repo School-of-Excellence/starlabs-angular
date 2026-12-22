@@ -1647,3 +1647,148 @@
     padding: 0;
   }
 }
+/* ═══════════ Postmark status (2026-12-18) — etp-* so no Bootstrap/Material class is reused ═══════════ */
+.etp-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 22px;
+  background: #fff3df;
+  border-bottom: 1px solid #f5c46b;
+  color: #6b3d00;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.etp-strip b { color: #5a3300; }
+.etp-strip mat-icon { color: #a65c00; flex: none; }
+.etp-link-btn {
+  margin-left: auto;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-dark);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.etp-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 280px; padding: 6px 0; }
+.etp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 10px 3px 7px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.etp-chip .etp-chip-ico { font-size: 15px; width: 15px; height: 15px; }
+.etp-chip-in { background: #e6f7ef; color: #0f8a5f; }
+.etp-chip-sending { background: #eaf2ff; color: var(--accent-dark); }
+.etp-chip-missing { background: #fff3df; color: #a65c00; box-shadow: inset 0 0 0 1px #f5c46b; }
+.etp-chip-refused { background: #fdecec; color: #c62f2f; box-shadow: inset 0 0 0 1px #f3b0b0; }
+.etp-chip-waiting, .etp-chip-draft { background: #eef1f5; color: #5b6475; }
+.etp-why { font-family: var(--font-sans); font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); white-space: normal; }
+.etp-why-warn { color: #6b3d00; }
+.etp-why-bad { color: #7f1d1d; }
+.etp-spin {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #bfd6fb;
+  border-top-color: var(--accent-dark);
+  animation: etp-spin 0.9s linear infinite;
+  flex: none;
+}
+@keyframes etp-spin { to { transform: rotate(360deg); } }
+
+.etp-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: #fff;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.etp-text-btn mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.etp-text-btn-warn { color: #a65c00; border: 1px solid #f5c46b; }
+.etp-text-btn-warn:hover { background: #fff8ec; }
+.etp-text-btn-bad { color: #c62f2f; border: 1px solid #f3b0b0; }
+.etp-text-btn-bad:hover { background: #fff5f5; }
+
+.table-row.etp-row-warn { background: #fffcf5; border-left: 3px solid #f5c46b; }
+.table-row.etp-row-bad { background: #fffafa; border-left: 3px solid #f3b0b0; }
+/* An approved-but-missing row is also a .validated-row; keep its hover warm, not green. */
+.table-row.etp-row-warn:hover { background: #fff6e6 !important; }
+.table-row.etp-row-bad:hover { background: #fff1f1 !important; }
+
+/* Preview: the reason next to Approve */
+.etp-reason {
+  border: 1px solid #f3b0b0;
+  background: #fdecec;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 6px 0 12px;
+  font-family: var(--font-sans);
+}
+.etp-reason-warn { border-color: #f5c46b; background: #fff3df; }
+.etp-reason-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #c62f2f; margin-bottom: 4px; font-size: 14px; }
+.etp-reason-warn .etp-reason-title { color: #a65c00; }
+.etp-reason-title mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.preview-details .template-info .etp-reason p { margin: 0; color: #7f1d1d; font-size: 13.5px; line-height: 1.5; }
+.preview-details .template-info .etp-reason-warn p { color: #6b3d00; }
+.preview-details .template-info .etp-reason p.etp-reason-when { margin-top: 6px; color: #9f5555; font-size: 12px; }
+
+/* Save check (under Email Content) */
+.etp-check {
+  border: 1px solid #f3b0b0;
+  background: #fdecec;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  font-family: var(--font-sans);
+}
+.etp-check-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #c62f2f; margin-bottom: 6px; font-size: 14px; }
+.etp-check-title mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.etp-check ul { margin: 0; padding-left: 20px; color: #7f1d1d; font-size: 13.5px; line-height: 1.55; }
+.etp-check li { margin: 4px 0; }
+.etp-check code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #7f1d1d;
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 4px;
+  padding: 0 5px;
+}
+.etp-savebar-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+  color: #c62f2f;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+}
+.etp-savebar-note mat-icon { font-size: 16px; width: 16px; height: 16px; }

@@ -1,0 +1,165 @@
+<!-- Zoom attendance (operator 2026-12-15). Hook prefix: zat. -->
+<div class="zat" role="document">
+  <header class="zat-head">
+    <div class="zat-head-t">
+      <h2 class="zat-title" id="zat-heading">Zoom attendance</h2>
+      <p class="zat-sub">{{ data.callTitle }}<ng-container *ngIf="people.length"> · {{ enrolledCount }} enrolled</ng-container></p>
+    </div>
+    <button data-testid="zat-close" type="button" class="zat-x" [attr.aria-label]="uploadTask ? 'Cancel the upload' : 'Close'" [disabled]="stage === 'saving' && !uploadTask" (click)="close()">
+      <svg class="zat-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+
+  <input #fileInput data-testid="zat-file" type="file" class="zat-file" [accept]="accept" (change)="onFile($event)" tabindex="-1" aria-hidden="true">
+
+  <div class="zat-body">
+    <!-- people still loading / could not load -->
+    <p data-testid="zat-loading" class="zat-state" *ngIf="stage === 'loading'"><span class="zat-spin" aria-hidden="true"></span>Loading the people enrolled in this workshop…</p>
+    <p data-testid="zat-failed" class="zat-state zat-state--bad" role="alert" *ngIf="stage === 'failed'">
+      The people enrolled in this workshop could not be loaded, so nothing can be matched. Reload the dashboard and try again.
+    </p>
+
+    <!-- replacing: nothing changes until Upload -->
+    <p data-testid="zat-replacing" class="zat-note" role="status" *ngIf="replacing && stage !== 'saved'">
+      Replacing the saved attendance of {{ replacing.profileids.length }} {{ replacing.profileids.length === 1 ? 'person' : 'people' }}.
+      It stays as it is until you upload the new sheet.
+    </p>
+
+    <!-- choose the sheet -->
+    <ng-container *ngIf="stage === 'choose' || stage === 'reading'">
+      <div class="zat-drop">
+        <svg class="zat-ic zat-ic--lg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+        <strong class="zat-drop-t">Choose the attendance sheet</strong>
+        <span class="zat-hint">Excel (.xlsx, .xls) or .csv · up to 5 MB</span>
+        <button data-testid="zat-choose" type="button" class="zat-btn zat-btn--primary" [disabled]="stage === 'reading'" (click)="chooseFile()">
+          <span class="zat-spin zat-spin--light" *ngIf="stage === 'reading'" aria-hidden="true"></span>{{ stage === 'reading' ? 'Reading…' : 'Choose file' }}
+        </button>
+      </div>
+      <div>
+        <div class="zat-hint zat-gap">The sheet must look like this — a header row is optional:</div>
+        <div class="zat-fmt" role="img" aria-label="Column A is Name, column B is Email">
+          <div class="zat-fmt-h"></div><div class="zat-fmt-h">A</div><div class="zat-fmt-h">B</div>
+          <div class="zat-fmt-h">1</div><div>Name</div><div>Email</div>
+          <div class="zat-fmt-h">2</div><div>Anita Rao</div><div>anita&#64;example.com</div>
+        </div>
+      </div>
+      <p class="zat-hint">Each row is matched against the people enrolled in this workshop only.</p>
+    </ng-container>
+
+    <p data-testid="zat-error" class="zat-error" role="alert" *ngIf="error">{{ error }}</p>
+
+    <!-- match results -->
+    <ng-container *ngIf="stage === 'results' || stage === 'saving'">
+      <div class="zat-filebar">
+        <svg class="zat-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+        <span class="zat-grow"><b>{{ file?.name }}</b> <span class="zat-muted">· {{ counts.total }} {{ counts.total === 1 ? 'row' : 'rows' }} read</span></span>
+        <button data-testid="zat-choose-another" type="button" class="zat-btn zat-btn--sm" [disabled]="stage === 'saving'" (click)="chooseFile()">Choose another</button>
+      </div>
+
+      <div class="zat-stats">
+        <div class="zat-stat zat-stat--full"><b data-testid="zat-count-full">{{ counts.full }}</b><span>matched 100%</span></div>
+        <div class="zat-stat zat-stat--mid"><b data-testid="zat-count-partial">{{ counts.partial }}</b><span>need your pick</span></div>
+        <div class="zat-stat zat-stat--none"><b data-testid="zat-count-none">{{ counts.none }}</b><span>no match</span></div>
+        <div class="zat-stat"><b data-testid="zat-count-save">{{ toSave.length }}</b><span>will be saved</span></div>
+      </div>
+
+      <div class="zat-seg" role="group" aria-label="Show rows">
+        <button data-testid="zat-filter-all" type="button" [class.zat-on]="filter === 'all'" [attr.aria-pressed]="filter === 'all'" (click)="setFilter('all')">All · {{ counts.total }}</button>
+        <button data-testid="zat-filter-below" type="button" [class.zat-on]="filter === 'below'" [attr.aria-pressed]="filter === 'below'" (click)="setFilter('below')">Below 100% · {{ counts.partial + counts.none }}</button>
+        <button data-testid="zat-filter-full" type="button" [class.zat-on]="filter === 'full'" [attr.aria-pressed]="filter === 'full'" (click)="setFilter('full')">100% · {{ counts.full }}</button>
+      </div>
+
+      <div class="zat-tbl">
+        <table>
+          <thead><tr><th class="zat-c-sheet">In the sheet</th><th class="zat-c-pct">Match</th><th>Enrolled person</th></tr></thead>
+          <tbody>
+            <tr data-testid="zat-row" *ngFor="let i of shownRows; trackBy: trackRow" [class.zat-row--full]="matches[i].score === 100">
+              <td>
+                <span class="zat-cell-n">{{ matches[i].row.name || '—' }}</span>
+                <span class="zat-sm">{{ matches[i].row.email || '—' }}</span>
+              </td>
+              <td>
+                <span data-testid="zat-pct" class="zat-pct" [ngClass]="pctClass(matches[i].score)">{{ matches[i].score }}%</span>
+                <span class="zat-why">{{ whyOf(matches[i]) }}</span>
+              </td>
+              <td>
+                <ng-container *ngIf="matches[i].score === 100; else pickTpl">
+                  <span class="zat-cell-n">{{ matches[i].person?.name || '—' }}</span>
+                  <span class="zat-sm">{{ matches[i].person?.email }}</span>
+                </ng-container>
+                <ng-template #pickTpl>
+                  <!-- No ngModel: with it, every option re-selects the whole list as it renders (slow with many enrolled). -->
+                  <select data-testid="zat-pick" class="zat-pick" [class.zat-pick--set]="pickOf(i) && pickOf(i) !== NOT_HERE"
+                          (change)="onPick(i, $any($event.target).value)" [disabled]="stage === 'saving'"
+                          [attr.aria-label]="'Who is row ' + matches[i].row.row + ' of the sheet'">
+                    <option [value]="NOT_PICKED" [selected]="pickOf(i) === NOT_PICKED">Pick who this is…</option>
+                    <option [value]="NOT_HERE" [selected]="pickOf(i) === NOT_HERE">Not in this workshop</option>
+                    <optgroup label="Suggested" *ngIf="matches[i].suggestions.length">
+                      <option *ngFor="let s of matches[i].suggestions" [value]="s.person.profileid" [selected]="pickOf(i) === s.person.profileid">{{ label(s.person) }} ({{ s.score }}%)</option>
+                    </optgroup>
+                    <optgroup label="Everyone enrolled">
+                      <option *ngFor="let p of everyone; trackBy: trackOpt" [value]="p.id" [selected]="pickOf(i) === p.id && !isSuggested(i, p.id)">{{ p.label }}</option>
+                    </optgroup>
+                  </select>
+                </ng-template>
+              </td>
+            </tr>
+            <tr *ngIf="!shownRows.length"><td colspan="3" class="zat-empty">No rows here.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="zat-hint">100% rows are saved as they are. A row below 100% is saved only when you pick a person. The same person
+        picked twice is saved once.</p>
+    </ng-container>
+
+    <!-- saved: everyone sees it; the clear list can also replace or delete it -->
+    <ng-container *ngIf="(stage === 'saved' || stage === 'deleting') && saved">
+      <div data-testid="zat-saved" class="zat-lock" role="status">
+        <svg class="zat-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></svg>
+        <div>
+          <b><span data-testid="zat-saved-count">{{ saved.profileids.length }}</span> {{ saved.profileids.length === 1 ? 'person' : 'people' }} attended</b>
+          <ng-container *ngIf="saved.uploadedat"> — uploaded {{ saved.uploadedat | date: 'd MMM y, h:mm a' }}</ng-container><ng-container *ngIf="uploaderLabel"> by {{ uploaderLabel }}</ng-container>.
+          <span data-testid="zat-other-note" class="zat-block" *ngIf="otherNote">{{ otherNote }}</span>
+          <a data-testid="zat-sheet-link" class="zat-link" *ngIf="saved.zoomsheet" [href]="saved.zoomsheet" target="_blank" rel="noopener">Open the uploaded sheet<ng-container *ngIf="saved.filename"> ({{ saved.filename }})</ng-container></a>
+        </div>
+      </div>
+      <ul class="zat-people">
+        <li data-testid="zat-saved-person" *ngFor="let p of savedPeople"><span class="zat-cell-n">{{ p.name || p.email || p.profileid }}</span><span class="zat-sm" *ngIf="p.email && p.name && p.email !== p.name">{{ p.email }}</span></li>
+      </ul>
+    </ng-container>
+  </div>
+
+  <footer class="zat-foot">
+    <ng-container *ngIf="stage === 'results' || stage === 'saving'; else closeTpl">
+      <span class="zat-hint" *ngIf="replacing">The new sheet replaces the saved attendance.</span>
+      <span class="zat-grow"></span>
+      <button data-testid="zat-cancel" type="button" class="zat-btn" [disabled]="stage === 'saving' && !uploadTask" (click)="uploadTask ? close() : cancel()">{{ uploadTask ? 'Cancel upload' : replacing ? 'Back' : 'Cancel' }}</button>
+      <button data-testid="zat-upload" type="button" class="zat-btn zat-btn--primary" [disabled]="stage === 'saving' || !toSave.length" (click)="upload()">
+        <span class="zat-spin zat-spin--light" *ngIf="stage === 'saving'" aria-hidden="true"></span>
+        {{ stage === 'saving' ? 'Uploading…' : (replacing ? 'Replace with ' : 'Upload ') + toSave.length + (toSave.length === 1 ? ' person' : ' people') }}
+      </button>
+    </ng-container>
+    <ng-template #closeTpl>
+      <!-- the delete question -->
+      <ng-container *ngIf="confirmDelete && saved; else plainFootTpl">
+        <span data-testid="zat-delete-question" class="zat-ask" role="alert">
+          Delete the attendance of {{ saved.profileids.length }} {{ saved.profileids.length === 1 ? 'person' : 'people' }} and the uploaded sheet? This can't be undone.
+        </span>
+        <span class="zat-grow"></span>
+        <button data-testid="zat-delete-keep" type="button" class="zat-btn" [disabled]="stage === 'deleting'" (click)="keepSaved()">Keep it</button>
+        <button data-testid="zat-delete-confirm" type="button" class="zat-btn zat-btn--danger" [disabled]="stage === 'deleting'" (click)="deleteSaved()">
+          <span class="zat-spin zat-spin--light" *ngIf="stage === 'deleting'" aria-hidden="true"></span>{{ stage === 'deleting' ? 'Deleting…' : 'Delete' }}
+        </button>
+      </ng-container>
+      <ng-template #plainFootTpl>
+        <ng-container *ngIf="stage === 'saved' && saved && data.canManage">
+          <button data-testid="zat-delete" type="button" class="zat-btn zat-btn--ghost-danger" (click)="askDelete()">Delete</button>
+          <button data-testid="zat-replace" type="button" class="zat-btn" [disabled]="peopleState !== 'ready'" (click)="startReplace()"
+                  [attr.title]="peopleState === 'loading' ? 'Loading the people enrolled…' : peopleState === 'failed' ? 'The people enrolled could not be loaded. Reload to replace.' : null">Replace sheet</button>
+        </ng-container>
+        <span class="zat-grow"></span>
+        <button data-testid="zat-done" type="button" class="zat-btn" [class.zat-btn--primary]="stage === 'saved'" (click)="cancel()">{{ stage === 'saved' ? 'Close' : replacing ? 'Back' : 'Cancel' }}</button>
+      </ng-template>
+    </ng-template>
+  </footer>
+</div>

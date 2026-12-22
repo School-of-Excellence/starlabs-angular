@@ -24,6 +24,10 @@ import {
   signupWindowLabel,
   tagIdSetKey,
   topTags,
+  affiliateEnrolled,
+  affiliateLine,
+  affiliateOwnerIds,
+  hasAffiliate,
   weekdayDay,
   workshopTimeline,
 } from './workshop-dashboard.glance';
@@ -301,6 +305,82 @@ describe('workshop-dashboard.glance', () => {
     });
   });
 
+  // From affiliate (2026-12-18): the row under Top tags.
+  describe('hasAffiliate', () => {
+    it('is true when the affiliate map has a code, profileid or email', () => {
+      expect(hasAffiliate({ affiliate: { code: 'AH-ANU-QMS', how: 'link' } })).toBe(true);
+      expect(hasAffiliate({ affiliate: { profileid: 'p1' } })).toBe(true);
+      expect(hasAffiliate({ affiliate: { email: 'a@x.com' } })).toBe(true);
+    });
+    it('is false with no map, a blank map, blank values or a code only at the root', () => {
+      expect(hasAffiliate(undefined)).toBe(false);
+      expect(hasAffiliate({})).toBe(false);
+      expect(hasAffiliate({ affiliate: null })).toBe(false);
+      expect(hasAffiliate({ affiliate: 'AH-ANU' })).toBe(false);
+      expect(hasAffiliate({ affiliate: { code: '  ', email: '', profileid: 7, how: 'link' } })).toBe(false);
+      expect(hasAffiliate({ affiliatecode: 'AH-ANU' })).toBe(false);
+    });
+  });
+
+  describe('affiliateEnrolled', () => {
+    const docs: Record<string, any> = {
+      a: { affiliate: { code: 'AH-A' } },
+      b: { affiliate: { profileid: 'owner' }, movedtoexist: true },   // moved to existing still counts
+      c: { tags: [] },
+      d: { affiliate: { code: '' } },
+      x: { affiliate: { code: 'AH-X' } },                              // not enrolled
+    };
+    it('counts enrolled people once, keeps enrolled order, and leaves out non-enrolled sign-ups', () => {
+      const r = affiliateEnrolled(['b', 'c', 'a', 'b', 'd', 'meta-only'], docs, 5);
+      expect(r.profileIds).toEqual(['b', 'a']);
+      expect(r.n).toBe(2);
+      expect(r.pct).toBe(40);
+    });
+    it('draws the bar on the Top tags scale', () => {
+      expect(affiliateEnrolled(['a', 'b'], docs, 4, 4).w).toBe(50);
+      expect(affiliateEnrolled(['a', 'b'], docs, 4, 1).w).toBe(100);
+      expect(affiliateEnrolled(['a', 'b'], docs, 4).w).toBe(100);
+    });
+    it('is empty before new_user_data has landed, and pct is 0 when nobody is enrolled', () => {
+      expect(affiliateEnrolled(['a'], null, 1)).toEqual({ profileIds: [], n: 0, pct: 0, w: 0 });
+      expect(affiliateEnrolled(['a'], docs, 0).pct).toBe(0);
+    });
+  });
+
+  describe('affiliateLine', () => {
+    const names: Record<string, string> = { owner: 'Anu Affiliate' };
+    const nameOf = (id: string) => names[id];
+    it('names the affiliate by the saved id, with the code after it', () => {
+      expect(affiliateLine({ affiliate: { profileid: 'owner', email: 'anu@x.com', code: 'AH-ANU-QMS' } }, nameOf))
+        .toEqual({ who: 'Anu Affiliate', code: 'AH-ANU-QMS' });
+    });
+    it('falls back to the email, then the code alone; never the raw id', () => {
+      expect(affiliateLine({ affiliate: { profileid: 'gone', email: ' ben@x.com ', code: 'AH-BEN' } }, nameOf))
+        .toEqual({ who: 'ben@x.com', code: 'AH-BEN' });
+      expect(affiliateLine({ affiliate: { profileid: 'gone', code: 'AH-OLD' } }, nameOf)).toEqual({ who: 'AH-OLD', code: '' });
+      expect(affiliateLine({ affiliate: { profileid: 'gone', email: 'c@x.com' } }, nameOf)).toEqual({ who: 'c@x.com', code: '' });
+      expect(affiliateLine({ affiliate: { profileid: 'gone' } }, nameOf)).toEqual({ who: '', code: '' });
+    });
+    it('is null for someone not from an affiliate', () => {
+      expect(affiliateLine({ tags: [] }, nameOf)).toBeNull();
+      expect(affiliateLine({ affiliate: { code: ' ' } }, nameOf)).toBeNull();
+    });
+  });
+
+  describe('affiliateOwnerIds', () => {
+    it('lists each affiliate id once, skipping blanks, non-affiliates and ids a lookup cannot take', () => {
+      expect(affiliateOwnerIds([
+        { affiliate: { profileid: 'a', code: 'X' } },
+        { affiliate: { profileid: ' a ', code: 'Y' } },
+        { affiliate: { profileid: 'b/c', code: 'Z' } },
+        { affiliate: { profileid: '__x__', code: 'Z' } },
+        { affiliate: { code: 'only-code' } },
+        { affiliate: { profileid: 'd' } },
+        null, { tags: [] },
+      ])).toEqual(['a', 'd']);
+    });
+  });
+
   describe('tagIdSetKey', () => {
     it('is the same for the same set in any order, and ignores non-ids', () => {
       const a = tagIdSetKey([{ tags: ['t2', 't1'] }, { tags: ['t1'] }, {}]);
@@ -453,6 +533,14 @@ describe('workshop-dashboard.glance', () => {
       const t = ts(at(2020, 3, 5));
       const rows = newSignups({ z: { name: 'Bea', created: t }, y: { name: 'amy', created: t }, x: { name: 'Bea', created: t } }, win);
       expect(rows.map(r => r.id)).toEqual(['y', 'x', 'z']);
+    });
+    it('with the enrolled ids, keeps only people enrolled in this workshop', () => {
+      const enrolled = new Set(['inside', 'moved', 'before', 'stranger']);
+      expect(newSignups(map, win, enrolled).map(s => s.id)).toEqual(['moved', 'inside']);
+    });
+    it('with an empty enrolled set, lists nobody; without one, everyone in the window', () => {
+      expect(newSignups(map, win, new Set())).toEqual([]);
+      expect(newSignups(map, win, null).map(s => s.id)).toEqual(['atEnd', 'notMoved', 'moved', 'inside', 'atStart']);
     });
     it('is empty without a set window or without data', () => {
       expect(newSignups(map, { missing: 'start' })).toEqual([]);

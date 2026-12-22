@@ -22,6 +22,7 @@ export class FormOverlayViewComponent {
   overlayTitle = '';
   overlayLoading = false;
   overlayFormData: any = null;
+  overlayMessage = '';
   currentOverlayRow: any = null;
 
   mapProfile: any = {};
@@ -36,6 +37,7 @@ export class FormOverlayViewComponent {
     this.overlayTitle = row.formname || 'Form View';
     this.overlayLoading = true;
     this.overlayFormData = null;
+    this.overlayMessage = '';
     this.showOverlay = true;
 
     try {
@@ -45,6 +47,7 @@ export class FormOverlayViewComponent {
       ]);
 
       if (!formTemplateDoc.exists() || !submittedFormDoc.exists()) {
+        this.overlayMessage = 'This form can no longer be displayed.';
         this.overlayLoading = false;
         return;
       }
@@ -52,6 +55,7 @@ export class FormOverlayViewComponent {
       this.overlayFormData = this.buildFormDisplayData(row, formTemplateDoc.data(), submittedFormDoc.data());
     } catch (err) {
       console.error('Error loading form overlay:', err);
+      this.overlayMessage = 'Could not load this form. Please try again.';
     }
 
     this.overlayLoading = false;

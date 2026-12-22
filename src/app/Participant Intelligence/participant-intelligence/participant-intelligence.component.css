@@ -493,6 +493,7 @@
   padding: 2px;
   border-radius: 6px;
 }
+
 ::ng-deep .pi-dialog .dlg-head .x:hover {
   background: var(--pi-surface-3);
   color: var(--pi-text);

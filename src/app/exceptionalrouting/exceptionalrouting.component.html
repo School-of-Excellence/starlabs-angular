@@ -1,4 +1,4 @@
-<div class="full-page">
+<div class="full-page" [class.device]="platform !== 'other'">
 
   <!-- APP SCREEN -->
   <ng-container *ngIf="mode === 'app'">
@@ -7,31 +7,55 @@
     <div class="app-header">
       <img src="assets/logo.png" alt="Breakthroughs App" class="app-logo" />
       <h1>Breakthroughs App</h1>
-      <p class="subtitle">Scan to download the app</p>
+      <p class="subtitle">
+        <span class="desktop-only">Scan to download the app</span>
+        <span class="mobile-only">Download the app</span>
+      </p>
 
       <!-- NEW MESSAGE -->
       <p class="info-msg">
         This content is available only in the mobile app.
-        Please download the app using the QR code below.
+        <span class="desktop-only">Please download the app using the QR code below.</span>
+        <span class="mobile-only">Please download the app using the button below.</span>
       </p>
     </div>
 
-    <!-- QR Section -->
-    <div class="qr-container">
+    <!-- Store button (phones only): only the visitor's own platform's store.
+         If the platform can't be detected, both are shown. -->
+    <div class="store-buttons mobile-only">
 
-      <div class="qr-box">
-        <img
-          src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=https://play.google.com/store/apps/details?id=com.soe.launchyourlegacy"
-        />
+      <a *ngIf="platform !== 'ios'" class="store-btn android" [class.primary]="platform === 'android'" [href]="androidStoreUrl"
+        data-testid="xr-store-android">
+        <span class="material-icons" aria-hidden="true">android</span>
+        <span class="store-text">
+          <small>Get it on</small>
+          <strong>Google Play</strong>
+        </span>
+      </a>
+
+      <a *ngIf="platform !== 'android'" class="store-btn ios" [class.primary]="platform === 'ios'" [href]="iosStoreUrl"
+        data-testid="xr-store-ios">
+        <span class="material-icons" aria-hidden="true">phone_iphone</span>
+        <span class="store-text">
+          <small>Download on the</small>
+          <strong>App Store</strong>
+        </span>
+      </a>
+
+    </div>
+
+    <!-- QR Section (larger screens only). Each QR is also a link to its store. -->
+    <div class="qr-container desktop-only">
+
+      <a class="qr-box" [href]="androidStoreUrl" target="_blank" rel="noopener" data-testid="xr-qr-android">
+        <img [src]="androidQrSrc" alt="QR code for the Android app on Google Play" />
         <p>Download for Android</p>
-      </div>
+      </a>
 
-      <div class="qr-box">
-        <img
-          src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=https://apps.apple.com/in/app/breakthroughs/id1450187620"
-        />
+      <a class="qr-box" [href]="iosStoreUrl" target="_blank" rel="noopener" data-testid="xr-qr-ios">
+        <img [src]="iosQrSrc" alt="QR code for the iOS app on the App Store" />
         <p>Download for iOS</p>
-      </div>
+      </a>
 
     </div>
 

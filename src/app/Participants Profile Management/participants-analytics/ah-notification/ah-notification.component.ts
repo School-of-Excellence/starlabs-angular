@@ -1,4 +1,4 @@
-import { Component, ViewChild, AfterViewInit } from '@angular/core';
+import { Component } from '@angular/core';
 import { DocumentReference, Firestore, doc, docData, query, where, getDocs, collectionData, serverTimestamp, arrayUnion, setDoc, collection, addDoc, orderBy, updateDoc, deleteDoc } from '@angular/fire/firestore';
 import { Storage, ref, uploadBytes, getDownloadURL } from '@angular/fire/storage';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -7,56 +7,69 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { AuthguardService } from '../../../authguard.service';
 import { Observable, Subject, takeUntil } from 'rxjs';
 import { LoadingProgressComponent } from '../../../loading-progress/loading-progress.component';
-import { MatButtonModule } from '@angular/material/button';
-import { MatInputModule } from '@angular/material/input';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { CommonModule } from '@angular/common';
-import { MatSelectModule } from '@angular/material/select';
-import { NgxMatSelectSearchModule } from 'ngx-mat-select-search';
 import { Router } from '@angular/router';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatDatepickerModule } from '@angular/material/datepicker';
-import { MatNativeDateModule } from '@angular/material/core';
-import { MatTableDataSource } from '@angular/material/table';
-import { MatTableModule } from '@angular/material/table';
-import { MatIconModule } from '@angular/material/icon';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
-import { MatSort, MatSortModule } from '@angular/material/sort';
-import { MatTooltipModule } from '@angular/material/tooltip';
+import { RECEIVING_APPS, receivingAppsFrom, receivingAppText } from './receiving-apps';
+import { missedDueAt as missedDueAtOf, savedStatus, SavedKind, SavedStatus } from './schedule-status';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { Inject } from '@angular/core';
+
+/** One app's card in the phone preview. */
+interface PreviewApp { value: string; name: string; label: string; letter: string; logoClass: string; first: boolean; }
+/** One row of the Saved list. */
+interface SavedItem { row: any; status: SavedStatus; appLabels: string[]; people: number; }
+
+const APP_LOOKS: Record<string, { letter: string; logoClass: string }> = {
+  breakthroughsapp: { letter: 'B', logoClass: 'ahn-logo-bt' },
+  eiflixapp: { letter: 'E', logoClass: 'ahn-logo-ef' },
+  solarvoiceapp: { letter: 'S', logoClass: 'ahn-logo-sv' },
+};
+
+function previewAppsFor(apps: string[]): PreviewApp[] {
+  const list = RECEIVING_APPS.filter(a => apps.includes(a.value)).map((a, i) => ({
+    value: a.value, name: a.label.toUpperCase(), label: a.label, ...APP_LOOKS[a.value], first: i === 0,
+  }));
+  return list.length ? list
+    : [{ value: 'none', name: 'NO APP CHOSEN', label: '', letter: '?', logoClass: 'ahn-logo-none', first: true }];
+}
+
+/** Said when a chosen image does not upload: nothing is saved or scheduled without it. */
+const IMAGE_UPLOAD_FAILED = "The image didn't upload, so nothing was saved. Try again, or remove the image.";
+/** Said when a saved notification's image cannot be fetched for "Send now": nothing is sent without it. */
+const SAVED_IMAGE_FAILED = "Couldn't get this notification's image, so nothing was sent. Try again, or remove the image.";
+
+function labelOf(app: string): string {
+  return RECEIVING_APPS.find(a => a.value === app)?.label || app;
+}
+
+/** "A", "A and B", "A, B and C". */
+function joinWords(words: string[]): string {
+  return words.length < 2 ? (words[0] || '') : words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1];
+}
+
+function dateInputText(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function timeInputText(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 @Component({
   selector: 'app-ah-notification',
   imports: [
-    MatButtonModule,
-    MatIconModule,
-    MatFormFieldModule,
     ReactiveFormsModule,
-    MatInputModule,
-    MatSelectModule,
     CommonModule,
-    NgxMatSelectSearchModule,
     FormsModule,
-    MatCheckboxModule,
     MatDialogModule,
-    MatDatepickerModule,
-    MatNativeDateModule,
-    MatTableModule,
-    MatPaginatorModule,
-    MatSortModule,
-    MatTooltipModule,
-    MatSlideToggleModule
   ],
 
   templateUrl: './ah-notification.component.html',
   styleUrl: './ah-notification.component.css'
 })
-export class AhNotificationComponent implements AfterViewInit {
-
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
-  @ViewChild(MatSort) sort!: MatSort;
+export class AhNotificationComponent {
 
   allusers: boolean = false
   appUserList = []
@@ -79,7 +92,15 @@ export class AhNotificationComponent implements AfterViewInit {
   sticky: boolean = false;
   logged:boolean = true;
   notificationimage = null;
-  receivingApp: string = 'breakthroughsapp';
+  // The apps the notification goes to (checkboxes). Breakthroughs alone by default, as before.
+  readonly receivingAppChoices = RECEIVING_APPS;
+  private _receivingApps: string[] = ['breakthroughsapp'];
+  get receivingApps(): string[] { return this._receivingApps; }
+  set receivingApps(apps: string[]) { this._receivingApps = apps; this.previewApps = previewAppsFor(apps); }
+  /** The phone preview's cards: one per ticked app (kept as a field so the preview is not rebuilt every check). */
+  previewApps: PreviewApp[] = previewAppsFor(['breakthroughsapp']);
+  /** The ticked apps as stored in `receivingapp`: one app, 'all', or two joined by a comma (see receiving-apps.ts). */
+  get receivingApp(): string { return receivingAppText(this.receivingApps); }
 
   // Array declarations
   templateArray = [];
@@ -115,50 +136,34 @@ export class AhNotificationComponent implements AfterViewInit {
   sendableRecipients: any[] = [];
   heldRecipients: any[] = [];
   showRecipients = false;
-  displayedColumns: string[] = [
-    // 'broadcastname',
-    'title',
-    'subtitle',
-    'message',
-    'landingpage',
-    'sticky',
-    'logged',
-    'schedule',
-    'actions'
-  ];
 
-  dataSource = new MatTableDataSource<any>([]);
+  // ── Redesign 2026-12-18 (mockup specs/journals/2026-12-18-notification-dialog-redesign/) ──
+  tab: 'compose' | 'saved' = 'compose';
+  /** Send now, or schedule from the form (new: schedule no longer needs save + clock icon first). */
+  when: 'now' | 'later' = 'now';
+  laterDate = '';   // yyyy-mm-dd (native date input)
+  laterTime = '';   // HH:mm (native time input)
+  readonly todayText = dateInputText(new Date());
+  /** Soft advice only: the counters turn amber past these, nothing is blocked. */
+  readonly titleAdvice = 65;
+  readonly messageAdvice = 240;
+  imagePreviewUrl: string | null = null;
+  existingImageUrl: string | null = null;   // the saved notification's image while editing it
+  imageRemoved = false;                     // editing: "Remove" pressed on its image
+  imageError: string | null = null;
+  editingTitle = '';
+  /** Editing a notification that is still scheduled: "Send now" also turns its schedule off (no second send). */
+  editingWasScheduled = false;
+
+  savedRows: any[] = [];
+  savedSearch = '';
+  savedFilter: 'all' | SavedKind = 'all';
+  savedPage = 0;
+  readonly savedPageSize = 10;
+  savedCounts = { all: 0, scheduled: 0, missed: 0, sent: 0, saved: 0 };
+  savedFiltered: SavedItem[] = [];
+  savedShown: SavedItem[] = [];
   notifications$!: Observable<any[]>;
-  isScheduleMode: boolean = false;
-  scheduleEditingDocId: string | null = null;
-  expandedRowId: string | null = null;
-  scheduleRowDate: Date | null = null;
-  scheduleRowTime: string = '';
-  ngAfterViewInit() {
-    this.dataSource.paginator = this.paginator;
-    this.dataSource.sort = this.sort;
-    this.dataSource.sortingDataAccessor = (item, property) => {
-      switch (property) {
-        case 'broadcastname': return item.broadcastname?.toLowerCase() || '';
-        case 'title': return item.title?.toLowerCase() || '';
-        case 'subtitle': return item.subtitle?.toLowerCase() || '';
-        case 'message': return item.message?.toLowerCase() || '';
-        case 'landingpage': return item.landingpage?.toLowerCase() || '';
-        case 'sticky': return item.sticky ? 1 : 0;
-        case 'logged': return item.logged ? 1 : 0;
-        default: return item[property];
-      }
-    };
-  }
-
-  applyFilter(event: Event) {
-    const filterValue = (event.target as HTMLInputElement).value;
-    this.dataSource.filter = filterValue.trim().toLowerCase();
-
-    if (this.dataSource.paginator) {
-      this.dataSource.paginator.firstPage();
-    }
-  }
 
   loadNotifications(): void {
     const ref = collection(this.firestore, 'savednotifications');
@@ -169,33 +174,44 @@ export class AhNotificationComponent implements AfterViewInit {
     this.notifications$
       .pipe(takeUntil(this.destroy$))
       .subscribe(data => {
-        this.dataSource.data = data;
+        this.savedRows = data;
+        this.refreshSaved();
       });
   }
 
+  /** Loads a saved notification into Compose to change, send or schedule it. */
   editNotification(row: any): void {
+    this.resetNotificationForm();
     this.isEditMode = true;
     this.editingDocId = row.id;
+    this.editingTitle = row.title || '';
     this.broadcastname = row.broadcastname || '';
     this.title = row.title || '';
     this.subtitle = row.subtitle || '';
     this.message = row.message || '';
     this.landingPage = row.landingpage || '';
     this.sticky = row.sticky || false;
-    this.logged = row.logged || true;
-    this.receivingApp = row.receivingapp || 'breakthroughsapp';
+    this.logged = row.logged !== false;   // was `row.logged || true`, which turned an unticked "log" back on
+    this.receivingApps = receivingAppsFrom(row.receivingapp);
     this.notificationimage = null;
-
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    // this.openSnackBar("Editing notification - make changes and click Save or Send", "OK");
+    this.existingImageUrl = row.notificationimage || null;
+    const status = savedStatus(row);
+    this.editingWasScheduled = status.kind === 'scheduled' || status.kind === 'missed';
+    if (status.kind === 'scheduled' && status.at && status.at > new Date()) {
+      // Still waiting: keep it scheduled at its time unless the admin changes it.
+      this.when = 'later';
+      this.laterDate = dateInputText(status.at);
+      this.laterTime = timeInputText(status.at);
+    }
+    this.tab = 'compose';
   }
 
-  // cancelEdit(): void {
-  //   this.isEditMode = false;
-  //   this.editingDocId = null;
-  //   this.resetNotificationForm();
-  // }
+  /** "Schedule" / "Change time" / "Schedule again" on a saved row: Compose with "Later" chosen. */
+  scheduleSaved(row: any): void {
+    this.editNotification(row);
+    this.chooseLater();
+  }
+
   async deleteTable(row: any) {
     if (!row?.id) {
       console.error('Document ID missing');
@@ -211,6 +227,7 @@ export class AhNotificationComponent implements AfterViewInit {
 
       const docRef = doc(this.firestore, 'savednotifications', row.id);
       await deleteDoc(docRef);
+      if (this.editingDocId === row.id) this.cancelEdit();
 
       console.log('Document deleted successfully');
 
@@ -219,8 +236,18 @@ export class AhNotificationComponent implements AfterViewInit {
     }
   }
 
-  sendFromTable(row: any): void {
+  async sendFromTable(row: any): Promise<void> {
     if(confirm("are you sure want to send")){
+    let notificationimage: File | null = null;
+    if (row.notificationimage) {
+      try {
+        notificationimage = await this.withProgress("Getting the image", () => this.savedImageFile(row.notificationimage));
+      } catch (error) {
+        console.error('Saved image download failed:', error);
+        this.openSnackBar(SAVED_IMAGE_FAILED, "OK");
+        return;
+      }
+    }
     const data = {
       broadcastname: row.broadcastname || '',
       title: row.title || '',
@@ -228,9 +255,9 @@ export class AhNotificationComponent implements AfterViewInit {
       message: row.message || '',
       landingpage: row.landingpage || '',
       sticky: row.sticky || false,
-      logged: row.logged || true,
-      receivingapp: row.receivingapp || 'breakthroughsapp',
-      notificationimage: row.notificationimage || null,
+      logged: row.logged !== false,
+      receivingapp: receivingAppText(receivingAppsFrom(row.receivingapp)),
+      notificationimage,
       scheduled: false,
       scheduletime: null
     };
@@ -250,13 +277,11 @@ export class AhNotificationComponent implements AfterViewInit {
       const docRef = doc(this.firestore, 'savednotifications', this.editingDocId);
       let notificationimage = undefined;
       if (this.notificationimage != null) {
-        const filepath = "Notification Images/" + new Date().toISOString() + this.notificationimage.name;
         try {
-          const storageRef = ref(this.storage, filepath);
-          const uploadResult = await uploadBytes(storageRef, this.notificationimage);
-          notificationimage = await getDownloadURL(uploadResult.ref);
-        } catch (error) {
-          console.error('Image upload failed:', error);
+          notificationimage = await this.uploadChosenImage(this.notificationimage);
+        } catch {
+          this.openSnackBar(IMAGE_UPLOAD_FAILED, "OK");
+          return;
         }
       }
 
@@ -274,6 +299,8 @@ export class AhNotificationComponent implements AfterViewInit {
 
       if (notificationimage !== undefined) {
         data.notificationimage = notificationimage;
+      } else if (this.imageRemoved) {
+        data.notificationimage = null;
       }
 
       await updateDoc(docRef, data);
@@ -363,6 +390,7 @@ export class AhNotificationComponent implements AfterViewInit {
   ngOnDestroy() {
     this.destroy$.next()
     this.destroy$.complete()
+    this.setPreview(null);
   }
   onDateTimeChange(): void {
     if (this.scheduleDate && this.scheduleTime) {
@@ -426,17 +454,67 @@ export class AhNotificationComponent implements AfterViewInit {
     return Object.keys(this.selectedTemplate).length != 0;
   }
 
-  importImages(value: FileList): void {
-    var localURL = Array.from(value);
-    this.notificationimage = localURL[0];
-    console.log('Image set:', this.notificationimage); // Add this
+  importImages(value: FileList | null): void {
+    const file = value && value.length ? value[0] : null;
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      this.imageError = `This image is ${this.fileSize(file.size)}. Choose one under 1 MB.`;
+      return;
+    }
+    this.imageError = null;
+    this.notificationimage = file;
+    this.setPreview(URL.createObjectURL(file));
+  }
+
+  removeImage(): void {
+    if (this.existingImageUrl) this.imageRemoved = true;
+    this.existingImageUrl = null;
+    this.notificationimage = null;
+    this.imageError = null;
+    this.setPreview(null);
+  }
+
+  /** The image shown in the form and preview: a newly chosen file, else the saved one. */
+  get imageShown(): string | null {
+    return this.imagePreviewUrl || this.existingImageUrl;
+  }
+
+  private setPreview(url: string | null): void {
+    if (this.imagePreviewUrl) URL.revokeObjectURL(this.imagePreviewUrl);
+    this.imagePreviewUrl = url;
+  }
+
+  fileSize(bytes: number): string {
+    return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
   openSnackBar(message: string, action: string) {
     this.snackBar.open(message, action);
   }
 
-  async sendNotification(formValue) {
+  /** When a scheduled row was due, if the 5-minute job left it unsent (see schedule-status.ts); else null. */
+  missedDueAt(row: any): Date | null {
+    return missedDueAtOf(row);
+  }
+
+  isAppTicked(app: string): boolean {
+    return this.receivingApps.includes(app);
+  }
+
+  toggleApp(app: string, checked: boolean): void {
+    const others = this.receivingApps.filter(a => a !== app);
+    this.receivingApps = checked ? [...others, app] : others;
+  }
+
+  /** False (with a message) when no app is ticked: there is nowhere to send to. */
+  private appsChosen(): boolean {
+    if (this.receivingApps.length) return true;
+    this.openSnackBar("Choose at least one app to send the notification to", "OK");
+    return false;
+  }
+
+  async sendNotification(formValue, image: File | null = this.notificationimage) {
+    if (!this.appsChosen()) return;
     const dialogref = this.dialog.open(LoadingProgressComponent, {
       data: {
         msg: "Sending Notification"
@@ -481,7 +559,7 @@ export class AhNotificationComponent implements AfterViewInit {
           sticky: this.sticky,
           logged: this.logged,
           receivingapp: this.receivingApp,
-          notificationimage: [null, undefined, ""].includes(this.notificationimage) ? null : this.notificationimage,
+          notificationimage: image ?? null,
           scheduled: false,  // Add this
           scheduletime: null  // Add this
         }
@@ -571,12 +649,22 @@ export class AhNotificationComponent implements AfterViewInit {
     this.landingPage = '';
     this.sticky = false;
     this.logged = true;
-    this.receivingApp = 'breakthroughsapp';
+    this.receivingApps = ['breakthroughsapp'];
     this.notificationimage = null;
     this.isEditMode = false;
     this.editingDocId = null;
+    this.existingImageUrl = null;
+    this.imageRemoved = false;
+    this.imageError = null;
+    this.setPreview(null);
+    this.editingTitle = '';
+    this.editingWasScheduled = false;
+    this.when = 'now';
+    this.laterDate = '';
+    this.laterTime = '';
   }
   async saveNotification(formValue) {
+    if (!this.appsChosen()) return;
     if (this.isEditMode) {
       await this.updateNotification();
       return;
@@ -592,15 +680,11 @@ export class AhNotificationComponent implements AfterViewInit {
         if (this.message.trim().length != 0) {
           let notificationimage = null;
           if (this.notificationimage != null) {
-            console.log('Uploading image:', this.notificationimage);
-            const filepath = "Notification Images/" + new Date().toISOString() + this.notificationimage.name;
             try {
-              const storageRef = ref(this.storage, filepath);
-              const uploadResult = await uploadBytes(storageRef, this.notificationimage);
-              notificationimage = await getDownloadURL(uploadResult.ref);
-              console.log('Upload completed:', notificationimage);
-            } catch (error) {
-              console.error('Upload failed:', error);
+              notificationimage = await this.uploadChosenImage(this.notificationimage);
+            } catch {
+              this.openSnackBar(IMAGE_UPLOAD_FAILED, "OK");
+              return;
             }
           }
 
@@ -620,6 +704,7 @@ export class AhNotificationComponent implements AfterViewInit {
           await addDoc(collection(this.firestore, 'savednotifications'), data);
           console.log(data);
           this.resetNotificationForm();
+          this.openSnackBar("Saved — find it in the Saved tab", "OK");
         }
       }
     } catch (error) {
@@ -671,6 +756,7 @@ export class AhNotificationComponent implements AfterViewInit {
   //   }
   // }
   async scheduleNotification(formValue) {
+    if (!this.appsChosen()) return;
     const dialogref = this.dialog.open(LoadingProgressComponent, {
       data: {
         msg: "Scheduling Notification"
@@ -851,66 +937,236 @@ export class AhNotificationComponent implements AfterViewInit {
       return this.templateSubCategories;
     }
   }
-  scheduleFromTable(row: any): void {
-    this.isScheduleMode = true;
-    this.isEditMode = false;
-    this.scheduleEditingDocId = row.id;
-    this.editingDocId = row.id;
-    this.title = row.title || '';
-    this.subtitle = row.subtitle || '';
-    this.message = row.message || '';
-    this.landingPage = row.landingpage || '';
-    this.sticky = row.sticky || false;
-    this.logged = row.logged || true;
-    this.receivingApp = row.receivingapp || 'breakthroughsapp';
-    this.broadcastname = row.broadcastname || '';
-    this.scheduleRowDate = null;
-    this.scheduleRowTime = '';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
   cancelEdit(): void {
     this.isEditMode = false;
-    this.isScheduleMode = false;
     this.editingDocId = null;
-    this.scheduleEditingDocId = null;
-    this.scheduleRowDate = null;
-    this.scheduleRowTime = '';
     this.resetNotificationForm();
   }
-  async saveRowScheduleFromForm(): Promise<void> {
-    if (!this.scheduleRowDate || !this.scheduleRowTime || !this.scheduleEditingDocId) {
-      this.openSnackBar("Please select both date and time", "OK");
-      return;
-    }
-    const mergedDateTime = new Date(this.scheduleRowDate);
-    const [hours, minutes] = this.scheduleRowTime.split(':').map(Number);
-    mergedDateTime.setHours(hours);
-    mergedDateTime.setMinutes(minutes);
-    mergedDateTime.setSeconds(0);
-    mergedDateTime.setMilliseconds(0);
 
-    if (mergedDateTime <= new Date()) {
-      this.openSnackBar("Please select a future date and time", "OK");
-      return;
-    }
+  chooseLater(): void {
+    this.when = 'later';
+    if (!this.laterDate) this.laterDate = this.todayText;
+  }
 
+  /** The picked date + time (local), or null until both are set. */
+  get laterAt(): Date | null {
+    if (!this.laterDate || !this.laterTime) return null;
+    const [y, m, d] = this.laterDate.split('-').map(Number);
+    const [hh, mm] = this.laterTime.split(':').map(Number);
+    if ([y, m, d, hh, mm].some(n => isNaN(n))) return null;
+    return new Date(y, m - 1, d, hh, mm, 0, 0);
+  }
+
+  get laterError(): string | null {
+    const at = this.laterAt;
+    return at && at <= new Date() ? 'Pick a time in the future.' : null;
+  }
+
+  /** Title, message and at least one app: what every action needs. */
+  get contentReady(): boolean {
+    return !!(this.title || '').trim() && !!(this.message || '').trim() && this.receivingApps.length > 0;
+  }
+
+  /** The screen passed a list of people (most screens do); otherwise the screen decides who gets it. */
+  get hasRecipientList(): boolean {
+    return Array.isArray(this.data);
+  }
+
+  peopleText(n: number): string {
+    return n === 1 ? '1 person' : `${n} people`;
+  }
+
+  get sendRowLabel(): string {
+    return this.hasRecipientList ? `Send now to ${this.peopleText(this.sendableRecipients.length)}` : 'Send now';
+  }
+
+  get footNote(): string {
+    if (!this.receivingApps.length) return 'Choose an app to continue.';
+    if (!(this.title || '').trim() || !(this.message || '').trim()) return 'Add a title and a message to continue.';
+    if (this.when === 'later' && !this.laterAt) return 'Pick a date and a time.';
+    const apps = joinWords(this.receivingApps.map(labelOf));
+    if (!this.hasRecipientList) return `Goes out in ${apps}.`;
+    if (!this.sendableRecipients.length) return 'No one to send to — everyone selected is on hold.';
+    return `Goes to ${this.peopleText(this.sendableRecipients.length)} in ${apps}.`;
+  }
+
+  recipientName(r: any): string {
+    return r?.['name'] || r?.['metadata']?.['name'] || 'Unknown';
+  }
+
+  recipientEmail(r: any): string {
+    return r?.['email'] || r?.['metadata']?.['email'] || '';
+  }
+
+  /** Main button, "Now": sends what is on screen. Editing a scheduled one also turns its schedule off. */
+  async sendNow(): Promise<void> {
+    if (!this.appsChosen()) return;
+    let image: File | null = this.notificationimage;
+    if (!image && this.existingImageUrl) {
+      // Editing a saved one with its image kept: the screens upload a file, never a link (see savedImageFile).
+      try {
+        image = await this.withProgress("Getting the image", () => this.savedImageFile(this.existingImageUrl!));
+      } catch (error) {
+        console.error('Saved image download failed:', error);
+        this.imageError = "Couldn't get the saved image. Try again, or remove it.";
+        this.openSnackBar(SAVED_IMAGE_FAILED, "OK");
+        return;
+      }
+    }
+    if (this.isEditMode && this.editingDocId && this.editingWasScheduled) {
+      try {
+        await updateDoc(doc(this.firestore, 'savednotifications', this.editingDocId), { schedule: false });
+      } catch (error) {
+        console.error('Could not turn off the schedule before sending:', error);
+      }
+    }
+    await this.sendNotification(this.templateForm.value, image);
+  }
+
+  /**
+   * Uploads the chosen image and returns its link. A failed upload shows a message under the image and throws, so
+   * the caller stops: nothing is saved or scheduled without the image the admin chose.
+   */
+  private async uploadChosenImage(file: File): Promise<string> {
+    const filepath = "Notification Images/" + new Date().toISOString() + file.name;
+    this.imageError = null;
     try {
-      const docRef = doc(this.firestore, 'savednotifications', this.scheduleEditingDocId);
-      await updateDoc(docRef, {
-        scheduledat: mergedDateTime,
+      const uploadResult = await uploadBytes(ref(this.storage, filepath), file);
+      return await getDownloadURL(uploadResult.ref);
+    } catch (error) {
+      console.error('Image upload failed:', error);
+      this.imageError = "The image didn't upload. Try again, or remove it.";
+      throw error;
+    }
+  }
+
+  /**
+   * A saved notification's image, downloaded as a file. The ~24 screens that open this dialog send by uploading
+   * `notificationimage` as a newly chosen file — a link fails their upload and the image was dropped — so "Send now"
+   * on a saved one hands them its image this way and no screen changes. (Storage serves these links cross-origin.)
+   */
+  private async savedImageFile(url: string): Promise<File> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Image download failed: ' + response.status);
+    const blob = await response.blob();
+    let name = 'image';
+    try {
+      const last = decodeURIComponent(new URL(url).pathname).split('/').pop() || '';
+      name = last.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z/, '') || name;   // drop the upload time the path starts with
+    } catch { /* keep 'image' */ }
+    return new File([blob], name, { type: blob.type || 'image/png' });
+  }
+
+  /** Runs a short task behind the "working" overlay, so nothing can be pressed twice meanwhile. */
+  private async withProgress<T>(msg: string, task: () => Promise<T>): Promise<T> {
+    const progress = this.dialog.open(LoadingProgressComponent, { data: { msg }, disableClose: true });
+    try {
+      return await task();
+    } finally {
+      progress.close();
+    }
+  }
+
+  /**
+   * Main button, "Later": saves it scheduled (the cloud function's 5-minute job sends it). Editing a saved one updates
+   * that one; otherwise a new saved notification is added, scheduled — the same document the clock icon used to make.
+   */
+  async scheduleFromCompose(): Promise<void> {
+    if (!this.appsChosen()) return;
+    const at = this.laterAt;
+    if (!at || at <= new Date()) {
+      this.openSnackBar("Pick a date and time in the future", "OK");
+      return;
+    }
+    if (!this.profiles.length) {
+      this.openSnackBar("There is no one to send this to — everyone selected is on hold or no one was selected", "OK");
+      return;
+    }
+    const progress = this.dialog.open(LoadingProgressComponent, {
+      data: { msg: "Scheduling Notification" },
+      disableClose: true
+    });
+    try {
+      let notificationimage: string | null | undefined = undefined;
+      if (this.notificationimage != null) {
+        try {
+          notificationimage = await this.uploadChosenImage(this.notificationimage);
+        } catch {
+          this.openSnackBar(IMAGE_UPLOAD_FAILED, "OK");
+          return;
+        }
+      } else if (this.imageRemoved) {
+        notificationimage = null;
+      }
+      const data: any = {
+        broadcastname: this.broadcastname,
+        title: [null, undefined, ""].includes(this.title) ? "" : this.title,
+        subtitle: [null, undefined, ""].includes(this.subtitle) ? "" : this.subtitle,
+        message: [null, undefined, ""].includes(this.message) ? "" : this.message,
+        landingpage: [null, undefined, ""].includes(this.landingPage) ? "" : this.landingPage,
+        sticky: this.sticky,
+        logged: this.logged,
+        receivingapp: this.receivingApp,
+        scheduledat: at,
         schedule: true,
         sent: false,
         profiles: this.profiles,
-        receivingapp: this.receivingApp,
-      });
-      this.openSnackBar("Notification scheduled for " + mergedDateTime.toLocaleString(), "OK");
-      this.cancelEdit();
+      };
+      if (notificationimage !== undefined) data.notificationimage = notificationimage;
+      if (this.isEditMode && this.editingDocId) {
+        await updateDoc(doc(this.firestore, 'savednotifications', this.editingDocId), { ...data, updated: serverTimestamp() });
+      } else {
+        await addDoc(collection(this.firestore, 'savednotifications'), { notificationimage: null, ...data, created: serverTimestamp() });
+      }
+      this.openSnackBar("Notification scheduled for " + at.toLocaleString(), "OK");
+      this.resetNotificationForm();
+      this.openSavedTab();
     } catch (error) {
       console.error('Error scheduling:', error);
       this.openSnackBar("Error scheduling notification", "OK");
+    } finally {
+      progress.close();
     }
   }
 
+  openSavedTab(): void {
+    this.tab = 'saved';
+    this.refreshSaved();
+  }
+
+  setSavedFilter(filter: 'all' | SavedKind): void {
+    this.savedFilter = filter;
+    this.savedPage = 0;
+    this.refreshSaved();
+  }
+
+  get savedPageEnd(): number {
+    return Math.min((this.savedPage + 1) * this.savedPageSize, this.savedFiltered.length);
+  }
+
+  /** Statuses, counts, search, filter and page of the Saved list (statuses use the time now: missed ones appear). */
+  refreshSaved(): void {
+    const now = new Date();
+    const items: SavedItem[] = this.savedRows.map(row => ({
+      row,
+      status: savedStatus(row, now),
+      appLabels: receivingAppsFrom(row.receivingapp).map(labelOf),
+      people: Array.isArray(row.profiles) ? row.profiles.length : 0,
+    }));
+    const counts = { all: items.length, scheduled: 0, missed: 0, sent: 0, saved: 0 };
+    for (const i of items) counts[i.status.kind]++;
+    this.savedCounts = counts;
+    const q = (this.savedSearch || '').trim().toLowerCase();
+    this.savedFiltered = items.filter(i =>
+      (this.savedFilter === 'all' || i.status.kind === this.savedFilter) &&
+      (!q || [i.row.title, i.row.subtitle, i.row.message, i.row.broadcastname].some(t => String(t || '').toLowerCase().includes(q))));
+    const lastPage = Math.max(0, Math.ceil(this.savedFiltered.length / this.savedPageSize) - 1);
+    if (this.savedPage > lastPage) this.savedPage = lastPage;
+    const from = this.savedPage * this.savedPageSize;
+    this.savedShown = this.savedFiltered.slice(from, from + this.savedPageSize);
+  }
+
+  trackSaved(_: number, item: SavedItem) { return item.row?.id ?? _; }
 
 async toggleScheduleStatus(row: any): Promise<void> {
   try {
