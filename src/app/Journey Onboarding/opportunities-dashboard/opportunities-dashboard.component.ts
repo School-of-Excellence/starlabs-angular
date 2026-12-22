@@ -10,7 +10,7 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, downBreakdown, DownBreakdown, revivedBreakdown, RevivedBreakdown, downTickets, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
@@ -491,6 +491,15 @@ export class OpportunitiesDashboardComponent implements OnInit {
   }
   /** The first few lines of who asked for what; the rest behind "Show all". */
   showAllAsked = false;
+  downParts(): DownBreakdown { return downBreakdown(this.ix!, this.boxMembers(this.openBox === 'down' ? 'down' : 'downAll').filter(pid => this.members.down.has(pid))); }
+  revivedParts(): RevivedBreakdown { return revivedBreakdown(this.boxMembers('revived').map(pid => this.members.revived.get(pid)!).filter(Boolean)); }
+  /** Expected downgrades → the newest ticket that put them here. */
+  ticketOf(pid: string): { title: string; when: string; days: number; text: string } | null {
+    const l = this.ix ? downTickets(this.ix, pid) : [];
+    const t = l[l.length - 1];
+    if (!t) return null;
+    return { title: t.label, when: this.fmtDay(t.ts), days: Math.floor((this.ix!.now - t.ts) / 86400000), text: (t.detail ?? '').slice(0, 160) };
+  }
   noPlanParts(): NoPlanBreakdown { return noPlanBreakdown(this.ix!, this.boxMembers('noplan'), this.quietDays); }
   /** No engagement planned → the last thing set up for them, when, and whether they came. */
   lastPlannedOf(pid: string): { name: string; when: string; days: number; status: string } | null {

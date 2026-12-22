@@ -234,3 +234,4 @@ button.pill:focus-visible, .total:focus-visible { outline: 2px solid var(--blue)
 .opd .seg-chip { padding: 2px 8px; gap: 3px; font-size: 11.5px; }
 .opd .why-row small { margin-left: 6px; }
 .opd .t .sno { width: 44px; color: var(--ink-3); }
+.opd .t td.tkt { min-width: 240px; max-width: 340px; white-space: normal; }

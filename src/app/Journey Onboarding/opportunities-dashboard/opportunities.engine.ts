@@ -356,6 +356,78 @@ export function upgradeBreakdown(ix: Index, pids: string[], requests: Array<{ pi
   };
 }
 
+/** What a downgrade ticket is asking for, first match wins. */
+export const DOWN_THEMES: Array<{ label: string; re: RegExp }> = [
+  { label: 'Cancel, exit or refund', re: /cancel|refund|money back|pull out|exit|discontinu|not (?:want to )?continue|(?:did ?n.?t|do ?n.?t) wish|downgrad/i },
+  { label: 'Pause or stop EMI', re: /pause|stop (?:my |the |further )?(?:[\w&!]+ )?(?:emi|payments?|subscription|auto ?debit)|postpone|push the emi|\bon hold\b/i },
+  { label: "Can't afford right now", re: /afford|financial (?:stress|issue|problem|difficult|constraint)|due to constraints|unable to pay|not able to pay|won.?t be ab\w* to pay|between jobs|lost (?:my )?job/i },
+  { label: 'EMI or payment question', re: /emi|payment|paid|invoice|receipt|gst|loan|bajaj|debit|amount/i },
+];
+export const TICKET_AGE_BANDS: Array<{ label: string; from: number; to: number }> = [
+  // the downgrade rule looks back PATTERN_DAYS (90), so three 30-day bands
+  { label: 'Last 30 days', from: 0, to: 31 }, { label: '31–60 days ago', from: 31, to: 61 }, { label: '61–90 days ago', from: 61, to: Infinity },
+];
+/** The downgrade tickets that put them in the box, newest last. */
+export function downTickets(ix: Index, pid: string): Touchpoint[] {
+  return (ix.byPid.get(pid) ?? []).filter(t => t.type === 'Ticket' && ix.now - t.ts < PATTERN_DAYS * DAY && t.ts <= ix.now
+    && DOWN_CATEGORIES.includes(t.category ?? ''));
+}
+export function downTheme(t: Touchpoint): string {
+  const text = t.detail ?? '';
+  if (t.category && t.category !== 'Finance & Accounts') return 'Cancel, exit or refund';
+  return DOWN_THEMES.find(x => x.re.test(text))?.label ?? 'Other finance question';
+}
+export interface DownBreakdown {
+  themes: Array<{ label: string; pids: string[] }>;
+  categories: Array<{ label: string; pids: string[] }>;
+  age: Array<{ label: string; pids: string[] }>;
+  /** Already called, messaged or booked by the team in the last 14 days, or not yet. */
+  contacted: { yes: string[]; no: string[] };
+}
+/** Expected downgrades taken apart. A person goes under the theme of their strongest ticket and the age of their newest. */
+export function downBreakdown(ix: Index, pids: string[]): DownBreakdown {
+  const order = [...DOWN_THEMES.map(t => t.label), 'Other finance question'];
+  const themes = new Map(order.map(l => [l, [] as string[]]));
+  const cats = new Map<string, string[]>();
+  const age = TICKET_AGE_BANDS.map(b => ({ label: b.label, pids: [] as string[] }));
+  const contacted = { yes: [] as string[], no: [] as string[] };
+  for (const pid of pids) {
+    const ts = downTickets(ix, pid);
+    if (!ts.length) continue;
+    const best = ts.map(downTheme).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+    themes.get(best)!.push(pid);
+    for (const c of new Set(ts.map(t => t.category ?? ''))) cats.set(c, [...(cats.get(c) ?? []), pid]);
+    const d = Math.floor((ix.now - ts[ts.length - 1].ts) / DAY);
+    age[TICKET_AGE_BANDS.findIndex(b => d >= b.from && d < b.to)].pids.push(pid);
+    (contactedRecently(ix, pid) ? contacted.yes : contacted.no).push(pid);
+  }
+  return {
+    themes: [...themes.entries()].map(([label, l]) => ({ label, pids: l })).filter(t => t.pids.length),
+    categories: [...cats.entries()].map(([label, l]) => ({ label, pids: l })).sort((a, b) => b.pids.length - a.pids.length),
+    age, contacted,
+  };
+}
+export interface RevivedBreakdown {
+  how: Array<{ label: string; pids: string[] }>;
+  gap: Array<{ label: string; pids: string[] }>;
+}
+export const REVIVE_GAP_BANDS: Array<{ label: string; from: number; to: number }> = [
+  { label: 'Within 30 days', from: 0, to: 31 }, { label: '31–90 days', from: 31, to: 91 }, { label: '90+ days', from: 91, to: Infinity },
+];
+export function revivedBreakdown(members: GroupMember[]): RevivedBreakdown {
+  const how = new Map<string, string[]>();
+  const gap = REVIVE_GAP_BANDS.map(b => ({ label: b.label, pids: [] as string[] }));
+  for (const m of members) {
+    const label = `${m.downKind === 'downgrade' ? 'Downgraded' : 'Cancelled'}, then ${m.how ?? 'came back'}`;
+    how.set(label, [...(how.get(label) ?? []), m.pid]);
+    if (m.from != null && m.until != null) {
+      const d = Math.floor((m.until - m.from) / DAY);
+      gap[REVIVE_GAP_BANDS.findIndex(b => d >= b.from && d < b.to)].pids.push(m.pid);
+    }
+  }
+  return { how: [...how.entries()].map(([label, l]) => ({ label, pids: l })).sort((a, b) => b.pids.length - a.pids.length), gap };
+}
+
 /** Active, with nothing booked or set up for them from today on. */
 export function noEngagementPlanned(ix: Index, candidates: Person[], plannedThisMonth: Set<string>): GroupMember[] {
   const { now } = ix;
@@ -462,7 +534,7 @@ export function revived(ix: Index, candidates: Person[], sales: OtherSale[]): Gr
     ].filter(x => x.ts <= ix.now && dayStart(x.ts) > dayStart(down.ts)).sort((a, b) => a.ts - b.ts)[0];
     if (!back || ix.now - back.ts >= WINDOW_DAYS * DAY) continue;
     out.push({
-      pid: p.pid, score: back.ts, from: down.ts, until: back.ts,
+      pid: p.pid, score: back.ts, from: down.ts, until: back.ts, how: back.how, downKind: down.kind,
       reason: `${down.kind === 'downgrade' ? 'Downgraded' : 'Cancelled'} ${shortDate(down.ts)}, ${back.how} ${shortDate(back.ts)}${back.label ? ' · ' + back.label : ''}`,
     });
   }

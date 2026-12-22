@@ -145,6 +145,9 @@ export interface GroupMember {
   /** Revived only: when they went down and when they came back. */
   from?: number;
   until?: number;
+  /** Revived only: 'bought again' / 'upgraded' …, and whether they went down by a downgrade or a cancellation. */
+  how?: string;
+  downKind?: string;
 }
 
 export interface PatternType {

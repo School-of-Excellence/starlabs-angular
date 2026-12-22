@@ -201,6 +201,50 @@
           }
         </div>
       } }
+      @if (openBox === 'down' || openBox === 'downAll') { @if (downParts(); as d) {
+        <h3 class="cap sub-h">What they are asking for · from their tickets</h3>
+        <div class="last-list" data-testid="opd-down-themes">
+          @for (t of d.themes; track t.label) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Asking: ' + t.label" (click)="openPanelList('Asking: ' + t.label, t.pids)" data-testid="opd-down-theme"><span>{{ t.label }}</span><b>{{ t.pids.length }}</b></button>
+          }
+        </div>
+        <h3 class="cap sub-h">When they raised it</h3>
+        <div class="chips" data-testid="opd-down-age">
+          @for (b of d.age; track b.label; let i = $index) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Ticket raised ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Ticket raised ' + b.label, b.pids)" data-testid="opd-down-ageband"><i class="dot" [ngClass]="i === 0 ? 'red' : i === 1 ? 'amber' : 'grey'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+        </div>
+        <h3 class="cap sub-h">Has the team reached them? · from tickets, last 14 days</h3>
+        <div class="why" data-testid="opd-down-contacted">
+          <b class="why-n">{{ d.contacted.yes.length + d.contacted.no.length }}</b>
+          <div class="why-rows">
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Not reached yet'" (click)="openPanelList('Not reached yet', d.contacted.no)" data-testid="opd-down-notreached"><span><i class="dot red"></i>Not reached yet</span><span><b>{{ d.contacted.no.length }}</b> <small class="muted">{{ pct0(d.contacted.no.length, d.contacted.yes.length + d.contacted.no.length) }}</small></span></button>
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Called, messaged or booked'" (click)="openPanelList('Called, messaged or booked', d.contacted.yes)" data-testid="opd-down-reached"><span><i class="dot green"></i>Called, messaged or booked</span><span><b>{{ d.contacted.yes.length }}</b> <small class="muted">{{ pct0(d.contacted.yes.length, d.contacted.yes.length + d.contacted.no.length) }}</small></span></button>
+          </div>
+        </div>
+        @if (d.categories.length > 1) {
+        <h3 class="cap sub-h">Ticket category</h3>
+        <div class="chips" data-testid="opd-down-cats">
+          @for (c of d.categories; track c.label) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Category: ' + c.label" (click)="openPanelList('Category: ' + c.label, c.pids)" data-testid="opd-down-cat">{{ c.label }} <b>{{ c.pids.length }}</b></button>
+          }
+        </div>
+        }
+      } }
+      @if (openBox === 'revived') { @if (revivedParts(); as r) {
+        <h3 class="cap sub-h">How they came back</h3>
+        <div class="last-list" data-testid="opd-rev-how">
+          @for (h of r.how; track h.label) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === h.label" (click)="openPanelList(h.label, h.pids)" data-testid="opd-rev-howrow"><span>{{ h.label }}</span><b>{{ h.pids.length }}</b></button>
+          }
+        </div>
+        <h3 class="cap sub-h">How long they were away</h3>
+        <div class="chips" data-testid="opd-rev-gap">
+          @for (b of r.gap; track b.label) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Away ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Away ' + b.label, b.pids)" data-testid="opd-rev-gapband">{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+        </div>
+      } }
       @if (openBox === 'noplan') { @if (noPlanParts(); as q) {
         <h3 class="cap sub-h">When something was last set up for them</h3>
         <div class="chips" data-testid="opd-noplan-bands">
@@ -226,7 +270,7 @@
       @if (panelList) {
         <div id="opd-panel-list" data-testid="opd-panel-list">
           <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
-          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan' }"></ng-container>
+          <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan', ticket: openBox === 'down' || (openBox === 'downAll' && !panelList.title.startsWith('Away') && panelList.title.indexOf(', then ') < 0) }"></ng-container>
         </div>
       }
       @if (openBox !== 'quiet' && openBox !== 'noplan' && openBox !== 'addon' && openBox !== 'upreq') {
@@ -439,10 +483,10 @@
   }
 
   <!-- ══════ PARTICIPANT TABLE TEMPLATE ══════ -->
-  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid" let-lastSet="lastSet">
+  <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid" let-lastSet="lastSet" let-ticket="ticket">
     <div class="scroll tbl">
       <table class="t">
-        <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}@if (lastSet) {<th data-testid="opd-col-lastset">Last set up for them</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
+        <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}@if (lastSet) {<th data-testid="opd-col-lastset">Last set up for them</th>}@if (ticket) {<th data-testid="opd-col-ticket">Ticket</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
         <tbody>
           @for (p of asPeople(rows) | slice:0:limit; track p.pid; let i = $index) {
             <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
@@ -454,6 +498,7 @@
               </td>
               @if (lastDid) { <td data-testid="opd-row-lastdid">@if (lastDidOf(p.pid); as ld) { <b>{{ ld.name }}</b><div class="tiny muted">{{ ld.when }} · {{ ld.days }} days ago</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
               @if (lastSet) { <td data-testid="opd-row-lastset">@if (lastPlannedOf(p.pid); as lp) { <b>{{ lp.name }}</b><div class="tiny muted">{{ lp.when }} · {{ lp.days }} days ago@if (lp.status) { · <span [class.red-t]="lp.status !== 'Attended'">{{ lp.status }}</span>}</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
+              @if (ticket) { <td class="tkt" data-testid="opd-row-ticket">@if (ticketOf(p.pid); as tk) { <b>{{ tk.title }}</b><div class="tiny muted">{{ tk.when }} · {{ tk.days }} days ago</div><div class="tiny">{{ tk.text }}</div> } @else { <span class="muted">—</span> }</td> }
               <td>{{ p.journey === 'Other' ? (p.journeyName || '—') : p.journey }}</td>
               <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
               <td>
@@ -465,7 +510,7 @@
               <td class="r">{{ money(p.paid) }}</td>
               <td class="r">{{ partial ? '…' : referrals(p.pid) + ' ›' }}</td>
             </tr>
-          } @empty { <tr><td [attr.colspan]="(lastDid || lastSet) ? 10 : 9" class="muted">Nobody here.</td></tr> }
+          } @empty { <tr><td [attr.colspan]="(lastDid || lastSet || ticket) ? 10 : 9" class="muted">Nobody here.</td></tr> }
         </tbody>
       </table>
     </div>

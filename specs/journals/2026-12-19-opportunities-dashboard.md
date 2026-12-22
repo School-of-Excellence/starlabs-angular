@@ -209,3 +209,11 @@ missed 125. All rule tests pass; ngc clean.
   several), "no event request" (pattern / bonus / sale / ticket), when their journey ends (≤3 / 3–6 / 6–12 / 12+ months,
   no end date), journey they are on now. Pattern rows stay for Everyone / Pattern match / Bonus only (they explain
   nothing for request-based groups). Live: 199 → 159 asked to join an event, 40 not; 9 end within 3 months.
+- Expected downgrades re-checked: rule sound (Finance & Accounts or cancellation-category ticket in the last 90 days,
+  no downgrade since; Strong = cancel/refund/pause/afford words or a cancellation category). Panel gained: what they
+  are asking for (theme of their strongest ticket: cancel/exit/refund, pause or stop EMI, can't afford, EMI or payment
+  question, other), when they raised it (30-day bands — first cut used 91–180 which can never fill: the rule only looks
+  back 90), has the team reached them (14 days), ticket category (only when more than one). Lists get a Ticket column
+  (#, category, date, text). Successfully revived: how they came back (cancelled/downgraded × bought again/upgraded)
+  and how long they were away. Live: 99 from tickets → 24 cancel/refund, 18 pause EMI, 42 payment questions, 15 other;
+  48 not reached; revived 25 → 12 cancelled then bought again, 8 cancelled then upgraded, 5 downgraded then upgraded.
