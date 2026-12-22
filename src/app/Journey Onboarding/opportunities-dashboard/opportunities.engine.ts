@@ -18,7 +18,7 @@
  */
 import {
   Person, Touchpoint, PlanChange, ContactLog, GroupMember, PatternType, NextStepRow,
-  QuietReturnRow, FlowRow, LiftRow, PlanKind, OtherSale,
+  QuietReturnRow, FlowRow, LiftRow, PlanKind, OtherSale, Extras,
 } from './opportunities.types';
 
 export const DAY = 864e5;
@@ -255,25 +255,34 @@ const monthsFrom = (ts: number, months: number) => { const d = new Date(ts); d.s
 const shortDate = (ts: number) => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Active, whole purchase value already paid, journey ending in `BONUS_MONTHS`. Soonest first. */
-export function bonusPitch(ix: Index, candidates: Person[]): GroupMember[] {
+/** Made a bulk payment (Watson), still active, and the journey ends 2 to 12 months from now. Soonest to end first. */
+export function bonusPitch(ix: Index, candidates: Person[], bulk: Extras['bulk']): GroupMember[] {
   const from = monthsFrom(ix.now, BONUS_MONTHS[0]), to = monthsFrom(ix.now, BONUS_MONTHS[1]);
   return candidates
-    .filter(p => p.status === 'Active' && p.value > 0 && p.paid >= p.value && p.ends != null && p.ends >= from && p.ends <= to)
+    .filter(p => p.status === 'Active' && bulk.has(p.pid) && p.ends != null && p.ends >= from && p.ends <= to)
     .sort((a, b) => a.ends! - b.ends!)
-    .map(p => ({ pid: p.pid, score: 0, reason: `Paid in full · journey ends ${shortDate(p.ends!)} (in ${Math.round((p.ends! - ix.now) / (30.44 * DAY))} months)` }));
+    .map(p => {
+      const b = bulk.get(p.pid)!;
+      return { pid: p.pid, score: 0, reason: `Bulk payment ${shortDate(b.last)}${b.count > 1 ? ` (${b.count} in all)` : ''} · journey ends ${shortDate(p.ends!)} (in ${Math.round((p.ends! - ix.now) / (30.44 * DAY))} months)` };
+    });
 }
 
 const ADDON_WORDS = /\badd[\s-]?ons?\b/i;
 
-/** Asked for an add-on in the loaded window and has not bought one since. Latest first. */
-export function addonRequests(ix: Index, candidates: Person[], sales: OtherSale[]): GroupMember[] {
+/**
+ * Asked for an add-on in the loaded window and has not bought one since. Latest first. Asks = an event request that needs
+ * an add-on (Event Participation Confirmations' rule), an add-on sale waiting for approval, or a ticket about an add-on.
+ */
+export function addonRequests(ix: Index, candidates: Person[], sales: OtherSale[], requests: Extras['requests']): GroupMember[] {
   const since = ix.now - WINDOW_DAYS * DAY;
   const by = new Map<string, OtherSale[]>();
   for (const s of sales) if (s.kind !== 'new') by.set(s.pid, [...(by.get(s.pid) ?? []), s]);
+  const asks = groupBy(requests.filter(r => r.kind === 'addon'), r => r.pid);
   const out: Array<GroupMember & { ts: number }> = [];
   for (const p of candidates) {
     const mine = by.get(p.pid) ?? [];
     const asked = [
+      ...(asks.get(p.pid) ?? []).map(r => ({ ts: r.ts, reason: `Asked to join ${r.event}${r.eventTs ? ` (${shortDate(r.eventTs)})` : ''}: needs an add-on` })),
       ...mine.filter(s => s.kind === 'addon-requested').map(s => ({ ts: s.ts, reason: `Add-on sale waiting for approval: ${s.label}` })),
       ...(ix.byPid.get(p.pid) ?? []).filter(t => t.type === 'Ticket' && ADDON_WORDS.test(t.detail ?? ''))
         .map(t => ({ ts: t.ts, reason: `Ticket about an add-on: ${(t.detail ?? '').slice(0, 140)}` })),
@@ -282,6 +291,25 @@ export function addonRequests(ix: Index, candidates: Person[], sales: OtherSale[
     out.push({ pid: p.pid, score: 0, ts: asked.ts, reason: `${asked.reason} (${shortDate(asked.ts)})` });
   }
   return out.sort((a, b) => b.ts - a.ts);
+}
+
+/** Asked to join an event their journey does not include (Event Participation Confirmations: "upgrade"), not upgraded since. */
+export function upgradeRequests(ix: Index, candidates: Person[], requests: Extras['requests']): GroupMember[] {
+  const asks = groupBy(requests.filter(r => r.kind === 'upgrade'), r => r.pid);
+  const out: Array<GroupMember & { ts: number }> = [];
+  for (const p of candidates) {
+    const r = (asks.get(p.pid) ?? []).sort((a, b) => b.ts - a.ts)[0];
+    if (!r || upgradedAfter(ix, p.pid, r.ts)) continue;
+    const n = asks.get(p.pid)!.length;
+    out.push({ pid: p.pid, score: 0, ts: r.ts, reason: `Asked to join ${r.event}${r.eventTs ? ` (${shortDate(r.eventTs)})` : ''} on ${shortDate(r.ts)}: needs an upgrade${n > 1 ? ` · ${n} such requests` : ''}` });
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+
+function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of xs) m.set(key(x), [...(m.get(key(x)) ?? []), x]);
+  return m;
 }
 
 /**
@@ -479,6 +507,10 @@ export function suggestedAction(box: string, m: GroupMember | undefined, person:
       return { text: 'Pitch the 2-year bonus before their journey ends', priority: 'Medium' };
     case 'addon':
       return { text: 'Call about the add-on they asked for', priority: 'High' };
+    case 'upreq':
+      return { text: 'Call about the event they asked for: it needs an upgrade', priority: 'High' };
+    case 'revived':
+      return { text: 'Welcome them back and book their next session', priority: 'Low' };
     case 'quiet':
       return { text: 'Personal call from their coach', priority: 'Medium' };
     case 'noplan':

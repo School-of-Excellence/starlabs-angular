@@ -48,7 +48,7 @@
 .warn { background: var(--red-wash); color: var(--ink-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 12px; }
 
 /* tiles */
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .tile { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; cursor: pointer; color: inherit; font: inherit; padding: 14px 16px; transition: border-color .15s; }
 .tile:hover { border-color: var(--line-2); }
 .tile.open { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
@@ -191,3 +191,9 @@ button.pill:focus-visible, .total:focus-visible { outline: 2px solid var(--blue)
   .detail-grid { grid-template-columns: 1fr; }
   .path-row { grid-template-columns: 1fr 1fr 40px; }
 }
+/* the live-band counts open their list */
+.live-band button.pill { cursor: pointer; font: inherit; color: inherit; }
+.live-band button.pill:disabled { cursor: default; opacity: .6; }
+.live-band button.pill.on { outline: 1px solid var(--red); }
+#opd-box-live { margin-bottom: 12px; }
+.tile .num small { font-size: 14px; margin-left: 4px; }

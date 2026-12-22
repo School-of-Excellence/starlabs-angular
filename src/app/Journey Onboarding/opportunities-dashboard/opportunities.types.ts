@@ -106,7 +106,25 @@ export interface LivePlay {
   platform: string;
 }
 
-export type BoxKey = 'up' | 'down' | 'bulk' | 'addon' | 'revived' | 'quiet' | 'noplan' | 'live';
+/** A group of people. `upAll` / `downAll` are the two tiles: every upgrade-side or downgrade-side group together. */
+export type BoxKey = 'up' | 'down' | 'bulk' | 'addon' | 'upreq' | 'revived' | 'quiet' | 'noplan' | 'live' | 'upAll' | 'downAll';
+export type GroupKey = Exclude<BoxKey, 'live' | 'upAll' | 'downAll'>;
+
+/** Read after the main load, so the dashboard opens without waiting for them. */
+export interface Extras {
+  /** Sales CRM contact (`person.profileid`): annual income band as they gave it. */
+  income: Map<string, { band: string; updated: number | null }>;
+  /** Filled in at least one StarLabs form that asks for income (the answer is read when their journey opens). */
+  inForms: Set<string>;
+  /** Watson payments typed bulk (`ParticipantPayments.p_type == 'bulkpayment'`), not cancelled. */
+  bulk: Map<string, { last: number; total: number; count: number }>;
+  /** Event requests still waiting that need an upgrade or an add-on, the same rule as Event Participation Confirmations. */
+  requests: Array<{ pid: string; ts: number; kind: 'upgrade' | 'addon'; event: string; eventTs: number | null }>;
+  warnings: string[];
+}
+
+/** One income answer from a StarLabs form. */
+export interface FormIncome { form: string; question: string; answer: string; ts: number | null; }
 
 export interface GroupMember {
   pid: string;

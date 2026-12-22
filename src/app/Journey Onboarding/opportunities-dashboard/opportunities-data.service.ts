@@ -1,12 +1,13 @@
 import { Injectable } from '@angular/core';
 import {
-  Firestore, collection, doc, query, where, getDocs, documentId, addDoc, serverTimestamp,
+  Firestore, collection, doc, query, where, getDocs, getDoc, documentId, addDoc, serverTimestamp, getFirestore,
 } from '@angular/fire/firestore';
 import { Auth } from '@angular/fire/auth';
 import { Filter, LightDoc, lightRead } from './opportunities-light-read';
 import {
-  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale,
+  Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale, Extras, FormIncome,
 } from './opportunities.types';
+import { environment } from '../../../environments/environment';
 import { DAY, WINDOW_DAYS } from './opportunities.engine';
 
 export interface LoadedData {
@@ -39,6 +40,20 @@ const PERSON_FIELDS = [
   'subscriptionstart', 'lastsubscriptionstart', 'coachedby', 'dateofbirth', 'financialstatus', 'customerstatus',
   'subscriptionend', 'pp_totalpaid', 'pp_totalpurchasevalue',
 ];
+/**
+ * StarLabs forms that ask for income (`delivery forms`, checked 2026-12-22). "Winning Heart Readiness 2026" is left out:
+ * it asks what they pay their leaders, not what they earn.
+ */
+export const INCOME_FORMS: Record<string, string> = {
+  QundpMXgXlXiCJYZ7WU4: 'B!G / Legacy / uP! Life Report', PXG71F09gzNoDCraQFBG: 'uP! Life Aspiration Report',
+  Dmoa1ZPZ4NypxwoOWgT8: 'CTD Workshop Aspiration Form', TcujEfXYhP4veGEDb6Sh: 'CTD Mastermind - Aspiration Form',
+  NqcpL7DZvYpSJ7I8H1ZA: 'CTD Aspiration Form', Ahqk2YlCdBRtrn9YlpO0: 'A&H Legacy / B!G Life Aspiration',
+  exUAMbuu8ujg5aZ8Jot2: 'Your Career Growth – Readiness Form', '0ejVrVgjwHiFZ3NKKtkk': 'Breakthrough Challenge Aspiration Report',
+  KFEAZ3hOpEokLhDVqOjQ: 'CTD - Workshop Aspiration Form', F7WRhKAfr3U7ChPFymCA: 'NLP Masterclass Aspiration form',
+};
+/** Requests for an event that ended longer ago than this are left out. */
+const REQUEST_EVENT_GRACE_DAYS = 30;
+const INCOME_QUESTION = /annual income|current income|earning|turnover/i;
 const LIVE_MS = 45_000;                 // same heartbeat window as Content Analytics v2
 
 const toMs = (v: any): number | null => {
@@ -104,7 +119,8 @@ export class OpportunitiesDataService {
     } catch (e) {
       console.warn(`[opportunities] light read of ${col} failed, reading whole documents`, e);
       whole = true;
-      const w = filters.map(([f, op, v]) => op === '!=null' ? where(f, '!=', null) : where(f, op, v));
+      const val = (v: any) => v && typeof v === 'object' && typeof v.$ref === 'string' ? doc(this.firestore, v.$ref) : v;
+      const w = filters.map(([f, op, v]) => op === '!=null' ? where(f, '!=', null) : where(f, op, Array.isArray(v) ? v.map(val) : val(v)));
       out = (await getDocs(query(collection(this.firestore, col), ...w))).docs;
     }
     this.timings.push({ read: col, docs: out.length, seconds: (Date.now() - t0) / 1000, whole });
@@ -475,6 +491,172 @@ export class OpportunitiesDataService {
       now, people, touchpoints: tps, plans, contacts, live: plays, otherSales, onHold: new Set(held.map(d => d.id)), plannedThisMonth, referredBy,
       salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, warnings,
     };
+  }
+
+  /**
+   * After the main load, in the background: income (Sales CRM), bulk payments (Watson) and event requests that need an
+   * upgrade or add-on. Each part fails on its own into `warnings`.
+   */
+  async loadExtras(pids: string[], now: number): Promise<Extras> {
+    const warnings: string[] = [];
+    const env = environment as any;
+    const [income, inForms, bulk, requests] = await Promise.all([
+      this.safe('Sales CRM income', warnings, () => this.crmIncome(pids, env?.salescrm?.projectId), new Map()),
+      this.safe('forms with income', warnings, () => this.incomeFormPeople(), new Set<string>()),
+      this.safe('Watson bulk payments', warnings, () => this.bulkPayments(env?.watson?.projectId), new Map()),
+      this.safe('upgrade and add-on requests', warnings, () => this.eventRequests(now), []),
+    ]);
+    return { income, inForms, bulk, requests, warnings };
+  }
+
+  private async crmIncome(pids: string[], projectId?: string): Promise<Extras['income']> {
+    if (!projectId) throw new Error('no Sales CRM in this build');
+    const chunks: string[][] = [];
+    for (let i = 0; i < pids.length; i += 30) chunks.push(pids.slice(i, i + 30));
+    const out: Extras['income'] = new Map();
+    for (let i = 0; i < chunks.length; i += 15) {
+      const rows = await Promise.all(chunks.slice(i, i + 15).map(c =>
+        lightRead(projectId, null, 'person', ['profileid', 'annualincome', 'annualincomebandlabel', 'annualincomeupdated'], [['profileid', 'in', c]])));
+      for (const d of rows.flat()) {
+        const x = d.data();
+        const band = str(x['annualincome']) || str(x['annualincomebandlabel']);
+        const pid = str(x['profileid']);
+        const updated = toMs(x['annualincomeupdated']);
+        if (pid && band && (out.get(pid)?.updated ?? -1) <= (updated ?? 0)) out.set(pid, { band, updated });
+      }
+    }
+    return out;
+  }
+
+  private async incomeFormPeople(): Promise<Set<string>> {
+    const token = await this.auth.currentUser?.getIdToken();
+    const projectId = this.firestore.app.options.projectId;
+    if (!token || !projectId) throw new Error('not signed in');
+    const docs = await lightRead(projectId, token, 'formsByClient', ['profileid'], [['formid', 'in', Object.keys(INCOME_FORMS)]], 'firestore-forms');
+    return new Set(docs.map(d => str(d.data()['profileid'])).filter(Boolean));
+  }
+
+  /** Watson participant → StarLabs profile through the sales lead that created them (`salesleads.watsonparticipantid`). */
+  private async bulkPayments(projectId?: string): Promise<Extras['bulk']> {
+    if (!projectId) throw new Error('no Watson in this build');
+    const [pays, leads] = await Promise.all([
+      lightRead(projectId, null, 'ParticipantPayments', ['participantid', 'paymentdate', 'date', 'bulkamount', 'receipt', 'cancelled'], [['p_type', '==', 'bulkpayment']]),
+      this.docs('salesleads', ['profileid', 'watsonparticipantid'], ['watsonparticipantid', '!=null']),
+    ]);
+    const toPid = new Map<string, string>();
+    for (const d of leads) { const x = d.data(); const w = str(x['watsonparticipantid']); if (w) toPid.set(w, refId(x['profileid'])); }
+    const out: Extras['bulk'] = new Map();
+    for (const d of pays) {
+      const x = d.data();
+      if (x['cancelled'] === true) continue;
+      const pid = toPid.get(str(x['participantid']));
+      if (!pid) continue;
+      const ts = toMs(x['paymentdate']) ?? toMs(x['date']) ?? 0;
+      const b = out.get(pid) ?? { last: 0, total: 0, count: 0 };
+      out.set(pid, { last: Math.max(b.last, ts), total: b.total + (num(x['bulkamount']) || num(x['receipt'])), count: b.count + 1 });
+    }
+    return out;
+  }
+
+  /**
+   * Requests still waiting (`event participation request.status == 'requested'`, last WINDOW_DAYS) sorted into
+   * "needs an upgrade" / "needs an add-on" exactly as Event Participation Confirmations' participantBucket does:
+   *   active:     consumption or cohort not met → not eligible; journey not allowed → upgrade; not an owner of the event's product → add-on
+   *   not active: allowed for non-active owners → eligible; journey allowed → continuity; else → upgrade
+   * (That screen also drops people already in the event's queue. Here: requests from the last WINDOW_DAYS, for events
+ * still to come or held in the last REQUEST_EVENT_GRACE_DAYS.)
+   */
+  private async eventRequests(now: number): Promise<Extras['requests']> {
+    const since = now - WINDOW_DAYS * DAY;
+    const reqs = (await this.docs('event participation request', ['profileid', 'arenaeventid', 'eventref', 'doccreateddate'], ['status', '==', 'requested']))
+      .map(d => d.data()).filter(x => (toMs(x['doccreateddate']) ?? 0) >= since && refId(x['profileid']) && str(x['arenaeventid']));
+    if (!reqs.length) return [];
+    const arenaIds = [...new Set(reqs.map(x => str(x['arenaeventid'])))];
+    const arenaChunks: string[][] = [];
+    for (let i = 0; i < arenaIds.length; i += 30) arenaChunks.push(arenaIds.slice(i, i + 30));
+    const [arenas, meta, events, queues] = await Promise.all([
+      Promise.all(arenaChunks.map(c => this.docs('arena events', ['docid', 'eligibility', 'productref', 'eventref'], ['docid', 'in', c]))).then(r => r.flat()),
+      this.docs('participant metadata', ['activejourney', 'lastcompletedjourney', 'customerstatus', 'consumedproducts']),
+      this.namesOf('event collection', ['name', 'eventname'], x => x['name'] ?? x['eventname']),
+      this.namesOf('queue generation', ['queuename'], x => x['queuename']),
+    ]);
+    const arenaById = new Map(arenas.map(d => [str(d.data()['docid']) || d.id, d.data()]));
+    const metaById = new Map(meta.map(d => [d.id, d.data()]));
+    const productPaths = [...new Set(arenas.map(d => d.data()['productref']?.path).filter(Boolean))] as string[];
+    const cohortIds = [...new Set(arenas.flatMap(d => d.data()['eligibility']?.['cohortid'] ?? []).map(refId).filter(Boolean))];
+    const cohortChunks: string[][] = [];
+    for (let i = 0; i < cohortIds.length; i += 30) cohortChunks.push(cohortIds.slice(i, i + 30));
+    const [owners, cohorts] = await Promise.all([
+      Promise.all(productPaths.map(async path => [path, new Set((await this.docs('participantsproduct', ['profileid', 'status'], ['productref', '==', { $ref: path }]))
+        .filter(d => d.data()['status'] == null).map(d => refId(d.data()['profileid'])))] as const)).then(r => new Map(r)),
+      Promise.all(cohortChunks.map(c => this.docs('big cohorts', ['docid', 'participantidlist'], ['docid', 'in', c]))).then(r => r.flat()),
+    ]);
+    const cohortMembers = new Map(cohorts.map(d => [str(d.data()['docid']) || d.id, (d.data()['participantidlist'] ?? []).map(refId) as string[]]));
+    const bucket = (pid: string, a: any): string => {
+      const m = metaById.get(pid);
+      if (!m) return 'not eligible';
+      const el = a['eligibility'] ?? {};
+      const journeys: string[] = (el['journeyid'] ?? []).map(refId);
+      const consumption: any[] = el['productconsumption'] ?? [];
+      const statuses: string[] = el['customerstatus'] ?? [];
+      const cohort = (el['cohortid'] ?? []).map(refId).flatMap((id: string) => cohortMembers.get(id) ?? []);
+      const journey = refId(m['activejourney'] ?? m['lastcompletedjourney']);
+      const consumed = new Map<string, number>();
+      for (const p of (m['consumedproducts'] ?? []).map(refId)) consumed.set(p, (consumed.get(p) ?? 0) + 1);
+      const journeyMatch = !journeys.length || journeys.includes(journey);
+      const cohortMatch = !cohort.length || cohort.includes(pid);
+      const consumptionMatch = consumption.every(c => {
+        const n = consumed.get(refId(c?.['productid'])) ?? 0;
+        return c?.['operator'] === '==' ? n === c?.['count'] : c?.['operator'] === '>=' ? n >= c?.['count'] : c?.['operator'] === '<=' ? n <= c?.['count'] : false;
+      });
+      const isOwner = !!owners.get(a['productref']?.path)?.has(pid);
+      if (m['customerstatus'] === 'active') {
+        if (!consumptionMatch || !cohortMatch) return 'not eligible';
+        if (!journeyMatch) return 'upgrade';
+        if (!isOwner) return 'addon';
+        return 'eligible';
+      }
+      if (m['customerstatus'] === 'non active') {
+        if (statuses.includes('non active') && isOwner) return 'eligible';
+        return journeyMatch ? 'continuity' : 'upgrade';
+      }
+      return 'not eligible';
+    };
+    const out: Extras['requests'] = [];
+    for (const x of reqs) {
+      const a = arenaById.get(str(x['arenaeventid']));
+      if (!a) continue;
+      const pid = refId(x['profileid']);
+      const kind = bucket(pid, a);
+      if (kind !== 'upgrade' && kind !== 'addon') continue;
+      const evId = refId(a['eventref'] ?? x['eventref']);
+      const ev = events.get(evId) ?? queues.get(evId);
+      // an event that is long over is no longer something to sell them
+      if (ev?.start != null && ev.start < now - REQUEST_EVENT_GRACE_DAYS * DAY) continue;
+      out.push({ pid, ts: toMs(x['doccreateddate']) ?? 0, kind, event: ev?.name || 'Event', eventTs: ev?.start ?? null });
+    }
+    return out;
+  }
+
+  /** On-demand, for the participant detail panel: what they wrote for income in StarLabs forms, newest first. */
+  async formIncomeOf(pid: string): Promise<FormIncome[]> {
+    const token = await this.auth.currentUser?.getIdToken();
+    const projectId = this.firestore.app.options.projectId;
+    if (!token || !projectId) return [];
+    const mine = (await lightRead(projectId, token, 'formsByClient', ['formid', 'date'], [['profileid', '==', pid]], 'firestore-forms'))
+      .filter(d => INCOME_FORMS[str(d.data()['formid'])]);
+    const full = await Promise.all(mine.map(d => getDoc(doc(getFirestore('firestore-forms'), 'formsByClient', d.id))));
+    const out: FormIncome[] = [];
+    for (const snap of full) {
+      const x: any = snap.data();
+      if (!x) continue;
+      for (const q of Array.isArray(x['formarray']) ? x['formarray'] : []) {
+        const answer = Array.isArray(q?.['value']) ? q['value'].join(', ') : str(q?.['value']).trim();
+        if (answer && INCOME_QUESTION.test(str(q?.['fieldname'])))
+          out.push({ form: INCOME_FORMS[str(x['formid'])], question: str(q['fieldname']).replace(/^\s*\d+[.)]\s*/, '').trim(), answer, ts: toMs(x['date']) });
+      }
+    }
+    return out.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
   }
 
   /** On-demand, for the participant detail panel: products they hold. */

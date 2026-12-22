@@ -134,3 +134,38 @@ emulator with every kind of link; not yet on live data.
 - **Fix: downgrades are now dated by `salesleads.date`**, as monthly-movement and the journey coach dashboard do. `purchasedate` is the original purchase, so recent downgrades were missed and those people could stay in Expected downgrades.
 - **Income** = `pp_totalpaid`. The operator has not confirmed this reading.
 - Checked: ngc; emulator (light = whole reads); rule tests on made-up people; screen with made-up people. Not checked on live data. e2e coverage for the `opd-` hooks is still missing.
+
+## 2026-12-22 — tiles folded into chips; add-on, bulk and income from their real sources
+
+**Asked:** no extra top boxes (2-year bonus and add-on requests inside Expected upgrades; Successfully revived a chip
+inside Expected downgrades); Live now / last-12-hours counts open their list; Events chip on the journey map; add-on
+requests from the StarLabs request screen; bulk = only people who made a bulk payment; income = the participant's own
+income, wherever it exists (cloud functions checked too); no All participants list by default; revived "not showing".
+
+**Done / why:**
+- Tiles: `upAll` (pattern + bonus + add-on + new "Upgrade requests") and `downAll` (from tickets + revived). The tile
+  counts each person once; chips pick one group. Group keys stay as before, so suggested actions and live tags still work.
+- Revived "not showing": root cause was `boxPaths` keeping only the top 5 patterns — 19 of 27 revived people were
+  reachable, 8 were in no row. All patterns now, behind "Show all N patterns".
+- Add-on / upgrade requests: the screen is Event Participation Confirmations. Its `participantBucket` rule is copied
+  (not imported: it lives inside that component) over `event participation request.status == 'requested'`, arena
+  events' `eligibility`, product owners (`participantsproduct.status == null`), `big cohorts`. Requests for events that
+  ended over 30 days ago are dropped: 107 of the first 271 add-on asks were for a July event.
+- Bulk: Watson `ParticipantPayments.p_type == 'bulkpayment'` (the field Sales CRM's Bulk Payments Tracker uses),
+  joined via `salesleads.watsonparticipantid` (88 of 89 Watson payers matched; 83 on the dashboard). Pitch 2-year bonus
+  = bulk payer + active + ends in 2–12 months (7 today). "Paid in full" is no longer the rule.
+- Income: no salary field anywhere in StarLabs, Watson or the cloud functions (salescrm-cloudfunction `basesalary` is
+  staff pay). Sources found: Sales CRM `person.annualincome` (has `profileid`; 610 of 3,531 participants) and 10
+  StarLabs forms with an income question (2,016 participants). Form submissions average 144 KB, so forms are read per
+  person when their journey opens; the lists show "In a form". The old "Income" column is now "Paid so far".
+- Watson and Sales CRM are read without a sign-in token, as `watson-purchases.ts` already does through the SDK.
+
+**Surprise:** `ng serve` (development config) points Watson and Sales CRM at their TEST projects while StarLabs stays on
+production, so locally bulk and income are empty. Production / preview builds use production. Checked on screen by
+loading production Watson + Sales CRM into the local tab from the console (no code change).
+
+**Checks:** ngc strict clean; rule tests pass (bulk-only bonus, event add-on asks, upgrade requests); live data on
+localhost: tiles 222 / 134, chips 50 / 7 / 166 / 25 and 111 / 27, revived rows cover all 27, live 12h list 26 rows,
+Events chip filters the map, form answers shown with form and date.
+
+**Pending:** e2e for the new `opd-` hooks; commits not pushed; PROGRESS.md rewrite.

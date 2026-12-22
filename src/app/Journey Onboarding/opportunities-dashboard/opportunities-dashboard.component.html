@@ -47,17 +47,17 @@
   <!-- ══════ KPI TILES ══════ -->
   <section class="tiles">
     @for (b of BOXES; track b.key) {
-      <button type="button" class="opd-card tile" [class.open]="openBox === b.key" [disabled]="partial" (click)="toggleBox(b.key)"
-              [attr.data-testid]="b.key === 'up' ? 'opd-tile-up' : b.key === 'down' ? 'opd-tile-down' : b.key === 'bulk' ? 'opd-tile-bulk' : b.key === 'addon' ? 'opd-tile-addon' : b.key === 'revived' ? 'opd-tile-revived' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
+      <button type="button" class="opd-card tile" [class.open]="tileOf(openBox) === b.key" [disabled]="partial" (click)="toggleBox(b.key)"
+              [attr.data-testid]="b.key === 'upAll' ? 'opd-tile-up' : b.key === 'downAll' ? 'opd-tile-down' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
         <div class="tile-top">
           <span class="cap" [class.live-cap]="b.key === 'live'">@if (b.key === 'live') {<i class="dot red pulse"></i>}{{ b.label }}</span>
           <span class="chev">›</span>
         </div>
-        <div class="num" [ngClass]="b.tone">@if (partial || (b.key === 'live' && (refreshing || refreshFailed))) {…} @else {{{ boxCount(b.key) | number }}}</div>
+        <div class="num" [ngClass]="b.tone">@if (partial || (b.key === 'live' && (refreshing || refreshFailed))) {…} @else {{{ boxCount(b.key) | number }}@if (waiting(b.key)) {<small class="muted">+…</small>}}</div>
         @if (b.key !== 'live' && liveIn(b.key)) { <div class="live-note"><i class="dot red"></i>{{ liveIn(b.key) }} live now</div> }
         @if (b.key === 'quiet') { <div class="tiny muted">nothing of their own in {{ quietDays }} days</div> }
-        @if (b.key === 'bulk') { <div class="tiny muted">paid in full, ending in {{ BONUS_MONTHS[0] }}–{{ BONUS_MONTHS[1] }} months</div> }
-        @if (b.key === 'revived') { <div class="tiny muted">came back after a downgrade or cancellation</div> }
+        @if (b.key === 'upAll') { <div class="tiny muted">pattern, 2-year bonus, add-on and upgrade requests</div> }
+        @if (b.key === 'downAll') { <div class="tiny muted">from tickets · {{ boxCount('revived') }} successfully revived</div> }
       </button>
     }
   </section>
@@ -85,22 +85,38 @@
         }
         <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
       </div>
+      @if (boxChips(openBox); as chips) { @if (chips.length) {
+        <div class="chips" data-testid="opd-box-chips">
+          @for (c of chips; track c.key) {
+            <button type="button" class="chip" [class.on]="openBox === c.key" [attr.aria-pressed]="openBox === c.key" (click)="pickChip(c.key)" data-testid="opd-box-chip">{{ c.label }} <b>@if (waiting(c.key)) {…} @else {{{ c.n | number }}}</b></button>
+          }
+        </div>
+      } }
       <div class="live-band">
-        <span class="pill"><i class="dot red"></i><b>{{ liveIn(openBox) }}</b> Live now</span>
-        <span class="pill"><i class="dot grey"></i><b>{{ liveIn(openBox, false) }}</b> Live in the last 12 hours</span>
+        <button type="button" class="pill" [class.on]="boxLive === 'now'" [disabled]="!liveIn(openBox)" (click)="toggleBoxLive('now')" data-testid="opd-box-live-now"><i class="dot red"></i><b>{{ liveIn(openBox) }}</b> Live now</button>
+        <button type="button" class="pill" [class.on]="boxLive === '12h'" [disabled]="!liveIn(openBox, false)" (click)="toggleBoxLive('12h')" data-testid="opd-box-live-12h"><i class="dot grey"></i><b>{{ liveIn(openBox, false) }}</b> Live in the last 12 hours</button>
       </div>
+      @if (boxLive) {
+        <div id="opd-box-live" data-testid="opd-box-live-list">
+          <p class="tiny muted">{{ boxLive === 'now' ? 'Live right now' : 'Played something in the last 12 hours' }} · {{ boxLabel(openBox) }}</p>
+          <ng-container *ngTemplateOutlet="ptable; context: { rows: liveList(openBox, boxLive === 'now'), box: openBox, limit: 200 }"></ng-container>
+        </div>
+      }
       <div class="chips">
         @for (c of boxBreakdown(openBox); track c.label) {
           <span class="pill" [class.focus]="c.label === 'Focus'"><i class="dot" [ngClass]="c.tone"></i><b>{{ c.n }}</b> {{ c.label }} · {{ pct(c.pct, 0) }}</span>
         }
-        <span class="pill" data-testid="opd-box-income">Income so far <b>{{ money(boxIncome(openBox)) }}</b></span>
+        <span class="pill" data-testid="opd-box-income">Paid so far <b>{{ money(boxIncome(openBox)) }}</b></span>
       </div>
       @if (openBox === 'bulk') {
-        <p class="note">Active, the full purchase value is already paid, and the journey ends in {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months: pitch the 2-year bonus. Soonest to end first.
-          @if (endingSooner(); as es) { @if (es.length) { <a (click)="openList('Paid in full, ending in under 2 months', es)" data-testid="opd-ending-sooner">{{ es.length }} more end in under {{ BONUS_MONTHS[0] }} months.</a> } }
+        <p class="note">Active, made a bulk payment (Watson), and the journey ends in {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months: pitch the 2-year bonus. Soonest to end first.
+          @if (endingSooner(); as es) { @if (es.length) { <a (click)="openList('Bulk payment, ending in under 2 months', es)" data-testid="opd-ending-sooner">{{ es.length }} more end in under {{ BONUS_MONTHS[0] }} months.</a> } }
         </p>
       }
-      @if (openBox === 'addon') { <p class="note">An add-on sale still waiting for approval, or a ticket that mentions an add-on, in the last {{ WINDOW_DAYS }} days, with no add-on bought since.</p> }
+      @if (openBox === 'addon') { <p class="note">Asked to join an event that needs an add-on (same rule as Event Participation Confirmations; events still to come or held in the last 30 days), an add-on sale waiting for approval, or a ticket about an add-on, in the last {{ WINDOW_DAYS }} days, with no add-on bought since.</p> }
+      @if (openBox === 'upreq') { <p class="note">Asked to join an event their journey does not include (Event Participation Confirmations: "Upgrade"; events still to come or held in the last 30 days), in the last {{ WINDOW_DAYS }} days, and not upgraded since.</p> }
+      @if (openBox === 'upAll') { <p class="note">Everyone in any of the groups below. Pick one to see only them.</p> }
+      @if (openBox === 'downAll') { <p class="note">Expected downgrades from tickets, and the people who came back after one. Pick one to see only them.</p> }
       @if (openBox === 'revived') { <p class="note">Upgraded after a downgrade, or bought or upgraded after a cancellation, in the last {{ WINDOW_DAYS }} days. The patterns below show only what they did between going down and coming back.</p> }
       @if (openBox === 'up') {
         <p class="note">Pattern from {{ upgraderCount }} people who upgraded in the last {{ PATTERN_DAYS }} days:
@@ -113,16 +129,19 @@
       }
       <div class="paths">
         <p class="tiny muted">Tap a row to see the people on it.</p>
-        @for (p of boxPaths(openBox); track p.key) {
+        @for (p of shownPaths(openBox); track p.key) {
           <div class="path-row click" [class.on]="openPath === p.key" role="button" tabindex="0" [attr.aria-expanded]="openPath === p.key"
                (click)="togglePath(p.key)" (keydown.enter)="togglePath(p.key)" data-testid="opd-path-row">
             <span class="path">
               @if (!p.steps.length) { <span class="muted">No key touchpoint yet</span> }
               @for (s of p.steps; track $index; let last = $last) { <i class="dot" [ngClass]="keyTypeTone(s)"></i>{{ s }}@if (!last) {<span class="sep">›</span>} }
             </span>
-            <span class="track"><span [ngClass]="openBox === 'down' ? 'red' : openBox === 'up' ? 'green' : 'amber'" [style.width.%]="100 * p.n / maxPath(openBox)"></span></span>
+            <span class="track"><span [ngClass]="openBox === 'down' || openBox === 'downAll' ? 'red' : tileOf(openBox) === 'upAll' || openBox === 'revived' ? 'green' : 'amber'" [style.width.%]="100 * p.n / maxPath(openBox)"></span></span>
             <b class="n">{{ p.n }}</b>
           </div>
+        } @empty { <p class="muted tiny">Nobody here.</p> }
+        @if (boxPaths(openBox).length > 5) {
+          <button type="button" class="more" (click)="showAllPaths = !showAllPaths" data-testid="opd-paths-all">{{ showAllPaths ? 'Show the top 5' : 'Show all ' + boxPaths(openBox).length + ' patterns' }}</button>
         }
       </div>
     </section>
@@ -183,10 +202,12 @@
   }
 
   <!-- ══════ ALL PARTICIPANTS ══════ -->
+  @if (showAllList) {
   <section class="opd-card" id="opd-all" data-testid="opd-all">
     <div class="panel-head">
       <h2 class="cap">{{ statusFilter ? statusFilter + ' participants' : 'All participants' }}</h2>
-      @if (statusFilter) { <button type="button" class="chip" (click)="setStatus(null)" data-testid="opd-status-clear">Show everyone ×</button> }
+      @if (statusFilter) { <button type="button" class="chip" (click)="setStatus(null)" data-testid="opd-status-clear">Show everyone</button> }
+      <button type="button" class="icon-btn" (click)="showAllList = false; statusFilter = null" aria-label="Close" data-testid="opd-all-close">×</button>
     </div>
     <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey.</p>
     <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
@@ -194,13 +215,14 @@
       <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
     }
   </section>
+  }
 
   @if (!partial) {
   <!-- ══════ PARTICIPANT DETAIL ══════ -->
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
       <h2 class="cap">Participant journey</h2>
-      <p class="sub">Tap a participant in a list to open their journey map.</p>
+      <p class="sub">Tap a participant in a list to open their journey map. Tap Total or a status above to list participants.</p>
     } @else {
       <div class="detail-head">
         <h2 class="cap">{{ selected.name }}</h2>
@@ -230,6 +252,7 @@
             <button type="button" class="chip" [class.on]="mapFilter === 'all'" (click)="mapFilter = 'all'">Everything <b>{{ mapCount('all') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'planned'" (click)="mapFilter = 'planned'"><i class="dot blue"></i>Planned <b>{{ mapCount('planned') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'interest'" (click)="mapFilter = 'interest'"><i class="dot amber"></i>Shown interest <b>{{ mapCount('interest') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'event'" (click)="mapFilter = 'event'" data-testid="opd-map-events"><i class="dot blue"></i>Events <b>{{ mapCount('event') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'ticket'" (click)="mapFilter = 'ticket'"><i class="dot teal"></i>Ticket raised <b>{{ mapCount('ticket') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'call'" (click)="mapFilter = 'call'"><i class="dot pink"></i>Calls · JP <b>{{ mapCount('call') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'plan'" (click)="mapFilter = 'plan'"><i class="dot violet"></i>Plan changes <b>{{ mapCount('plan') }}</b></button>
@@ -255,6 +278,15 @@
           <div class="about">
             <h3>About this participant</h3>
             <div class="kv"><span>Status</span><span><i class="dot" [ngClass]="statusTone(selected.status)"></i>{{ selected.status }}</span></div>
+            <div class="kv" data-testid="opd-income"><span>Their income</span><span>
+              @if (crmIncome(selected.pid); as ci) { <div>{{ ci.band }} <small class="muted">· Sales CRM@if (ci.updated) {, {{ fmt(ci.updated) }}}</small></div> }
+              @for (f of formIncome; track $index) { <div>{{ f.answer }} <small class="muted">· {{ f.question }} · {{ f.form }}@if (f.ts) {, {{ fmt(f.ts) }}}</small></div> }
+              @if (formIncomeLoading || !extras) { <span class="muted">Loading…</span> }
+              @else if (!crmIncome(selected.pid) && !formIncome.length) { <span class="muted">Not given</span> }
+            </span></div>
+            @if (bulkOf(selected.pid); as bk) {
+              <div class="kv" data-testid="opd-bulk"><span>Bulk payment</span><span>{{ money(bk.total) }} <small class="muted">· {{ bk.count }} payment{{ bk.count === 1 ? '' : 's' }}, last {{ fmt(bk.last) }} (Watson)</small></span></div>
+            }
             @for (kv of about(selected); track kv[0]) {
               <div class="kv"><span>{{ kv[0] }}</span><span>{{ kv[1] }}</span></div>
               @if (kv[0] === 'Journey') {
@@ -329,10 +361,11 @@
     <p><b>Expected upgrades:</b> take everyone who upgraded in the last {{ PATTERN_DAYS }} days and look at their touchpoints in the {{ PATTERN_DAYS }} days before the upgrade. A touchpoint type joins the pattern when at least {{ MIN_SHARE_PCT }}% of those upgraders had it and they had it at least {{ MIN_LIFT }}× as often as everyone else over the same dates. Anyone who has not upgraded in {{ PATTERN_DAYS }} days and whose last {{ PATTERN_DAYS }} days hold {{ MATCH_PCT }}% or more of the pattern types is expected to upgrade.</p>
     <p><b>Expected downgrades:</b> a Finance &amp; Accounts or downgrade / cancellation ticket in the last {{ PATTERN_DAYS }} days and no downgrade since. Strong when the ticket asks to cancel, refund, pause or stop EMI, downgrade or postpone, or says they cannot pay.</p>
     <p><b>Going quiet:</b> active, nothing they did themselves (event, workshop, video they submitted, ticket, referral…) in the selected period, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity.</p>
-    <p><b>Pitch 2-year bonus:</b> active, total paid has reached the total purchase value, and the subscription ends {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months from now.</p>
-    <p><b>Add-on requests:</b> an add-on in Sales leads that is not approved yet, or a ticket with the word add-on, in the last {{ WINDOW_DAYS }} days, unless they bought an add-on after it.</p>
-    <p><b>Successfully revived:</b> an approved upgrade after a downgrade, or an approved purchase or upgrade after a cancellation, in the last {{ WINDOW_DAYS }} days, and nothing cancelled or downgraded since.</p>
-    <p><b>Income:</b> the total the participant has paid so far, before GST, as kept on their StarLabs record. <b>Communication hold:</b> "Delivery Onhold" is ticked on their profile.</p>
+    <p><b>Expected upgrades</b> holds four groups: the pattern match above, Pitch 2-year bonus, Add-on requests and Upgrade requests. The tile counts each person once.</p>
+    <p><b>Pitch 2-year bonus:</b> active, made a bulk payment (Watson payments typed bulk, matched through the sales lead), and the subscription ends {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months from now.</p>
+    <p><b>Add-on / upgrade requests:</b> event requests still waiting, sorted the way Event Participation Confirmations sorts them: an active participant whose journey the event does not include needs an upgrade; one whose journey it includes but who does not own the event's product needs an add-on. Only events still to come or held in the last 30 days. Add-on requests also count an add-on sale waiting for approval and a ticket about an add-on. In the last {{ WINDOW_DAYS }} days, unless they bought an add-on or upgraded after asking.</p>
+    <p><b>Successfully revived</b> (inside Expected downgrades): an approved upgrade after a downgrade, or an approved purchase or upgrade after a cancellation, in the last {{ WINDOW_DAYS }} days, and nothing cancelled or downgraded since.</p>
+    <p><b>Income:</b> the annual income band on their Sales CRM contact; "In a form" when they gave it only in a StarLabs form (B!G / Legacy / uP! Life Report, uP! Life Aspiration Report, CTD aspiration forms, Career Growth Readiness, Breakthrough Challenge, NLP Masterclass). Their journey shows every answer. <b>Paid so far:</b> the total they have paid, before GST, as kept on their StarLabs record. <b>Communication hold:</b> "Delivery Onhold" is ticked on their profile.</p>
     <p><b>No engagement planned:</b> active, with no appointment, event or scheduled call from today on, and no monthly plan this month.</p>
     <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. Sales calls made through MyOperator are not told apart yet, so they are counted too.</p>
     <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
@@ -343,7 +376,7 @@
   <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps">
     <div class="scroll tbl">
       <table class="t">
-        <thead><tr><th>Participant</th><th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Referrals</th></tr></thead>
+        <thead><tr><th>Participant</th><th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
         <tbody>
           @for (p of asPeople(rows) | slice:0:limit; track p.pid) {
             <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
@@ -359,10 +392,11 @@
                 <button type="button" class="btn-action" [disabled]="partial" (click)="openDialog(p, $event)">Action</button>
               </td>
               <td>{{ partial ? '…' : thenText(p, !!box) }}</td>
+              <td class="r" data-testid="opd-row-income">{{ incomeText(p.pid) }}</td>
               <td class="r">{{ money(p.paid) }}</td>
               <td class="r">{{ partial ? '…' : referrals(p.pid) + ' ›' }}</td>
             </tr>
-          } @empty { <tr><td colspan="7" class="muted">Nobody here.</td></tr> }
+          } @empty { <tr><td colspan="8" class="muted">Nobody here.</td></tr> }
         </tbody>
       </table>
     </div>
