@@ -9,12 +9,12 @@ import { OpportunitiesDataService, LoadedData } from './opportunities-data.servi
 import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
-  contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, upgradeFlows, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
+  contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
   PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
   Person, PersonStatus, STATUS_ORDER, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
-  FlowRow, LivePlay, ContactLog, PlanChange, Extras, FormIncome,
+  LivePlay, ContactLog, PlanChange, Extras, FormIncome,
 } from './opportunities.types';
 
 interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'live'; }
@@ -99,7 +99,6 @@ export class OpportunitiesDashboardComponent implements OnInit {
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
   /** 'all' or the tag shown at the end of a live row. */
   liveBox = 'all';
-  flowSort: 'rate' | 'most' = 'rate';
   peopleList: { title: string; pids: string[] } | null = null;
   /** Live now / live in the last 12 hours, opened from a box panel. */
   boxLive: 'now' | '12h' | null = null;
@@ -120,8 +119,6 @@ export class OpportunitiesDashboardComponent implements OnInit {
   private extrasStarted = false;
   private referralCount = new Map<string, number>();
   private liveRowsAll: LiveRow[] = [];
-  flows: FlowRow[] = [];
-  flowAverage = 0;
 
   // ---- participant detail ----
   selected: Person | null = null;
@@ -241,9 +238,6 @@ export class OpportunitiesDashboardComponent implements OnInit {
     this.computeQuiet();
     this.referralCount = new Map();
     d.referredBy.forEach(by => this.referralCount.set(by, (this.referralCount.get(by) ?? 0) + 1));
-    const f = upgradeFlows(this.ix);
-    this.flows = f.rows;
-    this.flowAverage = f.average;
     this.buildLive();
     this.refreshRows();
   }
@@ -494,17 +488,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
 
   // ───────────────────────── patterns ─────────────────────────
 
-  get sortedFlows(): FlowRow[] {
-    const f = [...this.flows];
-    return this.flowSort === 'rate' ? f.sort((a, b) => b.rate - a.rate || b.followed - a.followed).slice(0, 12)
-      : f.sort((a, b) => b.upgraded - a.upgraded || b.rate - a.rate).slice(0, 12);
-  }
-  get bestFlow(): FlowRow | null { return [...this.flows].sort((a, b) => b.rate - a.rate)[0] ?? null; }
   get patternTypes(): string[] { return this.up?.patternTypes ?? []; }
   get upgraderCount(): number { return this.up?.upgraders.length ?? 0; }
-  hereNow(row: { hereNow?: string[]; onItNow?: string[]; atNow?: string[] }): string[] {
-    return (row.hereNow ?? row.onItNow ?? row.atNow ?? []).filter(pid => this.inScope(pid));
-  }
 
   openList(title: string, pids: string[] | null | undefined): void {
     this.peopleList = { title, pids: (pids ?? []).filter(pid => this.inScope(pid)) };

@@ -169,3 +169,9 @@ localhost: tiles 222 / 134, chips 50 / 7 / 166 / 25 and 111 / 27, revived rows c
 Events chip filters the map, form answers shown with form and date.
 
 **Pending:** e2e for the new `opd-` hooks; commits not pushed; PROGRESS.md rewrite.
+
+### 2026-12-22 (later) — Upgrade flows removed, status strip on top
+User asked to remove the Upgrade flows section and place the Total / status strip at the top. The flows computation
+(`upgradeFlows`) is no longer called from the component; the engine function stays. The user said the strip's look
+also changed in their design, but the design link (artifact RtfBs1wmKwky4VKy44Q1QK) shows "Page not found" even in
+their signed-in Chrome, so only the position changed; screenshots asked for.

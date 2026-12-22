@@ -44,6 +44,15 @@
   @if (refreshing) { <div class="note-line" data-testid="opd-refreshing"><i class="dot blue pulse"></i>Showing data from {{ fmtDateTime(asOf) }}. Updating now…</div> }
   @if (refreshFailed) { <div class="warn" data-testid="opd-refresh-failed">Could not update. Showing data from {{ fmtDateTime(asOf) }}. Reload the page to try again.</div> }
 
+  <!-- ══════ STATUS STRIP ══════ -->
+  <section class="opd-card strip" data-testid="opd-status-strip">
+    <button type="button" class="total" (click)="setStatus(null)" title="Show everyone" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ scope.length | number }}</b></button>
+    @for (s of STATUSES; track s) {
+      <button type="button" class="pill" [class.on]="statusFilter === s" [attr.aria-pressed]="statusFilter === s" (click)="setStatus(s)" data-testid="opd-status-pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</button>
+    }
+    <button type="button" class="pill focus" (click)="setStatus('Active')" data-testid="opd-status-focus">Focus <b>{{ statusCount('Active') | number }}</b></button>
+  </section>
+
   <!-- ══════ KPI TILES ══════ -->
   <section class="tiles">
     @for (b of BOXES; track b.key) {
@@ -62,14 +71,6 @@
     }
   </section>
 
-  <!-- ══════ STATUS STRIP ══════ -->
-  <section class="opd-card strip" data-testid="opd-status-strip">
-    <button type="button" class="total" (click)="setStatus(null)" title="Show everyone" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ scope.length | number }}</b></button>
-    @for (s of STATUSES; track s) {
-      <button type="button" class="pill" [class.on]="statusFilter === s" [attr.aria-pressed]="statusFilter === s" (click)="setStatus(s)" data-testid="opd-status-pill"><i class="dot" [ngClass]="statusTone(s)"></i><b>{{ statusCount(s) | number }}</b> {{ s }}</button>
-    }
-    <button type="button" class="pill focus" (click)="setStatus('Active')" data-testid="opd-status-focus">Focus <b>{{ statusCount('Active') | number }}</b></button>
-  </section>
 
   <!-- ══════ DRILL-DOWN FOR A TILE ══════ -->
   @if (openBox && openBox !== 'live') {
@@ -320,28 +321,6 @@
     }
   </section>
 
-  <section class="opd-card" data-testid="opd-flows">
-    <h2 class="cap">Upgrade flows</h2>
-    <p class="sub">Onboarding, then the first three key touchpoints in order, then upgrade. Found by counting what participants did in the last {{ WINDOW_DAYS }} days. No AI: every number can be traced back to the people behind it. Tap a flow to see who is on it now.</p>
-    <div class="seg">
-      <button type="button" [class.on]="flowSort === 'rate'" (click)="flowSort = 'rate'">Best upgrade rate</button>
-      <button type="button" [class.on]="flowSort === 'most'" (click)="flowSort = 'most'">Most upgrades</button>
-    </div>
-    @if (bestFlow; as bf) {
-      <div class="banner">Best flow: <b>Onboarding → {{ bf.steps.join(' → ') }}</b>. {{ bf.upgraded }} of {{ bf.followed }} who followed it upgraded ({{ pct(bf.rate) }}), against {{ pct(flowAverage) }} of everyone.</div>
-    }
-    <p class="tiny muted">Flows that at least 5 people followed. The thin mark is the {{ pct(flowAverage) }} average.</p>
-    @for (f of sortedFlows; track $index) {
-      <div class="flow click" (click)="openList('On the flow ' + f.steps.join(' → ') + ', not upgraded yet', f.onItNow)">
-        <div class="path"><span class="step">Onboarding</span>@for (s of f.steps; track $index) {<span class="arrow">→</span><span class="step b"><i class="dot" [ngClass]="keyTypeTone(s)"></i>{{ s }}</span>}<span class="arrow">→</span><span class="step b"><i class="dot green"></i>Upgraded</span></div>
-        <div class="fbar">
-          <div class="tiny"><b>{{ f.upgraded }}</b> of {{ f.followed }} upgraded · <b>{{ pct(f.rate) }}</b></div>
-          <div class="track"><span class="green" [style.width.%]="100 * f.rate"></span><i class="avg" [style.left.%]="100 * flowAverage"></i></div>
-          <div class="tiny muted">@if (f.avgDaysToUpgrade != null) {about {{ f.avgDaysToUpgrade }} days from the first step to upgrade · }{{ hereNow(f).length }} on it now, not upgraded yet</div>
-        </div>
-      </div>
-    } @empty { <p class="muted">No flow has been followed by 5+ people who then upgraded yet.</p> }
-  </section>
 
   @if (peopleList) {
     <section class="opd-card" data-testid="opd-people-list">
