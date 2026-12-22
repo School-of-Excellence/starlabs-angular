@@ -149,13 +149,13 @@
           <p class="fin-status__title">Finance status</p>
 
           <div class="fin-status__pills">
-            <button type="button" class="fin-pill fin-pill--good" (click)="onFinanceStatusChange('good')" [class.is-active]="selectedFinanceHealth == 'good'">
+            <button data-testid="bld-fin-good" type="button" class="fin-pill fin-pill--good" (click)="onFinanceStatusChange('good')" [class.is-active]="selectedFinanceHealth == 'good'">
               <span class="fin-pill__dot"></span>
               Good
               <b class="fin-pill__count">{{ financeStatus['good'] }}</b>
             </button>
 
-            <button type="button" class="fin-pill fin-pill--risk" (click)="onFinanceStatusChange('atrisk')" [class.is-active]="selectedFinanceHealth == 'atrisk'">
+            <button data-testid="bld-fin-atrisk" type="button" class="fin-pill fin-pill--risk" (click)="onFinanceStatusChange('atrisk')" [class.is-active]="selectedFinanceHealth == 'atrisk'">
               <span class="fin-pill__dot"></span>
               At Risk
               <b class="fin-pill__count">{{ financeStatus['atrisk'] }}</b>
@@ -237,7 +237,7 @@
                   <div *ngIf="participant.bigParticipantLevel?.length === 0"> Field Preparation </div>
                 </div>
               </div>
-              <div class="bl-cell bl-cell-click" (click)="openSidePanel(participant?.profileid , 'extendedlifeimpact')" >{{participant.extendedlifeimpact}}</div>
+              <div data-testid="bld-cell-extended-impact" class="bl-cell bl-cell-click" (click)="openSidePanel(participant?.profileid , 'extendedlifeimpact')" >{{participant.extendedlifeimpact}}</div>
               <div data-testid="bld-row-attended" class="bl-cell bl-cell-click" (click)="openSidePanel(participant?.profileid , 'attended')"> {{participant.eventAttended}}</div>
               <div data-testid="bld-row-studio" class="bl-cell bl-cell-click" (click)="openSidePanel(participant?.profileid , 'studio')"> {{participant.queueActivityLog}}</div>
               <div data-testid="bld-row-activity" class="bl-cell bl-cell-click" (click)="openSidePanel(participant?.profileid , 'activity')"> {{participant.bigActivity.completed}} / {{participant.bigActivity.overAll}}</div>
@@ -260,7 +260,7 @@
       </div>
 
       <div class="bl-tabs">
-        <label data-testid="bld-side-tab-level" class="bl-tab bl-tab-level" title="Extended Life Impact" [class.active-sidetab]="sidePanelCurrentTab === 'extendedlifeimpact'" (click)="sidePanelCurrentTab = 'extendedlifeimpact'">
+        <label data-testid="bld-side-tab-impact" class="bl-tab bl-tab-level" title="Extended Life Impact" [class.active-sidetab]="sidePanelCurrentTab === 'extendedlifeimpact'" (click)="showImpactTab()">
           <span class="bl-tab-l">Life Impact</span>
         </label>
         <label data-testid="bld-side-tab-level" class="bl-tab bl-tab-level" title="Current level" [class.active-sidetab]="sidePanelCurrentTab === 'level'" (click)="sidePanelCurrentTab = 'level'">
@@ -287,7 +287,7 @@
         <div class="bl-panel bl-p-att" *ngIf="sidePanelCurrentTab === 'extendedlifeimpact'">
           <div class="bl-overview-grid">
             <div class="bl-stat-card">
-              <div class="bl-stat-n">{{ sidePanelParticipant?.extendedlifeimpact }}</div>
+              <div class="bl-stat-n" data-testid="bld-impact-years">{{ sidePanelParticipant?.extendedlifeimpact ?? '…' }}</div>
               <div class="bl-stat-l">Extended Life Impact</div>
             </div>
           </div>

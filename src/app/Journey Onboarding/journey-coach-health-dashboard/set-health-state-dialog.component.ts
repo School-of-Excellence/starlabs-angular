@@ -38,6 +38,7 @@ export interface SetHealthStateResult {
           <mat-option value="UNHAPPY">Unhappy</mat-option>
           <mat-option value="AT_RISK">At-risk</mat-option>
           <mat-option value="CRITICAL">Critical</mat-option>
+          <mat-option value="OPPORTUNITY">Opportunity</mat-option>
         </mat-select>
       </mat-form-field>
 

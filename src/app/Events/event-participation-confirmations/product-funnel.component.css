@@ -62,6 +62,7 @@
 
 /* ---------- sub-event cards ---------- */
 .fcard-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.fcard-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .fcard { min-width: 170px; padding: 10px 14px; background: #fff; border: 1px solid #eceef2; border-radius: 12px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 .fcard:hover { border-color: #cfdcf7; box-shadow: 0 2px 8px rgba(31, 91, 216, .08); }
 .fcard.active { border-color: #1f5bd8; box-shadow: inset 0 0 0 1px #1f5bd8; }

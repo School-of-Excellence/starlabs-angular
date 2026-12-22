@@ -2644,9 +2644,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       const metadata = this.participantMetadata[pid] ?? null;
       if (!metadata) continue
       const journey = metadata['activejourney'] ?? metadata['lastcompletedjoureny'];
-      if (this.bigJourney.includes(journey)) {
-        resultMap[pid] = [...(participantCohortMap[pid] ?? [])]
-      }
+      resultMap[pid] = [...(participantCohortMap[pid] ?? [])]
     }
 
     return resultMap;
@@ -2898,7 +2896,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     //   panelClass: 'sx-dialog',
     // });
     let success = 0;
-    const failed: string[] = [];
+    const failed: any[] = [];   // request objects, not ids
 
     for (let c = 0; c < chunks.length; c++) {
       const chunk = chunks[c];

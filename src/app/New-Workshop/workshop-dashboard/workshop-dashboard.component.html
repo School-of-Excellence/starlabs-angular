@@ -439,7 +439,7 @@
 
           <!-- Top tags: the 5 most-carried tags on enrolled people; a row opens Total Enrolled with that tag ticked. -->
           <section class="wdx-gl-mo wdx-gl-mo--tags" style="--tone:var(--gl-tags)" aria-label="Top tags" data-testid="wdash-top-tags">
-            <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8a1 1 0 0 1 0 1.4l-7.6 7.6a1 1 0 0 1-1.4 0z"/><circle cx="8" cy="8" r="1.4"/></svg><span>Top tags</span><span class="wdx-gl-hint" *ngIf="glanceTopTags.length">click a tag to open its people</span></span>
+            <span class="wdx-cell-k"><svg class="wdx-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8a1 1 0 0 1 0 1.4l-7.6 7.6a1 1 0 0 1-1.4 0z"/><circle cx="8" cy="8" r="1.4"/></svg><span>Top tags</span><span class="wdx-gl-hint" *ngIf="glanceTopTags.length || glanceAffiliate.n">click a tag to open its people</span></span>
             <ol class="wdx-gl-tags" *ngIf="glanceTopTags.length; else wdxTagsNone">
               <li *ngFor="let t of glanceTopTags; trackBy: trackGlanceTag">
                 <button type="button" class="wdx-gl-tag-row" data-testid="wdash-top-tag" (click)="onTopTagClick(t.name)">
@@ -452,6 +452,15 @@
             <ng-template #wdxTagsNone>
               <p class="wdx-gl-tags-empty" data-testid="wdash-top-tags-empty" *ngIf="glanceTagsReady">No tags on enrolled people yet.</p>
             </ng-template>
+            <!-- From affiliate (2026-12-18): enrolled people who signed up through an affiliate's link (new_user_data);
+                 hidden when nobody did, or until new_user_data has landed. A click opens exactly those people. -->
+            <div class="wdx-gl-aff" *ngIf="glanceAffiliate.n > 0">
+              <button type="button" class="wdx-gl-tag-row" data-testid="wdash-top-tags-affiliate" (click)="onMetricClick('fromAffiliate')">
+                <span class="wdx-tag wdx-tag-aff">From affiliate</span>
+                <span class="wdx-gl-tag-bar" aria-hidden="true"><span [style.width.%]="glanceAffiliate.w"></span></span>
+                <span class="wdx-gl-tag-n" data-testid="wdash-top-tags-affiliate-count"><b>{{ glanceAffiliate.n }}</b> · {{ glanceAffiliate.pct }}%</span>
+              </button>
+            </div>
           </section>
         </div>
       </section>
@@ -2090,6 +2099,10 @@
             <!-- Email under the name (operator 2026-12-01). Not on New Sign-ups, whose contact line below has it. -->
             <span class="wdx-pp-line wdx-pp-contact" data-testid="wd-side-email"
                   *ngIf="selectedStatusInfo?.status !== 'newSignups' && sideEmailOf(participant) as em">{{ em }}</span>
+            <!-- From affiliate (2026-12-18): who they signed up through — the affiliate's name, else the email, else the code;
+                 the code after it when the name or email is shown. -->
+            <span class="wdx-pp-line wdx-pp-aff" data-testid="wdash-side-affiliate"
+                  *ngIf="selectedStatusInfo?.status === 'fromAffiliate' && affiliateLines[participant.profileid] as af">Affiliate: <b>{{ af.who }}</b><span class="wdx-pp-affcode" data-testid="wdash-side-affiliate-code" *ngIf="af.code"> · {{ af.code }}</span></span>
             <!-- New Sign-ups: email and phone from new_user_data, then the moment they signed up. -->
             <ng-container *ngIf="selectedStatusInfo?.status === 'newSignups'">
               <span class="wdx-pp-line wdx-pp-contact" data-testid="wdash-signup-contact" *ngIf="participant.signupContact">{{ participant.signupContact }}</span>

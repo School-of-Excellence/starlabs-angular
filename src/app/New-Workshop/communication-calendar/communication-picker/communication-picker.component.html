@@ -1,0 +1,30 @@
+<button #trigger cdkOverlayOrigin #origin="cdkOverlayOrigin" type="button" class="cpk-btn" [class.is-set]="!!value" [class.is-open]="isOpen" [disabled]="disabled"
+        aria-haspopup="listbox" [attr.aria-expanded]="isOpen" [attr.aria-label]="label + ': ' + text" [title]="text" (click)="toggle()" data-testid="cpk-open">
+  <span class="cpk-text">{{ text }}</span>
+  <svg class="cpk-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+</button>
+<ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="isOpen" [cdkConnectedOverlayPositions]="positions" [cdkConnectedOverlayPush]="true"
+             [cdkConnectedOverlayViewportMargin]="8" (attach)="attached()" (detach)="close(false)">
+  <div #panel class="cpk-panel" [class.cpk-panel--wide]="!!search" (keydown)="onKey($event)" data-testid="cpk-panel">
+    @if (search) {
+      <div class="cpk-find">
+        <svg class="cpk-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input class="cpk-search" type="text" autocomplete="off" role="combobox" aria-expanded="true" aria-autocomplete="list" [attr.aria-controls]="id" [attr.aria-label]="search"
+               [attr.aria-activedescendant]="rows.length ? id + '-' + active : null" [placeholder]="search" [value]="find" (input)="type($event)" data-testid="cpk-search">
+      </div>
+    }
+    <div class="cpk-list" role="listbox" [id]="id" [attr.aria-label]="label" [attr.tabindex]="search ? -1 : 0" [attr.aria-activedescendant]="!search && rows.length ? id + '-' + active : null">
+      @for (o of rows; track o.id; let i = $index) {
+        <div class="cpk-row" role="option" [id]="id + '-' + i" [class.is-active]="i === active" [attr.aria-selected]="o.id === value" (mousemove)="active = i" (click)="choose(o)" data-testid="cpk-option">
+          <span class="cpk-row-t"><span class="cpk-name">{{ o.name }}</span>@if (o.hint) {<span class="cpk-hint">{{ o.hint }}</span>}</span>
+          @if (o.id === value) {<svg class="cpk-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>}
+        </div>
+      } @empty { @if (state === 'ready') {<p class="cpk-note" data-testid="cpk-none">No match.</p>} }
+    </div>
+    @if (state === 'loading') {
+      <p class="cpk-note" role="status" data-testid="cpk-loading">Loading…</p>
+    } @else if (state === 'failed') {
+      <p class="cpk-note" role="alert" data-testid="cpk-failed">Could not load the list. <button type="button" class="cpk-retry" (click)="retry.emit()" data-testid="cpk-retry">Try again</button></p>
+    }
+  </div>
+</ng-template>

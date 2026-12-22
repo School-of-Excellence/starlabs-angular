@@ -5,7 +5,8 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { CallFeedbackAnswers, ISSUES_UP_TO } from './call-feedback';
 
 // e2e hook prefix: scf (specialist call feedback). Plan 2026-12-05-specialist-call-feedback.
-// Shown to a room host only, after they leave the call. Returns CallFeedbackAnswers, or null for Skip.
+// Shown to a room host only, after they leave the call. Returns CallFeedbackAnswers. Required since 2026-12-21
+// (operator): no Skip, and the call page opens it with disableClose, so Esc and clicking outside don't close it.
 // Hooks are literal per star / per issue (the readiness gate drops generated ids).
 
 export interface CallFeedbackDialogData {
@@ -46,7 +47,6 @@ export interface CallFeedbackDialogData {
                 placeholder="Anything else? (optional)" [(ngModel)]="comment"></textarea>
 
       <button type="button" class="scf-save" data-testid="scf-submit" [disabled]="!rating" (click)="save()">Save feedback</button>
-      <button type="button" class="scf-skip" data-testid="scf-skip" (click)="ref.close(null)">Skip</button>
     </div>
   `,
   styles: [`
@@ -64,7 +64,6 @@ export interface CallFeedbackDialogData {
     .scf-comment { width: 100%; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px; font: inherit; font-size: 14px; resize: vertical; margin-bottom: 14px; }
     .scf-save { width: 100%; padding: 12px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
     .scf-save[disabled] { opacity: .5; cursor: default; }
-    .scf-skip { margin-top: 12px; border: 0; background: none; color: #6b7280; cursor: pointer; }
   `]
 })
 export class CallFeedbackDialogComponent {

@@ -343,6 +343,88 @@ export function topTags(tagNamesPerPerson: (string[] | null | undefined)[], tota
   }));
 }
 
+/**
+ * From affiliate (2026-12-18): the sign-up came through an affiliate's link — its new_user_data doc carries an
+ * `affiliate` map with a code, profileid or email (the same pieces the New users screen's From affiliate column reads).
+ * Moved-to-existing people keep their new_user_data doc, so they still count.
+ */
+export function hasAffiliate(newUserDoc: any): boolean {
+  const a = newUserDoc?.affiliate;
+  if (!a || typeof a !== 'object') return false;
+  return (['code', 'profileid', 'email'] as const).some(k => typeof a[k] === 'string' && a[k].trim() !== '');
+}
+
+/** The From affiliate row under Top tags. `n` = 0 hides it. */
+export interface GlanceAffiliate {
+  /** The enrolled people who signed up through an affiliate, in enrolled order. */
+  profileIds: string[];
+  n: number;
+  /** n over Total Enrolled, rounded to a whole percent. */
+  pct: number;
+  /** Bar width in %, on the same scale as the tag rows (the larger of the top tag and this row is 100). */
+  w: number;
+}
+
+/**
+ * The enrolled people (one entry per person) whose new_user_data doc names an affiliate. `newUserDocs` is the whole
+ * new_user_data read by doc id (= profileid); `topTagMax` is the first Top tags row's count (0 when none).
+ */
+export function affiliateEnrolled(enrolledIds: Iterable<string>, newUserDocs: Record<string, any> | null | undefined,
+                                  totalEnrolled: number, topTagMax = 0): GlanceAffiliate {
+  const seen = new Set<string>();
+  const profileIds: string[] = [];
+  for (const id of enrolledIds || []) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (hasAffiliate(newUserDocs?.[id])) profileIds.push(id);
+  }
+  const n = profileIds.length;
+  return {
+    profileIds, n,
+    pct: totalEnrolled > 0 ? Math.round((n / totalEnrolled) * 100) : 0,
+    w: n > 0 ? Math.round((n / Math.max(n, topTagMax)) * 100) : 0,
+  };
+}
+
+export function emptyGlanceAffiliate(): GlanceAffiliate {
+  return { profileIds: [], n: 0, pct: 0, w: 0 };
+}
+
+/** The From affiliate panel's line for one person: who they signed up through, and the code when that is not `who`. */
+export interface AffiliateLine {
+  who: string;
+  /** '' when `who` is already the code. */
+  code: string;
+}
+
+/**
+ * Who a sign-up came through (2026-12-18), in the New users screen's order: the affiliate's name (looked up by the
+ * saved profileid), else the saved email, else the code. The raw id is never shown. null when not from an affiliate.
+ */
+export function affiliateLine(newUserDoc: any, nameOf: (profileId: string) => string | null | undefined): AffiliateLine | null {
+  if (!hasAffiliate(newUserDoc)) return null;
+  const a = newUserDoc.affiliate;
+  const text = (k: 'profileid' | 'email' | 'code') => (typeof a[k] === 'string' ? a[k].trim() : '');
+  const id = text('profileid');
+  const code = text('code');
+  const name = id ? (nameOf(id) ?? '').toString().trim() : '';
+  const who = name || text('email') || code;
+  return { who, code: code && code !== who ? code : '' };
+}
+
+/** The affiliates' profile ids to look up names for: plain document ids only, each once. */
+export function affiliateOwnerIds(newUserDocs: (any | null | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const nu of newUserDocs) {
+    if (!hasAffiliate(nu)) continue;
+    const id = typeof nu.affiliate.profileid === 'string' ? nu.affiliate.profileid.trim() : '';
+    // documentId-style 'in' queries reject these; such affiliates show their email or code instead.
+    if (!id || id.length > 1500 || id.includes('/') || id === '.' || id === '..' || /^__.*__$/.test(id)) continue;
+    out.add(id);
+  }
+  return [...out];
+}
+
 /** A stable key for a set of tag ids, so the names are read again only when the set changes. */
 export function tagIdSetKey(docs: { tags?: any }[] | null | undefined): { ids: string[]; key: string } {
   const ids = [...new Set((docs || []).flatMap(d => (Array.isArray(d?.tags) ? d.tags : [])))]

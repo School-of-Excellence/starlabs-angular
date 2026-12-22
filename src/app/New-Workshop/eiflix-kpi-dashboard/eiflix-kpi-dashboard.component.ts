@@ -2,7 +2,7 @@
 // Redesigned 2026-12-09 (journal Round 8) to the approved mockup specs/journals/2026-12-09-eiflix-kpi-redesign/
 // mockup-approved.html: a Sign-ups hero with an area chart, Installs bars, ring cards, a custom date range.
 // Totals only, no names, emails or phones.
-// READ-ONLY: four reads on open (eiflix-kpi.data.ts), each card fills in as soon as its own data is in; switching the
+// READ-ONLY: six small reads on open (eiflix-kpi.data.ts), each card fills in as soon as its own data is in; switching the
 // period recomputes from memory (eiflix-kpi.engine.ts). A custom range older than what is in memory reads only the
 // missing days, once (cached), and only the cards waiting for them show Loading. Hook prefix: ekd.
 import { AfterViewInit, Component, ElementRef, NgZone, OnDestroy, OnInit, PLATFORM_ID, Renderer2, ViewChild, inject } from '@angular/core';
@@ -10,14 +10,15 @@ import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { Auth } from '@angular/fire/auth';
 import { Firestore } from '@angular/fire/firestore';
 import {
-  Bucket, CustomPeriod, InstallDay, LoginRow, PERIOD_LABEL, Period, PresetPeriod, SURFACES, SURFACE_LABEL, SignupRow,
-  Surface, VideoRow, WatchRow, addDays, avgWatchKpi, completionKpi, firstVideoKpi, formatCount, formatDayRange, formatHours,
-  formatDayLong, formatMinutes, formatPct, formatRangeTitle, installsDaily, installsKpi, installsNeed, isCustom, istDay, istDayStart,
+  Bucket, CustomPeriod, InstallDay, LoginRow, PERIOD_LABEL, PaidRow, PaymentRow, Period, PresetPeriod, SURFACES, SURFACE_LABEL, SignupRow,
+  Surface, VideoRow, WatchRow, addDays, avgWatchKpi, completionKpi, firstVideoKpi, formatChange, formatCount, formatDayRange,
+  formatHours, formatDayLong, formatLength, formatMinutes, formatPct, formatRangeTitle, installsChange, installsDaily, installsKpi,
+  installsNeed, installsPrevious, installsSignupRate, installsWindow, isCustom, isTodayOnly, istDay, istDayStart, masterclassKpi, paidKpi,
   periodDays, periodRange, phoneByProfile, readNeeds, readSpans, readWindow, retentionKpi, signupsKpi, topVideos,
 } from './eiflix-kpi.engine';
 import {
-  Chunk, OPEN_END, ReadContext, Span, coverageState, missingSpans, readAppLogins, readContext, readInstalls, readSignups,
-  readWatches,
+  Chunk, OPEN_END, ReadContext, Span, coverageState, missingSpans, readAppLogins, readContext, readInstalls, readPaid,
+  readPayments, readSignups, readWatches,
 } from './eiflix-kpi.data';
 import {
   CalDay, QuickKey, QuickPick, checkRange, daysInMonth, earliestDay, fromMonthIndex, isDay, leftMonthFor, monthGrid, monthIndex,
@@ -29,9 +30,9 @@ import {
 } from './eiflix-kpi.charts';
 
 type LoadState = 'loading' | 'ready' | 'failed';
-type Source = 'signups' | 'watches' | 'logins' | 'installs';
+type Source = 'signups' | 'watches' | 'logins' | 'installs' | 'paid' | 'payments';
 type CardState = 'loading' | 'ready' | 'empty' | 'failed';
-const SOURCES: Source[] = ['signups', 'watches', 'logins', 'installs'];
+const SOURCES: Source[] = ['signups', 'watches', 'logins', 'installs', 'paid', 'payments'];
 
 /** A sentence with one bold part: pre <b>b</b> post. */
 export interface Line { pre: string; b: string; post: string; }
@@ -44,15 +45,24 @@ export interface CardVm {
   line: Line | null;
   extra: Line | null;
   cells: Cell[];
+  /** What the cells split by, said before them; '' = the card says it already. */
+  cellsLabel: string;
   tv: Cell | null;
   unknown: string;
   empty: string;
+  /** What stands in for the number when there is none: "—", or "n/a" when the period can't have one. */
+  none: string;
   ring: string;
+  /** Installs only (2026-12-16): against the days before, and how many became accounts. Null until (or unless) known. */
+  change: { dir: 'up' | 'down' | 'same'; text: string; vs: string } | null;
+  rate: Line | null;
 }
 export interface TopRowVm extends VideoRow {
   watch: string;
   split: string;
   completionText: string;
+  /** The video's length ("12 min"), '' when no play recorded it. */
+  lengthText: string;
   /** One bar piece per platform; hovering a piece shows "<label> · <time>" above it (2026-12-09). */
   segs: Array<{ surface: Bucket; width: string; label: string; time: string }>;
   ring: string;
@@ -65,12 +75,13 @@ export interface CalMonthVm { key: string; label: string; weeks: Array<Array<Cal
 const RING_R = 48;
 const MINI_RING_R = 14;
 const blankCard = (state: CardState): CardVm => ({
-  state, total: '', unit: '', line: null, extra: null, cells: [], tv: null, unknown: '', empty: '', ring: ringDash(0, RING_R),
+  state, total: '', unit: '', line: null, extra: null, cells: [], cellsLabel: '', tv: null, unknown: '', empty: '', none: '—', ring: ringDash(0, RING_R),
+  change: null, rate: null,
 });
 const line = (pre: string, b: string, post: string): Line => ({ pre, b, post });
 
 /** What each card counts — the (i) panel, one line each (operator 2026-12-08: "add this explanation … all card tooltip"). */
-export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completion' | 'retention' | 'installs' | 'top', string[]> = {
+export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completion' | 'retention' | 'installs' | 'paid' | 'masterclass' | 'top', string[]> = {
   signups: [
     'New EiFlix accounts created in the period.',
     'Website, Android, iPhone and TV: where the account was created.',
@@ -92,6 +103,7 @@ export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completi
   completion: [
     'The share of plays that reached 90% or more of the video.',
     'A play is one viewing of a video. Videos whose length is not known are left out.',
+    'Average watched: how far into the video a play got, averaged over all plays. Jumping ahead counts as getting there.',
     'Median: half of all plays got at least this far into the video.',
     'Website, Android, iPhone and TV: where the video was played.',
   ],
@@ -100,6 +112,7 @@ export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completi
     'Counted when they played a video 7 to 13 days after signing up.',
     'Website, Android, iPhone and TV: where they signed up.',
     'The newest of those sign-ups can still come back, so the number can still go up.',
+    'Today shows n/a: the people it would count have only just reached day 7.',
   ],
   installs: [
     'New installs, from the Google Play and App Store reports (not from the app).',
@@ -107,14 +120,31 @@ export const CARD_INFO: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completi
     'iPhone: first-time downloads by an Apple ID. Downloading it again is a re-download, not a new install.',
     'Total = Android + iPhone. TV (the Android TV app) is shown on its own. The website has no installs.',
     'The stores report late (Google Play about 4 days, Apple about 1), so the period is the same number of days, ending on the last day both have reported. Today shows that day. A custom range keeps its start day and stops on that last day.',
+    'Change: against the same number of days just before. It shows only when both stores have reported all of those days.',
+    'Signed up: accounts created in the Android and iPhone apps on these days, divided by these installs. Website sign-ups are left out, because the website has no install. It compares two counts, not the same people.',
     'App updates are never counted.',
     'An install is not a sign-up: someone can install the app and never create an account.',
+  ],
+  paid: [
+    'New users who moved to paid in the period, divided by the people who signed up in the same period.',
+    'Moved to paid: they bought a journey and were moved to a participant profile. It is the "New Users to Paid" number of the EiFlix operations dashboard, counted on the day they were moved.',
+    'It compares two counts, not the same people: someone who moved this week may have signed up months ago.',
+    'Website, Android, iPhone and TV: where those paid users had signed up.',
+    'The operations dashboard\'s 7D and 30D buttons count one day more than Last 7 and Last 30 days here, so they can show a few more. The same dates give the same number.',
+  ],
+  masterclass: [
+    'Master Class payments that went through in the period. Failed or unfinished payments are not counted.',
+    'It is the "Master Class Purchase" number of the EiFlix operations dashboard, with the total amount paid.',
+    'Buyers: different people. One person can buy more than one Master Class.',
+    'New and existing users both count.',
+    'The operations dashboard\'s 7D and 30D buttons count one day more than Last 7 and Last 30 days here, so they can show a few more. The same dates give the same number.',
   ],
   top: [
     'The 10 videos with the most time played in the period.',
     'By completion: the 10 with the highest share of plays that reached 90%, among videos with at least 5 plays.',
     'Watch time is time actually played; the small line shows where it was played.',
     'Viewers: different people. Plays: viewings, so one person can play a video more than once.',
+    'The time under a video\'s name is how long the video is.',
   ],
 };
 
@@ -159,14 +189,19 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
   private watches: WatchRow[] = [];
   private logins: LoginRow[] = [];
   private installs: InstallDay[] = [];
-  private src: Record<Source, SourceState> = { signups: freshSource(), watches: freshSource(), logins: freshSource(), installs: freshSource() };
+  private paid: PaidRow[] = [];
+  private payments: PaymentRow[] = [];
+  private src: Record<Source, SourceState> = {
+    signups: freshSource(), watches: freshSource(), logins: freshSource(), installs: freshSource(), paid: freshSource(), payments: freshSource(),
+  };
   /** Bumped by every full read (open / Refresh): a read that lands after a newer one started is dropped. */
   private gen = 0;
   private destroyed = false;
 
-  cards: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completion' | 'retention' | 'installs', CardVm> = {
+  cards: Record<'signups' | 'firstvideo' | 'avgwatch' | 'completion' | 'retention' | 'installs' | 'paid' | 'masterclass', CardVm> = {
     signups: blankCard('loading'), firstvideo: blankCard('loading'), avgwatch: blankCard('loading'),
     completion: blankCard('loading'), retention: blankCard('loading'), installs: blankCard('loading'),
+    paid: blankCard('loading'), masterclass: blankCard('loading'),
   };
   top: TopVm = { state: 'loading', rows: [] };
   signupChart: AreaGeometry | null = null;
@@ -312,12 +347,14 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
     const to = new Date(this.now.getTime() + 60_000);   // a session flushed while the page opened still counts
     // Installs: 40 days back covers 30 days ending on the stores' latest day (they report 1–4 days late).
     const installsFrom = istDayStart(istDay(this.now, 40));
-    const baseFrom: Record<Source, Date> = { signups: signupFrom, watches: watchFrom, logins: watchFrom, installs: installsFrom };
+    const baseFrom: Record<Source, Date> = { signups: signupFrom, watches: watchFrom, logins: watchFrom, installs: installsFrom, paid: watchFrom, payments: watchFrom };
     const read: Record<Source, () => Promise<unknown[]>> = {
       signups: () => readSignups(ctx, signupFrom, to),
       watches: () => readWatches(ctx, watchFrom, to),
       logins: () => readAppLogins(ctx, watchFrom, to),
       installs: () => readInstalls(ctx, istDay(this.now, 40)),
+      paid: () => readPaid(ctx, watchFrom, to),
+      payments: () => readPayments(ctx, watchFrom, to),
     };
     const jobs: Promise<unknown>[] = which.map(s => read[s]().then(
       rows => this.zone.run(() => {
@@ -346,6 +383,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
     if (s === 'watches') this.watches = append ? this.watches.concat(rows as WatchRow[]) : rows as WatchRow[];
     if (s === 'logins') this.logins = append ? this.logins.concat(rows as LoginRow[]) : rows as LoginRow[];
     if (s === 'installs') this.installs = append ? this.installs.concat(rows as InstallDay[]) : rows as InstallDay[];
+    if (s === 'paid') this.paid = append ? this.paid.concat(rows as PaidRow[]) : rows as PaidRow[];
+    if (s === 'payments') this.payments = append ? this.payments.concat(rows as PaymentRow[]) : rows as PaymentRow[];
   }
 
   /** The span of source `s` the current period's cards use (null: not known yet). */
@@ -358,6 +397,23 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
     return readSpans(this.period, this.now, OPEN_END)[s];
   }
 
+  /**
+   * Days only the two extra Installs lines use (2026-12-16): the days before the installs window, and the sign-ups on the
+   * window's own days. They are read like any older days, but no card waits for them or fails with them: until they are in,
+   * the line is simply not there.
+   */
+  private extraNeeds(s: Source): Span[] {
+    if (this.src.installs.base !== 'ready' || (s !== 'installs' && s !== 'signups')) return [];
+    const w = installsWindow(this.installs, this.period, this.now);
+    if (!w) return [];
+    return s === 'installs'
+      ? [{ from: istDayStart(installsPrevious(w).from), to: istDayStart(w.from) }]
+      : [{ from: istDayStart(w.from), to: istDayStart(addDays(w.through, 1)) }];
+  }
+  private extraReady(s: Source): boolean {
+    return this.src[s].base === 'ready' && this.extraNeeds(s).every(n => coverageState(n, this.src[s].chunks) === 'ready');
+  }
+
   /** Start reading the days the current period needs that are neither in memory nor already being read. */
   private ensureOlderDays(): void {
     if (!this.isBrowser || this.destroyed) return;
@@ -365,11 +421,12 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
       const st = this.src[s];
       if (st.base !== 'ready') continue;
       const need = this.needFor(s);
-      if (!need) continue;
-      for (const span of missingSpans(need, st.chunks)) {
-        const chunk: Chunk = { from: span.from, to: span.to, state: 'loading' };
-        st.chunks.push(chunk);
-        void this.readChunk(s, chunk, this.gen);
+      for (const n of [...(need ? [need] : []), ...this.extraNeeds(s)]) {
+        for (const span of missingSpans(n, st.chunks)) {
+          const chunk: Chunk = { from: span.from, to: span.to, state: 'loading' };
+          st.chunks.push(chunk);
+          void this.readChunk(s, chunk, this.gen);
+        }
       }
     }
   }
@@ -382,6 +439,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
         s === 'signups' ? await readSignups(c, chunk.from, chunk.to)
         : s === 'watches' ? await readWatches(c, chunk.from, chunk.to)
         : s === 'logins' ? await readAppLogins(c, chunk.from, chunk.to)
+        : s === 'paid' ? await readPaid(c, chunk.from, chunk.to)
+        : s === 'payments' ? await readPayments(c, chunk.from, chunk.to)
         : await readInstalls(c, istDay(chunk.from), istDay(chunk.to));
       this.zone.run(() => {
         if (stale()) return;
@@ -394,7 +453,11 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
       this.zone.run(() => {
         if (stale()) return;
         console.error(`EiFlix KPIs: the older ${s} read failed:`, err);
-        chunk.state = 'failed';
+        // A read the current cards wait for failed: they say so, with Try again. One they don't use (an extra line's days,
+        // or a period already left) is forgotten instead, so a later period that needs those days reads them.
+        const need = this.needFor(s);
+        if (need && need.from.getTime() < chunk.to.getTime() && chunk.from.getTime() < need.to.getTime()) chunk.state = 'failed';
+        else this.src[s].chunks = this.src[s].chunks.filter(c => c !== chunk);
         this.recompute();
       });
     }
@@ -502,6 +565,7 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
               ...blankCard('ready'),
               total: formatPct(k.pct).replace('%', ''), unit: '%', ring: ringDash(k.pct, RING_R),
               line: line('of ', `${formatCount(k.den)} plays`, ` reached 90% · median ${formatPct(k.median)}`),
+              extra: line('Average watched: ', formatPct(k.average), ' of a video'),
               cells: SURFACES.filter(s => k.by[s].den).map(s => cell(s, formatPct(k.by[s].pct))),
               unknown: k.by.unknown.den ? this.phoneUnknownText(k.by.unknown.den, 'app play') : '',
             };
@@ -510,7 +574,10 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
     // KPI 8 — Day-7 retention
     {
       const st = this.stateFor(['signups', 'watches']);
-      if (st !== 'ready') this.cards.retention = blankCard(st);
+      if (isTodayOnly(this.period, this.now)) {
+        this.cards.retention = { ...blankCard('empty'), none: 'n/a', empty: 'Too soon to tell for Today. Pick Last 7 days or Last 30 days.' };
+      }
+      else if (st !== 'ready') this.cards.retention = blankCard(st);
       else {
         const k = retentionKpi(this.signups, watches, r);
         const joined = formatDayRange(istDay(k.cohort.start), istDay(k.cohort.end));
@@ -534,6 +601,8 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
         if (!k) { this.cards.installs = { ...blankCard('empty'), empty: 'No store numbers yet.' }; this.installsData = null; }
         else {
           const shifted = k.through !== periodDays(this.period, this.now).to;
+          const change = this.extraReady('installs') ? installsChange(this.installs, k) : null;
+          const rate = this.extraReady('signups') ? installsSignupRate(this.signups, k) : null;
           this.cards.installs = {
             ...blankCard('ready'),
             total: formatCount(k.total),
@@ -541,9 +610,46 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
               shifted ? (k.from === k.through ? ', the latest day both reported' : ', to the latest day both reported') : ''),
             cells: [cell('android', formatCount(k.android)), cell('ios', formatCount(k.ios))],
             tv: cell('tv', formatCount(k.tv)),
+            change: change && { ...formatChange(change.pct), vs: change.days === 1 ? 'vs the day before' : `vs previous ${change.days} days` },
+            rate: rate && line('', formatPct(rate.pct), ` of installs signed up · ${formatCount(rate.signups)} app ${rate.signups === 1 ? 'sign-up' : 'sign-ups'}`),
           };
           this.installsData = installsDaily(this.installs, k);
         }
+      }
+    }
+    // Free → Paid conversion (the operations dashboard's "New Users to Paid" ÷ the period's sign-ups)
+    {
+      const st = this.stateFor(['paid', 'signups']);
+      if (st !== 'ready') this.cards.paid = blankCard(st);
+      else {
+        const k = paidKpi(this.paid, this.signups, r);
+        const shown: Surface[] = k.by.tv ? ['web', 'android', 'ios', 'tv'] : ['web', 'android', 'ios'];
+        this.cards.paid = !k.paid && !k.signups
+          ? { ...blankCard('empty'), empty: 'No sign-ups, and nobody moved to paid, in this period yet.' }
+          : {
+              ...blankCard('ready'),
+              total: formatPct(k.pct).replace('%', ''), unit: k.pct === null ? '' : '%',
+              line: line('', `${formatCount(k.paid)} new ${k.paid === 1 ? 'user' : 'users'}`,
+                ` moved to paid · ${k.signups ? formatCount(k.signups) : 'no'} ${k.signups === 1 ? 'sign-up' : 'sign-ups'} in the same period`),
+              cells: k.paid ? shown.map(s => cell(s, formatCount(k.by[s]))) : [], cellsLabel: 'Where they signed up:',
+              unknown: k.by.unknown ? `${formatCount(k.by.unknown)} without a recorded platform` : '',
+            };
+      }
+    }
+    // Master Class purchases (the operations dashboard's captured payments)
+    {
+      const st = this.stateFor(['payments']);
+      if (st !== 'ready') this.cards.masterclass = blankCard(st);
+      else {
+        const k = masterclassKpi(this.payments, r);
+        this.cards.masterclass = !k.purchases
+          ? { ...blankCard('empty'), empty: 'No Master Class purchases in this period yet.' }
+          : {
+              ...blankCard('ready'),
+              total: formatCount(k.purchases), unit: k.purchases === 1 ? 'purchase' : 'purchases',
+              // paise kept, exactly as the operations card shows them
+              line: line('', '₹' + k.rupees.toLocaleString('en-IN'), ` in total · ${formatCount(k.buyers)} ${k.buyers === 1 ? 'buyer' : 'buyers'}`),
+            };
       }
     }
     // KPI 6 — top videos
@@ -568,6 +674,7 @@ export class EiflixKpiDashboardComponent implements OnInit, AfterViewInit, OnDes
               time: formatHours(v.bySeconds[b]),
             })),
             completionText: formatPct(v.completion),
+            lengthText: v.length === null ? '' : formatLength(v.length),
             ring: ringDash(v.completion, MINI_RING_R),
             thumb: i % 5,
           })),

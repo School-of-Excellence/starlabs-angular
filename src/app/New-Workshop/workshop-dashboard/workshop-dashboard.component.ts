@@ -68,6 +68,10 @@ import {
   GlanceJoined, GlanceTimeline, GlanceTopTag,
   emptyGlanceJoined, joinedRecently, needsAttention, tagIdSetKey, topTags, workshopTimeline,
 } from './workshop-dashboard.glance';
+// Top tags → From affiliate (2026-12-18): enrolled people whose new_user_data doc names an affiliate.
+import {
+  AffiliateLine, GlanceAffiliate, affiliateEnrolled, affiliateLine, affiliateOwnerIds, emptyGlanceAffiliate,
+} from './workshop-dashboard.glance';
 // New Sign-ups (2026-11-21): new_user_data people created inside the registration-start → completion window.
 import {
   NewSignup, SignupWindow, isSignupWindowSet, newSignups, signupWindow, signupWindowLabel,
@@ -238,6 +242,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     ['joinedRecently', []],
     ['startedStuck', []],
     ['inactiveRecently', []],
+    // Top tags → From affiliate (2026-12-18), filled by recomputeGlance once new_user_data has landed.
+    ['fromAffiliate', []],
   ]);
   /** Side panel New / Exist filter: New = isNewUserProfile (moved-to-exist people count as Exist). */
   filterOption: 'all' | 'new' | 'exist' = 'all';
@@ -355,7 +361,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     ['completedParticipants', 'Completed'],
     ['joinedRecently', 'Joined in the last 7 days'],
     ['startedStuck', 'Started but stuck'],
-    ['inactiveRecently', 'Inactive for 3+ days']
+    ['inactiveRecently', 'Inactive for 3+ days'],
+    ['fromAffiliate', 'From affiliate']
   ]);
 
   /** Sub-challenge chips: Completed / Not Started always, Ready to Start when anyone is ready; the
@@ -2032,6 +2039,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   glanceStuck = 0;
   glanceInactive = 0;
   glanceTopTags: GlanceTopTag[] = [];
+  /** The From affiliate row under the tags (n = 0 hides it). Empty until new_user_data has landed. */
+  glanceAffiliate: GlanceAffiliate = emptyGlanceAffiliate();
   /** False until the tag names for the enrolled docs have been read once (no empty-state flash before). */
   glanceTagsReady = false;
   /** The tag-id set the names were last read for: a new read only when it changes, never per snapshot tick. */
@@ -2106,9 +2115,71 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   }
 
   private computeTopTags(): void {
-    if (!this.glanceTagsReady) { this.glanceTopTags = []; return; }
+    if (!this.glanceTagsReady) { this.glanceTopTags = []; this.computeAffiliateRow(); return; }
     const perPerson = [...this.firstEnrolledDocs().values()].map(e => this.tagNamesOf(e, this.tagNameCache));
     this.glanceTopTags = topTags(perPerson, this.totalEnrolled);
+    this.computeAffiliateRow();
+  }
+
+  /**
+   * From affiliate (2026-12-18): the enrolled people whose new_user_data doc names an affiliate. Reads the
+   * new_user_data map already in memory (no read of its own); empty until that read is 'ready'.
+   */
+  private computeAffiliateRow(): void {
+    const ready = this.newUserDataState === 'ready';
+    this.glanceAffiliate = ready
+      ? affiliateEnrolled(this.firstEnrolledDocs().keys(), this.mapProfileNew, this.totalEnrolled, this.glanceTopTags[0]?.n || 0)
+      : emptyGlanceAffiliate();
+    this.metrics.set('fromAffiliate', this.glanceAffiliate.profileIds);
+    this.refreshAffiliateLines();
+  }
+
+  /** From affiliate panel (2026-12-18): profileid → who they signed up through. Rebuilt with the row and when names land. */
+  affiliateLines: Record<string, AffiliateLine> = {};
+  /** Affiliates' names from `participant metadata`, read when the panel opens (never before). */
+  private affiliateNames: Record<string, string> = {};
+  /** Affiliate ids already asked for (out now or done); a failed read takes its ids out so the next open asks again. */
+  private affiliateNamesAsked = new Set<string>();
+
+  private refreshAffiliateLines(): void {
+    const out: Record<string, AffiliateLine> = {};
+    const nameOf = (id: string) => this.affiliateNames[id] || this.mapProfile?.[id]?.name || this.mapProfileNew?.[id]?.name;
+    for (const pid of this.metrics.get('fromAffiliate') || []) {
+      const line = affiliateLine(this.mapProfileNew?.[pid], nameOf);
+      if (line) out[pid] = line;
+    }
+    this.affiliateLines = out;
+  }
+
+  /**
+   * The affiliates' names for the open From affiliate panel: one read of `participant metadata` for the ids not yet
+   * asked (Lite, in parallel batches, as the dashboard's own metadata read). Until it lands the line shows the saved
+   * email or code. Never throws.
+   */
+  private async loadAffiliateNames(): Promise<void> {
+    const docs = (this.metrics.get('fromAffiliate') || []).map(pid => this.mapProfileNew?.[pid]);
+    const ids = affiliateOwnerIds(docs).filter(id => !this.affiliateNamesAsked.has(id));
+    if (!ids.length) return;
+    ids.forEach(id => this.affiliateNamesAsked.add(id));
+    let found: Record<string, any>;
+    try {
+      found = await readParticipantMetaByProfileIds(this.firestoreDefault.app, ids);
+    } catch (err) {
+      ids.forEach(id => this.affiliateNamesAsked.delete(id));
+      console.error('Could not read the affiliates\' names:', err);
+      return;
+    }
+    if (this.destroyed) return;
+    const next = { ...this.affiliateNames };
+    for (const [docId, d] of Object.entries(found)) {
+      const name = (d?.name ?? '').toString().trim();
+      if (name) next[(d?.profileid || docId).toString()] = name;
+    }
+    this.ngZone.run(() => {
+      this.affiliateNames = next;
+      this.refreshAffiliateLines();
+      this.cdr.markForCheck();
+    });
   }
 
   /**
@@ -2633,7 +2704,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
   /** Panels whose membership new_user_data decides: their cards stay disabled until it has landed. */
   /** Panels built from the progress docs: refused until the first progress snapshot is in (progressPending). */
   private static readonly PROGRESS_PANELS = ['activeParticipants', 'completedParticipants', 'startedStuck', 'inactiveRecently'];
-  private static readonly NEW_USER_DATA_PANELS = ['existUsersEnrolled', 'totalNewUsers', 'totalNewUsersNotEnrolled', 'notInChatGroup', 'newSignups'];
+  private static readonly NEW_USER_DATA_PANELS = ['existUsersEnrolled', 'totalNewUsers', 'totalNewUsersNotEnrolled', 'notInChatGroup', 'newSignups', 'fromAffiliate'];
 
   onMetricClick(metricType: string) {
     // Lists built from the progress docs: never before they are in (the panel is a click-time snapshot).
@@ -2845,6 +2916,8 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     // Total / Exist Users / New Users Enrolled: read the tag names for the Tag filter (and the Total / Exist Users Enrolled cards).
     // Kept so a Top tags click can tick its tag once this load has finished (onTopTagClick).
     if (WorkshopDashboardComponent.TAG_FILTER_PANELS.includes(metricType)) this.enrolledTagLoad = this.loadEnrolledTagNames();
+    // From affiliate: who each person came through; the names are read now, the email or code shows meanwhile.
+    if (metricType === 'fromAffiliate') { this.refreshAffiliateLines(); void this.loadAffiliateNames(); }
   }
   /** The latest Tag-filter panel's tag-name load (see onMetricClick / onTopTagClick). */
   private enrolledTagLoad: Promise<void> | null = null;
@@ -3018,6 +3091,7 @@ export class WorkshopDashboardComponent implements OnInit, OnDestroy {
     ['totalNewUsersNotEnrolled', 'var(--gl-notenrolled)'], ['notInChatGroup', 'var(--gl-chat)'],
     ['newSignups', 'var(--gl-signups)'],
     ['joinedRecently', 'var(--gl-joined)'], ['startedStuck', 'var(--gl-stuck)'], ['inactiveRecently', 'var(--gl-inactive)'],
+    ['fromAffiliate', 'var(--gl-tags)'],
     ['categoryEnrolled', 'var(--gl-cat)'], ['categoryCompleted', 'var(--gl-cat)'],
     ['cohortParticipants', 'var(--gl-coh)'], ['cohortCompleted', 'var(--gl-coh)'],
     ['facilitatorOnly', 'var(--gl-fac)'], ['facilitatorCompleted', 'var(--gl-fac)'],

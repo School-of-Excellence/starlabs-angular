@@ -21,7 +21,7 @@
       <mat-icon class="edit-event-icon">edit</mat-icon>
       Edit event
     </button>
-    <button type="button"
+    <button data-testid="pf-insights-toggle" type="button"
         class="ins-btn"
         [class.on]="sidePanelView"
         [attr.aria-expanded]="sidePanelView"
@@ -1392,11 +1392,11 @@
 
             <!-- NEW -->
             <td class="us-cohort" *ngIf="['approved'].includes(popup?.type)">
-              <div class="cohq-cell" *ngIf="popup?.participantCohortMap?.[pid] as cohorts; else cohortNotBig">
+              <div class="cohq-cell" *ngIf="popup?.participantCohortMap?.[pid] ?? [] as cohorts;">
                 <span class="cohq-chip" *ngFor="let c of cohorts;" [title]="c.name">{{ c.name }}</span>  <!--trackBy: trackByCohortId -->
                 <span class="cohq-chip cohq-chip-warn" *ngIf="cohorts.length == 0">No Education cohort</span>
               </div>
-              <ng-template #cohortNotBig><span class="cohq-na">— not a B!G participant</span></ng-template>
+              <!-- <ng-template #cohortNotBig><span class="cohq-na">— No Education cohort</span></ng-template> -->
             </td>
 
             <td class="us-cohort" *ngIf="['revoked'].includes(popup?.type)">

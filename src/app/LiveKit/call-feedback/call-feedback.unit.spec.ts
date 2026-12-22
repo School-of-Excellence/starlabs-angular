@@ -6,7 +6,7 @@
 // from whatever the room doc holds, including junk written by an older build; and issues only make sense for
 // a low rating.
 
-import { earlierAnswers, feedbackEntry, shouldAskFeedback } from './call-feedback';
+import { earlierAnswers, feedbackEntry, feedbackRows, shouldAskFeedback } from './call-feedback';
 
 const T0 = 1_000_000;
 
@@ -38,5 +38,18 @@ describe('call feedback', () => {
       .toEqual({ rating: 3, issues: ['echo'], comment: 'hi', version: '1.0.145' });
     expect(feedbackEntry({ rating: 4, issues: ['echo'], comment: '' }, 'dev'))
       .toEqual({ rating: 4, issues: [], comment: '', version: 'dev' });
+  });
+
+  it('CFB-06 lists every host\'s answer for the recordings screen, oldest first, issues as labels', () => {
+    const ts = (ms: number) => ({ toDate: () => new Date(ms) });
+    const rows = feedbackRows({
+      late: { rating: 2, issues: ['echo', 'bogus'], comment: 'bad line', version: '1.0.9', at: ts(T0 + 5) },
+      early: { rating: 5, at: ts(T0) },
+      junk: { rating: 0 },
+    });
+    expect(rows.map(r => r.hostId)).toEqual(['early', 'late']);
+    expect(rows[1]).toEqual({ hostId: 'late', rating: 2, issues: ['Echo'], comment: 'bad line', version: '1.0.9', at: new Date(T0 + 5) });
+    expect(rows[0].at).toEqual(new Date(T0));
+    expect(feedbackRows(undefined)).toEqual([]);
   });
 });
