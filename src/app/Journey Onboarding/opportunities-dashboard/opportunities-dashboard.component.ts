@@ -101,7 +101,7 @@ export class OpportunitiesDashboardComponent implements OnInit {
    * Status strip picks, as "Active|Clear"…: the whole dashboard shows only these. Empty = everyone. Starts on the people
    * to work with, active and clear or locked.
    */
-  segs = new Set<string>(['Active|Clear', 'Active|Locked']);
+  segs = new Set<string>(['Active|Clear']);
   /** A list opened inside a box panel (a quiet band, a reason, a last activity…). */
   panelList: { title: string; pids: string[] } | null = null;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
@@ -112,7 +112,8 @@ export class OpportunitiesDashboardComponent implements OnInit {
   boxLive: 'now' | '12h' | null = null;
   showAllPaths = false;
   /** The full participant list: only when the Total or a status is picked. */
-  showAllList = false;
+  /** Open on load: the page starts by listing Active · Clear participants. */
+  showAllList = true;
 
   // ---- data ----
   private data: LoadedData | null = null;

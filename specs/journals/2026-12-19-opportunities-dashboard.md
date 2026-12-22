@@ -217,3 +217,4 @@ missed 125. All rule tests pass; ngc clean.
   (#, category, date, text). Successfully revived: how they came back (cancelled/downgraded × bought again/upgraded)
   and how long they were away. Live: 99 from tickets → 24 cancel/refund, 18 pause EMI, 42 payment questions, 15 other;
   48 not reached; revived 25 → 12 cancelled then bought again, 8 cancelled then upgraded, 5 downgraded then upgraded.
+- User: the page opens on Active · Clear (not Clear + Locked) with that participant list already open (1,027).
