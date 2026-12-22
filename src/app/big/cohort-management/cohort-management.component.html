@@ -215,7 +215,7 @@
   <div class="main-content">
 
     <!-- ─── LEFT: Unassigned Sidebar ─── -->
-    <div data-testid="cman-sidebar-collapsed-22" class="sidebar" (click)="sidebarCollapsed && toggleSidebarCollapse(); $event.stopPropagation()">
+    <div data-testid="cman-sidebar-collapsed-22" class="sidebar" (click)="sidebarCollapsed && toggleSidebarCollapse(); $event.stopPropagation()" (drop)="onUnassignedDrop($event)" (dragover)="onDragOverUnassigned($event)">
       <div class="sidebar-header">
         <span class="sidebar-title">Unassigned</span>
         <span class="unassigned-badge" *ngIf="selectedAcceleratorEvent.length > 0">{{this.filterUnassignParticipants.length}}</span>
@@ -307,7 +307,7 @@
 
       </div>
       <div class="sidebar-hint" *ngIf="filterUnassignParticipants.length > 0">drag a person onto a cohort to assign</div>
-      <div class="sidebar-hint" style="color : black;" *ngIf="selectedAcceleratorEvent.length == 0">Select the event to get the unassigned participants</div>
+      <div class="sidebar-hint" style="color : black;font-size: 12px;" *ngIf="selectedAcceleratorEvent.length == 0">Select the event to get the unassigned participants</div>
     </div>
 
     <!-- ─── RIGHT: Cohort Grid ─── -->
@@ -426,6 +426,7 @@
                   {{mapMarathon[cohorts['marathonref']?.id]?.['title']}}
                 </span>
                 <span *ngIf="getCohortCreatedDate(cohorts)" class="ctx-date"> {{getCohortCreatedDate(cohorts)}}</span>
+                <span *ngIf="cohorts['overalloperation']" class="tag ctx-date">Overall Operation Cohort</span>
               </div>
               <div class="card-stats"
                 [class]="(modeView === 'floor' || selectedQueueEvent.length > 0) && cohorts['cohortCategory'] == 'studio' ? 'cols-5' : 'cols-2'">

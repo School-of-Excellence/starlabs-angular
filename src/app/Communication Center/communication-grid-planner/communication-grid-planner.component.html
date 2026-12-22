@@ -122,139 +122,204 @@
                     </div>
                 </div>
             </section>
-            <section style="display:block;overflow:hidden" *ngIf="activeTab == 'library'">
-                <div class="comm-form-block">
-                    <button data-testid="cgp-lib-add-communication" class="cf-btn cf-btn-ghost" (click)="openCommunicationForm()" *ngIf="!communicationFormMode"> + Add
-                        Communication </button>
-                    <button data-testid="cgp-lib-close-analytics" class="cf-btn cf-btn-close" (click)="onSendCommunication(selectedCommunication)"
-                        *ngIf="selectedCommunication"> ✕ Close Participant Analytics </button>
+            <!-- Replace your whole <section ... *ngIf="activeTab == 'library'"> block with this -->
+            <section class="lb" *ngIf="activeTab == 'library'">
+
+              <!-- toolbar: status filters + existing actions -->
+              <div class="lb-bar">
+                <div class="lb-filters" role="group" aria-label="Filter by status">
+                  <button type="button" class="lb-fchip" *ngFor="let f of libraryStatusFilters"
+                    [class.on]="libraryStatusFilter === f.key" [attr.data-testid]="'cgp-lib-filter-' + f.key"
+                    (click)="setLibraryStatusFilter(f.key)">
+                    {{ f.label }} <span class="lb-count">{{ getLibraryStatusCount(f.key) }}</span>
+                  </button>
                 </div>
-                <ng-container *ngIf="!isAllLoaded()">
-                    <section class="libg" style="--evc:var(--ev-1)" *ngFor="let eventId of getEventGroupKeys()">
-                        <header class="libg-h">
-                            <span class="nm"> <span class="sw"></span> {{eventMap[eventId]?.name ?? 'Unknown'}} </span>
-                            <span class="dt" *ngIf="eventId !== 'Unknown'">{{toDate(eventMap[eventId]?.start_date) | date : "mediumDate"}} · {{eventMap[eventId]?.venue}}</span>
-                            <span class="ct">{{getEventCommunications(eventId).length}} communications</span>
-                        </header>
-                        <div class="libg-b">
-                            <details [open]="openedCommunications.includes(comm?.docid)" class="mrow" *ngFor="let comm of getEventCommunications(eventId)" [attr.data-testid]="'cgp-lib-row-' + comm?.docid" (click)="toggleCommunications(comm?.docid)" [id]="comm?.docid">
-                                <summary class="crow">
-                                    <span class="chev">▸</span>
-                                    <span class="mwhen ">
-                                        <b> {{getDaysFormat(comm?.date , eventMap[eventId]?.start_date)}}</b>
-                                        <span>{{toDate(comm?.date) ? (toDate(comm?.date) | date : 'mediumDate') : 'N/A'}}</span>
-                                    </span>
-                                    <span class="ctitle" [class.untitled]="!comm?.title">{{comm?.title ?? 'Untitled'}}</span>
-                                    <span class="chans">
-                                        <i [class.on]="comm?.emailtemplate" title="Email">EM</i>
-                                        <i [class.on]="comm?.watitemplate" title="WhatsApp">WA</i>
-                                        <i [class.on]="comm?.apptemplate" title="App notification">AP</i>
-                                    </span>
-                                    <button class="comm-btn comm-send-btn"
-                                        [class.comm-active]="comm?.docid == selectedCommunication?.docid"
-                                        data-testid="cgp-lib-send"
-                                        (click)="onSendCommunication(comm); $event.stopPropagation()">
-                                        {{ comm?.docid == selectedCommunication?.docid ? 'Close' : 'Send' }}
-                                    </button>
-                
-                                    <button class="comm-btn comm-edit-btn" [attr.data-testid]="'cgp-lib-edit-' + comm?.docid" (click)="onCommunicationEditClick(comm); $event.stopPropagation()"> Edit </button>
-                                </summary>
-                                <div class="mopen">
-                                    <div class="mcols">
-                                        <div class="comm-email">
-                                            <div class="cell">
-                                                <div class="cellh" style="color:black;"><span>Email<span *ngIf="comm?.emailtemplate?.docid">: ( {{getSelectedEmail(comm?.emailtemplate?.docid)?.templatename}} )</span></span></div>
-                                                <div class="pv-mail">
-                                                    <div class="subj"><span class="mt" style="color:black">{{getSelectedEmail(comm?.emailtemplate?.docid)?.subject}}</span> </div>
-                                                    <div class="ptxt"><span class="mt" style="color:black" [innerHtml]="getSelectedEmail(comm?.emailtemplate?.docid)?.htmlbody"></span> </div>
-                                                    <div class="ptxt"><span class="mt" style="color:black" *ngIf="comm?.emailtemplate?.docid == null">no templateselected</span></div>
-                                                </div>
-                                            </div>
-                                            <div class="email-communication-log">
-                                                <div class="email-archive-item" *ngFor="let archive of communicationEmailLog[comm?.docid] ?? []">
-                                                    <div class="email-archive-header">
-                                                        <span class="email-broadcast-name">{{ archive.broadcastname }} </span>
-                                                        <span class="email-archive-status" [attr.data-status]="archive?.status"> {{ archive?.status }} </span>
-                                                    </div>
-                                                    <div class="email-content">
-                                                        <button mat-button class="recipient-chip clickable-chip"
-                                                            data-testid="cgp-email-recipients"
-                                                            (click)="openParticipantsPopup(archive, 'all'); $event.stopPropagation()"
-                                                            matTooltip="Click to view all participants">
-                                                            <mat-icon>group</mat-icon>
-                                                            {{ (archive.emailid || archive.profileid)?.length || 0 }}
-                                                            Recipients
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="pv-chat-wrap">
-                                            <div class="cell">
-                                                <div class="cellh" style="color:black;"><span>WhatsApp<span *ngIf="comm?.watitemplate?.templateid">: (
-                                                            {{watiTemplateMap[comm?.watitemplate?.templateid]?.templatename}} )</span></span></div>
-                                                <div class="pv-chat">
-                                                    <div class="chat-msg-row">
-                                                        <div class="chat-bubble">
-                                                            <div class="bubble-content"
-                                                                [innerHTML]="getFormattedPreviewHtml(watiTemplateMap[comm?.watitemplate?.templateid] )"> </div>
-                                                            <div class="ptxt" *ngIf="!comm?.watitemplate?.templateid"><span class="mt">not written yet</span>
-                                                            </div>
-                                                            <div class="bubble-meta"> <mat-icon class="bubble-tick">done_all</mat-icon> </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        
-                                            <div *ngFor="let archive of communicationwatilLog[comm?.docid] ?? []" class="wati-preview">
-                                                <div class="wati-notification-title">
-                                                    <a [attr.data-testid]="'cgp-wati-broadcast-' + archive?.broadcastname" (click)="openBroadcast(archive)">{{ archive.broadcastname || 'N/A' }}</a>
-                                                    <div class="wati-profile-info">
-                                                        <b>Sent By :</b> {{ mapProfile[archive?.createdby]?.name ?? '' }}
-                                                    </div>
-                                                </div>
-                
-                                                <button mat-button class="wati-count-btn wati-sent-btn" [attr.data-testid]="'cgp-wati-sent-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()">
-                                                    <mat-icon>check_circle</mat-icon>
-                                                    <span>{{ getSentCount(archive) }}</span>
-                                                </button>
-                
-                                                <button mat-button class="wati-count-btn wati-pending-btn" [attr.data-testid]="'cgp-wati-pending-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()">
-                                                    <mat-icon>schedule</mat-icon>
-                                                    <span>{{ getPendingCount(archive) }}</span>
-                                                </button>
-                
-                                                <button mat-button class="wati-count-btn wati-failed-btn" [attr.data-testid]="'cgp-wati-failed-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()">
-                                                    <mat-icon>error</mat-icon>
-                                                    <span>{{ getFailedCount(archive) }}</span>
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <!-- <div class="cell">
-                                            <div class="cellh"><span>App notification</span></div>
-                                            <div class="pv-note">
-                                                <div class="notebody">
-                                                    <ng-container *ngIf="comm.apptemplate?.docid as tplId; else noAppTpl">
-                                                        <div class="subj">
-                                                            <span class="ptxt">{{ appNotificationTemplateMap[tplId]?.title || 'no title' }}</span>
-                                                        </div>
-                                                        <div class="ptxt">{{appNotificationTemplateMap[tplId]?.message}}</div>
-                                                    </ng-container>
-                                                    <ng-template #noAppTpl>
-                                                        <div class="ntitle"><span class="mt">no title</span></div>
-                                                        <div class="ptxt"><span class="mt">not written yet</span></div>
-                                                    </ng-template>
-                                                    <div class="ntitle"><span class="mt">no title</span></div>
-                                                    <div class="ptxt"><span class="mt">not written yet</span></div>
-                                                </div>
-                                            </div>
-                                        </div> -->
-                                    </div>
-                                </div>
-                            </details>
+                <div class="lb-bar-acts">
+                  <button type="button" class="lb-btn lb-btn-main" data-testid="cgp-lib-add-communication"
+                    (click)="openCommunicationForm()" *ngIf="!communicationFormMode">+ Add communication</button>
+                  <button type="button" class="lb-btn lb-btn-danger" data-testid="cgp-lib-close-analytics"
+                    (click)="onSendCommunication(selectedCommunication)" *ngIf="selectedCommunication">✕ Close Participant Analytics</button>
+                </div>
+              </div>
+
+              <ng-container *ngIf="!isAllLoaded()">
+
+                <p class="lb-empty" *ngIf="getLibraryEventKeys().length === 0">No communications match this filter.</p>
+
+                <section class="lb-group" *ngFor="let eventId of getLibraryEventKeys()">
+                  <header class="lb-group-h">
+                    <div class="lb-group-title">
+                      <strong>{{ eventMap[eventId]?.name ?? 'Unknown' }}</strong>
+                      <span class="lb-muted" *ngIf="eventId !== 'Unknown'">{{ toDate(eventMap[eventId]?.start_date) | date : 'mediumDate' }} · {{ eventMap[eventId]?.venue }}</span>
+                    </div>
+                    <div class="lb-group-stats">
+                      <span class="lb-badge" data-status="scheduled">{{ getEventStatusCount(eventId, 'scheduled') }} scheduled</span>
+                      <span class="lb-badge" data-status="sent">{{ getEventStatusCount(eventId, 'sent') }} sent</span>
+                      <span class="lb-badge" data-status="draft">{{ getEventStatusCount(eventId, 'draft') }} draft</span>
+                      <span class="lb-badge" data-status="missed" *ngIf="getEventStatusCount(eventId, 'missed') > 0">{{ getEventStatusCount(eventId, 'missed') }} missed</span>
+                    </div>
+                  </header>
+
+                  <details class="lb-row" *ngFor="let comm of getLibraryCommunications(eventId)"
+                    [open]="openedCommunications.includes(comm?.docid)" [id]="comm?.docid"
+                    [attr.data-testid]="'cgp-lib-row-' + comm?.docid">
+
+                    <!-- collapsed row: the schedule date is visible here, before the preview is opened -->
+                    <summary class="lb-sum" (click)="$event.preventDefault(); toggleCommunications(comm?.docid)">
+                      <span class="lb-chev">▸</span>
+
+                      <span class="lb-when">
+                        <b>{{ getDaysFormat(comm?.date, eventMap[eventId]?.start_date) }}</b>
+                        <span>{{ toDate(comm?.date) ? (toDate(comm?.date) | date : 'mediumDate') : 'N/A' }}</span>
+                      </span>
+
+                      <span class="lb-main">
+                        <span class="lb-title" [class.untitled]="!comm?.title">{{ comm?.title || 'Untitled' }}</span>
+                        <span class="lb-sub">Filter: {{ getSavedFilterLabel(comm?.savedfilter) || 'not selected' }}</span>
+                      </span>
+
+                      <span class="lb-chans">
+                        <i class="em" [class.on]="comm?.emailtemplate" title="Email">EM</i>
+                        <i class="wa" [class.on]="comm?.watitemplate" title="WhatsApp">WA</i>
+                        <i class="ap" [class.on]="comm?.apptemplate" title="App notification">AP</i>
+                      </span>
+
+                      <span class="lb-state">
+                        <span class="lb-badge" [attr.data-status]="getCommStatus(comm)">{{ getCommStatusLabel(getCommStatus(comm)) }}</span>
+                        <span class="lb-state-line" *ngIf="getCommScheduleDate(comm) as sd">
+                          <mat-icon>schedule</mat-icon>{{ sd | date : 'MMM d, y · h:mm a' }}
+                        </span>
+                        <span class="lb-state-line" *ngIf="!getCommScheduleDate(comm) && getCommLastSent(comm) as ls">Sent {{ ls | date : 'MMM d, h:mm a' }}</span>
+                      </span>
+
+                      <span class="lb-acts">
+                        <button type="button" class="lb-btn lb-btn-main" data-testid="cgp-lib-send"
+                          [class.lb-btn-active]="comm?.docid == selectedCommunication?.docid"
+                          (click)="onSendCommunication(comm); $event.stopPropagation()">
+                          {{ comm?.docid == selectedCommunication?.docid ? 'Close' : 'Send' }}
+                        </button>
+                        <button type="button" class="lb-btn" [attr.data-testid]="'cgp-lib-edit-' + comm?.docid"
+                          (click)="onCommunicationEditClick(comm); $event.stopPropagation()">Edit</button>
+                      </span>
+                    </summary>
+
+                    <!-- expanded: preview on the left, schedule and activity on the right -->
+                    <div class="lb-body">
+
+                      <div class="lb-left">
+                        <div class="lb-tabs" role="tablist" *ngIf="comm?.emailtemplate || comm?.watitemplate || comm?.apptemplate; else noChannel">
+                          <button type="button" class="lb-tab em" role="tab" *ngIf="comm?.emailtemplate"
+                            [class.on]="getCommTab(comm) === 'email'" (click)="setCommTab(comm, 'email')">Email</button>
+                          <button type="button" class="lb-tab wa" role="tab" *ngIf="comm?.watitemplate"
+                            [class.on]="getCommTab(comm) === 'wati'" (click)="setCommTab(comm, 'wati')">WhatsApp</button>
+                          <button type="button" class="lb-tab ap" role="tab" *ngIf="comm?.apptemplate"
+                            [class.on]="getCommTab(comm) === 'app'" (click)="setCommTab(comm, 'app')">App notification</button>
                         </div>
-                    </section>
-                </ng-container>
+                        <ng-template #noChannel><p class="lb-empty">No channel is configured for this communication yet. Click Edit to add one.</p></ng-template>
+
+                        <!-- email -->
+                        <div class="lb-pane em" *ngIf="comm?.emailtemplate && getCommTab(comm) === 'email'" (click)="$event.stopPropagation()">
+                          <div class="lb-pane-h">Template: {{ getSelectedEmail(comm?.emailtemplate?.docid)?.templatename || 'not selected' }}</div>
+                          <div class="lb-mail">
+                            <strong>{{ getSelectedEmail(comm?.emailtemplate?.docid)?.subject }}</strong>
+                            <div class="lb-mail-body" [innerHtml]="getSelectedEmail(comm?.emailtemplate?.docid)?.htmlbody"></div>
+                          </div>
+                        </div>
+
+                        <!-- whatsapp -->
+                        <div class="lb-pane wa" *ngIf="comm?.watitemplate && getCommTab(comm) === 'wati'" (click)="$event.stopPropagation()">
+                          <div class="lb-pane-h">Template: {{ watiTemplateMap[comm?.watitemplate?.templateid]?.templatename || 'not selected' }}</div>
+                          <div class="lb-chat">
+                            <div class="chat-msg-row">
+                              <div class="chat-bubble">
+                                <div class="bubble-content" [innerHTML]="getFormattedPreviewHtml(watiTemplateMap[comm?.watitemplate?.templateid])"></div>
+                                <div class="ptxt" *ngIf="!comm?.watitemplate?.templateid"><span class="mt">not written yet</span></div>
+                                <div class="bubble-meta"><mat-icon class="bubble-tick">done_all</mat-icon></div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- app notification -->
+                        <div class="lb-pane ap" *ngIf="comm?.apptemplate && getCommTab(comm) === 'app'" (click)="$event.stopPropagation()">
+                          <div class="lb-pane-h">Sent through: {{ comm?.apptemplate?.receivingapp || 'breakthroughsapp' }}</div>
+                          <div class="lb-notif">
+                            <div class="lb-notif-top"><span class="lb-notif-icon">B</span><span class="lb-notif-app">{{ (comm?.apptemplate?.receivingapp || 'breakthroughsapp') | uppercase }}</span><span>now</span></div>
+                            <div class="lb-notif-title">{{ comm?.apptemplate?.title || 'No title' }}</div>
+                            <div class="lb-notif-sub" *ngIf="comm?.apptemplate?.subtitle">{{ comm?.apptemplate?.subtitle }}</div>
+                            <div class="lb-notif-msg">{{ comm?.apptemplate?.message }}</div>
+                            <img class="lb-notif-img" *ngIf="comm?.apptemplate?.notificationimage" [src]="comm?.apptemplate?.notificationimage" alt="">
+                          </div>
+                          <div class="lb-flags">
+                            <span *ngIf="comm?.apptemplate?.sticky">Sticky pop-up</span>
+                            <span *ngIf="comm?.apptemplate?.logged">Saved in app log</span>
+                            <span *ngIf="comm?.apptemplate?.landingpage">Opens: {{ comm?.apptemplate?.landingpage }}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="lb-right" (click)="$event.stopPropagation()">
+
+                        <!-- schedule -->
+                        <div class="lb-card">
+                          <div class="lb-card-h">
+                            <strong>Schedule</strong>
+                            <span class="lb-badge" [attr.data-status]="getCommStatus(comm)">{{ getCommStatusLabel(getCommStatus(comm)) }}</span>
+                          </div>
+                          <dl class="lb-dl">
+                            <div><dt>Send time</dt><dd>{{ getCommScheduleDate(comm) ? (getCommScheduleDate(comm) | date : 'EEE, MMM d, y · h:mm a') : 'Not scheduled' }}</dd></div>
+                            <div><dt>Saved filter</dt><dd>{{ getSavedFilterLabel(comm?.savedfilter) || 'Not selected' }}</dd></div>
+                          </dl>
+                          <p class="lb-warn" *ngIf="getCommStatus(comm) === 'missed'">The scheduled time has passed and nothing was sent.</p>
+                          <button type="button" class="lb-btn lb-btn-small" (click)="onCommunicationEditClick(comm)">
+                            {{ comm?.scheduled ? 'Reschedule' : 'Add schedule' }}
+                          </button>
+                        </div>
+
+                        <!-- activity -->
+                        <div class="lb-card">
+                          <div class="lb-card-h"><strong>Activity log</strong><span class="lb-muted">{{ getCommLogCount(comm) }} broadcasts</span></div>
+                          <p class="lb-empty" *ngIf="getCommLogCount(comm) === 0">Nothing sent yet.</p>
+
+                          <div class="lb-log" *ngFor="let archive of communicationEmailLog[comm?.docid] ?? []">
+                            <div class="lb-log-top">
+                              <span class="lb-tag em">Email</span>
+                              <b class="lb-log-name">{{ archive?.broadcastname }}</b>
+                              <span class="lb-badge" [attr.data-log]="archive?.status">{{ archive?.status }}</span>
+                            </div>
+                            <div class="lb-muted">{{ toDate(archive?.date) | date : 'MMM d, h:mm a' }}</div>
+                            <button type="button" class="lb-pill-btn" data-testid="cgp-email-recipients"
+                              (click)="openParticipantsPopup(archive, 'all'); $event.stopPropagation()" matTooltip="Click to view all participants">
+                              <mat-icon>group</mat-icon>{{ (archive?.emailid || archive?.profileid)?.length || 0 }} recipients
+                            </button>
+                          </div>
+
+                          <div class="lb-log" *ngFor="let archive of communicationwatilLog[comm?.docid] ?? []">
+                            <div class="lb-log-top">
+                              <span class="lb-tag wa">WhatsApp</span>
+                              <a class="lb-log-name lb-link" [attr.data-testid]="'cgp-wati-broadcast-' + archive?.broadcastname" (click)="openBroadcast(archive)">{{ archive?.broadcastname || 'N/A' }}</a>
+                            </div>
+                            <div class="lb-muted">{{ toDate(archive?.date) | date : 'MMM d, h:mm a' }} · Sent by {{ mapProfile[archive?.createdby]?.name ?? 'unknown' }}</div>
+                            <div class="lb-counts">
+                              <button type="button" class="lb-pill-btn ok" [attr.data-testid]="'cgp-wati-sent-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()"><mat-icon>check_circle</mat-icon>{{ getSentCount(archive) }}</button>
+                              <button type="button" class="lb-pill-btn wait" [attr.data-testid]="'cgp-wati-pending-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()"><mat-icon>schedule</mat-icon>{{ getPendingCount(archive) }}</button>
+                              <button type="button" class="lb-pill-btn bad" [attr.data-testid]="'cgp-wati-failed-' + archive?.broadcastname" (click)="openParticipantsPopupWati(archive); $event.stopPropagation()"><mat-icon>error</mat-icon>{{ getFailedCount(archive) }}</button>
+                            </div>
+                          </div>
+
+                          <div class="lb-log" *ngFor="let archive of communicationAppNotificationLog[comm?.docid] ?? []">
+                            <div class="lb-log-top">
+                              <span class="lb-tag ap">App</span>
+                              <b class="lb-log-name">{{ archive?.title || archive?.broadcastname || 'App notification' }}</b>
+                            </div>
+                            <div class="lb-muted">{{ toDate(archive?.date) | date : 'MMM d, h:mm a' }}</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+              </ng-container>
             </section>
         </main>
     </div>
@@ -391,16 +456,16 @@
                           <mat-form-field appearance="outline" subscriptSizing="dynamic">
                             <mat-label>{{kind | uppercase}}</mat-label>
                             <mat-chip-grid #grid>
-                              <mat-chip-row *ngFor="let chip of emailTemp.value[kind] ?? []" (removed)="removeRecipient(group, kind, chip)">
-                                {{chip}}<button matChipRemove type="button"><mat-icon>cancel</mat-icon></button>
+                              <mat-chip-row *ngFor="let chip of emailTemp.value[kind] ?? []">
+                                {{chip}}<button type="button" class="recipent-chip" (click)="removeRecipient(group, kind, chip)"><mat-icon>cancel</mat-icon></button>
                               </mat-chip-row>
                             </mat-chip-grid>
                             <input [matChipInputFor]="grid" [formControl]="emailTempHelper[kind].search" placeholder="Search email…" autocomplete="off"
                               (focus)="onRecipientFocus(group, kind, $event)" (input)="onRecipientSearch(group, kind)">
                           </mat-form-field>
                           <div class="dd" *ngIf="emailTempHelper[kind].open">
-                            <div class="dd-empty" *ngIf="!fromEmails.length">No emails found</div>
-                            <div class="dd-item" *ngFor="let email of fromEmails" (mousedown)="addRecipient(group, kind, email, $event)">{{email}}</div>
+                            <div class="dd-empty" *ngIf="!emailTempHelper[kind]?.filtered?.length">No emails found</div>
+                            <div class="dd-item" *ngFor="let email of emailTempHelper[kind]?.filtered ?? []" (mousedown)="addRecipient(group, kind, email, $event)">{{email}}</div>
                           </div>
                         </div>
                       </div>
@@ -516,8 +581,8 @@
                           <mat-icon matPrefix>search</mat-icon>
                           <mat-select data-testid="cgp-form-wati" (selectionChange)="onWatiTemplateChange(group, $event)">
                             <mat-select-trigger>
-                              <span class="sel-name">
-                                {{ watiTemplate.value.watitemplateid || watiTemplateMap[watiTemplate.value.templateid]?.templatename }}
+                              <span class="sel-name" *ngIf="watiTemplate?.value">
+                                {{ watiTemplate?.value?.watitemplateid || watiTemplateMap[watiTemplate?.value?.templateid]?.templatename }}
                               </span>
                             </mat-select-trigger>
 

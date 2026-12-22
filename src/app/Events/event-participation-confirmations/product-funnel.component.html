@@ -411,14 +411,14 @@
         <ng-container *ngIf="canRequestRevoke()">
           <button data-testid="pf-bar-revoke-requested" mat-stroked-button class="sx-danger" [disabled]="selectedToRevokeRequested.length === 0"
             matTooltipClass="sx-tip" matTooltip="Revoke: cancel the selected participation request(s)"
-            (click)="markRevokedRequested(selectedToRevokeRequested)">
+            (click)="bulkRevoked(selectedToRevokeRequested , 'requested')">
             <mat-icon>block</mat-icon> Request Revoke {{ selectedToRevokeRequested.length }}
           </button>
         </ng-container>
 
         <ng-container *ngIf="showAttendence()">
           <!-- "Mark attended" / "Not attended" bulk buttons are hidden per operator request -->
-          <button data-testid="pf-bar-revoke-attend" mat-stroked-button class="sx-danger" [disabled]="selectedToRevoke.length === 0" (click)="markRevoked(selectedToRevoke)"
+          <button data-testid="pf-bar-revoke-attend" mat-stroked-button class="sx-danger" [disabled]="selectedToRevoke.length === 0" (click)="bulkRevoked(selectedToRevoke , 'approved')"
             matTooltipClass="sx-tip" matTooltip="Revoke: cancel the product, then assign a new one (destructive)">
             <mat-icon>block</mat-icon> Approved Request Revoke {{ selectedToRevoke.length }}
           </button>
@@ -649,7 +649,7 @@
                       <!-- Revoke: requested -> status-only, approved -> full product-cancel path -->
                       <!-- <button data-testid="pf-row-revoke" mat-button class="sx-mark-danger" *ngIf="selectionMode !== 'attend' && segment !== 'unattended' && segment !== 'revoked' && ((row.isApproved && row.approvedRequestId) || (row.isRequested && !row.isApproved && row.requestData?.docid))"
                         (click)="revoke(row)">Revoke</button> -->
-                      <button data-testid="pf-row-revoke" mat-button class="sx-mark-danger" *ngIf="segmentList['requested'].includes(row) || segmentList['approved'].includes(row)"
+                      <button data-testid="pf-row-revoke" mat-button class="sx-mark-danger" *ngIf="(segmentList['requested'].includes(row) || segmentList['approved'].includes(row)) && (canRequestRevoke() || showAttendence())"
                         (click)="revoke(row)">Revoke</button>
                     </ng-container>
 
@@ -1363,7 +1363,7 @@
             <th class="us-first">Participants</th>
 
             <!-- NEW -->
-            <th class="us-cohort" *ngIf="popup?.type === 'approved'">Cohorts (auto)</th>
+            <th class="us-cohort" *ngIf="['approved' , 'revoked'].includes(popup?.type)"> Participants Cohorts</th>
 
             <th *ngFor="let col of popup?.columns; trackBy: trackByColId">
               <div class="us-col-h">
@@ -1391,14 +1391,18 @@
             <td class="us-first">{{ participantMetadata[pid]?.name ?? pid }}</td>
 
             <!-- NEW -->
-            <td class="us-cohort" *ngIf="popup?.type === 'approved'">
-              <!-- <div>{{pop?.participantCohortMap}}hello</div> -->
+            <td class="us-cohort" *ngIf="['approved'].includes(popup?.type)">
               <div class="cohq-cell" *ngIf="popup?.participantCohortMap?.[pid] as cohorts; else cohortNotBig">
                 <span class="cohq-chip" *ngFor="let c of cohorts;" [title]="c.name">{{ c.name }}</span>  <!--trackBy: trackByCohortId -->
-                <!-- <span class="cohq-chip cohq-chip-more" *ngIf="cv.hiddenCount" [title]="cv.hiddenNames">+{{ cv.hiddenCount }} more</span> -->
                 <span class="cohq-chip cohq-chip-warn" *ngIf="cohorts.length == 0">No Education cohort</span>
               </div>
               <ng-template #cohortNotBig><span class="cohq-na">— not a B!G participant</span></ng-template>
+            </td>
+
+            <td class="us-cohort" *ngIf="['revoked'].includes(popup?.type)">
+              <div class="cohq-cell" *ngIf="popup?.participantCohortMap?.[pid] as cohorts;">
+                <span class="cohq-chip" *ngFor="let c of cohorts;" [title]="c.name">{{ c.name }}</span>  <!--trackBy: trackByCohortId -->
+              </div>
             </td>
 
             <td *ngFor="let col of popup?.columns; trackBy: trackByColId">

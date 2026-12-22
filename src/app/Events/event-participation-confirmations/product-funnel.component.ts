@@ -36,7 +36,7 @@ import { MatSelectModule, MAT_SELECT_CONFIG, MatSelectChange } from '@angular/ma
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatCheckboxModule } from '@angular/material/checkbox'; 
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -64,7 +64,7 @@ import { EmailInputComponent } from '../../Participants Profile Management/parti
 import { UpdateEventDetailComponent } from '../event-list/update-event-detail/update-event-detail.component';
 import { EventCtaConfigComponent } from '../event-list/event-cta-config/event-cta-config.component';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
-import { getDoc, WriteBatch } from 'firebase/firestore';
+import { getDoc, QueryDocumentSnapshot, WriteBatch } from 'firebase/firestore';
 
 // ===================== Types & Interfaces =====================
 
@@ -203,11 +203,12 @@ interface updateStatusPopupType{
   participantSearch : string;
   participantOptionSearch : string;
   columns : any[];
-  arenaSearch : string;
+  arenaSearch ?: string;
   participantActionMap : ParticipantActionMap;
   arenaDeliveryMap ?: Object;
   arenaSelectedDelivery ?: Object;
-  type : 'approved' | 'attended' | 'unattended';
+  participantCohortMap ?: Object;
+  type : 'approved' | 'attended' | 'unattended' | 'revoked';
 }
 
 interface ActionMap{
@@ -804,7 +805,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     },
     segment: {
       label: 'Segment',
-      type: 'text',
+      type: 'enum',
       defaultHtml: '—',
       defaultColumn: false,
       visible: () => false,
@@ -1049,7 +1050,16 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       arenaSearch : '',
       participantActionMap : {},
       type : 'unattended'
-    }
+    },
+    revoked : {
+      title : 'MOVE ALL PARTICIPANTS TO REVOKED STATUS AND REMOVE COHORTS',
+      participantSearch : '',
+      participantOptionSearch : '',
+      columns : [],
+      arenaSearch : '',
+      participantActionMap : {},
+      type : 'revoked'
+    },
   }
 
   updateStatusPopupData : updateStatusPopupType | null = null;
@@ -1115,7 +1125,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         await this.toggleArena(arenaEvent);
       }
     };
-    console.log('event : ', this.eventId)
     this.loading = false;
   }
 
@@ -1570,7 +1579,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
             row.metaLoaded = true;
           });
         } catch (e) {
-          console.log('meta load failed', e);
           chunk.forEach((pid) => {
             const row = byId.get(pid);
             if (row) {
@@ -2237,7 +2245,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   private customerMatches(pid : string) :  boolean {
     if (this.customerFilter === 'all') return true;
     const metadata = this.participantMetadata[pid];
-    console.log(this.statusKey(metadata?.customerstatus))
     return this.statusKey(metadata?.customerstatus) === this.customerFilter;
   }
 
@@ -2529,7 +2536,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
                 if (bucket === 'eligible') {
                   participantActionMap[profileId][arenaId] = {...arenaRequest , participantProductId , isnew : false , canProceed : true };
                   if (!arenaDeliveryMap[arenaId]) {
-                    console.log(arenaId , 'First Id');
                     arenaSelectedDelivery[arenaId] = null;
                     arenaDeliveryMap[arenaId] = await this.loadDeliverySets(arena)
                   }
@@ -2548,8 +2554,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         if (!popUpNeed && Object.keys(pidCohortMap).length > 0) {
           popUpNeed = true;
         }
-
-        // console.log('form approve : ', pidCohortMap['CXSnN6p3SCI7OUmxDxoZ'])
 
         if (popUpNeed) {
           const dialogConfig = this.updateStatusConfig['approved'];
@@ -2614,11 +2618,9 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     });
     
     let batch = writeBatch(this.firestore);
-    console.log('from approveselected : ' , participantActionMap , arenaDeliveryMap)
     this.runApprove( batch , participantActionMap , arenaSelectedDelivery);
     await this.updateCohortForBigParticipants(batch , participantCohortMap , selected);
     
-    // console.log(batch)
     await batch.commit()
     pref.close()
   }
@@ -2638,8 +2640,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       }
     }
 
-    console.log('big events : ' , this.bigJourney)
-
     for (const pid of plist) {
       const metadata = this.participantMetadata[pid] ?? null;
       if (!metadata) continue
@@ -2649,7 +2649,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
       }
     }
 
-    console.log(resultMap);
     return resultMap;
   }
 
@@ -2670,8 +2669,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         generalMap[cohortName] = c;
       }
     }
-
-    console.log('general cohort : ' , generalCohortPidMap);
 
       // let batch = writeBatch(this.firestore);
       const eventCohortMap  : {[key : string] : any} = {};
@@ -2718,7 +2715,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
             overalloperation : true
         }
 
-        console.log('log : ' , this.createLogsForParticipants(data , selected , 'added'))
         batch.set(cohortRef , data , {merge : true});
         logs.push(...this.createLogsForParticipants(data , selected , 'added'))
       } else {
@@ -2726,7 +2722,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
           udpateddate: Timestamp.fromDate(new Date()),
           participantidlist: arrayUnion(...selected),
         }
-        console.log('log : ' , this.createLogsForParticipants(operationCohort , selected , 'added'))
         batch.set(operationCohort['ref'], data , {merge : true});
 
         if (operationCohort['enableGroupChat'] && operationCohort['chatref']) {
@@ -2755,7 +2750,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
             udpateddate : Timestamp.fromDate(new Date())
           }
           const eventCohort = eventCohortMap[gId];
-          console.log('cohort exist')
           updateObject['participantidlist'] = arrayUnion(...participant)
           batch.set(eventCohort['ref'] , updateObject , {merge : true});
 
@@ -2801,13 +2795,11 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
               description: generalCohort['description'] ?? '',
               chatmembers : generalCohort['chatmembers'] ?? []
           }
-          console.log('new cohort : ' , data);
 
           batch.set(cohortRef, data , {merge : true});
           logs.push(...this.createLogsForParticipants(data , participant , 'added'));
         }
       }
-    // console.log('before process log : ', logs)
     for (const log of logs) {
       batch.set(log.ref , log.data , {merge : true});
     }
@@ -2846,18 +2838,10 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         logData['reviewed'] = true
       }
 
-      // return setDoc(doc(this.firestore, "big cohorts log", logDocId), logData);
       batch.push({ref : logDocRef , data : logData})
     });
 
     return batch;
-
-    // try {
-    //   await Promise.all(logPromises);
-    //   console.log(`Created ${participantIds.length} "${status}" log entries for cohort:`, cohortData['docid']);
-    // } catch (error) {
-    //   console.error(`Error creating ${status} cohort logs:`, error);
-    // }
   }
 
   // function to check participants are approved for the hero event
@@ -2887,113 +2871,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     return [];
   }
 
-  // function to run approve in chunks
-  // private async runApprove(selected: string[]) {
-  //   const total = selected.length;
-  //   const chunks: string[][] = [];
-  //   for (let i = 0; i < total; i += this.INITIATE_CHUNK_SIZE) chunks.push(selected.slice(i, i + this.INITIATE_CHUNK_SIZE));
-
-  //   this.progress = {
-  //     msg: 'Approving...',
-  //     value: 0,
-  //     total,
-  //     eta: this.etaText(chunks.length - 1),
-  //   };
-  //   const pref = this.dialog.open(this.progressTpl, {
-  //     width: '380px',
-  //     disableClose: true,
-  //     autoFocus: false,
-  //     panelClass: 'sx-dialog',
-  //   });
-  //   let success = 0;
-  //   const failed: string[] = [];
-
-  //   for (let c = 0; c < chunks.length; c++) {
-  //     const chunk = chunks[c];
-  //     try {
-  //       const batch = writeBatch(this.firestore);
-  //       for (const row of chunk) {
-  //         const participantproductid = this.participantProductMap[row]?.['docid'] ?? null;
-  //         const requestData = this.getRecentRequestData(this.participantRequestMap[row]);
-  //         if (!participantproductid) continue;
-  //         let participationId: string;
-  //         let participationData: any;
-  //         if (requestData) {
-  //           if (requestData['status'] !== 'requested') continue;
-  //           participationId = requestData['docid'];
-  //           participationData = {
-  //             eventref: this.arena['eventref'],
-  //             productref: this.arena['productref'],
-  //             status: 'approved',
-  //             profileid: row,
-  //             participantproductid: participantproductid,
-  //             arenaeventid: this.arena['docid'],
-  //             initiatedfrom: 'web',
-  //           };
-  //         } else {
-  //           participationId = doc(collection(this.firestore, 'event participation request')).id;
-  //           participationData = {
-  //             docid: participationId,
-  //             doccreateddate: serverTimestamp(),
-  //             eventref: this.arena['eventref'],
-  //             productref: this.arena['productref'],
-  //             status: 'approved',
-  //             profileid: row,
-  //             participantproductid: participantproductid,
-  //             arenaeventid: this.arena['docid'],
-  //             initiatedfrom: 'web',
-  //           };
-  //         }
-  //         const participationRef = doc(this.firestore, 'event participation request', participationId);
-  //         batch.set(participationRef, participationData, { merge: true });
-  //         const productData: any = {
-  //           eventref: this.arena['eventref'],
-  //           arenaeventid: this.arena['docid'],
-  //           status: 'initiated',
-  //           eventparticipationid: participationRef.id,
-  //           deliverytype: this.selectedDeliverySet,
-  //           'statusdate.initiated': serverTimestamp(),
-  //         };
-  //         if (this.arena['type'] == 'queue') productData['queuevariationid'] = this.selectedQueueVariation;
-  //         batch.update(doc(this.firestore, 'participantsproduct', participantproductid!), productData);
-  //       }
-  //       await batch.commit();
-  //       success += chunk.length;
-  //     } catch (err) {
-  //       failed.push(...chunk);
-  //     }
-  //     this.progress.value = Math.round(((success + failed.length) / total) * 100);
-  //     this.progress.eta = this.etaText(chunks.length - 1 - c);
-  //     if (c < chunks.length - 1) {
-  //       this.progress.msg = `Waiting before next batch — ${success} / ${total} done`;
-  //       await new Promise((res) => setTimeout(res, this.INITIATE_CHUNK_DELAY_MS));
-  //       this.progress.msg = 'Approving...';
-  //     }
-  //   }
-  //   pref.close();
-
-  //   if (failed.length) {
-  //     this.selection.clear();
-  //     failed.forEach((r) => this.selection.select(r));
-  //     this.dialog
-  //       .open(this.failuresTpl, {
-  //         width: '420px',
-  //         autoFocus: false,
-  //         panelClass: 'sx-dialog',
-  //         data: { success, total, failed: failed },
-  //       })
-  //       .afterClosed()
-  //       .subscribe((res) => {
-  //         if (res === 'retry') this.runApprove(failed);
-  //       });
-  //   } else {
-  //     this.snackbar.open(`Approved ${success} of ${total}`, 'OK', {
-  //       duration: 4000,
-  //     });
-  //     // await this.loadData();
-  //   }
-  // }
-
   // surya
   private runApprove(batch : WriteBatch , participantActionMap: any , arenaSelectedDelivery : any) {
     const allEventRequestToUpdate = [];
@@ -3007,8 +2884,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     const total = allEventRequestToUpdate?.length;
     const chunks: any[][] = [];
     for (let i = 0; i < allEventRequestToUpdate.length; i += this.INITIATE_CHUNK_SIZE) chunks.push(allEventRequestToUpdate.slice(i, i + this.INITIATE_CHUNK_SIZE));
-
-    console.log('from run approve : ' , allEventRequestToUpdate)
 
     // this.progress = {
     //   msg: 'Approving...',
@@ -3031,7 +2906,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         // const batch = writeBatch(this.firestore);
         for (const eventReq of chunk) {
           const participantproductid = eventReq['participantProductId'] ?? null;
-          console.log(participantproductid);
           if (!participantproductid) continue;
           let participationId: string;
           let participationData: any;
@@ -3061,7 +2935,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
               initiatedfrom: 'web',
             };
           }
-          console.log('participationData : ' , participationData)
           const participationRef = doc(this.firestore, 'event participation request', participationId);
           batch.set(participationRef, participationData, { merge: true });
           const productData: any = {
@@ -3130,7 +3003,6 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         const profileSnap = await getDocs(profileQuery);
         profileSnap.docs.forEach(docSnap => {
           const data = docSnap.data();
-          console.log('profile : ' , data)
 
           // Get uid from user_ref (DocumentReference) or directly from uid field
           if (data['user_ref']) {
@@ -3561,7 +3433,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
     return this.selection.selected.filter((r) => this.segmentList['approved'].includes(r));
   }
 
-  async markRevoked(pids: string[]) {
+  async markRevoked(pids: string[] , participantCohortMap : {[key : string] : Array<any>}) {
     const targets = pids
       .map((pid) => {
         const reqDoc = this.getRecentRequestData(this.participantRequestMap[pid] ?? []);
@@ -3627,6 +3499,19 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
           batch.update(d.ref, { status: null });
         });
       }
+      
+      if(Object.keys(participantCohortMap).length > 0){
+        const selectedParticipants = Object.keys(participantCohortMap);
+        const cohortMap = {};
+        for (const pid of selectedParticipants) {
+          const cohortList = participantCohortMap[pid] ?? [];
+          for (const cohort of cohortList) {
+            cohortMap[cohort['docid']] = cohort;
+          }
+        }
+        await this.deleteParticipantsFromMultiCohort(selectedParticipants , Object.values(cohortMap) , true , { batch })
+      }
+
       await batch.commit();
       committed = true;
       this.snackbar.open(`Revoked ${targets.length}`, 'OK', { duration: 4000 });
@@ -3673,15 +3558,250 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
 
   // Single per-row entry point: approved rows take the heavy path (cancel product etc.),
   // requested rows take the lightweight status-only path.
-  revoke(pid: string) {
-    if (this.segmentList['approved'].includes(pid)) this.markRevoked([pid]);
-    else this.markRevokedRequested([pid]);
+  async revoke(pid: string) {
+    const participantCohortMap = await this.getParticipantCohortMap([pid]);
+    if (Object.keys(participantCohortMap).length > 0) {
+      const dialogConfig = this.updateStatusConfig['revoked'];
+      dialogConfig['participantCohortMap'] = participantCohortMap;
+      this.updateStatusPopupData = dialogConfig;
+      this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+      const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+      if (!result) return;
+    }
+    if (this.segmentList['approved'].includes(pid)) this.markRevoked([pid] , participantCohortMap);
+    else this.markRevokedRequested([pid] , participantCohortMap);
+  }
+
+  async bulkRevoked(profileid : string[] , type : 'approved' | 'requested'){
+    const participantCohortMap = await this.getParticipantCohortMap(profileid);
+    if (Object.keys(participantCohortMap).length > 0) {
+      const dialogConfig = this.updateStatusConfig['revoked'];
+      dialogConfig['participantCohortMap'] = participantCohortMap;
+      this.updateStatusPopupData = dialogConfig;
+      this.updateStatusPopupRef = this.dialog.open(this.updateStatusTpl , { data : dialogConfig , minWidth:'60vw' });
+      const result = await this.updateStatusPopupRef.afterClosed().toPromise();
+      if (!result) return;
+    }
+    if (type === 'approved') this.markRevoked(profileid , participantCohortMap);
+    else this.markRevokedRequested(profileid , participantCohortMap);
+  }
+
+  async getParticipantCohortMap(pids : string[]) : Promise<{ [key : string] : Array<any>} >{
+    const chunks = [];
+    for (let i = 0; i < pids.length; i+=30) chunks.push(pids.slice(i , i + 30));
+
+    const participantCohortMap : { [key : string] : Array<any>} = {};
+    const eventRef = doc(collection(this.firestore , 'event collection') , this.eventId['docid']);
+    if (chunks.length > 0) {
+      const queries = chunks.map((c)=> getDocs(query(collection(this.firestore , 'big cohorts') , where('participantidlist' , 'array-contains-any' , c) , where('eventref' , '==' , eventRef))));
+      const cohortSnaps : QueryDocumentSnapshot<DocumentData , DocumentData>[] = (await Promise.all(queries)).reduce((total , current )=>{ 
+        return [...total  , ...current.docs]
+      } , []);
+
+      for (const snap of cohortSnaps) {
+        const cohort = snap.data();
+        const participants = cohort['participantidlist'] ?? [];
+        for (const pid of participants) {
+          if (pids.includes(pid)) {
+            participantCohortMap[pid] = participantCohortMap[pid] ?? [];
+            participantCohortMap[pid].push(cohort);
+          }
+        }
+      }
+
+    }
+
+    return participantCohortMap;
+  }
+
+  // delete participant from cohorts 
+  async deleteParticipantsFromMultiCohort(selectedPid : string[] , cohortsList : any[] , removeFromChat : boolean = true , options : { batch ?: WriteBatch } = {}){
+    const batch = options?.batch ? options?.batch : writeBatch(this.firestore);
+    const eventRef = this.eventId['docid'] ? doc(collection(this.firestore , 'event collection') , this.eventId['docid']) : null;
+
+    if (selectedPid.length === 0) {
+      alert('Need at least one participant');
+      return
+    }
+
+    if (!eventRef){
+      alert('EventId Not Found');
+      return;
+    }
+
+    try {
+      // const queueRefs = [];
+      // const queueIds = [];
+      // const studioMap = {};
+      // const liveAssignmentMap = {};
+
+      // const queueSnap = await getDocs(query(collection(this.firestore ,'queue generation') , where('eventid' , 'array-contains' , eventRef)));
+    
+      // for (const snap of queueSnap.docs) {
+      //   queueRefs.push(snap.ref);
+      //   queueIds.push(snap.id);
+      // }
+
+      // const q = query( collection(this.firestore, 'queue studio pairing'),
+      //       and(
+      //         where('queueref', 'in', queueRefs),
+      //         where('participants', 'array-contains', selectedPid),
+      //       or(
+      //        where('checkin', '==', true),
+      //       where('studioin', '==', true)
+      //     )
+      //   )
+      // );
+      // const liveAssignmentQuery = query(collection(this.firestore, 'live assignment'), where('status', '==', 'live'), where('pairing', 'in', selectedPid) , where('queueid' , 'in' , queueIds));
+
+      // const [studioSnap , liveAssignmentSnap] = await Promise.all([getDocs(q) , getDocs(liveAssignmentQuery)]);
+
+      // for (const snap of studioSnap.docs) {
+      //   const studio = snap.data();
+      //   for (const [pid , activity] of Object.entries(studio['participantsactivity'] ?? {})) {
+      //     const key = `${pid}-${activity}`;
+      //     studioMap[key] = studio;
+      //   }
+      // }
+
+      // for (const snap of liveAssignmentSnap.docs) {
+      //   const assignment = snap.data();
+      //   for (const [pid , activity] of Object.entries(assignment['participantsactivity'] ?? {})) {
+      //     const key = `${pid}-${activity}`;
+      //     liveAssignmentMap[key] = liveAssignmentMap[key] ?? [];
+      //     liveAssignmentMap[key].push(assignment);
+      //   }
+      // }
+          
+      for (const cohort of cohortsList) {
+        let cohortParticipants = cohort['participantidlist'] ?? [];
+
+        if ([null, undefined, ''].includes(cohort['docid']) || cohortParticipants.length == 0) continue
+        const removedProfiles = cohortParticipants.filter((pid) => selectedPid.includes(pid));
+        cohortParticipants = cohortParticipants.filter((pid) => !selectedPid.includes(pid));
+
+        // const checkForActiveStudio = [];
+        const participants = [...removedProfiles]
+
+        // for (let pid of participants) {
+        //   // const check = await this.checkForActiveParticipantStuidosInCohort(cohort, pid);
+        //   // if (check) checkForActiveStudio.push(this.mapProfile[pid]);
+
+
+        // }
+
+        // // function to check active studios
+        // if (checkForActiveStudio.length > 0) {
+        //   alert(`Selected Participant (${checkForActiveStudio.join(', ')}) has Active Studios in cohort, Please Disable all before delete`);
+        //   return
+        // }
+
+        if (cohort?.enableGroupChat && cohort?.chatref) {
+
+          const sorucecohortmembers = (await getDoc(doc(this.firestore, cohort?.chatref.path))).data()['members'] ?? [];
+    
+          const data = [];
+    
+          for (let pid of participants) {
+            const uid = (await this.getUidsFromProfileIds([pid]))[0];
+            if(!sorucecohortmembers.includes(uid)) continue
+            const d = {
+              profileId: pid,
+              uid : uid,
+              cohorts: []
+            }
+            
+            d.cohorts.push({
+              ...cohort,
+                selected: !removeFromChat
+            })
+    
+            data.push(d);
+          }
+    
+        if(data.length > 0){
+    
+          let result = data;
+
+          // if (!removeFromChat) {
+          //   this.chatConfigModelData = data
+          //   this.chatModelRef = this.dialog.open(this.chatConfig);
+          //   result = await this.chatModelRef.afterClosed().toPromise();
+          // }
+    
+          if (result) {
+            for (let participant of result) {
+              (participant.cohorts ?? []).forEach((cohort) => {
+                batch.update(cohort['chatref'], {
+                  members: cohort.selected ? arrayUnion(participant.uid) : arrayRemove(participant.uid),
+                  group_name: cohort['name'],
+                  last_modification: new Date(),
+                  type: 'group'
+                })
+              })
+              }
+            }
+          }
+        }
+
+        const docRef = doc(collection(this.firestore, 'big cohorts'), cohort['docid']);
+
+        batch.update(docRef, {
+          participantidlist: cohortParticipants
+        });
+
+        const logs = this.createLogsForParticipants(cohort , participants , 'removed');
+        for (const log of logs) {
+          batch.set(log.ref , log.data , {merge : true})
+        }
+      }
+      if (!options?.batch) {
+        await batch.commit();
+      }
+    } catch (error) {
+      console.log(error)
+    }
+  }
+
+  // function to check active studio for an participant
+  async checkForActiveParticipantStuidosInCohort(cohort : any , participantId : string){
+    const eventId = cohort.eventref?.id;
+    const activity = cohort['bigactivity'] ?? '';
+    if(eventId){
+      const queueId = [];
+
+      const queueSnap = await getDocs(query(collection(this.firestore ,'queue generation') , where('eventid' , 'array-contains' , eventId)));
+      
+      for (const snap of queueSnap.docs) {
+        queueId.push(snap.ref);
+      }
+
+      if (queueId.length > 0) {
+        const q = query(collection(this.firestore, 'queue studio pairing'), where('queueref', 'in', queueId), where('participants', 'array-contains', participantId));
+        const studios = (await getDocs(q)).docs.map((doc) => doc.data()).filter((st) => Object.values(st['participantsactivity'] ?? {}).includes(activity));
+
+        if (studios.length > 0) {
+          const enabledStudios = studios.filter((studio) => studio['studioin']);
+
+          if (enabledStudios.length > 0) {
+            return true;
+          }
+          const studioIds = studios.map((studio) => studio['docid']);
+          const activeLiveAssignment = await getDocs(query(collection(this.firestore, 'live assignment'), where('status', '==', 'live'), where('studioid', 'in', studioIds)));
+
+          if (activeLiveAssignment.docs.length > 0) {
+            return true;
+          }
+        }
+      }
+    }
+    return false
   }
 
   // ---- Revoke a still-REQUESTED participant (lightweight): status -> 'revoked' only. ----
   // Requested people have no initiated product / event profile / deliverables yet, so unlike
   // markRevoked() this ONLY flips the request status and records who/when — nothing else is touched.
-  async markRevokedRequested(pids: string[]) {
+  async markRevokedRequested(pids: string[] , participantCohortMap : {[key : string] : Array<any>}) {
     const targets = pids
       .map((pid) => {
         const reqDoc = this.getRecentRequestData(this.participantRequestMap[pid] ?? []);
@@ -3726,6 +3846,19 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
           revoked_date: serverTimestamp(),
         });
       }
+
+      if(Object.keys(participantCohortMap).length > 0){
+        const selectedParticipants = Object.keys(participantCohortMap);
+        const cohortMap = {};
+        for (const pid of selectedParticipants) {
+          const cohortList = participantCohortMap[pid] ?? [];
+          for (const cohort of cohortList) {
+            cohortMap[cohort['docid']] = cohort;
+          }
+        }
+        await this.deleteParticipantsFromMultiCohort(selectedParticipants , Object.values(cohortMap) , true , { batch })
+      }
+
       await batch.commit();
       this.snackbar.open(`Revoked ${targets.length}`, 'OK', { duration: 4000 });
       this.selection.clear();
@@ -4658,7 +4791,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
         return 'not requested';
       }
     } else if (column === 'segment') {
-      value = this.getPidIn(pid);
+      value = eventParticipationDoc?.['status'] ?? 'Unknown';
     } else {
       value = meta[column]; // customerstatus, financialstatus, atccount, participantmode, paymentplan
     }
@@ -5793,7 +5926,7 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   // bulk status update popup
 
   getParticipantsOption(s : string = ''){
-    let participants = Object.keys(this.updateStatusPopupData?.participantActionMap ?? {});
+    let participants = [...new Set([...Object.keys(this.updateStatusPopupData?.participantActionMap ?? {}) , ...Object.keys(this.updateStatusPopupData?.participantCohortMap ?? {})])];
     const search = s?.toLocaleLowerCase()?.trim() ?? '';
     if (search.length > 0) {
       participants = participants.filter((pid)=>{
@@ -5806,14 +5939,12 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
 
 
   getParticipantsListForPopUp(){
-     let participants = Object.keys(this.updateStatusPopupData?.participantActionMap ?? {});
+     let participants = [...new Set([...Object.keys(this.updateStatusPopupData?.participantActionMap ?? {}) , ...Object.keys(this.updateStatusPopupData?.participantCohortMap ?? {})])];
     const search = this.updateStatusPopupData?.participantSearch?.toLocaleLowerCase()?.trim() ?? '';
     const pMap = this.updateStatusPopupData?.participantActionMap;
-    console.log(search)
     if (search.length > 0) {
       participants = participants.filter((pid)=>{
         const name = ( this.participantMetadata[pid]?.name ?? '')?.toLocaleLowerCase()?.trim();
-        console.log(name)
         return name?.includes(search);
       })
     }
@@ -6001,9 +6132,4 @@ export class ProductFunnelComponent implements OnInit, OnDestroy {
   trackByColumnKey = (_: number, column: any) => column.key;
   trackChip = (_: number, chip: FilterChip) => chip.key ?? chip.label;
   trackByChecklistId = (_: number, checklist: any) => checklist?.title;
-
-  testFun(val : any){
-    console.log('testfun : ' , val);
-    return {}
-  }
 }

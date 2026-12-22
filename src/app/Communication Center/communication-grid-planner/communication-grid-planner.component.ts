@@ -290,8 +290,22 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   hours = [];
   minutes = [];
 
+  // libary
+  libraryStatusFilter: 'all' | 'scheduled' | 'sent' | 'draft' | 'missed' = 'all';
+  readonly libraryStatusFilters = [
+    { key: 'all', label: 'All' },
+    { key: 'scheduled', label: 'Scheduled' },
+    { key: 'sent', label: 'Sent' },
+    { key: 'draft', label: 'Draft' },
+    { key: 'missed', label: 'Missed' },
+  ];
+  private commTabMap: { [docid: string]: 'email' | 'wati' | 'app' } = {};
+  private readonly SCHEDULE_GRACE_MS = 15 * 60 * 1000; 
+
   // APP Notification
   appOptions = ['all', 'breakthroughsapp', 'eiflixapp', 'solarvoiceapp'];
+
+  workshopTitle = '';
 
   constructor(
     private firestore: Firestore,
@@ -331,7 +345,10 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
 
     // whatsapp
     this.loadWatiCategories();
-    this.fetchSavedFilters()
+    this.fetchSavedFilters();
+
+    // workshoptitle
+    this.loadWorkshopTitle();
   }
 
   ngOnDestroy(): void {
@@ -345,6 +362,11 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   private initializeProfileData(): void {
     this.authService.getProfileMap().then((data) => {
       this.mapProfile = data.docdata;
+      const emails: string[] = [];
+      Object.values(data.docdata).forEach(p => {
+        if (p['email'] && !emails.includes(p['email'])) emails.push(p['email']);
+      });
+      this.allProfileEmails = [...emails]
     });
   }
 
@@ -514,8 +536,8 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [date, { validators: [Validators.required], update: "change" }],
         eventref: [null, { validators: [Validators.required], update: "change" }],
         type: 'event',
-        emailtemplate: this.buildEmailTemplateGroup(),
-        watitemplate: this.buildWatiTemplateGroup(),
+        emailtemplate: [null],
+        watitemplate: [null],
         apptemplate: [null],
         savedfilter : [null , { validators: [Validators.required], update: "change" }],
 
@@ -626,11 +648,12 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
 
             savedfilter : values?.savedfilter ?? null
           }
-          if (this.communicationFormMode === 'add') {
-            if (communicationDoc?.scheduled) {
-              communicationDoc['status'] = 'scheduled';
-            }
 
+          if (communicationDoc?.scheduled) {
+            communicationDoc['status'] = 'scheduled';
+          }
+
+          if (this.communicationFormMode === 'add') {
             communicationDoc['created'] = Timestamp.fromDate(new Date());
             batch.set(docref, communicationDoc, { merge: true });
           } else {
@@ -656,11 +679,9 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
       return
     }
 
-    if (communication?.schedule && communication?.scheduledAt) {
+    if ((communication?.scheduled && communication?.scheduledAt) || communication?.status === 'send') {
       const date = this.toDate(communication?.scheduledAt);
       const now = new Date();
-      console.log(date , now);
-      console.log('from on edit click')
       if (date < now) {
         alert(`You Can't Edit This Communication`);
         return
@@ -673,8 +694,8 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [this.toDate(communication?.date), { validators: [Validators.required], update: "change" }],
         eventref: [communication?.eventref?.id ?? null, { validators: [Validators.required], update: "change" }],
         type: [communication?.type ?? null],
-        emailtemplate: this.buildEmailTemplateGroup(communication?.emailtemplate),
-        watitemplate: this.buildWatiTemplateGroup(communication?.watitemplate),
+        emailtemplate: communication?.emailtemplate ?  this.buildEmailTemplateGroup(communication?.emailtemplate) : [null],
+        watitemplate: communication?.watitemplate ? this.buildWatiTemplateGroup(communication?.watitemplate) : [null],
         apptemplate: [communication?.apptemplate ?? null],
         savedfilter : [communication?.savedfilter ?? null ],
 
@@ -714,8 +735,8 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [date instanceof Date ? date : null, { validators: [Validators.required], update: "change" }],
         eventref: [this.selectedEvent ? this.selectedEvent : null, { validators: [Validators.required], update: "change" }],
         type: 'event',
-        emailtemplate: this.buildEmailTemplateGroup(),
-        watitemplate: this.buildWatiTemplateGroup(),
+        emailtemplate: [null],
+        watitemplate: [null],
         apptemplate: [null],
         savedfilter : [null],
 
@@ -745,8 +766,8 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
         date: [this.toDate(communication?.date) , { validators: [Validators.required], update: "change" }],
         eventref: [communication?.eventref?.id ?? null, { validators: [Validators.required], update: "change" }],
         type: [communication?.type ?? null],
-        emailtemplate: this.buildEmailTemplateGroup(communication?.emailtemplate),
-        watitemplate: this.buildWatiTemplateGroup(communication.watitemplate),
+        emailtemplate: communication?.emailtemplate ?  this.buildEmailTemplateGroup(communication?.emailtemplate) : [null],
+        watitemplate: communication?.watitemplate ? this.buildWatiTemplateGroup(communication?.watitemplate) : [null],
         apptemplate: [communication.apptemplate ?? null],
         savedfilter : [communication.savedfilter ?? null],
 
@@ -1480,6 +1501,7 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
 
   // navigate to create email template
   navigateToCreateEmail() {
+    this.dialog.closeAll()
     this.router.navigateByUrl('/email-templates')
   }
 
@@ -2620,6 +2642,8 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     
     delete saved.issheetvalid;  
     delete saved.variableconfig
+    saved['cc'] = (saved['cc'] ?? [])?.join(', ') ?? '';
+    saved['bcc'] = (saved['bcc'] ?? [])?.join(', ') ?? '';
 
     return JSON.parse(JSON.stringify({
       ...saved,
@@ -2703,7 +2727,7 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     const existing: any[] = this.watiParams(form)?.getRawValue() ?? [];        // keep values of same-named params
     const array = this.from.array(allParams.map(name => this.buildWatiParamGroup(
       existing.find(p => p.name === name) ?? {
-        name, fillType: 'static', staticValue: name === 'workshoptitle' ? ('') : '', metadataField: '', excelColumn: '' // need check for workshop
+        name, fillType: 'static', staticValue: name === 'workshoptitle' ? this.workshopTitle : '', metadataField: '', excelColumn: '' // need check for workshop
       })));
     this.getWatiTemplateGroup(form).setControl('templateParams', array);       // setControl, not setValue
     this.loadWatiPresetsForTemplate(form);
@@ -2800,6 +2824,7 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   }
 
   buildWatiTemplatePayload(form: FormGroup): any {
+    if (!this.getSelectedWatiTemplateId(form)) { return null }
     const raw = this.getWatiTemplateGroup(form).getRawValue();
     if (!raw.docid) return null;
     return {
@@ -2927,6 +2952,17 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
     XLSX.writeFile(wb, 'whatsapp_recipients_sample.xlsx');
   }
 
+  async loadWorkshopTitle() {
+    try {
+      const snap = await getDocs(collection(this.firestore, 'workshopconfiguration'));
+      if (!snap.empty) {
+        const data = snap.docs[0].data();
+        this.workshopTitle = data?.['detailpage']?.['title'] ?? '';
+      }
+    } catch (e) {
+      console.error('Error loading workshop title', e);
+    }
+  }
 
   // fetch saved filters
 
@@ -3059,16 +3095,90 @@ export class CommunicationGridPlannerComponent implements OnInit, OnDestroy {
   isQuickDate(option: 'today' | 'tomorrow' | 'nextWeek' , form : FormGroup): boolean {
     const {
       scheduleDate , 
-      scheduleHour , 
-      scheduleMinute, 
-      schedulePeriod,
-      isScheduled
     } = form.value;
     if (!scheduleDate) return false;
     const d = new Date();
     if (option === 'tomorrow') d.setDate(d.getDate() + 1);
     else if (option === 'nextWeek') d.setDate(d.getDate() + 7);
     return scheduleDate.getFullYear() === d.getFullYear() && scheduleDate.getMonth() === d.getMonth() && scheduleDate.getDate() === d.getDate();
+  }
+
+  // ─── Logs and status ───────────────────────────────────────────────────
+
+  private getDispatchedLogs(comm: any): any[] {
+    const id = comm?.docid ?? '';
+    return [
+      ...(this.communicationEmailLog[id] ?? []),
+      ...(this.communicationwatilLog[id] ?? []),
+      ...(this.communicationAppNotificationLog[id] ?? []),
+    ];
+  }
+
+  getCommLogCount(comm: any): number {
+    const id = comm?.docid ?? '';
+    return (this.communicationEmailLog[id] ?? []).length
+      + (this.communicationwatilLog[id] ?? []).length
+      + (this.communicationAppNotificationLog[id] ?? []).length;
+  }
+
+  getCommScheduleDate(comm: any): Date | null {
+    return comm?.scheduled ? this.toDate(comm?.scheduledAt) : null;
+  }
+
+  getCommLastSent(comm: any): Date | null {
+    const times = this.getDispatchedLogs(comm).map(a => this.toDate(a?.date)?.getTime() ?? 0).filter(t => t > 0);
+    return times.length ? new Date(Math.max(...times)) : null;
+  }
+
+  getCommStatus(comm: any): 'scheduled' | 'sent' | 'draft' | 'missed' {
+    const when = this.getCommScheduleDate(comm);
+    if (when && when.getTime() + this.SCHEDULE_GRACE_MS > Date.now()) return 'scheduled';
+    if (this.getDispatchedLogs(comm).length > 0) return 'sent';
+    if (when) return 'missed';
+    return 'draft';
+  }
+
+  getCommStatusLabel(status: string): string {
+    return ({ scheduled: 'Scheduled', sent: 'Sent', draft: 'Draft', missed: 'Missed' } as any)[status] ?? status;
+  }
+
+  getSavedFilterLabel(docid: string | null): string | null {
+    if (!docid) return null;
+    return this.savedFiltersList.find(f => f?.docid === docid)?.label ?? null;
+  }
+
+
+  setLibraryStatusFilter(key: any) {
+    this.libraryStatusFilter = key;
+  }
+
+  getLibraryCommunications(eventId: string): any[] {
+    const list = this.getEventCommunications(eventId);
+    return this.libraryStatusFilter === 'all' ? list : list.filter(c => this.getCommStatus(c) === this.libraryStatusFilter);
+  }
+
+  getLibraryEventKeys(): string[] {
+    return this.getEventGroupKeys().filter(id => this.getLibraryCommunications(id).length > 0);
+  }
+
+  getLibraryStatusCount(key: string): number {
+    const all: any[] = Object.values(this.eventBasedGroupMap).flat() as any[];
+    return key === 'all' ? all.length : all.filter(c => this.getCommStatus(c) === key).length;
+  }
+
+  getEventStatusCount(eventId: string, status: string): number {
+    return this.getEventCommunications(eventId).filter(c => this.getCommStatus(c) === status).length;
+  }
+
+  getCommTab(comm: any): 'email' | 'wati' | 'app' {
+    const picked = this.commTabMap[comm?.docid];
+    const available = { email: !!comm?.emailtemplate, wati: !!comm?.watitemplate, app: !!comm?.apptemplate };
+    if (picked && available[picked]) return picked;
+    return available.email ? 'email' : available.wati ? 'wati' : 'app';
+  }
+
+  setCommTab(comm: any, tab: 'email' | 'wati' | 'app') {
+    this.commTabMap[comm?.docid] = tab;
   }
   
 }

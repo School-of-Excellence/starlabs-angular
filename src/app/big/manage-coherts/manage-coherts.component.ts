@@ -1556,7 +1556,7 @@ export class ManageCohertsComponent {
 
     const qList = [ where('marathonref' , '==', cohort?.marathonref)];
 
-    if (!eventId) {
+    if (eventId) {
       qList.push(where('eventref' , '==' , cohort?.eventref));
     }
 
