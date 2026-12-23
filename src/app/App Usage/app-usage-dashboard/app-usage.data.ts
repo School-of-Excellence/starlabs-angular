@@ -151,11 +151,15 @@ export class AppUsageData {
   private async loadUsage(M: number, E: number, now: number) {
     const ll = collection(this.fs, 'loginlog'), fc = collection(this.fs, 'FCM_token');
     const d = (t: number) => Timestamp.fromMillis(t);
+    // loginlog: phone rows only, filtered by the server (operator 2026-12-23) — web rows are ~25% of prod
+    // logins and were downloaded just to be thrown away. Needs the loginlog (device_os, date) index.
+    // Rows with no device_os are dropped too; sampled in prod they were all web.
+    const phone = where('device_os', 'in', ['android', 'ios']);
     const [a, b, c, h] = await Promise.all([
-      getDocs(query(ll, where('date', '>=', d(M)), where('date', '<', d(E)))),
+      getDocs(query(ll, phone, where('date', '>=', d(M)), where('date', '<', d(E)))),
       getDocs(query(fc, where('last_modified', '>=', d(M)))),
       getDocs(query(fc, where('created', '>=', d(M)))),
-      getDocs(query(ll, where('date', '>=', d(now - DAY)))),
+      getDocs(query(ll, phone, where('date', '>=', d(now - DAY)))),
     ]);
     type Ev = { pid: string | null; uid: string | null; email: string; t: number; live?: boolean };
     const ev: Ev[] = [];

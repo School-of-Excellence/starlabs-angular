@@ -100,3 +100,30 @@ New users: counts only earlier **phone** login rows (not web); no sort in the qu
 | Function in production | `firebase functions:delete appUsageCrashStats --project fir-sample-aae4a` |
 | ahmember in the function | Set `ALLOWED_ROLES` back to `["admin"]` and redeploy |
 | ahmember route access (test + prod) | Remove `ahmember` from the `/app-usage` child's `roles` in `dashboard/vR6m6bDQybRTyHdwMN7e` |
+
+## Sidenav (2026-12-23)
+- Operator: "show it in the sidenav" → `showInSidenav: true` on the `/app-usage` entry in **starlabs-test** only.
+- Production stays `false` until the screen is released (operator: "turn it on when the screen is released"),
+  so admins don't get a menu link to a page the live site doesn't have yet. **Release step: flip prod to true.**
+
+| Change | How to revert |
+|---|---|
+| Sidenav link (starlabs-test) | Set `showInSidenav: false` on the `/app-usage` child in `dashboard/vR6m6bDQybRTyHdwMN7e` |
+
+## Production indexes + phone-only login query (2026-12-23)
+- Operator: "yes create the indexes in prod" → the 3 `participant metadata` indexes and `loginlog` (profileid, date)
+  created in fir-sample-aae4a (all READY).
+- Why prod loaded slowly (read-only measurement): the screen downloaded every `loginlog` row of the last 30 days —
+  16,247 rows ≈ 90 MB as JSON, ~4 KB of each 5.5 KB row being `deviceinfo`; participant lookups ran in series;
+  204 server counts (50 journeys × 2 statuses × 2).
+- Operator: "take only mobile platform, dont include web … in login log" → both `loginlog` queries (30 days, live
+  24 h) now filter `device_os in ['android','ios']` on the server. New index `loginlog` (device_os ASC, date ASC)
+  in starlabs-test and production. Checked against the old `isMobile` rule: 0 phone rows dropped (test 57/57,
+  prod 14,113/14,113); prod stops downloading ~4,350 web rows (~24%). The `deviceinfo` weight is still there —
+  only a server function (option B, not approved) removes that.
+
+| Change | How to revert |
+|---|---|
+| Prod indexes (4) | `gcloud firestore indexes composite delete <id> --project fir-sample-aae4a` — ids CICAgIS8sY0K, CICAgJiVj54K, CICAgOiPwI8K (participant metadata), CICAgNjEy44K (loginlog profileid+date) |
+| Phone-only filter | Remove the `phone` where-clause from the two `loginlog` queries in `app-usage.data.ts` |
+| loginlog (device_os, date) index | Delete in both projects with `gcloud firestore indexes composite delete <id>` (only after removing the filter) |
