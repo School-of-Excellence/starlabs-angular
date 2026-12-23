@@ -224,3 +224,18 @@ missed 125. All rule tests pass; ngc clean.
   "last at hh:mm". ~7 s per check on localhost. Also: rows with no box were labelled by the old combined status; now
   "Nothing urgent" for any active person, else "<customer> · <finance>".
 - Participant list moved from under the status strip to under the tiles (below an open tile's panel, if any).
+
+## 2026-12-23 — new filter layout and coach filter
+
+- User sent a mock of the filters. Status strip (combined status × finance chips, several at once) replaced by separate
+  rows, one pick each: All / Active / Non-active / Discontinued; Finance All / Clear / Locked / Defaulted; All / Eco /
+  DFU in the header (replaces the uP! / CPM / LYL / BIG drop-down); "Viewing <coach>" on the right; Show list, Clear
+  filter, "x of total". Theme is one icon button. Still opens on Active · Clear with the list open (22 Dec request).
+- Every number = people that option would show with the other filters as they are.
+- Eco / DFU = `journey.type`, same rule as Journey Coach Health `classifyJourneyType` (FTO and other types only in All).
+- Coach list = `users_roles` with `journeycoach == true`, same as Journey Coach Health. No coach = `coachedby` empty.
+  Somebody whose coach no longer has the role is under neither (same as that screen). Details show "No coach".
+- Pattern match "50% → 70%": it was already 70% (`MATCH_THRESHOLD = 0.7` since the first commit). Nothing changed;
+  checked with a boundary test (6 of 10 out, 7 of 10 in).
+- Browser snapshot VERSION 6. Checked with ngc, the rule tests, and the component rendered with made-up people (light,
+  dark, 390 px). NOT yet checked against live data: localhost was signed out.

@@ -6,6 +6,7 @@ import { Auth } from '@angular/fire/auth';
 import { Filter, LightDoc, lightRead } from './opportunities-light-read';
 import {
   Person, PersonStatus, JourneyGroup, Touchpoint, PlanChange, ContactLog, LivePlay, PlanKind, OtherSale, Extras, FormIncome, CustStatus, FinStatus,
+  ProductLine, Coach,
 } from './opportunities.types';
 import { environment } from '../../../environments/environment';
 import { DAY, WINDOW_DAYS } from './opportunities.engine';
@@ -23,6 +24,7 @@ export interface LoadedData {
   referredBy: Map<string, string>;     // pid → pid of the person who referred them
   salesperson: Map<string, string>;    // pid → latest sales person
   coachNames: Map<string, string>;
+  coaches: Coach[];                    // everyone with the journey coach role, by name
   warnings: string[];
 }
 
@@ -93,6 +95,17 @@ export function journeyGroupOf(name: string): JourneyGroup {
   if (n.startsWith('launch your legacy') || n.startsWith('lyl')) return 'LYL';
   if (n.startsWith('b!g') || n.startsWith('big')) return 'BIG';
   return 'Other';
+}
+
+/** Same rule as Journey Coach Health (`classifyJourneyType`): the FTO journey is a gift, whatever its type says. */
+export function lineOf(type: any, journeyName: any): ProductLine {
+  if (journeyName === 'FTO') return 'Other';
+  const t = (typeof type === 'string' ? type : '').trim().toLowerCase();
+  return t === 'eco system' || t === 'ecosystem' ? 'Eco' : t === 'dfu' ? 'DFU' : 'Other';
+}
+/** `coachedby` is a list of coaches, or on some records a single one. */
+export function coachIdsOf(v: any): string[] {
+  return (Array.isArray(v) ? v : [v]).map(refId).map(id => id.trim()).filter(Boolean);
 }
 
 export function custOf(meta: any): CustStatus {
@@ -174,6 +187,13 @@ export class OpportunitiesDataService {
     return m;
   }
 
+  private async journeysOf(): Promise<Map<string, { name: string; line: ProductLine }>> {
+    return new Map((await this.docs('journey', ['journey', 'type'])).map(d => {
+      const x: any = d.data();
+      return [d.id, { name: str(x['journey']).trim(), line: lineOf(x['type'], x['journey']) }] as [string, { name: string; line: ProductLine }];
+    }));
+  }
+
   /** Profile id → team name. Teams list their members by profile id: `sales_teams` first, then `teams`. */
   private async teamsOf(warnings: string[]): Promise<Map<string, string>> {
     const [salesTeams, teams] = await Promise.all([
@@ -242,7 +262,7 @@ export class OpportunitiesDataService {
     step(5, 'Loading participants…');
     const peopleReads = Promise.all([
       this.docs('participant metadata', PERSON_FIELDS),
-      read('journey', () => this.namesOf('journey', ['journey'], x => x['journey']), new Map()),
+      read('journey', () => this.journeysOf(), new Map()),
     ]);
     const month = new Date(now);
     const reads = Promise.all([
@@ -278,6 +298,8 @@ export class OpportunitiesDataService {
       this.teamsOf(warnings),
       read('profile_data (communication hold)', () => this.docs('profile_data', ['deliveryonhold'], ['deliveryonhold', '==', true]), []),
       read('profile_data (callers)', () => this.docs('profile_data', ['myoperatorid', 'name', 'profileid'], ['myoperatorid', '!=null']), []),
+      // the same coach list as Journey Coach Health
+      read('users_roles (journey coaches)', () => this.docs('users_roles', ['name', 'profile_ref', 'journeycoach'], ['journeycoach', '==', true]), []),
     ]);
 
     const [meta, journeys] = await peopleReads;
@@ -285,6 +307,7 @@ export class OpportunitiesDataService {
     for (const d of meta) docdata[d.id] = d.data();
     const people: Person[] = [];
     const byPhone = new Map<string, string>();
+    const lineByName = new Map([...journeys.values()].filter(j => j.name).map(j => [j.name, j.line] as [string, ProductLine]));
     for (const [pid, m] of Object.entries(docdata)) {
       if (m?.['testuser'] === true) continue;
       const jname = str(m?.['activejourneyname']) || journeys.get(refId(m?.['activejourney']))?.name
@@ -296,12 +319,13 @@ export class OpportunitiesDataService {
         name: str(m?.['name']) || 'Unnamed participant',
         journeyName: jname,
         journey: journeyGroupOf(jname),
+        line: (journeys.get(refId(m?.['activejourney'])) ?? journeys.get(refId(m?.['lastsubscribedjourney'])))?.line ?? lineByName.get(jname) ?? 'Other',
         status: statusOf(m),
         cust: custOf(m),
         fin: finOf(m),
         entered: toMs(m?.['purchasedate']) ?? toMs(m?.['subscriptionstart']) ?? toMs(m?.['lastsubscriptionstart']),
         phone10,
-        coachIds: (Array.isArray(m?.['coachedby']) ? m['coachedby'] : []).map(refId).filter(Boolean),
+        coachIds: coachIdsOf(m?.['coachedby']),
         dob: toMs(m?.['dateofbirth']),
         financeStatus: str(m?.['financialstatus']),
         ends: toMs(m?.['subscriptionend']),
@@ -369,7 +393,7 @@ export class OpportunitiesDataService {
 
     const [calls, evreq, ws, wsNames, vask, acts, refs, plan, queues, products, questions, oldWorkshops, live] = await moreReads;
 
-    const [teamOf, held, operators] = await callerReads;
+    const [teamOf, held, operators, coachRoles] = await callerReads;
     // An event / video reference does not always point where its field name says, so ids are looked up in every list.
     const lists = [['event', events], ['queue', queues], ['workshop', wsNames], ['workshop', oldWorkshops], ['product', products]] as const;
     type Linked = { id: string; name: string; kind: NonNullable<Touchpoint['kind']>; start: number | null };
@@ -501,12 +525,17 @@ export class OpportunitiesDataService {
       snap.forEach(d => coachNames.set(d.id, str((d.data() as any)['name'])));
     }
 
+    const coaches = [...new Map(coachRoles.map(d => {
+      const x: any = d.data(), id = refId(x['profile_ref']);
+      return [id, { id, name: str(x['name']).trim() || str(docdata[id]?.['name']).trim() || coachNames.get(id) || id }] as [string, Coach];
+    })).values()].filter(c => c.id).sort((a, b) => a.name.localeCompare(b.name));
+
     step(97, 'Working out patterns…');
     console.info(`[opportunities] read in ${((Date.now() - now) / 1000).toFixed(1)} s`);
     console.table([...this.timings].sort((a, b) => b.seconds - a.seconds));
     return {
       now, people, touchpoints: tps, plans, contacts, live: plays, otherSales, onHold: new Set(held.map(d => d.id)), plannedThisMonth, referredBy,
-      salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, warnings,
+      salesperson: new Map([...salesperson.entries()].map(([k, v]) => [k, v.name])), coachNames, coaches, warnings,
     };
   }
 

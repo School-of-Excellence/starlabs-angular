@@ -6,7 +6,10 @@
  */
 
 export type JourneyGroup = 'uP!' | 'CPM' | 'LYL' | 'BIG' | 'Other';
-export const JOURNEY_FILTERS: Array<'All' | JourneyGroup> = ['All', 'uP!', 'CPM', 'LYL', 'BIG'];
+/** `journey.type` of their journey: 'Eco system' or 'DFU'; anything else (FTO, blank…) is Other. */
+export type ProductLine = 'Eco' | 'DFU' | 'Other';
+/** A journey coach: a `users_roles` doc with `journeycoach == true`. `id` is their profile id. */
+export interface Coach { id: string; name: string; }
 
 export type PersonStatus = 'Active' | 'Not active' | 'Locked' | 'Defaulted' | 'Discontinued';
 export const STATUS_ORDER: PersonStatus[] = ['Active', 'Not active', 'Locked', 'Defaulted', 'Discontinued'];
@@ -22,6 +25,7 @@ export interface Person {
   name: string;
   journeyName: string;
   journey: JourneyGroup;
+  line: ProductLine;
   status: PersonStatus;
   cust: CustStatus;
   fin: FinStatus;

@@ -10,15 +10,17 @@
       </div>
     </div>
     <div class="head-right">
-      <div class="seg" role="group" aria-label="Theme">
-        <button type="button" [class.on]="theme === 'light'" (click)="setTheme('light')" data-testid="opd-theme-light">☀ Light</button>
-        <button type="button" [class.on]="theme === 'dark'" (click)="setTheme('dark')" data-testid="opd-theme-dark">☾ Dark</button>
+      <button type="button" class="theme-btn" (click)="setTheme(theme === 'light' ? 'dark' : 'light')" [attr.aria-label]="theme === 'light' ? 'Switch to dark' : 'Switch to light'" [title]="theme === 'light' ? 'Switch to dark' : 'Switch to light'" data-testid="opd-theme">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          @if (theme === 'light') { <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path> }
+          @else { <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path> }
+        </svg>
+      </button>
+      <div class="pick solid" role="group" aria-label="Journey type">
+        @for (l of LINES; track l) {
+          <button type="button" [class.on]="filters.line === l" [attr.aria-pressed]="filters.line === l" (click)="setFilter({ line: l })" data-testid="opd-line">{{ l }}</button>
+        }
       </div>
-      <label class="lbl">Journey
-        <select class="sel" [ngModel]="journey" (ngModelChange)="setJourney($event)" data-testid="opd-journey">
-          @for (j of JOURNEYS; track j) { <option [value]="j">{{ j === 'All' ? 'All journeys' : j }}</option> }
-        </select>
-      </label>
     </div>
   </header>
 
@@ -44,25 +46,34 @@
   @if (refreshing) { <div class="note-line" data-testid="opd-refreshing"><i class="dot blue pulse"></i>Showing data from {{ fmtDateTime(asOf) }}. Updating now…</div> }
   @if (refreshFailed) { <div class="warn" data-testid="opd-refresh-failed">Could not update. Showing data from {{ fmtDateTime(asOf) }}. Reload the page to try again.</div> }
 
-  <!-- ══════ STATUS STRIP ══════ -->
-  <section class="opd-card strip" data-testid="opd-status-strip">
-    <button type="button" class="total" (click)="toggleAllList()" [attr.aria-expanded]="showAllList" title="List the participants shown" data-testid="opd-status-total"><span class="cap">Total</span><b class="big">{{ journeyPeople.length | number }}</b></button>
-    <div class="segs">
-      <div class="seg-row">
-        @for (g of SEG_GROUPS; track g.cust) { @if (g.cust === 'Active' || g.cust === 'Not active' || segCount(g.cust)) {
-          <div class="seg-group" [class.dim]="segs.size && !groupOn(g.cust)">
-            <button type="button" class="seg-head" (click)="toggleGroup(g.cust)" [title]="g.cust === 'Other' ? 'Customer status banned, none, late or blank' : 'Pick all of ' + g.cust" data-testid="opd-seg-group"><i class="dot" [ngClass]="g.tone"></i><b>{{ segCount(g.cust) | number }}</b><span class="cap">{{ g.cust }}</span></button>
-            @for (f of FINS; track f) {
-              <button type="button" class="seg-chip" [class.on]="segOn(g.cust, f)" [attr.aria-pressed]="segOn(g.cust, f)" (click)="toggleSeg(g.cust, f)" data-testid="opd-seg-chip">@if (segOn(g.cust, f)) {<span class="tick">✓</span>}<i class="dot" [ngClass]="finTone(f)"></i><b>{{ segCount(g.cust, f) | number }}</b> {{ f }}</button>
-            }
-          </div>
-        } }
-      </div>
-      @if (segs.size) {
-        <div class="seg-note" data-testid="opd-seg-note"><span>Whole dashboard showing: {{ segText }} ({{ scope.length | number }} participants)</span>
-          <button type="button" class="seg-clear" (click)="toggleAllList()" [attr.aria-expanded]="showAllList" data-testid="opd-seg-list">{{ showAllList ? 'Hide list' : 'Show list' }}</button>
-          <button type="button" class="seg-clear" (click)="clearSegs()" data-testid="opd-seg-clear">Clear filter ×</button></div>
+  <!-- ══════ FILTERS ══════ -->
+  <div class="filter-row" data-testid="opd-status-strip">
+    <div class="pick" role="group" aria-label="Customer status">
+      @for (c of CUSTS; track c) {
+        <button type="button" [class.on]="filters.cust === c" [attr.aria-pressed]="filters.cust === c" (click)="setFilter({ cust: c })" data-testid="opd-cust">@if (filters.cust === c) {<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"></path></svg>}{{ statusText(c) }} <span class="n">{{ countWith({ cust: c }) | number }}</span></button>
       }
+    </div>
+    <label class="viewing">
+      <span class="muted">Viewing</span><b>{{ coachText }}</b>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      <select [ngModel]="filters.coach" (ngModelChange)="setFilter({ coach: $event })" [disabled]="partial" aria-label="Coach" data-testid="opd-coach">
+        <option value="all">All coaches</option>
+        <option value="none">No coach ({{ noCoachCount | number }})</option>
+        @for (c of coachOptions; track c.id) { <option [value]="c.id">{{ c.name }} ({{ c.n | number }})</option> }
+      </select>
+    </label>
+  </div>
+  <section class="opd-card finance" data-testid="opd-finance-strip">
+    <span class="fin-lbl"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h11M18 7h3M3 17h3M10 17h11M14 4.5v5M10 14.5v5"></path></svg>Finance</span>
+    <div class="pick" role="group" aria-label="Finance status">
+      @for (f of FIN_PICKS; track f) {
+        <button type="button" [class.on]="filters.fin === f" [attr.aria-pressed]="filters.fin === f" (click)="setFilter({ fin: f })" data-testid="opd-fin">@if (f !== 'All') {<i class="dot" [ngClass]="finTone(f)"></i>}{{ f }} <span class="n">{{ countWith({ fin: f }) | number }}</span></button>
+      }
+    </div>
+    <div class="fin-right">
+      <button type="button" class="soft" (click)="toggleAllList()" [attr.aria-expanded]="showAllList" data-testid="opd-seg-list">{{ showAllList ? 'Hide list' : 'Show list' }}</button>
+      <button type="button" class="soft" [disabled]="!filtered" (click)="clearFilters()" data-testid="opd-seg-clear">Clear filter ×</button>
+      <span class="muted" data-testid="opd-shown"><b>{{ scope.length | number }}</b> of {{ everyone.length | number }}</span>
     </div>
   </section>
 
@@ -338,10 +349,10 @@
   @if (showAllList) {
   <section class="opd-card" id="opd-all" data-testid="opd-all">
     <div class="panel-head">
-      <h2 class="cap">{{ segs.size ? segText : 'All participants' }}</h2>
+      <h2 class="cap">{{ filterText || 'All participants' }}</h2>
       <button type="button" class="icon-btn" (click)="showAllList = false" aria-label="Close" data-testid="opd-all-close">×</button>
     </div>
-    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey. Tick or untick a filter in the status strip to change the list.</p>
+    <p class="sub">{{ allRows.length | number }} participants. Tap one to see their journey. Change a filter above to change the list.</p>
     <ng-container *ngTemplateOutlet="ptable; context: { rows: allRows, box: null, limit: tableLimit }"></ng-container>
     @if (allRows.length > tableLimit) {
       <button type="button" class="more" (click)="tableLimit = tableLimit + 100" data-testid="opd-more">Show more · {{ allRows.length - tableLimit | number }} left</button>
@@ -354,7 +365,7 @@
   <section class="opd-card" id="opd-detail" data-testid="opd-detail">
     @if (!selected) {
       <h2 class="cap">Participant journey</h2>
-      <p class="sub">Tap a participant in a list to open their journey map. Tick any filter in the status strip (or tap Total) to list those participants right under it.</p>
+      <p class="sub">Tap a participant in a list to open their journey map. Pick a filter, or Show list, to list those participants.</p>
     } @else {
       <div class="detail-head">
         <h2 class="cap">{{ selected.name }}</h2>
@@ -409,7 +420,7 @@
         <aside>
           <div class="about">
             <h3>About this participant</h3>
-            <div class="kv"><span>Status</span><span><i class="dot" [ngClass]="statusTone(selected.status)"></i>{{ selected.status }}</span></div>
+            <div class="kv"><span>Status</span><span><i class="dot" [ngClass]="statusTone(selected.status)"></i>{{ statusText(selected.status) }}</span></div>
             <div class="kv" data-testid="opd-income"><span>Their income</span><span>
               @if (crmIncome(selected.pid); as ci) { <div>{{ ci.band }} <small class="muted">· Sales CRM@if (ci.updated) {, {{ fmt(ci.updated) }}}</small></div> }
               @for (f of formIncome; track $index) { <div>{{ f.answer }} <small class="muted">· {{ f.question }} · {{ f.form }}@if (f.ts) {, {{ fmt(f.ts) }}}</small></div> }
@@ -470,14 +481,14 @@
     <p><b>Data:</b> the last {{ WINDOW_DAYS }} days from StarLabs — workshops enrolled, events attended / requested / missed, videos submitted in the app, support tickets, appointments (JC calls, onboarding, CTD and other sessions), MyOperator calls, coach calls logged on Journey Coach Health, referrals, and approved upgrades / downgrades / cancellations in Sales leads. Live = EiFlix / Solar Voice play heartbeats. Sales CRM and Watson are separate systems and are not read here.</p>
     <p><b>Expected upgrades:</b> take everyone who upgraded in the last {{ PATTERN_DAYS }} days and look at their touchpoints in the {{ PATTERN_DAYS }} days before the upgrade. A touchpoint type joins the pattern when at least {{ MIN_SHARE_PCT }}% of those upgraders had it and they had it at least {{ MIN_LIFT }}× as often as everyone else over the same dates. Anyone who has not upgraded in {{ PATTERN_DAYS }} days and whose last {{ PATTERN_DAYS }} days hold {{ MATCH_PCT }}% or more of the pattern types is expected to upgrade.</p>
     <p><b>Expected downgrades:</b> a Finance &amp; Accounts or downgrade / cancellation ticket in the last {{ PATTERN_DAYS }} days and no downgrade since. Strong when the ticket asks to cancel, refund, pause or stop EMI, downgrade or postpone, or says they cannot pay.</p>
-    <p><b>Going quiet:</b> active (any finance status; the strip narrows it), nothing they did themselves (event, workshop, video they submitted, ticket, referral…) in the last {{ quietDays }} days, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity. Days quiet = days since the last thing they did themselves (nothing in {{ WINDOW_DAYS }} days counts as 60+). "Had plans, didn't show up" = they missed an event, session or appointment booked for them after that; everyone else is "No plan for them".</p>
-    <p><b>Status strip:</b> customer status (Active / Not active / Discontinued / Other = banned, none, late or blank) split by financial status (Locked, Defaulted, or Clear = neither) from their StarLabs record. What is ticked applies to the whole dashboard; it starts on Active · Clear, with their list open. Tap a group's name to tick all of it, Clear filter to see everyone.</p>
+    <p><b>Going quiet:</b> active (any finance status; the filters narrow it), nothing they did themselves (event, workshop, video they submitted, ticket, referral…) in the last {{ quietDays }} days, and no upgrade or downgrade in it. Messages and calls from the team do not count as their activity. Days quiet = days since the last thing they did themselves (nothing in {{ WINDOW_DAYS }} days counts as 60+). "Had plans, didn't show up" = they missed an event, session or appointment booked for them after that; everyone else is "No plan for them".</p>
+    <p><b>Filters:</b> they apply to the whole dashboard, and it opens on Active · Clear with their list open. Customer status is Active / Non-active / Discontinued (banned, none, late or blank count only in All). Finance is Locked, Defaulted, or Clear = neither. Eco / DFU is the type of their journey; other types, such as FTO, count only in All. Coach is the same list as Journey Coach Health: everyone with the journey coach role; No coach = nobody is assigned. Each number is how many people that option shows with the other filters as they are.</p>
     <p><b>Expected upgrades</b> holds four groups: the pattern match above, Pitch 2-year bonus, Add-on requests and Upgrade requests. The tile counts each person once.</p>
     <p><b>Pitch 2-year bonus:</b> active, made a bulk payment (Watson payments typed bulk, matched through the sales lead), and the subscription ends {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months from now.</p>
     <p><b>Add-on / upgrade requests:</b> event requests still waiting, sorted the way Event Participation Confirmations sorts them: an active participant whose journey the event does not include needs an upgrade; one whose journey it includes but who does not own the event's product needs an add-on. Only events still to come or held in the last 30 days. Add-on requests also count an add-on sale waiting for approval and a ticket about an add-on. In the last {{ WINDOW_DAYS }} days, unless they bought an add-on or upgraded after asking.</p>
     <p><b>Successfully revived</b> (inside Expected downgrades): an approved upgrade after a downgrade, or an approved purchase or upgrade after a cancellation, in the last {{ WINDOW_DAYS }} days, and nothing cancelled or downgraded since.</p>
     <p><b>Income:</b> the annual income band on their Sales CRM contact; "In a form" when they gave it only in a StarLabs form (B!G / Legacy / uP! Life Report, uP! Life Aspiration Report, CTD aspiration forms, Career Growth Readiness, Breakthrough Challenge, NLP Masterclass). Their journey shows every answer. <b>Paid so far:</b> the total they have paid, before GST, as kept on their StarLabs record. <b>Communication hold:</b> "Delivery Onhold" is ticked on their profile.</p>
-    <p><b>No engagement planned:</b> active (any finance status; the strip narrows it), with no appointment, event or scheduled call from today on, and no monthly plan this month. "Set up for them" = a booked event or session, or an appointment / call, whether they came or not; nothing in {{ WINDOW_DAYS }} days counts as 90+. "Still doing things" = something of their own in the last {{ quietDays }} days.</p>
+    <p><b>No engagement planned:</b> active (any finance status; the filters narrow it), with no appointment, event or scheduled call from today on, and no monthly plan this month. "Set up for them" = a booked event or session, or an appointment / call, whether they came or not; nothing in {{ WINDOW_DAYS }} days counts as 90+. "Still doing things" = something of their own in the last {{ quietDays }} days.</p>
     <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. Sales calls made through MyOperator are not told apart yet, so they are counted too.</p>
     <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
   </details>
@@ -501,7 +512,7 @@
               @if (lastSet) { <td data-testid="opd-row-lastset">@if (lastPlannedOf(p.pid); as lp) { <b>{{ lp.name }}</b><div class="tiny muted">{{ lp.when }} · {{ lp.days }} days ago@if (lp.status) { · <span [class.red-t]="lp.status !== 'Attended'">{{ lp.status }}</span>}</div> } @else { <span class="muted">Nothing in {{ WINDOW_DAYS }} days</span> }</td> }
               @if (ticket) { <td class="tkt" data-testid="opd-row-ticket">@if (ticketOf(p.pid); as tk) { <b>{{ tk.title }}</b><div class="tiny muted">{{ tk.when }} · {{ tk.days }} days ago</div><div class="tiny">{{ tk.text }}</div> } @else { <span class="muted">—</span> }</td> }
               <td>{{ p.journey === 'Other' ? (p.journeyName || '—') : p.journey }}</td>
-              <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ p.status }}</td>
+              <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ statusText(p.status) }}</td>
               <td>
                 @if (scheduled(p.pid); as s) { <div class="tiny green-t">✓ Call scheduled · {{ fmtDateTime(s.dueTs) }}@if (s.who) { · {{ s.who }}}</div> }
                 <button type="button" class="btn-action" [disabled]="partial" (click)="openDialog(p, $event)">Action</button>

@@ -13,9 +13,13 @@ import {
   PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, downBreakdown, DownBreakdown, revivedBreakdown, RevivedBreakdown, downTickets, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
-  Person, PersonStatus, CustStatus, FinStatus, JOURNEY_FILTERS, JourneyGroup, GroupMember, BoxKey, GroupKey, Touchpoint,
+  Person, PersonStatus, CustStatus, FinStatus, ProductLine, GroupMember, BoxKey, GroupKey, Touchpoint,
   LivePlay, ContactLog, PlanChange, Extras, FormIncome,
 } from './opportunities.types';
+
+/** The four filters above the tiles. `coach`: 'all', 'none' (nobody assigned) or a coach's profile id. */
+interface Filters { line: 'All' | Exclude<ProductLine, 'Other'>; cust: 'All' | CustStatus; fin: 'All' | FinStatus; coach: string; }
+const NO_FILTER: Filters = { line: 'All', cust: 'All', fin: 'All', coach: 'all' };
 
 interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'live'; }
 interface PathRow { key: string; steps: string[]; n: number; pids: string[]; }
@@ -53,8 +57,10 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   readonly MIN_LIFT = PATTERN_MIN_LIFT;
   readonly BONUS_MONTHS = BONUS_MONTHS;
   readonly Math = Math;
-  readonly JOURNEYS = JOURNEY_FILTERS;
-  /** The status strip: each customer status split by finance status. */
+  readonly LINES: Array<Filters['line']> = ['All', 'Eco', 'DFU'];
+  readonly CUSTS: Array<Filters['cust']> = ['All', 'Active', 'Not active', 'Discontinued'];
+  readonly FIN_PICKS: Array<Filters['fin']> = ['All', 'Clear', 'Locked', 'Defaulted'];
+  /** Customer status × finance status, for the split inside a box. */
   readonly SEG_GROUPS: Array<{ cust: CustStatus; tone: string }> = [
     { cust: 'Active', tone: 'green' }, { cust: 'Not active', tone: 'amber' }, { cust: 'Discontinued', tone: 'grey' }, { cust: 'Other', tone: 'grey' },
   ];
@@ -95,17 +101,16 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
 
   // ---- view state ----
   theme: 'dark' | 'light' = 'dark';
-  journey: 'All' | JourneyGroup = 'All';
   quietDays = 25;
   openBox: BoxKey | null = null;
   /** The pattern row opened in the box: its people are listed under it. */
   openPath: string | null = null;
   tableLimit = 50;
-  /**
-   * Status strip picks, as "Active|Clear"…: the whole dashboard shows only these. Empty = everyone. Starts on the people
-   * to work with, active and clear or locked.
-   */
-  segs = new Set<string>(['Active|Clear']);
+  /** The whole dashboard shows only who matches these. Opens on the people to work with: active and clear. */
+  filters: Filters = { ...NO_FILTER, cust: 'Active', fin: 'Clear' };
+  /** The coach list with how many people each has under the other filters. */
+  coachOptions: Array<{ id: string; name: string; n: number }> = [];
+  noCoachCount = 0;
   /** A list opened inside a box panel (a quiet band, a reason, a last activity…). */
   panelList: { title: string; pids: string[] } | null = null;
   liveTab: 'All' | 'Watching' | 'Listening' = 'All';
@@ -115,7 +120,6 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   /** Live now / live in the last 12 hours, opened from a box panel. */
   boxLive: 'now' | '12h' | null = null;
   showAllPaths = false;
-  /** The full participant list: only when the Total or a status is picked. */
   /** Open on load: the page starts by listing Active · Clear participants. */
   showAllList = true;
 
@@ -218,7 +222,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     const now = Date.now();
     this.data = {
       now, people: [...people].sort((a, b) => a.name.localeCompare(b.name)), touchpoints: [], plans: [], contacts: [], live: [], otherSales: [], onHold: new Set(),
-      plannedThisMonth: new Set(), referredBy: new Map(), salesperson: new Map(), coachNames: new Map(), warnings: [],
+      plannedThisMonth: new Set(), referredBy: new Map(), salesperson: new Map(), coachNames: new Map(), coaches: [], warnings: [],
     };
     this.ix = buildIndex(now, this.data.people, [], [], []);
     this.partial = true;
@@ -253,7 +257,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     if (!this.dlg.who) this.dlg.who = this.actor.name;
   }
 
-  /** Build the index and every box / pattern once; the journey filter only narrows what is shown. */
+  /** Build the index and every box / pattern once; the filters only narrow what is shown. */
   private compute(): void {
     const d = this.data!;
     this.ix = buildIndex(d.now, d.people, d.touchpoints, d.plans, d.contacts);
@@ -309,7 +313,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
       rows.push({
         pid, live: plays.some(p => p.live), mode: last.mode, title: last.title, platform: last.platform,
         since: plays.filter(p => last.ts - p.ts < 3 * 3600e3)[0].ts, last: last.ts, box,
-        boxLabel: box ? this.GROUPS[box].label : person?.cust === 'Active' ? 'Nothing urgent' : person ? `${person.cust} · ${person.fin}` : 'Unknown participant',
+        boxLabel: box ? this.GROUPS[box].label : person?.cust === 'Active' ? 'Nothing urgent' : person ? `${this.statusText(person.cust)} · ${person.fin}` : 'Unknown participant',
         action: sa.text, priority: sa.priority, contacted: contactedRecently(this.ix!, pid),
       });
     });
@@ -324,53 +328,59 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
 
   // ───────────────────────── scope ─────────────────────────
 
-  /** The journey filter only: what the status strip counts. */
-  get journeyPeople(): Person[] {
-    if (!this.data) return [];
-    return this.journey === 'All' ? this.data.people : this.data.people.filter(p => p.journey === this.journey);
+  get everyone(): Person[] { return this.data?.people ?? []; }
+  /** Who the whole dashboard shows. */
+  get scope(): Person[] { return this.everyone.filter(p => this.matches(p)); }
+  private matches(p: Person, f: Filters = this.filters): boolean {
+    return (f.line === 'All' || p.line === f.line) && (f.cust === 'All' || p.cust === f.cust) && (f.fin === 'All' || p.fin === f.fin)
+      && (f.coach === 'all' || (f.coach === 'none' ? !p.coachIds.length : p.coachIds.includes(f.coach)));
   }
-  /** Journey and status strip together: what the whole dashboard shows. */
-  get scope(): Person[] { return this.journeyPeople.filter(p => this.inSegs(p)); }
-  private inSegs(p: Person): boolean { return !this.segs.size || this.segs.has(`${p.cust}|${p.fin}`); }
   private inScope(pid: string): boolean {
     const p = this.ix?.people.get(pid);
-    return !!p && (this.journey === 'All' || p.journey === this.journey) && this.inSegs(p);
+    return !!p && this.matches(p);
   }
 
-  // ───────────────────────── status strip ─────────────────────────
+  // ───────────────────────── filters ─────────────────────────
 
-  segCount(cust: CustStatus, fin?: FinStatus): number {
-    return this.journeyPeople.filter(p => p.cust === cust && (!fin || p.fin === fin)).length;
+  /** How many people picking this would show, with the other filters as they are. */
+  countWith(pick: Partial<Filters>): number {
+    const f = { ...this.filters, ...pick };
+    return this.everyone.filter(p => this.matches(p, f)).length;
   }
-  segOn(cust: CustStatus, fin: FinStatus): boolean { return this.segs.has(`${cust}|${fin}`); }
-  groupOn(cust: CustStatus): boolean { return this.FINS.some(f => this.segOn(cust, f)); }
-  toggleSeg(cust: CustStatus, fin: FinStatus): void {
-    const k = `${cust}|${fin}`;
-    if (this.segs.has(k)) this.segs.delete(k); else this.segs.add(k);
-    this.segs = new Set(this.segs);
-    this.afterSegs(true);
-  }
-  /** The group's name picks all three of its parts, or clears them when all three are picked. */
-  toggleGroup(cust: CustStatus): void {
-    const all = this.FINS.every(f => this.segOn(cust, f));
-    for (const f of this.FINS) { const k = `${cust}|${f}`; if (all) this.segs.delete(k); else this.segs.add(k); }
-    this.segs = new Set(this.segs);
-    this.afterSegs(true);
-  }
-  clearSegs(): void { this.segs = new Set(); this.showAllList = false; this.afterSegs(); }
-  /** "Active · Clear + Locked; Not active · Defaulted". */
-  get segText(): string {
-    return this.SEG_GROUPS.map(g => ({ g, fins: this.FINS.filter(f => this.segOn(g.cust, f)) })).filter(x => x.fins.length)
-      .map(x => `${x.g.cust} · ${x.fins.join(' + ')}`).join('; ');
-  }
-  /** A tick in the strip opens the list of whoever is now picked, right under the strip; nothing picked closes it. */
-  private afterSegs(showList = false): void {
+  get filtered(): boolean { return (Object.keys(NO_FILTER) as Array<keyof Filters>).some(k => this.filters[k] !== NO_FILTER[k]); }
+  /** Picking a filter lists whoever it leaves; with nothing picked the list closes. */
+  setFilter(pick: Partial<Filters>): void {
+    this.filters = { ...this.filters, ...pick };
     this.openPath = null;
     this.panelList = null;
+    this.peopleList = null;
     this.refreshRows();
-    if (showList) this.showAllList = this.segs.size > 0;
+    this.showAllList = this.filtered;
   }
-  finTone(f: FinStatus): string { return f === 'Clear' ? 'green' : f === 'Locked' ? 'pink' : 'red'; }
+  clearFilters(): void { this.setFilter(NO_FILTER); }
+  get coachText(): string {
+    const c = this.filters.coach;
+    return c === 'all' ? 'All coaches' : c === 'none' ? 'No coach' : this.data?.coaches.find(x => x.id === c)?.name ?? 'Coach';
+  }
+  /** "Active · Clear · Eco · No coach". */
+  get filterText(): string {
+    const f = this.filters;
+    return [f.cust === 'All' ? '' : this.statusText(f.cust), f.fin === 'All' ? '' : f.fin, f.line === 'All' ? '' : f.line, f.coach === 'all' ? '' : this.coachText]
+      .filter(Boolean).join(' · ');
+  }
+  statusText(s: string): string { return s === 'Not active' ? 'Non-active' : s; }
+  finTone(f: string): string { return f === 'Clear' ? 'green' : f === 'Locked' ? 'pink' : 'red'; }
+  private countCoaches(): void {
+    const n = new Map<string, number>();
+    let none = 0;
+    const f = { ...this.filters, coach: 'all' };
+    for (const p of this.everyone) if (this.matches(p, f)) {
+      if (!p.coachIds.length) none++;
+      for (const id of new Set(p.coachIds)) n.set(id, (n.get(id) ?? 0) + 1);
+    }
+    this.noCoachCount = none;
+    this.coachOptions = (this.data?.coaches ?? []).map(c => ({ ...c, n: n.get(c.id) ?? 0 }));
+  }
 
   // ───────────────────────── going quiet ─────────────────────────
 
@@ -433,33 +443,28 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
 
   // ───────────────────────── tables ─────────────────────────
 
-  /** Participants in scope (and with the picked status), most recent touchpoint first. Cached: rebuilt on load and on journey change. */
+  /** Participants in scope (and with the picked status), most recent touchpoint first. Cached: rebuilt on load and on filter change. */
   allRows: Person[] = [];
   refreshRows(): void {
+    this.countCoaches();
     if (!this.ix) { this.allRows = []; return; }
     const ix = this.ix;
     const last = new Map(this.scope.map(p => [p.pid, lastTouch(ix, p.pid)?.ts ?? 0]));
     this.allRows = this.scope.sort((a, b) => last.get(b.pid)! - last.get(a.pid)!);
     this.tableLimit = 50;
   }
-  /** Total shows or hides the list of everyone the dashboard is showing. */
+  /** Shows or hides the list of everyone the dashboard is showing. */
   toggleAllList(): void {
     this.showAllList = !this.showAllList;
     if (this.showAllList) setTimeout(() => document.getElementById('opd-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
-  setJourney(j: 'All' | JourneyGroup): void {
-    this.journey = j;
-    this.refreshRows();
-  }
-
   boxBreakdown(key: BoxKey): Array<{ label: string; n: number; pct: number; tone: string }> {
     const pids = this.boxMembers(key);
     const n = pids.length || 1;
     const out: Array<{ label: string; n: number; pct: number; tone: string }> = [];
     for (const g of this.SEG_GROUPS) for (const f of this.FINS) {
       const c = pids.filter(pid => { const p = this.ix!.people.get(pid); return p?.cust === g.cust && p.fin === f; }).length;
-      // the picked parts always show, even at 0; with no pick, only the parts somebody is in
-      if (this.segs.size ? this.segOn(g.cust, f) : c) out.push({ label: `${g.cust} · ${f}`, n: c, pct: c / n, tone: f === 'Clear' ? g.tone : this.finTone(f) });
+      if (c) out.push({ label: `${this.statusText(g.cust)} · ${f}`, n: c, pct: c / n, tone: f === 'Clear' ? g.tone : this.finTone(f) });
     }
     return out;
   }
@@ -676,7 +681,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     const lt = lastTouch(this.ix, this.selected.pid);
     const items: Array<Partial<MapNode>> = [{
       key: 'today', ts: now, title: 'Today', today: true, dot: 'now', chip: '', chipTone: '',
-      sub: `${this.selected.status} · last touchpoint ${lt ? this.daysAgo(lt.ts) + ' days ago' : '—'}`,
+      sub: `${this.statusText(this.selected.status)} · last touchpoint ${lt ? this.daysAgo(lt.ts) + ' days ago' : '—'}`,
     }];
     for (const t of [...future, ...past]) {
       // 'Planned' only on what is still to come; a past one says whether it happened
@@ -744,7 +749,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
       ['Purchase value', p.value ? `${this.money(p.value)}${p.paid >= p.value ? ' · paid in full' : ` · ${this.money(p.value - p.paid)} to come`}` : '—'],
       ['Add-ons bought', this.addonsOf(p.pid) || '—'],
       ['Sales person', this.data?.salesperson.get(p.pid) ?? '—'],
-      ['Coach', p.coachIds.map(id => this.data?.coachNames.get(id)).filter(Boolean).join(', ') || '—'],
+      ['Coach', p.coachIds.map(id => this.data?.coachNames.get(id)).filter(Boolean).join(', ') || (p.coachIds.length ? '—' : 'No coach')],
       ['Journey', p.journeyName || '—'],
       ['Age', age != null && age > 0 && age < 120 ? String(age) : '—'],
       ['Plan change', pc ? `${this.cap(pc.kind)} ${this.fmt(pc.ts)}` : 'None in the last 180 days'],
