@@ -1369,7 +1369,7 @@ export class ParticipantVideoaskComponent implements OnInit {
   advancedCount(): number {
     const f = this.form.value
     return f.sequence.length + f.template.length + this.selectedTags.length
-      + (this.datePreset !== DEFAULT_DATE_PRESET ? 1 : 0) + (this.groupBy !== 'none' ? 1 : 0)
+      + (this.datePreset !== DEFAULT_DATE_PRESET ? 1 : 0)
   }
 
   /**

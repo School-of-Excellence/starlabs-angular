@@ -8,6 +8,7 @@
           <ng-container *ngFor="let d of [row.docid]">
             <video #player data-testid="pvr-video" [src]="url" [autoplay]="!showHint" playsinline
                    [defaultPlaybackRate]="speed" [playbackRate]="speed" (play)="paused = false" (pause)="paused = true"
+                   (loadstart)="loading = true" (waiting)="loading = true" (playing)="loading = false" (canplay)="onCanPlay()"
                    (loadedmetadata)="onLoaded()" (ratechange)="onRate()" (timeupdate)="onTime()" (ended)="onEnded()" (error)="onError()"></video>
           </ng-container>
         </ng-container>
@@ -24,7 +25,13 @@
           <span *ngIf="host.retryError[row.docid]" class="retryerr">{{ host.retryError[row.docid] }}</span>
         </div>
       </ng-template>
-      <span *ngIf="paused && !failed && videoUrl()" class="ph-paused" aria-hidden="true">&#9654;</span>
+      <div *ngIf="loading && !failed && videoUrl()" class="ph-loading" data-testid="pvr-loading" role="status">
+        <span class="spin" aria-hidden="true"></span>Loading
+      </div>
+      <span *ngIf="paused && !loading && !failed && videoUrl()" class="ph-paused" aria-hidden="true">&#9654;</span>
+      <span *ngIf="seekFlash" class="ph-seek" [class.fwd]="seekFlash > 0" data-testid="pvr-seekflash" aria-hidden="true">
+        {{seekFlash > 0 ? '+5 s ›' : '‹ −5 s'}}
+      </span>
     </ng-container>
   </div>
 
@@ -34,21 +41,26 @@
       <button data-testid="pvr-participant" class="name" type="button" (click)="openParticipant()">{{host.participantName(row.profileid)}}</button>
       <small>{{index + 1}} / {{rows.length}}<ng-container *ngIf="isReview"> to review</ng-container> · {{uploaded() | date: 'd MMM'}}</small>
     </div>
-    <button data-testid="pvr-question" class="qq" type="button" (click)="questionOpen = true">
-      <span>{{host.templateTitle(row.videoaskid)}}</span>
-    </button>
+    <div class="qrow">
+      <span class="qname" data-testid="pvr-vaname">{{host.templateTitle(row.videoaskid)}}</span>
+      <button data-testid="pvr-question" class="qopen" type="button" (click)="questionOpen = true">Open question</button>
+    </div>
   </div>
   <button data-testid="pvr-close" class="ph-close" type="button" (click)="close()" aria-label="Close">&times;</button>
 
   <div class="ph-ctrl">
     <div class="ph-bar" (click)="seekTo($event)"><i [style.width.%]="progress * 100"></i></div>
     <div class="ph-row">
-      <button data-testid="pvr-playpause" type="button" (click)="playPause()" [attr.aria-label]="paused ? 'Play' : 'Pause'">
+      <button data-testid="pvr-prev" class="nav" type="button" (click)="go(-1)" [disabled]="index === 0" aria-label="Previous answer">
+        <span aria-hidden="true">&#8249;</span> Previous
+      </button>
+      <button data-testid="pvr-playpause" class="rnd" type="button" (click)="playPause()" [attr.aria-label]="paused ? 'Play' : 'Pause'">
         <span *ngIf="paused">&#9654;</span><span *ngIf="!paused" class="pz">&#10074;&#10074;</span>
       </button>
-      <span class="pos" data-testid="pvr-position-bar">{{index + 1}} / {{rows.length}}</span>
-      <span class="sp"></span>
-      <button data-testid="pvr-speed" type="button" (click)="nextSpeed()">{{speed}}x</button>
+      <button data-testid="pvr-speed" class="rnd" type="button" (click)="nextSpeed()">{{speed}}x</button>
+      <button data-testid="pvr-next" class="nav nxt" type="button" (click)="go(1)" [disabled]="reachedEnd" aria-label="Next answer">
+        Next <span aria-hidden="true">&#8250;</span>
+      </button>
     </div>
   </div>
 
@@ -105,10 +117,11 @@
   <div *ngIf="showHint" class="ph-hint" data-testid="pvr-hint">
     <h3>How to watch</h3>
     <dl>
-      <dt>Tap right</dt><dd>Next answer</dd>
-      <dt>Tap left</dt><dd>Answer before</dd>
+      <dt>Tap middle</dt><dd>Play / pause</dd>
+      <dt>Tap right</dt><dd>Forward 5 s</dd>
+      <dt>Tap left</dt><dd>Back 5 s</dd>
+      <dt>Previous / Next</dt><dd>Answer before / after</dd>
       <dt>Swipe</dt><dd>Next participant</dd>
-      <dt>Hold</dt><dd>Pause</dd>
     </dl>
     <button type="button" (click)="closeHint()">Start</button>
   </div>
