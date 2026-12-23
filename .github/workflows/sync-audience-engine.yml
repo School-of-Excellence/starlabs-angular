@@ -1,0 +1,141 @@
+# sync-audience-engine — keeps Cloud Functions on the same participant filter code as the Angular app.
+#
+# The audience engine's source lives only in starlabs-angular
+# (src/app/Participant Intelligence/audience-engine). When a push to `development` changes it, this job:
+#   1. packs it (scripts/pack-audience-engine.mjs) into starlabs-cloud-function/functions/packages
+#      and points functions/package.json at it (@starlabs/audience-engine)
+#   2. commits and pushes that to starlabs-cloud-function `development`
+# Function deploys are MANUAL (operator, 2026-12-23; the functions repo has no FIREBASE_SERVICE_ACCOUNT, so its
+# deploy-functions.yml cannot log in). After this sync, someone must deploy the functions that use the engine:
+# the run summary below lists the commands. Until then scheduled sends keep running the previous engine.
+#
+# DRY RUN on charan-release (operator, 2026-12-23: test it before development): the same steps against
+# a checkout of functions `development`, ending with the staged diff printed and NOTHING pushed, so the
+# token, the install, the pack and the package.json/lock change are all proven before the first real sync.
+#
+# Needs the repo secret FUNCTIONS_REPO_TOKEN: a fine-grained token with Contents: read & write on
+# School-of-Excellence/starlabs-cloud-function only. (The default GITHUB_TOKEN cannot push to another
+# repo, and a push made with it would not start that repo's deploy workflow.)
+name: sync-audience-engine
+
+on:
+  push:
+    branches: [development, charan-release]
+    paths:
+      - 'src/app/Participant Intelligence/audience-engine/**'
+      - 'src/app/Participants Profile Management/participants-analytics/participants-analytics.engine.ts'
+      - 'scripts/pack-audience-engine.mjs'
+      - '.github/workflows/sync-audience-engine.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-audience-engine
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Without FUNCTIONS_REPO_TOKEN (operator, 2026-12-23: packing + deploying stay manual for now) the job does
+      # nothing but say so: no red run, and the summary lists the manual pack + deploy commands.
+      - name: Is the sync token set?
+        id: token
+        env:
+          T: ${{ secrets.FUNCTIONS_REPO_TOKEN }}
+        run: |
+          # set AND usable: a fine-grained token still pending org approval exists but is refused, so test it
+          if [ -n "$T" ] && git ls-remote "https://x-access-token:${T}@github.com/School-of-Excellence/starlabs-cloud-function.git" HEAD >/dev/null 2>&1; then
+            echo "set=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "set=false" >> "$GITHUB_OUTPUT"
+          WHY=$([ -n "$T" ] && echo "is set but cannot read starlabs-cloud-function (pending org approval, expired, or wrong repo)" || echo "is not set")
+          {
+            echo "## ⚠ Filter rules changed: pack and deploy the Cloud Functions by hand"
+            echo "FUNCTIONS_REPO_TOKEN ${WHY}, so nothing was pushed to starlabs-cloud-function."
+            echo '```bash'
+            echo '# from this starlabs-angular checkout (it must have the filter change):'
+            echo 'node scripts/pack-audience-engine.mjs <path-to>/starlabs-cloud-function/functions'
+            echo '# in starlabs-cloud-function (the root .gitignore has *.tgz, hence -f):'
+            echo 'git add -f functions/packages/*.tgz && git add functions/package.json functions/package-lock.json'
+            echo 'git commit -m "chore(engine): audience-engine from starlabs-angular <sha>" && git push'
+            echo 'cd functions && npm ci'
+            echo 'firebase deploy --only functions:communicationPlannerSchedule --project starlabs-test'
+            echo '# when released: firebase deploy --only functions:communicationPlannerSchedule --project fir-sample-aae4a'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Pack and deploy functions by hand::FUNCTIONS_REPO_TOKEN ${WHY}. Pack the audience engine into starlabs-cloud-function and deploy communicationPlannerSchedule manually (see the run summary)."
+
+      - name: Check out starlabs-angular
+        if: steps.token.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: angular
+
+      - name: Check out starlabs-cloud-function (development)
+        if: steps.token.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: School-of-Excellence/starlabs-cloud-function
+          ref: development
+          token: ${{ secrets.FUNCTIONS_REPO_TOKEN }}
+          path: fn
+
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.set == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: angular/package-lock.json
+
+      - name: Install Angular dependencies (esbuild + typescript)
+        if: steps.token.outputs.set == 'true'
+        working-directory: angular
+        run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: Pack the engine into functions/packages
+        if: steps.token.outputs.set == 'true'
+        working-directory: angular
+        run: node scripts/pack-audience-engine.mjs ../fn/functions
+
+      - name: Commit and push to starlabs-cloud-function
+        if: steps.token.outputs.set == 'true'
+        working-directory: fn
+        run: |
+          # -A stages the previous tgz's removal; -f because the functions repo's root .gitignore has *.tgz
+          # (without it the package is silently left out and the deploy's npm install fails)
+          git add -A -f functions/packages
+          git add functions/package.json functions/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Engine copy unchanged — nothing to push, no deploy."
+            exit 0
+          fi
+          if [ "${GITHUB_REF_NAME}" != "development" ]; then
+            echo "DRY RUN (${GITHUB_REF_NAME}): this is what would be pushed to starlabs-cloud-function development:"
+            git diff --cached --stat
+            git diff --cached -- functions/package.json
+            exit 0
+          fi
+          git config user.name  "audience-engine-sync"
+          git config user.email "audience-engine-sync@users.noreply.github.com"
+          git commit -m "chore(engine): audience-engine from starlabs-angular ${GITHUB_SHA::8}" \
+                     -m "Packed by starlabs-angular sync-audience-engine.yml, run ${GITHUB_RUN_ID}. Do not edit packages/starlabs-audience-engine-*.tgz by hand; change the source in starlabs-angular."
+          git push origin HEAD:development
+
+      - name: Remind to deploy the functions (deploys are manual)
+        if: success() && steps.token.outputs.set == 'true' && github.ref_name == 'development'
+        run: |
+          {
+            echo "## ⚠ Deploy the Cloud Functions now"
+            echo "The audience engine (participant filter rules) changed and was pushed to starlabs-cloud-function \`development\`."
+            echo "Function deploys are manual, so the running functions still use the OLD rules until you deploy:"
+            echo '```bash'
+            echo 'git -C starlabs-cloud-function pull origin development'
+            echo 'cd starlabs-cloud-function/functions && npm ci'
+            echo 'firebase deploy --only functions:communicationPlannerSchedule --project starlabs-test'
+            echo '# when released:'
+            echo 'firebase deploy --only functions:communicationPlannerSchedule --project fir-sample-aae4a'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Deploy functions::Audience engine synced to functions development. Deploy communicationPlannerSchedule manually (starlabs-test, then production)."
+
