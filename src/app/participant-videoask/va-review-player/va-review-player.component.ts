@@ -6,7 +6,8 @@ import { eventRefs, isReviewed, toMillis } from '../va-model';
 
 export const PLAYER_SPEEDS = [1, 1.5, 2]
 
-const HINT_KEY = 'va-phone-hint-seen'
+// bumped 23 Dec: the taps changed (middle = play / pause, sides = 5 s), so everyone sees the hint once more
+const HINT_KEY = 'va-phone-hint-seen-2'
 
 /**
  * Review one by one / Just watch (Step 2).
@@ -39,19 +40,23 @@ export class VaReviewPlayerComponent implements OnDestroy {
   reachedEnd = false
 
   // ------------------------------------------------------------ phone layout
-  // On a phone the same player fills the screen (operator, 21 Dec): tap right / left = next /
-  // previous answer, swipe = next / previous participant, hold = pause, one-tap Good to go with a
-  // 5-second Undo, tags and notes in a sheet, the phone's Back closes it, a first-time hint.
+  // On a phone the same player fills the screen (operator, 21 Dec; taps changed 23 Dec): tap the
+  // middle = play / pause, tap left / right = back / forward 5 s, Previous / Next buttons = answer
+  // before / after, swipe = next / previous participant, one-tap Good to go with a 5-second Undo,
+  // tags and notes in a sheet, the phone's Back closes it, a first-time hint.
   phone: boolean = this.data.host.isPhone?.() ?? false
   sheetOpen = false
   questionOpen = false
   showHint = false
   progress = 0
   paused = false
+  /** True from the moment a video starts loading (or stalls) until it plays or is ready while paused. */
+  loading = true
+  /** -1 / 1 for a moment after a side tap, to show "−5 s" / "+5 s". */
+  seekFlash: -1 | 0 | 1 = 0
+  private seekTimer: any = null
   undo: { row: any, tagId: string, index: number } | null = null
   private undoTimer: any = null
-  private holdTimer: any = null
-  private holding = false
   private down: { x: number, y: number, at: number } | null = null
   private poppedBack = false
   private onPop = () => { this.poppedBack = true; this.ref.close() }
@@ -73,7 +78,7 @@ export class VaReviewPlayerComponent implements OnDestroy {
   ngOnDestroy() {
     this.remember()
     clearTimeout(this.undoTimer)
-    clearTimeout(this.holdTimer)
+    clearTimeout(this.seekTimer)
     if (this.phone) {
       window.removeEventListener('popstate', this.onPop)
       if (!this.poppedBack && history.state?.vaPlayer) history.back()
@@ -107,6 +112,7 @@ export class VaReviewPlayerComponent implements OnDestroy {
       if (this.isReview) this.host.saveReviewPosition(null)
       return
     }
+    if (next !== this.index) this.loading = true
     this.index = next
     this.failed = false
     this.reachedEnd = false
@@ -146,10 +152,17 @@ export class VaReviewPlayerComponent implements OnDestroy {
 
   onError() {
     this.failed = true
+    this.loading = false
+  }
+
+  /** Ready to play: if it is not going to start by itself (paused), stop showing Loading. */
+  onCanPlay() {
+    if (this.player?.nativeElement.paused) this.loading = false
   }
 
   tryAgain() {
     this.failed = false
+    this.loading = true
     this.attempt++
   }
 
@@ -205,37 +218,33 @@ export class VaReviewPlayerComponent implements OnDestroy {
   onDown(event: PointerEvent) {
     if ((event.target as HTMLElement).closest('button')) return
     this.down = { x: event.clientX, y: event.clientY, at: Date.now() }
-    this.holding = false
-    clearTimeout(this.holdTimer)
-    this.holdTimer = setTimeout(() => {
-      this.holding = true
-      this.player?.nativeElement.pause()
-    }, 350)
   }
 
+  /** Swipe sideways = participant; a tap: left third back 5 s, right third forward 5 s, middle play / pause. */
   onUp(event: PointerEvent) {
-    clearTimeout(this.holdTimer)
     const d = this.down
     this.down = null
     if (!d) return
-    if (this.holding) {
-      this.holding = false
-      this.player?.nativeElement.play().catch(() => {})
-      return
-    }
     const dx = event.clientX - d.x, dy = event.clientY - d.y
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { this.nextParticipant(dx < 0 ? 1 : -1); return }
-    if (Math.abs(dy) > 30) return
+    if (Math.abs(dx) > 30 || Math.abs(dy) > 30) return
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    if (event.clientX - box.left > box.width / 2) this.go(1)
-    else this.go(-1)
+    const x = (event.clientX - box.left) / box.width
+    if (x < 1 / 3) this.tapSeek(-1)
+    else if (x > 2 / 3) this.tapSeek(1)
+    else this.togglePlay()
   }
 
   onCancel() {
-    clearTimeout(this.holdTimer)
-    if (this.holding) this.player?.nativeElement.play().catch(() => {})
-    this.holding = false
     this.down = null
+  }
+
+  private tapSeek(dir: -1 | 1) {
+    if (!this.player?.nativeElement) return
+    this.seek(dir * 5)
+    this.seekFlash = dir
+    clearTimeout(this.seekTimer)
+    this.seekTimer = setTimeout(() => this.seekFlash = 0, 600)
   }
 
   /** Swipe: the first answer of the next (or previous) participant in the list. */

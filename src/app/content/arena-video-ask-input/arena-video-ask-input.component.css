@@ -1,3 +1,5 @@
+/* Fonts of the VideoAsk design, loaded here and not in src/index.html (an index.html change runs every e2e suite). */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap');
 /* Video Ask Templates, styled to the approved prototype (Sunlit Glass, bt- tokens). */
 :host {
   --bt-primary: #0A6FB0; --bt-primary-deep: #085C93; --bt-primary-tint: #DCEFFB;
