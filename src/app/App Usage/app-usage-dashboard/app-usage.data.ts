@@ -12,6 +12,8 @@ import {
   Firestore, collection, query, where, getDocs, getCountFromServer, documentId, doc, updateDoc, arrayUnion,
   limit, DocumentData, QueryDocumentSnapshot, Timestamp,
 } from '@angular/fire/firestore';
+import { Auth } from '@angular/fire/auth';
+import { environment } from '../../../environments/environment';
 import type { Group } from './app-usage.util';
 
 export type St = 'active' | 'non active' | 'discontinued';
@@ -63,9 +65,25 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out;
 }
 
+/** Firestore REST value → plain value (only the types loginlog rows carry; timestamps become Timestamp). */
+function decode(fields: Record<string, any>): DocumentData {
+  const val = (v: any): unknown =>
+    v == null ? null
+    : 'stringValue' in v ? v.stringValue
+    : 'timestampValue' in v ? Timestamp.fromMillis(Date.parse(v.timestampValue))
+    : 'mapValue' in v ? decode(v.mapValue.fields || {})
+    : 'integerValue' in v ? Number(v.integerValue)
+    : 'doubleValue' in v ? v.doubleValue
+    : 'booleanValue' in v ? v.booleanValue
+    : 'referenceValue' in v ? v.referenceValue
+    : null;
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, val(v)]));
+}
+
 @Injectable({ providedIn: 'root' })
 export class AppUsageData {
   private fs = inject(Firestore);
+  private auth = inject(Auth);
 
   readonly state = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   readonly error = signal('');
@@ -149,22 +167,21 @@ export class AppUsageData {
 
   /** phone-app events in [E−30d, E) plus the live last 24 h */
   private async loadUsage(M: number, E: number, now: number) {
-    const ll = collection(this.fs, 'loginlog'), fc = collection(this.fs, 'FCM_token');
+    const fc = collection(this.fs, 'FCM_token');
     const d = (t: number) => Timestamp.fromMillis(t);
-    // loginlog: phone rows only, filtered by the server (operator 2026-12-23) — web rows are ~25% of prod
-    // logins and were downloaded just to be thrown away. Needs the loginlog (device_os, date) index.
-    // Rows with no device_os are dropped too; sampled in prod they were all web.
-    const phone = where('device_os', 'in', ['android', 'ios']);
+    // loginlog is read through Firestore's REST API with a field list (operator 2026-12-23): the browser SDK can't
+    // pick fields, and ~4 KB of each 5.5 KB row is deviceinfo the screen never uses (prod: ~69 MB → a few MB).
+    // Phone rows only (device_os android/ios), filtered by the server. See loginRows().
     const [a, b, c, h] = await Promise.all([
-      getDocs(query(ll, phone, where('date', '>=', d(M)), where('date', '<', d(E)))),
+      this.loginRows(M, E),
       getDocs(query(fc, where('last_modified', '>=', d(M)))),
       getDocs(query(fc, where('created', '>=', d(M)))),
-      getDocs(query(ll, phone, where('date', '>=', d(now - DAY)))),
+      this.loginRows(now - DAY, null),
     ]);
     type Ev = { pid: string | null; uid: string | null; email: string; t: number; live?: boolean };
     const ev: Ev[] = [];
-    a.docs.forEach(x => { const v = x.data(); if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t }); });
-    h.docs.forEach(x => { const v = x.data(); if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t, live: true }); });
+    a.forEach(v => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t }); });
+    h.forEach(v => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t, live: true }); });
     const seen = new Set<string>();
     [...b.docs, ...c.docs].forEach(x => {
       if (seen.has(x.id)) return; seen.add(x.id);
@@ -175,6 +192,43 @@ export class AppUsageData {
       if (cr != null) ev.push({ ...who, t: cr });
     });
     return ev;
+  }
+
+  /**
+   * Phone-app loginlog rows with date in [from, to) (to = null: no upper bound), read via the Firestore REST API
+   * (runQuery) with a FIELD LIST — only profileid, uid, email, date, device_os and deviceinfo.userAgent travel.
+   * Same security rules as the SDK: the request carries the signed-in user's Firebase ID token. Billed reads are
+   * unchanged (1 per row); only the bytes drop. The range is cut into slices run in parallel to keep each
+   * response small. Uses the loginlog (device_os ASC, date ASC) index. Emulator builds hit the emulator host.
+   */
+  private async loginRows(from: number, to: number | null): Promise<DocumentData[]> {
+    const user = this.auth.currentUser;
+    if (!user) throw new Error('Sign-in required to read login rows.');
+    const token = await user.getIdToken();
+    const emu = (environment as any).useEmulators && (environment as any).emulators?.firestore;
+    const base = emu ? `http://${emu.host}:${emu.port}` : 'https://firestore.googleapis.com';
+    const url = `${base}/v1/projects/${this.fs.app.options.projectId}/databases/(default)/documents:runQuery`;
+    const f = (field: string, op: string, value: unknown) => ({ fieldFilter: { field: { fieldPath: field }, op, value } });
+    const ts = (t: number) => ({ timestampValue: new Date(t).toISOString() });
+    const end = to ?? Date.now() + DAY;
+    const n = Math.max(1, Math.min(8, Math.ceil((end - from) / (4 * DAY))));
+    const cuts = Array.from({ length: n + 1 }, (_, i) => (i === n ? end : from + Math.round(((end - from) * i) / n)));
+    const slices = await Promise.all(cuts.slice(0, -1).map(async (lo, i) => {
+      const filters = [f('device_os', 'IN', { arrayValue: { values: [{ stringValue: 'android' }, { stringValue: 'ios' }] } }), f('date', 'GREATER_THAN_OR_EQUAL', ts(lo))];
+      if (i < n - 1 || to !== null) filters.push(f('date', 'LESS_THAN', ts(cuts[i + 1])));
+      const body = {
+        structuredQuery: {
+          from: [{ collectionId: 'loginlog' }],
+          select: { fields: ['profileid', 'uid', 'email', 'date', 'device_os', 'deviceinfo.userAgent'].map(fieldPath => ({ fieldPath })) },
+          where: { compositeFilter: { op: 'AND', filters } },
+        },
+      };
+      const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const out = await res.json();
+      if (!res.ok) throw new Error(`loginlog read failed: ${(Array.isArray(out) ? out[0] : out)?.error?.message || res.status}`);
+      return (out as any[]).filter(r => r.document).map(r => decode(r.document.fields || {}));
+    }));
+    return slices.flat();
   }
 
   /** load only the participant records the events point to, then place each person in one group */

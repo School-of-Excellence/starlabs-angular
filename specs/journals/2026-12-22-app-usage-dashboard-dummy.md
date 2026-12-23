@@ -127,3 +127,19 @@ New users: counts only earlier **phone** login rows (not web); no sort in the qu
 | Prod indexes (4) | `gcloud firestore indexes composite delete <id> --project fir-sample-aae4a` — ids CICAgIS8sY0K, CICAgJiVj54K, CICAgOiPwI8K (participant metadata), CICAgNjEy44K (loginlog profileid+date) |
 | Phone-only filter | Remove the `phone` where-clause from the two `loginlog` queries in `app-usage.data.ts` |
 | loginlog (device_os, date) index | Delete in both projects with `gcloud firestore indexes composite delete <id>` (only after removing the filter) |
+
+## loginlog via REST with a field list (2026-12-23)
+- Operator chose "Browser + REST with a field list" over a server function. WHY REST: the Firebase browser SDK has
+  no field selection (it caches whole documents), but Firestore's REST `runQuery` takes a `select` field list and
+  accepts the signed-in user's Firebase ID token, so the same security rules apply and no new function is needed.
+- `loginRows()` in `app-usage.data.ts`: phone rows only (device_os IN android/ios), fields profileid, uid, email,
+  date, device_os, deviceinfo.userAgent; the 30-day range is cut into 8 slices fetched in parallel; the live 24 h is
+  one request. Emulator builds call the emulator host. Billed reads unchanged (1 per row); only bytes drop.
+- Checked on starlabs-test (port 4380, operator's Chrome, own tab): 158 · 15/11/27/105 · Active 13/11/22/75 ·
+  Non active 2/0/5/30 · New users 1 — identical to the verified numbers; 24 h live 7. 9 runQuery calls, slowest
+  0.36 s, no console errors. Prod size (read-only, same query): 12,394 phone rows = 8.2 MB JSON (was ~69 MB).
+- Not yet seen: the screen on production data in a browser.
+
+| Change | How to revert |
+|---|---|
+| REST login reads | Replace the two `this.loginRows(...)` calls with the SDK `getDocs(query(collection(fs,'loginlog'), where('device_os','in',['android','ios']), …))` from commit 19218a8a, and delete `loginRows()` / `decode()` |
