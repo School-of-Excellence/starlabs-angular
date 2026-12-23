@@ -1,0 +1,462 @@
+<!-- App Usage Dashboard (live, read-only + approved notes write). e2e hook prefix: aud -->
+<div class="aud" data-testid="aud-root">
+
+<!-- clickable number: n = count, l = list key; j/s/r narrow the list (undefined = current filters) -->
+<ng-template #N let-n="n" let-l="l" let-j="j" let-s="s" let-r="r" let-cls="cls" let-txt="txt" let-lab="lab">
+  @if (n) {
+    <button type="button" class="n {{ cls || '' }}" (click)="list(l, j, s, r || '')" [attr.aria-label]="f(n) + ', ' + (lab || label(l)) + '. Open the list'">{{ txt || f(n) }}</button>
+  } @else {
+    <b class="{{ cls || '' }}">0</b>
+  }
+</ng-template>
+
+<ng-template #FIL let-st="st">
+  <div class="fil">
+    <label class="f">Journey
+      <select class="in" data-testid="aud-filter-journey" (change)="setFilter('j', $any($event.target).value)">
+        <option value="" [selected]="!q().j">All {{ journeys().length }} journeys</option>
+        @for (j of journeys(); track j) { <option [value]="j" [selected]="j === q().j">{{ j }}</option> }
+      </select>
+    </label>
+    @if (st) {
+      <label class="f">Customer status
+        <select class="in" data-testid="aud-filter-status" (change)="setFilter('s', $any($event.target).value)">
+          <option value="" [selected]="!q().s">All statuses</option>
+          @for (s of ST; track s) { <option [value]="s" [selected]="s === q().s">{{ s }}</option> }
+        </select>
+      </label>
+    }
+    @if (q().j || (st && q().s)) { <button type="button" class="btn" data-testid="aud-clear-filters" (click)="clear()">Clear filters</button> }
+  </div>
+</ng-template>
+
+<ng-template #GROUPS let-G="G" let-T="T" let-r="r">
+  <section class="card">
+    <div class="missing"><h2>Who is using it, and who is missing</h2>
+      <span><ng-container *ngTemplateOutlet="N; context: { n: c('not', undefined, undefined, r), l: 'not', r: r }"></ng-container> did not use it this week</span></div>
+    <div class="seg4">
+      @for (g of GK; track g) {
+        @if (G[g]) {
+          <button type="button" [style.flex]="G[g] + ' 0 0'" [style.background]="GR[g][1]" [title]="GR[g][0] + ': ' + f(G[g]) + ' (' + pct(G[g], T) + ')'"
+            [attr.aria-label]="GR[g][0] + ': ' + f(G[g]) + ', ' + pct(G[g], T) + '. Open the list'" (click)="list(g, undefined, undefined, r)"></button>
+        }
+      }
+    </div>
+    <div class="g4">
+      @for (g of GK; track g) {
+        <button type="button" [style.--c]="GR[g][1]" [disabled]="!G[g]" (click)="list(g, undefined, undefined, r)">
+          <b>{{ f(G[g]) }}</b><span class="t">{{ GR[g][0] }}</span>
+          <span class="x">{{ pct(G[g], T) }}@if (!q().s) {, {{ f(c(g, q().j, 'Active', r)) }} are Active}</span>
+        </button>
+      }
+    </div>
+  </section>
+</ng-template>
+
+<header class="top">
+  <div>
+    <span class="brand">App Usage</span>
+    <nav class="tabs" aria-label="Dashboard">
+      @for (t of VIEWS; track t[0]) {
+        <button type="button" [attr.aria-current]="q().v === t[0] ? 'page' : null" (click)="tab(t[0])">{{ t[1] }}</button>
+      }
+    </nav>
+    <span class="per">Week {{ weekText() }}</span>
+    <button type="button" class="btn p" data-testid="aud-send-report" [disabled]="!ready()" (click)="openModal('send')">Send report</button>
+  </div>
+</header>
+
+<main id="aud-main" tabindex="-1" style="outline:0">
+
+@if (D.state() === 'error') {
+  <div class="card empty" data-testid="aud-error"><h2>Could not load the numbers</h2><p>{{ D.error() }}</p></div>
+} @else if (!ready()) {
+  <div class="card empty" data-testid="aud-loading"><h2>Loading this week's numbers</h2><p>Reading app use for {{ weekText() }}.</p></div>
+} @else {
+@switch (q().v) {
+
+  <!-- ======================= 1–6. This week ======================= -->
+  @case ('week') {
+    @let w = week();
+    <div class="hd">
+      <div><h1>{{ w.fl ? 'This week in ' + scope() : 'Are people using the app?' }}</h1><p>Click any underlined number to see the people behind it.</p></div>
+      <ng-container *ngTemplateOutlet="FIL; context: { st: 1 }"></ng-container>
+    </div>
+    @if (!w.T) {
+      <div class="card empty"><h2>No participants match</h2><p>Try another journey or status.</p><button type="button" class="btn p" (click)="clear()">Clear filters</button></div>
+    } @else {
+      <div class="grid hero">
+        <section class="goal" data-testid="aud-week-goal">
+          <h2>Used the app this week</h2>
+          <ng-container *ngTemplateOutlet="N; context: { n: w.G.used, l: 'used', cls: 'big' }"></ng-container>
+          <p>That is {{ pc1(w.G.used, w.T) }} of <ng-container *ngTemplateOutlet="N; context: { n: w.T, l: 'all' }"></ng-container> participants.</p>
+          @if (w.fl) {
+            <p class="sm" style="margin-top:auto">The {{ TARGET }} weekly target covers all participants. Clear the filters to see it.</p>
+          } @else {
+            <div style="margin-top:auto;display:grid;gap:8px">
+              <div class="bar800" role="img" [attr.aria-label]="w.G.used + ' of the ' + TARGET + ' weekly target'"><i [style.width.%]="w.G.used / TARGET * 100 > 100 ? 100 : w.G.used / TARGET * 100"></i></div>
+              <div class="gl"><b>{{ w.gap > 0 ? w.gap + ' to go' : 'Target reached' }}</b><span>Target {{ TARGET }} a week</span></div>
+            </div>
+          }
+        </section>
+        <ng-container *ngTemplateOutlet="GROUPS; context: { G: w.G, T: w.T, r: '' }"></ng-container>
+      </div>
+
+      <div class="grid row2">
+        <section class="card">
+          <h2>Do this next</h2>
+          <div class="do">
+            @for (a of w.acts; track a[0]; let i = $index) {
+              <div [class.first]="i === 0">
+                <ng-container *ngTemplateOutlet="N; context: { n: c(a[0], q().j, w.as), l: a[0], s: w.as, cls: 'k', lab: a[1] }"></ng-container>
+                <div><h3>{{ a[1] }}</h3><p class="sm mut">{{ a[2] }}</p></div>
+                <button type="button" class="btn" [class.p]="i === 0" [attr.aria-label]="'See the list: ' + a[1]" (click)="list(a[0], q().j, w.as)">See the list</button>
+              </div>
+            } @empty {
+              <p class="mut">Everyone here used the app this week. Nothing to do.</p>
+            }
+          </div>
+        </section>
+        <section class="card">
+          <h2>Also this week</h2>
+          <div class="st">
+            <div><span>Opened in the last 24 hours (live)</span><ng-container *ngTemplateOutlet="N; context: { n: c('h24'), l: 'h24' }"></ng-container></div>
+            <div><span>Used in the last 30 days</span><ng-container *ngTemplateOutlet="N; context: { n: c('d30'), l: 'd30' }"></ng-container></div>
+            <div><span>New users</span>
+              @switch (D.newState()) {
+                @case ('ok') { <ng-container *ngTemplateOutlet="N; context: { n: c('new'), l: 'new' }"></ng-container> }
+                @case ('loading') { <span class="mut sm">Loading</span> }
+                @default { <span class="mut sm" data-testid="aud-new-na">Not available</span> }
+              }</div>
+            @if (w.fl) {
+              <div><span>App crashes</span><span class="mut sm">All participants only</span></div>
+            } @else {
+              <div><span>App crashes</span>
+                @switch (crash().state) {
+                  @case ('ok') { <button type="button" class="n" data-testid="aud-crashes" (click)="openModal('crash')">{{ f(crash().data!.crashes!) }}</button>
+                    <small>{{ f(crash().data!.users!) }} users affected. Crashlytics, Android + iOS.</small> }
+                  @case ('loading') { <span class="mut sm">Loading</span> }
+                  @default { <span class="mut sm" data-testid="aud-crashes-na">Not available</span><small>{{ crash().why }}</small> }
+                }</div>
+            }
+          </div>
+        </section>
+      </div>
+
+      <div class="grid half">
+        @if (!q().s) {
+          <section class="card">
+            <h2>By customer status</h2>
+            <div class="tw" style="margin-top:10px"><table class="cd" data-testid="aud-status-table">
+              <thead><tr><th>Status</th><th>Participants</th><th>This week</th><th>Used in 30 days, not this week</th><th>Registered, no use</th><th>No app</th></tr></thead>
+              <tbody>
+                @for (s of [ST[0], ST[1], ST[2], '']; track s) {
+                  <tr [class.tot]="!s">
+                    <td class="w"><b>{{ s === 'Discontinued' ? 'Discontinued (app users)' : s || 'Total' }}</b></td>
+                    <td data-l="Participants"><ng-container *ngTemplateOutlet="N; context: { n: c('all', undefined, s), l: 'all', s: s }"></ng-container></td>
+                    <td data-l="This week"><ng-container *ngTemplateOutlet="N; context: { n: c('used', undefined, s), l: 'used', s: s }"></ng-container></td>
+                    <td data-l="Used in 30 days, not this week"><ng-container *ngTemplateOutlet="N; context: { n: c('month', undefined, s), l: 'month', s: s }"></ng-container></td>
+                    <td data-l="Registered, no use"><ng-container *ngTemplateOutlet="N; context: { n: c('silent', undefined, s), l: 'silent', s: s }"></ng-container></td>
+                    <td data-l="No app"><ng-container *ngTemplateOutlet="N; context: { n: c('noapp', undefined, s), l: 'noapp', s: s }"></ng-container></td>
+                  </tr>
+                }
+              </tbody>
+            </table></div>
+          </section>
+        }
+        @if (q().j) {
+          <section class="card">
+            <h2>{{ q().j }} against all journeys</h2>
+            <div class="st">
+              @for (g of GK; track g) {
+                <div><span>{{ GR[g][0] }}</span><b>{{ pct(c(g), c('all')) }}</b><small>{{ pct(c(g, '', q().s), c('all', '', q().s)) }} across all journeys</small></div>
+              }
+            </div>
+          </section>
+        } @else {
+          <section class="card" data-testid="aud-not-using">
+            <h2>Journeys with the most people not using the app</h2>
+            @if (notUsing().length) {
+              <div class="mv nu">
+                @for (x of notUsing(); track x.j) {
+                  <button type="button" (click)="list('not', x.j)" [attr.aria-label]="x.j + ': ' + x.not + ' of ' + x.N + ' did not use the app this week. Open the list'">
+                    <span>{{ x.j }}</span>
+                    <span class="r"><i [style.width.%]="x.w * 70"></i><span>{{ f(x.not) }} of {{ f(x.N) }} ({{ pct(x.not, x.N) }})</span></span>
+                  </button>
+                }
+              </div>
+            } @else { <p class="mut" style="margin:12px 0">Everyone used the app this week.</p> }
+            <button type="button" class="lk" (click)="tab('journeys')">See all {{ journeys().length }} journeys</button>
+          </section>
+        }
+      </div>
+    }
+  }
+
+  <!-- ======================= 7. Journeys ======================= -->
+  @case ('journeys') {
+    @let J = journeyRows();
+    <div class="hd">
+      <div><h1>Which journey needs attention?</h1><p>Every number opens its people. Click a column name to sort.</p></div>
+      <ng-container *ngTemplateOutlet="FIL; context: { st: 1 }"></ng-container>
+    </div>
+    <div class="chips" role="group" aria-label="Quick sort">
+      @for (k of JSORT; track k[0]) { <button type="button" [attr.aria-pressed]="J.key === k[0]" (click)="setJSort(k[0])">{{ k[1] }}</button> }
+    </div>
+    <section class="card">
+      <div class="lg" style="margin-bottom:10px">@for (g of GK; track g) { <span [style.--c]="GR[g][1]">{{ GR[g][0] }}</span> }</div>
+      <div class="tw"><table class="cd" data-testid="aud-journeys-table">
+        <thead><tr><th>Journey</th><th class="tl">Split</th>
+          @for (h of JC; track h[0]) { <th [attr.aria-sort]="J.key === h[0] ? 'descending' : null"><button type="button" (click)="setJSort(h[0])">{{ h[1] }}</button></th> }
+        </tr></thead>
+        <tbody>
+          @for (o of J.rows; track o.j) {
+            <tr>
+              <td class="w"><button type="button" class="who" (click)="openJourney(o.j)">{{ o.j }}</button></td>
+              <td class="tl w"><span class="mini" role="img" [title]="segTitle(o)">
+                @for (g of GK; track g) { @if (o[g]) { <i [style.flex]="o[g]" [style.background]="GR[g][1]"></i> } }
+              </span></td>
+              @for (h of JC; track h[0]) {
+                <td [attr.data-l]="h[1]">
+                  <ng-container *ngTemplateOutlet="N; context: { n: o[h[0]], l: h[0], j: o.j }"></ng-container>
+                  @if (h[0] === 'used' || h[0] === 'noapp') { <span class="pc">{{ pct(+o[h[0]], o.all) }}</span> }
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="8">No journey has participants with these filters.</td></tr>
+          }
+        </tbody>
+      </table></div>
+      <div class="pg"><span class="mut sm">All {{ J.rows.length }} journeys.</span></div>
+    </section>
+  }
+
+  <!-- ======================= 8. People ======================= -->
+  @case ('people') {
+    @let P = page();
+    <div class="hd">
+      <div>
+        @if (depth) { <button type="button" class="lk" (click)="back()">Back</button> }
+        <h1>{{ label(q().l) }}: {{ peopleState() === 'ready' ? f(rows().length) : '…' }}</h1>
+        <p>@if (q().r) {Onboarded {{ rName(q().r) }}. <button type="button" class="lk" (click)="setRange('')">Show all dates</button> }
+          {{ isNot() ? 'Most recently active first, as they are the easiest to bring back.' : 'Showing ' + scope() + '.' }}</p>
+      </div>
+      <ng-container *ngTemplateOutlet="FIL; context: { st: 1 }"></ng-container>
+    </div>
+    <div class="bar">
+      <div class="segc" role="group" aria-label="Who to show">
+        @for (k of [['all', 'Everyone'], ['used', 'Used this week'], ['not', 'Not using']]; track k[0]) {
+          <button type="button" [attr.aria-pressed]="k[0] === q().l || (k[0] === 'not' && isNot())" (click)="setList(k[0])">{{ k[1] }} {{ f(c(k[0], undefined, undefined, q().r)) }}</button>
+        }
+      </div>
+      <label class="f" style="flex:1 1 200px;max-width:320px">Search by name or email
+        <input class="in" type="search" autocomplete="off" data-testid="aud-people-search" [value]="q().q" (input)="search($any($event.target).value)"></label>
+    </div>
+    @if (isNot()) {
+      <div class="chips" role="group" aria-label="Why they are not using it">
+        @for (k of [['not', 'All not using'], ['month', GR.month[0]], ['silent', GR.silent[0]], ['noapp', GR.noapp[0]]]; track k[0]) {
+          <button type="button" [attr.aria-pressed]="q().l === k[0]" (click)="setList(k[0])">{{ k[1] }} {{ f(c(k[0], undefined, undefined, q().r)) }}</button>
+        }
+      </div>
+    }
+    <section class="card">
+      @if (peopleState() !== 'ready') {
+        <div class="empty"><h2>Loading the people</h2></div>
+      } @else if (rows().length) {
+        <div class="tw"><table class="cd" data-testid="aud-people-table">
+          <thead><tr>
+            <th style="width:44px"><label class="ckl" style="margin:-4px 0 -4px -10px"><input type="checkbox" class="ck" [checked]="allSel()" (change)="togglePage($any($event.target).checked)" aria-label="Select this page"></label></th>
+            @for (h of [['n', 'Name'], ['j', 'Journey'], ['s', 'Customer status']]; track h[0]) {
+              <th class="tl" [attr.aria-sort]="sortOn(h[0]) ? sortDir() : null"><button type="button" (click)="sortBy(h[0])">{{ h[1] }}</button></th>
+            }
+            @if (q().r) { <th class="tl" [attr.aria-sort]="sortOn('ob') ? sortDir() : null"><button type="button" (click)="sortBy('ob')">Onboarded</button></th> }
+            <th class="tl" [attr.aria-sort]="sortOn('d') ? sortDir() : null"><button type="button" (click)="sortBy('d')">Last opened</button></th>
+          </tr></thead>
+          <tbody>
+            @for (p of P.v; track p.id) {
+              <tr [class.sel]="sel().has(p.id)">
+                <td><label class="ckl"><input type="checkbox" class="ck" [checked]="sel().has(p.id)" (change)="toggleOne(p.id, $any($event.target).checked)" [attr.aria-label]="'Select ' + p.n"></label></td>
+                <td class="tl"><button type="button" class="who" (click)="openProfile(p.id)">{{ p.n }}</button></td>
+                <td class="tl" data-l="Journey">{{ p.j }}</td>
+                <td class="tl" data-l="Status"><span class="tag" [class.q]="p.s !== 'Active'">{{ p.s }}</span></td>
+                @if (q().r) { <td class="tl" data-l="Onboarded">{{ p.ob != null ? day(p.ob) : '' }}</td> }
+                <td class="tl" data-l="Last opened">{{ ago(p.last) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+        <div class="pg">
+          <span class="mut sm">{{ f(P.from) }} to {{ f(P.to) }} of {{ f(rows().length) }}</span>
+          <div class="act">
+            <button type="button" class="btn" (click)="selectAll()">Select all {{ f(rows().length) }}</button>
+            <button type="button" class="btn" data-testid="aud-people-export" (click)="exportRows(rows())">Export {{ f(rows().length) }}</button>
+            <button type="button" class="btn" [disabled]="P.pg < 2" (click)="toPage(P.pg - 1)">Previous</button>
+            <button type="button" class="btn" [disabled]="P.pg >= P.pages" (click)="toPage(P.pg + 1)">Next</button>
+          </div>
+        </div>
+      } @else {
+        <div class="empty"><h2>Nobody here</h2><p>No one matches this list with the filters you set.</p><button type="button" class="btn p" (click)="clearPeople()">Clear search and filters</button></div>
+      }
+    </section>
+    @if (sel().size) {
+      <div class="dock" role="region" aria-label="Selected people">
+        <b class="nw">{{ f(sel().size) }} selected</b>
+        <button type="button" class="btn" (click)="exportSelected()">Export</button>
+        <button type="button" class="btn" (click)="selectNone()">Clear</button>
+      </div>
+    }
+  }
+
+  <!-- ======================= 10. Recently onboarded ======================= -->
+  @case ('new') {
+    @let O = onboarded();
+    <div class="hd">
+      <div><h1>Are new participants using the app?</h1><p>By each person's latest onboarding call. Click any underlined number to see the people.</p></div>
+      <ng-container *ngTemplateOutlet="FIL; context: { st: 1 }"></ng-container>
+    </div>
+    <div class="bar">
+      <div class="chips" role="group" aria-label="Onboarded in" style="margin:0">
+        @for (k of RANGES; track k[0]) { <button type="button" [attr.aria-pressed]="O.r === k[0]" (click)="setRange(k[0])">{{ k[1] }}</button> }
+      </div>
+      <label class="f">Or pick one month
+        <select class="in" data-testid="aud-onboard-month" (change)="setFilter('r', $any($event.target).value)">
+          <option value="" [selected]="!O.one">Choose a month</option>
+          @for (n of MONTHS; track n) { <option [value]="'M' + n" [selected]="O.one === 'M' + n">{{ mon(n) }}</option> }
+        </select>
+      </label>
+    </div>
+    @if (!O.loaded) {
+      <div class="card empty"><h2>Loading onboardings for {{ rName(O.r) }}</h2></div>
+    } @else if (!O.T) {
+      <div class="card empty"><h2>Nobody was onboarded in {{ rName(O.r) }}</h2><p>Choose a longer time, or clear the filters.</p><button type="button" class="btn p" (click)="setRange('12')">Show last 12 months</button></div>
+    } @else {
+      <div class="grid hero">
+        <section class="goal">
+          <h2>Onboarded, {{ rName(O.r) }}</h2>
+          <ng-container *ngTemplateOutlet="N; context: { n: O.T, l: 'all', r: O.r, cls: 'big' }"></ng-container>
+          <div style="margin-top:auto;display:grid;gap:8px">
+            <div class="bar800" role="img" [attr.aria-label]="pct(O.G.used, O.T) + ' used the app this week'"><i [style.width.%]="O.G.used / O.T * 100"></i></div>
+            <div class="gl">
+              <b><ng-container *ngTemplateOutlet="N; context: { n: O.G.used, l: 'used', r: O.r }"></ng-container> using it, {{ pct(O.G.used, O.T) }}</b>
+              <span><ng-container *ngTemplateOutlet="N; context: { n: O.T - O.G.used, l: 'not', r: O.r }"></ng-container> not using it</span>
+            </div>
+          </div>
+        </section>
+        <ng-container *ngTemplateOutlet="GROUPS; context: { G: O.G, T: O.T, r: O.r }"></ng-container>
+      </div>
+      <section class="card" style="margin-top:14px">
+        <h2>Month by month</h2><p class="mut sm">Click a month to see only that month above.</p>
+        <div class="tw" style="margin-top:10px"><table class="cd">
+          <thead><tr><th>Month</th><th class="tl">Split</th>@for (h of NEWH; track h[0]) { <th>{{ h[1] }}</th> }</tr></thead>
+          <tbody>
+            @for (m of O.months; track m.m) {
+              <tr>
+                <td class="w"><button type="button" class="who" (click)="setRange(m.m)">{{ mon(m.n) }}{{ m.n ? '' : ' so far' }}</button></td>
+                <td class="tl w"><span class="mini" role="img">@for (g of GK; track g) { @if (m.o[g]) { <i [style.flex]="m.o[g]" [style.background]="GR[g][1]"></i> } }</span></td>
+                @for (h of NEWH; track h[0]) {
+                  <td [attr.data-l]="h[1]"><ng-container *ngTemplateOutlet="N; context: { n: m.o[h[0]], l: h[0], r: m.m }"></ng-container>
+                    @if (h[0] === 'used' || h[0] === 'not') { <span class="pc">{{ pct(m.o[h[0]], m.o['all']) }}</span> }</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      </section>
+    }
+  }
+
+  <!-- ======================= 11–13. Weekly report (automatic) ======================= -->
+  @case ('report') {
+    <div class="hd">
+      <div><h1>Weekly report</h1><p>Week {{ weekText() }}. Everything fills itself from the numbers.</p></div>
+      <div class="act noprint">
+        <button type="button" class="btn" (click)="print()">Print or PDF</button>
+        <button type="button" class="btn" data-testid="aud-report-word" (click)="downloadWord()">Download for Word</button>
+      </div>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <h2>Summary</h2>
+        <div class="qa">
+          <div><b>Total participants</b><span>{{ f(c('all', '', '')) }}: Active {{ f(c('all', '', 'Active')) }}, Non active {{ f(c('all', '', 'Non active')) }}, Discontinued (app users) {{ f(c('all', '', 'Discontinued')) }}</span></div>
+          @for (x of qa(); track x[0]) { <div><b>{{ x[0] }}</b><span>{{ x[1] }}</span></div> }
+        </div>
+      </section>
+      <section class="card">
+        <h2>Priority journeys</h2>
+        <p class="sm mut">Chosen from the numbers: most people without the app first, then the lowest usage, in journeys of 50 or more.</p>
+        @for (o of prio(); track o.j; let i = $index) {
+          <div class="pa pa2"><b>{{ i + 1 }}</b><div><b>{{ o.j }}</b><p class="sm mut">{{ o.s }}</p></div></div>
+        } @empty { <p class="mut">No journey has 50 or more participants.</p> }
+      </section>
+    </div>
+  }
+}
+}
+</main>
+
+<footer>
+  <span>Live, read-only. Mobile app only (Android + iOS). Participants: Active and Non active, plus Discontinued who used the app in the last 30 days. Week: Friday 8 pm to Friday 8 pm IST.</span>
+</footer>
+
+<!-- person drawer -->
+<dialog class="dr" #drawer (click)="backdrop($event)" aria-labelledby="aud-dt">
+  @if (cur(); as p) {
+    <div class="dp" data-testid="aud-person-drawer">
+      <div class="dh">
+        <div><h2 id="aud-dt" style="font-size:26px">{{ p.n }}</h2><p class="mut">{{ p.j }}, {{ p.s }}</p></div>
+        <button type="button" class="btn" (click)="closeAll()">Close</button>
+      </div>
+      <div class="nx"><h3>{{ GR[p.g][0] }}</h3><p>{{ U.NEXT[p.g] }}</p></div>
+      <dl class="kv">
+        <dt>Last opened</dt><dd>{{ ago(p.last) }}</dd>
+        <dt>Has the app</dt><dd>{{ p.reg ? 'Yes (registered)' : 'No' }}</dd>
+        <dt>Onboarded</dt><dd>@if (curOnboarded() === undefined) { <span class="mut">Loading</span> } @else if (curOnboarded() === null) { <span class="mut">No onboarding found</span> } @else { <span>{{ day(curOnboarded()!) }}</span> }</dd>
+      </dl>
+      <a class="btn" style="justify-self:start;display:inline-flex;align-items:center;text-decoration:none" [href]="'/userprofile/' + p.id" target="_blank" rel="noopener" data-testid="aud-open-profile">Open full profile</a>
+      <div class="stack" style="gap:8px">
+        <h3>Notes</h3>
+        @for (r of p.remarks; track $index) {
+          <div class="rem"><p>{{ r.note }}</p><span class="mut sm">{{ r.date ? day(r.date.getTime()) : '' }}</span></div>
+        } @empty { <p class="mut sm">No notes yet.</p> }
+        <label class="f">Add a note<textarea #nt class="in" rows="3" placeholder="What did they say?" data-testid="aud-note-input"></textarea></label>
+        <button type="button" class="btn p" style="justify-self:start" data-testid="aud-note-save" [disabled]="noteBusy()" (click)="addNote(nt)">{{ noteBusy() ? 'Saving…' : 'Save note' }}</button>
+        <p class="mut sm">Saved to the participant's remarks, the same place Participant Intelligence shows them.</p>
+      </div>
+      @if (walkIdx() >= 0 && walk.length > 1) {
+        <div class="pg">
+          <button type="button" class="btn" [disabled]="!walkIdx()" (click)="step(-1)">Previous person</button>
+          <span class="mut sm">{{ f(walkIdx() + 1) }} of {{ f(walk.length) }}</span>
+          <button type="button" class="btn" [disabled]="walkIdx() >= walk.length - 1" (click)="step(1)">Next person</button>
+        </div>
+      }
+    </div>
+  }
+</dialog>
+
+<!-- dialogs -->
+<dialog class="md" [class.wide]="modalKind() === 'send'" #modal (click)="backdrop($event)" aria-labelledby="aud-mt">
+  <div class="dp">
+    @switch (modalKind()) {
+      @case ('send') {
+        <div class="dh"><div><h2 id="aud-mt">Report for the channel</h2><p class="mut">Copy it, then paste it in the channel.</p></div><button type="button" class="btn" (click)="closeAll()">Close</button></div>
+        <div class="rt" #rt tabindex="0" role="document" aria-label="Report text" [innerHTML]="channel()"></div>
+        <div class="act"><button type="button" class="btn p" data-testid="aud-copy-report" (click)="copy(rt)">{{ copyLabel() }}</button></div>
+      }
+      @case ('crash') {
+        @if (crash().data; as d) {
+          <h2 id="aud-mt">{{ f(d.crashes ?? 0) }} crashes, {{ f(d.users ?? 0) }} users affected</h2>
+          <p class="mut">{{ isoWhen(d.weekStart) }} to {{ isoWhen(d.weekEnd) }} IST. From Crashlytics.</p>
+          <dl class="kv"><dt>Android</dt><dd>{{ f(d.android.crashes ?? 0) }} crashes, {{ f(d.android.users ?? 0) }} users</dd>
+            <dt>iOS</dt><dd>{{ f(d.ios.crashes ?? 0) }} crashes, {{ f(d.ios.users ?? 0) }} users</dd></dl>
+        }
+        <p class="mut">Crashlytics does not know which participant was using the app when it crashed, so names cannot be shown.</p>
+        <div class="act"><button type="button" class="btn p" (click)="closeAll()">Close</button></div>
+      }
+    }
+  </div>
+</dialog>
+
+<div class="toast" role="status" aria-live="polite">{{ toastMsg() }}</div>
+</div>

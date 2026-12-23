@@ -1,0 +1,102 @@
+# 2026-12-22 — App Usage Dashboard (dummy screen, sample data)
+
+Branch `feature/app-usage-dashboard` (off charan-release 2e78dd62), worktree `../starlabs-angular-app-usage`.
+Source design: the "App Usage Dashboard" artifact (weekly usability report as a screen).
+Plan (draft, not yet approved): `~/.claude/plans/2026-12-22-app-usage-dashboard.md`.
+
+## What landed
+- Route `/app-usage` → `src/app/App Usage/app-usage-dashboard/` (standalone component, authGuard only).
+- Five tabs: This week, Journeys, People, Recently onboarded, Weekly report; person drawer, send-report dialog,
+  CSV export, Word (.doc HTML) download, print. View state lives in query params (Back works, views are shareable).
+- All numbers come from `app-usage.sample.ts` — counts match the 18 Dec 2026 weekly report; names, dates and
+  outside-app activity are generated samples. No Firestore reads or writes. Notes and report text are saved in
+  localStorage only.
+- Full-width layout (operator asked; the artifact's 1440px cap removed).
+
+## Why
+- Operator: "first build a dummy screen, after that we will plan for the data wiring". Keeping every number a
+  filter over one `P` array means wiring = replacing `P` (and the report constants), nothing else.
+- Decisions applied: "Most used screen" dropped (no screen tracking in breakthroughs-flutter); actual journey
+  names, no merging (BiG ≠ B!G, FTM shown as FTM, not "LYL"); weekly target static 800.
+
+## Production config change (outside the repo)
+- `dashboard/vR6m6bDQybRTyHdwMN7e` ("Participant Profiles Management") `children` += `{label: "App Usage Dashboard",
+  route: "/app-usage", icon: "accessibility", roles: ["admin"], profileid: [], showInSidenav: false}` — operator:
+  "give access to admins first". Hidden from the side menu because production does not have the route yet.
+
+## Revert guide
+| Change | How to revert |
+|---|---|
+| Screen + route | Delete `src/app/App Usage/`; remove the `app-usage` line from `src/app/app.routes.ts` |
+| Prod route access | Remove the `/app-usage` child from `dashboard/vR6m6bDQybRTyHdwMN7e.children` (Route configuration screen or console) |
+| Full width | In the component CSS, set `.top>div`, `main`, `footer` back to `max-width:1440px;margin:0 auto` |
+
+## Pending
+- Data wiring plan (nightly roll-up vs live; crash numbers manual vs Crashlytics reporting API).
+- Roles beyond admin (operator), side-menu visibility once released.
+- e2e coverage (hook prefix `aud`) before any push.
+
+## Later the same day — live crash numbers (box 4), test project only
+- Operator: "get the data from Crashlytics", "do it for test now". Read-only: no data written anywhere.
+- New callable Cloud Function `appUsageCrashStats` (starlabs-cloud-function, branch `feature/app-usage-crash-stats`,
+  worktree `../starlabs-cloud-function-app-usage`) deployed to **starlabs-test only**. Admins only; returns crashes +
+  users affected for the last completed Fri 8 pm → Fri 8 pm IST week, Android + iOS. The Crashlytics API was already
+  enabled on starlabs-test. Production: nothing deployed, API still off.
+- Screen: "App crashes" row + crash dialog now call the function; no last-week number (boxes 1–6 = this week only).
+  On a project without the function it shows "Not available" instead of a number.
+
+| Change | How to revert |
+|---|---|
+| Function on starlabs-test | `firebase functions:delete appUsageCrashStats --project starlabs-test` |
+| Screen wiring | Remove `loadCrashes`/`crash` from the component and restore the static crash row |
+| Test route access (starlabs-test) | Remove the `/app-usage` child from starlabs-test `dashboard/vR6m6bDQybRTyHdwMN7e.children` (approved write, 2026-12-22) |
+| Dev server on starlabs-test | `src/environments/environment.development.ts` (untracked) swapped to the starlabs-test file; restore from `environment.development.prod-backup.ts.bak` |
+
+Verified on starlabs-test (logged-in admin): crash row = 4, dialog "4 crashes, 1 users affected", Android 4/1, iOS 0/0,
+week 11 Dec 20:00 → 18 Dec 20:00 IST — identical to a direct Crashlytics query for the same window.
+Note: `credentials/starlabstest.json` in SalesCRM-Scripts is project `test-environment-841c3`, NOT starlabs-test
+(that is `starlabstest-19.json`).
+
+## 2026-12-23 — live data wiring on starlabs-test
+- Plan approved for test (`specs/plans/2026-12-23-app-usage-dashboard.md`, §6 = how every number is calculated).
+- `app-usage.data.ts` = read-only data layer (server counts + week's loginlog / FCM_token reads); `app-usage.util.ts` = labels;
+  sample file removed. Screen follows every box decision (this week only, Active + Non active + Discontinued app users,
+  no Change column, nothing hidden, no outside-app activity, automatic report, current-month onboarding first).
+- Approved writes done: 3 composite indexes in starlabs-test (participant metadata). Notes write (remarks) built, not exercised.
+- Found: 3 test participants without a `testuser` field → rule is now `testuser == false` on both server and browser sides.
+
+| Change | How to revert |
+|---|---|
+| Live wiring | Restore the dummy: `git checkout` of the component files from the earlier state (needs approval), or delete `app-usage.data.ts`/`app-usage.util.ts` and rebuild from the journal |
+| Test indexes | `gcloud firestore indexes composite delete <id> --project starlabs-test` for the three `participant metadata` indexes |
+| Test index for new users | `loginlog` (profileid ASC, date ASC) in starlabs-test (approved 2026-12-23) — delete with `gcloud firestore indexes composite delete <id> --project starlabs-test` |
+
+New users: counts only earlier **phone** login rows (not web); no sort in the query, so the one ascending index is enough. Verified 1 of 15.
+
+## Crashlytics API on production (2026-12-23)
+- Operator: "ok turn on the API". Enabled `firebasecrashlytics.googleapis.com` on `fir-sample-aae4a`. A settings change only:
+  no data written, no function deployed, and phones send crashes through a separate service, so nothing else changes.
+- Check (read-only): week 11 Dec 20:00 → 18 Dec 20:00 IST, Android 23 crashes / 11 users, iOS 1 / 1.
+- Access check (read-only): all 177 prod functions run as `981686130457-compute@developer.gserviceaccount.com`, which has
+  `roles/editor` — that includes `firebasecrashlytics.issues.list` / `data.get`, the same setup that works on starlabs-test.
+  No role change needed. Still on hold: deploying `appUsageCrashStats` to production.
+
+| Change | How to revert |
+|---|---|
+| Crashlytics API on prod | `gcloud services disable firebasecrashlytics.googleapis.com --project=fir-sample-aae4a` |
+
+## A&H members + production deploy (2026-12-23)
+- Operator: "add ahmember role also and deploy the function" → test and production; "Yes, add it" for the route.
+- `appUsageCrashStats` now allows `admin` or `ahmember` (same `users_roles` flags the rest of the app uses).
+  Redeployed to starlabs-test, then deployed to production (`--only functions:appUsageCrashStats`, nothing else).
+  First prod try failed with a temporary "Cloud Runtime Config" error before upload; the retry succeeded.
+- Route config: `ahmember` added to the `/app-usage` child's `roles` in `dashboard/vR6m6bDQybRTyHdwMN7e` in both
+  projects (written with an updateTime precondition; children count unchanged 18 / 20).
+- Check: both endpoints refuse an unsigned call ("Sign-in required."). Not yet seen: the prod screen's crash row
+  for a signed-in admin or A&H member.
+
+| Change | How to revert |
+|---|---|
+| Function in production | `firebase functions:delete appUsageCrashStats --project fir-sample-aae4a` |
+| ahmember in the function | Set `ALLOWED_ROLES` back to `["admin"]` and redeploy |
+| ahmember route access (test + prod) | Remove `ahmember` from the `/app-usage` child's `roles` in `dashboard/vR6m6bDQybRTyHdwMN7e` |

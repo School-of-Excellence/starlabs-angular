@@ -236,6 +236,8 @@ export const routes: Routes = [
   // Journey Onboarding
   {path: 'salesleads', loadComponent: () => import('./Journey Onboarding/saleslead/saleslead.component').then(m => m.SalesleadComponent), canActivate:[authGuard]},
   {path: 'participant-intelligence', loadComponent: () => import('./Participant Intelligence/participant-intelligence/participant-intelligence.component').then(m => m.ParticipantIntelligenceComponent), canActivate: [authGuard]},
+  // App Usage Dashboard (dummy, sample data). Roles: operator adds roleGuard later.
+  {path: 'app-usage', loadComponent: () => import('./App Usage/app-usage-dashboard/app-usage-dashboard.component').then(m => m.AppUsageDashboardComponent), canActivate: [authGuard]},
   {path: 'sales-numbers', loadComponent: () => import('./Journey Onboarding/sales-numbers/sales-numbers.component').then(m => m.SalesNumbersComponent), canActivate:[authGuard]},
   {path: 'sales-teams', loadComponent: () => import('./Journey Onboarding/sales-teams/sales-teams.component').then(m => m.SalesTeamsComponent), canActivate:[authGuard]},
   {path: 'onboardingremarks', loadComponent: () => import('./Journey Onboarding/onboarding-remark/onboarding-remark.component').then(m => m.OnboardingRemarkComponent), canActivate: [authGuard]},
