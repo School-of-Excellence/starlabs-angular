@@ -80,6 +80,8 @@ h1 { font: 800 24px/1.1 var(--bt-font-display); letter-spacing: -.02em; flex: 1;
 .msel .pill { width: auto; min-width: 170px; }
 .msel:first-child .pill { min-width: 210px; }
 .viewpick .pill { width: 180px; min-width: 0; }
+/* Group by sits after the filters (23 Dec): filters first, then how to group what they found */
+.grouppick { padding-left: 14px; border-left: 1px solid rgba(15, 34, 54, .12); }
 .sortpick { padding-left: 14px; margin-left: 4px; border-left: 1px solid rgba(15, 34, 54, .12); }
 .sortpick .pill { width: 150px; }
 .viewpick .msel .pill { min-width: 150px; max-width: 240px; }
@@ -252,8 +254,8 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
 
 /* ------------------------------------------------------------------ phone
    The same page on a phone (operator, 21 Dec: no Desktop / Mobile switch, it adapts by itself):
-   counters as chips, Group by + Type + its list + Participant up front (Group by moved out of
-   More filters 23 Dec) and Sort, Stage, Template, Tags, Date, Export under More filters,
+   counters as chips, Type + its list + Participant up front, then More filters (Sort, Stage,
+   Template, Tags, Date, Export), then "Then group by" (out of More filters and after them, 23 Dec),
    one card per answer (tap it to play full screen), review buttons fixed at the bottom.
    Same query as isPhone(): narrow screens, and phones held sideways (short and not too wide). */
 @media (max-width: 720px), (max-height: 480px) and (max-width: 1000px) {
@@ -285,7 +287,9 @@ video.media { object-fit: cover; background: #0F2236; width: 120px; height: 213p
   .viewpick { flex-wrap: wrap; width: 100%; }
   .viewpick .pill, .viewpick .pill[data-testid="pva-groupby"] { flex: 1; width: auto; }
   .sortpick { border-left: 0; padding-left: 0; margin-left: 0; }
-  .grouppick .lbl { flex: none; min-width: 64px; }
+  .grouppick { order: 2; border-left: 0; padding-left: 0; }
+  .grouppick .lbl { flex: none; }
+  .frow .count { order: 3; }
   .rangepill { width: 100%; }
   .frow .count { width: 100%; margin: 0; white-space: normal; font-size: 12.5px; }
   .failedbar { font-size: 12.5px; }

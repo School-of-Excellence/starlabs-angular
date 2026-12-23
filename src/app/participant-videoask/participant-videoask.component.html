@@ -36,29 +36,6 @@
         </button>
       </div>
       <span class="sp"></span>
-      <div class="viewpick grouppick">
-        <span class="lbl">Group by</span>
-        <mat-select data-testid="pva-groupby" class="pill" panelWidth="260px" [value]="groupBy" (selectionChange)="setGroupBy($event.value)"
-                    panelClass="filterpanel" aria-label="Group by">
-          <mat-option *ngFor="let g of groupOptions" [value]="g.value">{{g.label}}</mat-option>
-        </mat-select>
-        <div *ngIf="groupBy === 'letter'" class="msel" [class.set]="selectedLetters.length">
-          <mat-select data-testid="pva-letters" class="pill" multiple panelWidth="240px" panelClass="filterpanel"
-                      placeholder="All letters" aria-label="Letters to show"
-                      [ngModel]="selectedLetters" [ngModelOptions]="{standalone: true}" (ngModelChange)="onLettersChange($event)">
-            <mat-select-trigger>Letters: {{selectedLetters.join(', ')}}</mat-select-trigger>
-            <mat-option *ngFor="let l of letterOptions" [value]="l.value" [disabled]="!l.count && !selectedLetters.includes(l.value)">
-              {{l.label}} <span class="optcount">{{l.count}}</span>
-            </mat-option>
-          </mat-select>
-          <button data-testid="pva-clear-letters" *ngIf="selectedLetters.length" class="mx" type="button"
-                  aria-label="Show all letters" (click)="onLettersChange([])">&times;</button>
-        </div>
-        <ng-container *ngIf="groupBy !== 'none' && groupBy !== 'participantEvent'">
-          <button data-testid="pva-expandall" class="linkbtn" type="button" (click)="expandAll()">Open all</button>
-          <button data-testid="pva-collapseall" class="linkbtn" type="button" (click)="collapseAll()" [disabled]="!expanded.size">Close all</button>
-        </ng-container>
-      </div>
       <div class="viewpick sortpick adv">
         <span class="lbl">Sort</span>
         <mat-select data-testid="pva-sort" class="pill" panelWidth="200px" [value]="newestFirst" (selectionChange)="setSort($event.value)"
@@ -185,6 +162,31 @@
           <mat-datepicker-toggle [for]="picker"></mat-datepicker-toggle>
           <mat-date-range-picker #picker></mat-date-range-picker>
         </div>
+      </div>
+
+      <!-- Group by after the filters (23 Dec): pick what to see first, then how to group it -->
+      <div class="viewpick grouppick">
+        <span class="lbl">Then group by</span>
+        <mat-select data-testid="pva-groupby" class="pill" panelWidth="260px" [value]="groupBy" (selectionChange)="setGroupBy($event.value)"
+                    panelClass="filterpanel" aria-label="Group by">
+          <mat-option *ngFor="let g of groupOptions" [value]="g.value">{{g.label}}</mat-option>
+        </mat-select>
+        <div *ngIf="groupBy === 'letter'" class="msel" [class.set]="selectedLetters.length">
+          <mat-select data-testid="pva-letters" class="pill" multiple panelWidth="240px" panelClass="filterpanel"
+                      placeholder="All letters" aria-label="Letters to show"
+                      [ngModel]="selectedLetters" [ngModelOptions]="{standalone: true}" (ngModelChange)="onLettersChange($event)">
+            <mat-select-trigger>Letters: {{selectedLetters.join(', ')}}</mat-select-trigger>
+            <mat-option *ngFor="let l of letterOptions" [value]="l.value" [disabled]="!l.count && !selectedLetters.includes(l.value)">
+              {{l.label}} <span class="optcount">{{l.count}}</span>
+            </mat-option>
+          </mat-select>
+          <button data-testid="pva-clear-letters" *ngIf="selectedLetters.length" class="mx" type="button"
+                  aria-label="Show all letters" (click)="onLettersChange([])">&times;</button>
+        </div>
+        <ng-container *ngIf="groupBy !== 'none' && groupBy !== 'participantEvent'">
+          <button data-testid="pva-expandall" class="linkbtn" type="button" (click)="expandAll()">Open all</button>
+          <button data-testid="pva-collapseall" class="linkbtn" type="button" (click)="collapseAll()" [disabled]="!expanded.size">Close all</button>
+        </ng-container>
       </div>
 
       <button data-testid="pva-more" class="btn morebtn" type="button" (click)="moreOpen = !moreOpen" [attr.aria-expanded]="moreOpen">
