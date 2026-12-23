@@ -51,7 +51,7 @@
 .tile { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; cursor: pointer; color: inherit; font: inherit; padding: 14px 16px; transition: border-color .15s; }
 .tile:hover { border-color: var(--line-2); }
 .tile.open { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-.tile-top { display: flex; justify-content: space-between; }
+.tile-top { display: flex; justify-content: space-between; gap: 8px; }
 .chev { color: var(--blue); font-size: 16px; line-height: 1; }
 .num { font-size: 26px; font-weight: 800; margin: 6px 0 2px; }
 .num.green { color: var(--green); } .num.red { color: var(--red); } .num.amber { color: var(--amber); } .num.live { color: var(--ink); }
@@ -218,6 +218,13 @@ button.pill:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px;
 .tile .cap { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); }
 /* going quiet */
 .sub-h { font-size: 11px; margin: 14px 0 6px; color: var(--ink-3); }
+.fold-h { display: flex; }
+.fold { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.fold:hover { color: var(--ink); }
+.fold:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fold svg { transition: transform .15s; }
+.fold svg.open { transform: rotate(90deg); }
+.fold-n { color: var(--ink-3); font-weight: 500; text-transform: none; letter-spacing: 0; }
 .why { display: flex; align-items: center; gap: 24px; }
 .why-n { font-size: 22px; min-width: 40px; text-align: center; }
 .why-rows, .last-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 460px; flex: 1; }

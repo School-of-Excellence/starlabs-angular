@@ -168,8 +168,8 @@
         </div>
       } }
       @if (isUpBox(openBox) && openBox !== 'up' && openBox !== 'bulk') { @if (upParts(); as u) {
-        <h3 class="cap sub-h">What they asked to join · people</h3>
-        @if (!extras) { <p class="muted tiny">Loading requests…</p> } @else {
+        <h3 class="cap sub-h fold-h"><button type="button" class="fold" (click)="toggleAsked()" [attr.aria-expanded]="askedOpen" data-testid="opd-up-asked-toggle"><svg [class.open]="askedOpen" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>What they asked to join · people @if (extras) {<span class="fold-n">{{ u.asked.length }} event{{ u.asked.length === 1 ? '' : 's' }}</span>}</button></h3>
+        @if (!askedOpen) { } @else if (!extras) { <p class="muted tiny">Loading requests…</p> } @else {
         <div class="last-list" data-testid="opd-up-asked">
           @for (a of u.asked | slice:0:(showAllAsked ? 999 : 6); track a.kind + a.event) {
             <button type="button" class="why-row" [class.on]="panelList?.title === 'Asked: ' + a.event + ' (' + a.kind + ')'" (click)="openPanelList('Asked: ' + a.event + ' (' + a.kind + ')', a.pids)" data-testid="opd-up-asked-row"><span><span class="tag" [ngClass]="a.kind === 'upgrade' ? 'green' : 'blue'">{{ a.kind === 'upgrade' ? 'Upgrade' : 'Add-on' }}</span> {{ a.event }}</span><b>{{ a.pids.length }}</b></button>

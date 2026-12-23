@@ -432,6 +432,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     this.openPath = null;
     this.peopleList = null;
     this.boxLive = null;
+    this.askedOpen = false;
     this.showAllPaths = false;
     this.panelList = null;
   }
@@ -517,6 +518,13 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   }
   /** The first few lines of who asked for what; the rest behind "Show all". */
   showAllAsked = false;
+  /** "What they asked to join" stays folded until its heading is clicked. */
+  askedOpen = false;
+  toggleAsked(): void {
+    this.askedOpen = !this.askedOpen;
+    // folding it also closes a list opened from it
+    if (!this.askedOpen && (this.panelList?.title.startsWith('Asked: ') || this.panelList?.title === 'No event request')) this.panelList = null;
+  }
   downParts(): DownBreakdown { return downBreakdown(this.ix!, this.boxMembers(this.openBox === 'down' ? 'down' : 'downAll').filter(pid => this.members.down.has(pid))); }
   revivedParts(): RevivedBreakdown { return revivedBreakdown(this.boxMembers('revived').map(pid => this.members.revived.get(pid)!).filter(Boolean)); }
   /** Expected downgrades → the newest ticket that put them here. */

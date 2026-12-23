@@ -239,3 +239,5 @@ missed 125. All rule tests pass; ngc clean.
   checked with a boundary test (6 of 10 out, 7 of 10 in).
 - Browser snapshot VERSION 6. Checked with ngc, the rule tests, and the component rendered with made-up people (light,
   dark, 390 px). NOT yet checked against live data: localhost was signed out.
+- Expected upgrades: "What they asked to join" is folded until its heading is clicked (heading shows how many events); folding it closes a list opened from it.
+- Live check after sign-in (3,532 people): Eco 1,628, DFU 379, other or no journey type 1,525 (none of them active); 22 coaches; 2,105 with no coach (38 active); 26 whose only coach has no journey coach role. No end date: 2,276, none active; no active person is past their end date.
