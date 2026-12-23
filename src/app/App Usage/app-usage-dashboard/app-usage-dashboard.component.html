@@ -417,9 +417,11 @@
       <a class="btn" style="justify-self:start;display:inline-flex;align-items:center;text-decoration:none" [href]="'/userprofile/' + p.id" target="_blank" rel="noopener" data-testid="aud-open-profile">Open full profile</a>
       <div class="stack" style="gap:8px">
         <h3>Notes</h3>
-        @for (r of p.remarks; track $index) {
-          <div class="rem"><p>{{ r.note }}</p><span class="mut sm">{{ r.date ? day(r.date.getTime()) : '' }}</span></div>
-        } @empty { <p class="mut sm">No notes yet.</p> }
+        @if (p.remarks === undefined) { <p class="mut sm">Loading notes</p> } @else {
+          @for (r of p.remarks; track $index) {
+            <div class="rem"><p>{{ r.note }}</p><span class="mut sm">{{ r.date ? day(r.date.getTime()) : '' }}</span></div>
+          } @empty { <p class="mut sm">No notes yet.</p> }
+        }
         <label class="f">Add a note<textarea #nt class="in" rows="3" placeholder="What did they say?" data-testid="aud-note-input"></textarea></label>
         <button type="button" class="btn p" style="justify-self:start" data-testid="aud-note-save" [disabled]="noteBusy()" (click)="addNote(nt)">{{ noteBusy() ? 'Saving…' : 'Save note' }}</button>
         <p class="mut sm">Saved to the participant's remarks, the same place Participant Intelligence shows them.</p>

@@ -143,3 +143,25 @@ New users: counts only earlier **phone** login rows (not web); no sort in the qu
 | Change | How to revert |
 |---|---|
 | REST login reads | Replace the two `this.loginRows(...)` calls with the SDK `getDocs(query(collection(fs,'loginlog'), where('device_os','in',['android','ios']), …))` from commit 19218a8a, and delete `loginRows()` / `decode()` |
+
+## Participants, FCM_token and new users via REST (2026-12-23)
+- Prod preview after the loginlog fix still took ~1½–2½ min (operator's Chrome, own tab). Login rows + counts were
+  done by 8.6 s; the rest was SDK reads of whole documents: participant lookups = 1,355 ids → 46 sequential
+  `in` batches × ~10.8 KB docs (~14.6 MB), FCM_token 2,239 + ~914 full docs (~14 MB), new users 667 × up to 60
+  full login rows. (Persistent cache was ruled out: the app uses the memory cache.)
+- Operator: "Build all three". One `rest()` helper (runQuery + field list + user's ID token) now serves:
+  1. **Participants** — ONE query for every `participant metadata` row with status active / non active /
+     discontinued, 13 fields (prod 3,506 rows ≈ 3.2 MB). Event → person matching is in memory (profile id, user id,
+     email, as before); `allPeople()` reuses it. Notes (`remarks`) are no longer in that load: the drawer reads them
+     with one `getDoc` when it opens ("Loading notes" until then).
+  2. **FCM_token** — the two 30-day reads and the per-page "last opened" read ask only for the fields used.
+  3. **New users** — the per-user earlier-login check asks only for the phone-check fields.
+  Server counts unchanged (operator's earlier choice). No new index, function or write.
+- Edge: a phone event whose profile id belongs to a participant-metadata row with another status (e.g. lead) now
+  falls through to the user-id / email match instead of stopping there. Counts unchanged on test.
+- Checked on starlabs-test: 158 · 15/11/27/105 · Active 13/11/22 · New users 1 (24 h live 8); ready in 6.5 s;
+  "no app" list 105; drawer notes load; no console errors. Prod timing: after push.
+
+| Change | How to revert |
+|---|---|
+| REST participants / FCM / new users | `git revert` this commit (back to 03513c11's SDK reads) |

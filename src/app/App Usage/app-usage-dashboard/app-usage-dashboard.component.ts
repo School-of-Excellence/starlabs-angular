@@ -312,6 +312,7 @@ export class AppUsageDashboardComponent implements OnInit, OnDestroy {
     this.curOnboarded.set(p.ob ?? undefined);
     if (p.ob == null) this.D.onboardedOf(p.id).then(t => { if (this.cur()?.id === id) this.curOnboarded.set(t); });
     if (p.last == null && !(p as any)._looked) this.D.fillLastOpened([p]).then(() => this.tick.update(t => t + 1));
+    if (p.remarks === undefined) this.D.loadRemarks(p).then(() => this.tick.update(t => t + 1), e => { console.error('Notes not loaded', e); p.remarks = []; this.tick.update(t => t + 1); });
     const d = this.drawer?.nativeElement;
     if (d && !d.open) d.showModal();
     if (d) d.scrollTop = 0;
@@ -329,7 +330,7 @@ export class AppUsageDashboardComponent implements OnInit, OnDestroy {
     try {
       if (!this.me) { const uid = this.auth.currentUser?.uid; this.me = uid ? ((await this.authSvc.username(uid)) as any)?.['profileid'] || uid : ''; }
       const r: Remark = await this.D.addNote(p.id, note, this.me);
-      p.remarks = [r, ...p.remarks];
+      p.remarks = [r, ...(p.remarks || [])];
       ta.value = '';
       this.tick.update(t => t + 1);
       this.toast('Note saved');

@@ -9,8 +9,8 @@
  */
 import { Injectable, inject, signal } from '@angular/core';
 import {
-  Firestore, collection, query, where, getDocs, getCountFromServer, documentId, doc, updateDoc, arrayUnion,
-  limit, DocumentData, QueryDocumentSnapshot, Timestamp,
+  Firestore, collection, query, where, getDocs, getDoc, getCountFromServer, doc, updateDoc, arrayUnion,
+  DocumentData, Timestamp,
 } from '@angular/fire/firestore';
 import { Auth } from '@angular/fire/auth';
 import { environment } from '../../../environments/environment';
@@ -28,7 +28,7 @@ export interface Remark { date: Date | null; note: string; givenby: string }
 export interface LP {
   id: string; n: string; email: string; phone: string;
   st: St; s: 'Active' | 'Non active' | 'Discontinued'; j: string; reg: boolean;
-  remarks: Remark[];
+  remarks?: Remark[];     // undefined until the drawer loads them (loadRemarks)
   g: Group;               // this week's group
   last: number | null;    // last phone-app use known (ms)
   h24?: boolean; isNew?: boolean;
@@ -80,6 +80,18 @@ function decode(fields: Record<string, any>): DocumentData {
   return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, val(v)]));
 }
 
+// REST filter builders (Firestore v1 structuredQuery)
+type Row = { id: string; v: DocumentData };
+const fv = (field: string, op: string, value: unknown) => ({ fieldFilter: { field: { fieldPath: field }, op, value } });
+const sV = (x: string) => ({ stringValue: x });
+const tV = (t: number) => ({ timestampValue: new Date(t).toISOString() });
+const PHONE = fv('device_os', 'IN', { arrayValue: { values: [sV('android'), sV('ios')] } });
+/** fields isMobile() reads */
+const MOBILE_FIELDS = ['device_os', 'deviceinfo.userAgent', 'deviceinfo.manufacturer', 'deviceinfo.brand', 'deviceinfo.systemName', 'deviceinfo.utsname'];
+const FCM_FIELDS = ['profile_ref', 'uid', 'email', 'last_modified', 'created', ...MOBILE_FIELDS];
+const PERSON_FIELDS = ['name', 'firstname', 'lastname', 'email', 'countrycode', 'countryCode', 'phonenumber', 'customerstatus', 'testuser',
+  'activejourney', 'lastcompletedjourney', 'lastsubscribedjourney', 'firebaseuserref'];
+
 @Injectable({ providedIn: 'root' })
 export class AppUsageData {
   private fs = inject(Firestore);
@@ -100,7 +112,9 @@ export class AppUsageData {
   users = new Map<string, LP>();
   /** people in P who opened the app in the last 24 h (live) */
   h24 = new Map<string, LP>();
-  private all?: Promise<LP[]>;                   // every active / non active participant (loaded on demand)
+  private all?: Promise<LP[]>;                   // every active / non active participant (from `people`)
+  /** every participant-metadata row with status active / non active / discontinued (PERSON_FIELDS only) */
+  private people: Row[] = [];
   range: { r: string; people: LP[] } | null = null;
 
   // ------------------------------------------------------------------ load
@@ -111,8 +125,9 @@ export class AppUsageData {
       this.week = reportWeek();
       const { S, E } = this.week, M = E - 30 * DAY, now = Date.now();
       await this.loadJourneys();
-      const [, usage] = await Promise.all([this.loadServerCounts(), this.loadUsage(M, E, now)]);
-      await this.buildUsers(usage, S, E, M, now);
+      const [, usage, people] = await Promise.all([this.loadServerCounts(), this.loadUsage(M, E, now), this.loadPeople()]);
+      this.people = people;
+      this.buildUsers(usage, S, E, M, now);
       this.state.set('ready');
       this.ver.update(v => v + 1);
       this.loadNewUsers(S).then(() => this.ver.update(v => v + 1));
@@ -167,25 +182,23 @@ export class AppUsageData {
 
   /** phone-app events in [E−30d, E) plus the live last 24 h */
   private async loadUsage(M: number, E: number, now: number) {
-    const fc = collection(this.fs, 'FCM_token');
-    const d = (t: number) => Timestamp.fromMillis(t);
     // loginlog is read through Firestore's REST API with a field list (operator 2026-12-23): the browser SDK can't
     // pick fields, and ~4 KB of each 5.5 KB row is deviceinfo the screen never uses (prod: ~69 MB → a few MB).
     // Phone rows only (device_os android/ios), filtered by the server. See loginRows().
     const [a, b, c, h] = await Promise.all([
       this.loginRows(M, E),
-      getDocs(query(fc, where('last_modified', '>=', d(M)))),
-      getDocs(query(fc, where('created', '>=', d(M)))),
+      this.rest('FCM_token', [fv('last_modified', 'GREATER_THAN_OR_EQUAL', tV(M))], FCM_FIELDS),
+      this.rest('FCM_token', [fv('created', 'GREATER_THAN_OR_EQUAL', tV(M))], FCM_FIELDS),
       this.loginRows(now - DAY, null),
     ]);
     type Ev = { pid: string | null; uid: string | null; email: string; t: number; live?: boolean };
     const ev: Ev[] = [];
-    a.forEach(v => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t }); });
-    h.forEach(v => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t, live: true }); });
+    a.forEach(({ v }) => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t }); });
+    h.forEach(({ v }) => { if (!isMobile(v)) return; const t = ms(v['date']); if (t != null) ev.push({ pid: v['profileid'] || null, uid: v['uid'] || null, email: low(v['email']), t, live: true }); });
     const seen = new Set<string>();
-    [...b.docs, ...c.docs].forEach(x => {
-      if (seen.has(x.id)) return; seen.add(x.id);
-      const v = x.data(); if (!isMobile(v)) return;
+    [...b, ...c].forEach(({ id, v }) => {
+      if (seen.has(id)) return; seen.add(id);
+      if (!isMobile(v)) return;
       const who = { pid: refId(v['profile_ref']), uid: v['uid'] || null, email: low(v['email']) };
       const lm = ms(v['last_modified']), cr = ms(v['created']);
       if (lm != null) ev.push({ ...who, t: lm });
@@ -195,73 +208,77 @@ export class AppUsageData {
   }
 
   /**
-   * Phone-app loginlog rows with date in [from, to) (to = null: no upper bound), read via the Firestore REST API
-   * (runQuery) with a FIELD LIST — only profileid, uid, email, date, device_os and deviceinfo.userAgent travel.
-   * Same security rules as the SDK: the request carries the signed-in user's Firebase ID token. Billed reads are
-   * unchanged (1 per row); only the bytes drop. The range is cut into slices run in parallel to keep each
-   * response small. Uses the loginlog (device_os ASC, date ASC) index. Emulator builds hit the emulator host.
+   * Firestore REST `runQuery` with a FIELD LIST (operator 2026-12-23). The browser SDK always downloads whole
+   * documents; most of these rows are large blobs the screen never reads (loginlog/FCM_token deviceinfo, participant
+   * remarks …). Same security rules as the SDK: the request carries the signed-in user's Firebase ID token.
+   * Billed reads are unchanged (1 per document); only the bytes drop. Emulator builds call the emulator host.
    */
-  private async loginRows(from: number, to: number | null): Promise<DocumentData[]> {
+  private async rest(coll: string, filters: unknown[], fields: string[], lim?: number): Promise<Row[]> {
     const user = this.auth.currentUser;
-    if (!user) throw new Error('Sign-in required to read login rows.');
+    if (!user) throw new Error('Sign-in required.');
     const token = await user.getIdToken();
     const emu = (environment as any).useEmulators && (environment as any).emulators?.firestore;
     const base = emu ? `http://${emu.host}:${emu.port}` : 'https://firestore.googleapis.com';
     const url = `${base}/v1/projects/${this.fs.app.options.projectId}/databases/(default)/documents:runQuery`;
-    const f = (field: string, op: string, value: unknown) => ({ fieldFilter: { field: { fieldPath: field }, op, value } });
-    const ts = (t: number) => ({ timestampValue: new Date(t).toISOString() });
+    const structuredQuery: any = {
+      from: [{ collectionId: coll }],
+      select: { fields: fields.map(fieldPath => ({ fieldPath })) },
+      where: filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters } },
+    };
+    if (lim) structuredQuery.limit = lim;
+    const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ structuredQuery }) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(`${coll} read failed: ${(Array.isArray(out) ? out[0] : out)?.error?.message || res.status}`);
+    return (out as any[]).filter(r => r.document).map(r => ({ id: String(r.document.name).split('/').pop()!, v: decode(r.document.fields || {}) }));
+  }
+
+  /**
+   * Phone-app loginlog rows with date in [from, to) (to = null: no upper bound). The range is cut into slices run
+   * in parallel to keep each response small. Uses the loginlog (device_os ASC, date ASC) index.
+   */
+  private async loginRows(from: number, to: number | null): Promise<Row[]> {
     const end = to ?? Date.now() + DAY;
     const n = Math.max(1, Math.min(8, Math.ceil((end - from) / (4 * DAY))));
     const cuts = Array.from({ length: n + 1 }, (_, i) => (i === n ? end : from + Math.round(((end - from) * i) / n)));
-    const slices = await Promise.all(cuts.slice(0, -1).map(async (lo, i) => {
-      const filters = [f('device_os', 'IN', { arrayValue: { values: [{ stringValue: 'android' }, { stringValue: 'ios' }] } }), f('date', 'GREATER_THAN_OR_EQUAL', ts(lo))];
-      if (i < n - 1 || to !== null) filters.push(f('date', 'LESS_THAN', ts(cuts[i + 1])));
-      const body = {
-        structuredQuery: {
-          from: [{ collectionId: 'loginlog' }],
-          select: { fields: ['profileid', 'uid', 'email', 'date', 'device_os', 'deviceinfo.userAgent'].map(fieldPath => ({ fieldPath })) },
-          where: { compositeFilter: { op: 'AND', filters } },
-        },
-      };
-      const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const out = await res.json();
-      if (!res.ok) throw new Error(`loginlog read failed: ${(Array.isArray(out) ? out[0] : out)?.error?.message || res.status}`);
-      return (out as any[]).filter(r => r.document).map(r => decode(r.document.fields || {}));
+    const slices = await Promise.all(cuts.slice(0, -1).map((lo, i) => {
+      const filters = [PHONE, fv('date', 'GREATER_THAN_OR_EQUAL', tV(lo))];
+      if (i < n - 1 || to !== null) filters.push(fv('date', 'LESS_THAN', tV(cuts[i + 1])));
+      return this.rest('loginlog', filters, ['profileid', 'uid', 'email', 'date', 'device_os', 'deviceinfo.userAgent']);
     }));
     return slices.flat();
   }
 
-  /** load only the participant records the events point to, then place each person in one group */
-  private async buildUsers(ev: { pid: string | null; uid: string | null; email: string; t: number; live?: boolean }[], S: number, E: number, M: number, now: number) {
-    const pm = collection(this.fs, PM);
-    const docs = new Map<string, QueryDocumentSnapshot<DocumentData>>();
-    const byUid = new Map<string, string>(), byEmail = new Map<string, string>();
-    const keep = (d: QueryDocumentSnapshot<DocumentData>) => {
-      docs.set(d.id, d);
-      const u = refId(d.get('firebaseuserref')); if (u) byUid.set(u, d.id);
-      const e = low(d.get('email')); if (e) byEmail.set(e, d.id);
-    };
-    const pids = [...new Set(ev.map(e => e.pid).filter(Boolean) as string[])];
-    for (const g of chunk(pids, 30)) (await getDocs(query(pm, where(documentId(), 'in', g)))).docs.forEach(keep);
-    const uids = [...new Set(ev.filter(e => (!e.pid || !docs.has(e.pid)) && e.uid).map(e => e.uid!))].filter(u => !byUid.has(u));
-    for (const g of chunk(uids, 30)) (await getDocs(query(pm, where('firebaseuserref', 'in', g.map(u => doc(this.fs, 'user_data', u)))))).docs.forEach(keep);
-    const emails = [...new Set(ev.filter(e => (!e.pid || !docs.has(e.pid)) && !(e.uid && byUid.has(e.uid)) && e.email).map(e => e.email))].filter(m => !byEmail.has(m));
-    for (const g of chunk(emails, 30)) (await getDocs(query(pm, where('email', 'in', g)))).docs.forEach(keep);
+  /**
+   * Every participant-metadata row with status active / non active / discontinued, in ONE request (prod: 3,506 rows,
+   * ~3 MB with PERSON_FIELDS). Replaces the per-event lookups (46 sequential batches of whole documents in prod).
+   * testuser is checked in buildUsers/allPeople, the same `testuser === false` rule as before.
+   */
+  private loadPeople(): Promise<Row[]> {
+    return this.rest(PM, [fv('customerstatus', 'IN', { arrayValue: { values: ['active', 'non active', 'discontinued'].map(sV) } })], PERSON_FIELDS);
+  }
 
+  /** match each phone event to a participant (profile id, then user id, then email), then place each person in one group */
+  private buildUsers(ev: { pid: string | null; uid: string | null; email: string; t: number; live?: boolean }[], S: number, E: number, M: number, now: number) {
+    const rows = new Map<string, Row>(), byUid = new Map<string, string>(), byEmail = new Map<string, string>();
+    for (const r of this.people) {
+      rows.set(r.id, r);
+      const u = refId(r.v['firebaseuserref']); if (u && !byUid.has(u)) byUid.set(u, r.id);
+      const e = low(r.v['email']); if (e && !byEmail.has(e)) byEmail.set(e, r.id);
+    }
     const times = new Map<string, number[]>(), live = new Set<string>();
     for (const e of ev) {
-      const id = (e.pid && docs.has(e.pid) && e.pid) || (e.uid && byUid.get(e.uid)) || (e.email && byEmail.get(e.email)) || null;
+      const id = (e.pid && rows.has(e.pid) && e.pid) || (e.uid && byUid.get(e.uid)) || (e.email && byEmail.get(e.email)) || null;
       if (!id) continue;
       if (e.t >= now - DAY) live.add(id);
       (times.get(id) || times.set(id, []).get(id)!).push(e.t);
     }
     this.users.clear(); this.h24.clear();
     for (const [id, ts] of times) {
-      const d = docs.get(id)!;
-      const st = d.get('customerstatus') as St;
-      if (d.get('testuser') !== false || !(st === 'active' || st === 'non active' || st === 'discontinued')) continue;
+      const r = rows.get(id)!;
+      const st = r.v['customerstatus'] as St;
+      if (r.v['testuser'] !== false || !(st === 'active' || st === 'non active' || st === 'discontinued')) continue;
       const inW = ts.some(t => t >= S && t < E), inM = ts.some(t => t >= M && t < E);
-      const p = this.person(d, st);
+      const p = this.person(r, st);
       p.last = Math.max(...ts);
       if (inM) { p.g = inW ? 'used' : 'month'; this.users.set(id, p); }
       if (live.has(id) && (st !== 'discontinued' || inM)) { p.h24 = true; this.h24.set(id, p); }
@@ -274,8 +291,8 @@ export class AppUsageData {
     try {
       await pool(used, 16, async p => {
         // earlier login rows (oldest first, as the profileid+date index stores them); new = none of them is a phone-app row
-        const earlier = await getDocs(query(collection(this.fs, 'loginlog'), where('profileid', '==', p.id), where('date', '<', Timestamp.fromMillis(S)), limit(60)));
-        p.isNew = !earlier.docs.some(d => isMobile(d.data()));
+        const earlier = await this.rest('loginlog', [fv('profileid', 'EQUAL', sV(p.id)), fv('date', 'LESS_THAN', tV(S))], MOBILE_FIELDS, 60);
+        p.isNew = !earlier.some(r => isMobile(r.v));
       });
       this.newState.set('ok');
     } catch (e: any) {
@@ -285,15 +302,12 @@ export class AppUsageData {
     }
   }
 
-  person(d: QueryDocumentSnapshot<DocumentData>, st: St): LP {
-    const v = d.data();
-    const rem = Array.isArray(v['remarks']) ? v['remarks'] : [];
+  person(r: Row, st: St): LP {
+    const v = r.v;
     return {
-      id: d.id, n: v['name'] || [v['firstname'], v['lastname']].filter(Boolean).join(' ') || '(no name)',
+      id: r.id, n: v['name'] || [v['firstname'], v['lastname']].filter(Boolean).join(' ') || '(no name)',
       email: v['email'] || '', phone: [v['countrycode'] || v['countryCode'], v['phonenumber']].filter(Boolean).join(' '),
       st, s: ST_LABEL[st], j: this.journeyOf(v, st), reg: v['firebaseuserref'] != null,
-      remarks: rem.map((r: any) => ({ date: ms(r?.date) != null ? new Date(ms(r.date)!) : null, note: String(r?.note ?? ''), givenby: String(r?.givenby ?? '') }))
-        .sort((a: Remark, b: Remark) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0)),
       g: v['firebaseuserref'] != null ? 'silent' : 'noapp', last: null,
     };
   }
@@ -343,11 +357,11 @@ export class AppUsageData {
   /** every active / non active participant once (≈ participants count reads), with this week's group */
   private allPeople(): Promise<LP[]> {
     return (this.all ||= (async () => {
-      const pm = collection(this.fs, PM);
       const out: LP[] = [];
-      for (const st of ['active', 'non active'] as const) {
-        const snap = await getDocs(query(pm, where('customerstatus', '==', st), where('testuser', '==', false)));
-        snap.docs.forEach(d => out.push(this.users.get(d.id) || this.h24.get(d.id) || this.person(d, st)));
+      for (const r of this.people) {
+        const st = r.v['customerstatus'];
+        if (r.v['testuser'] !== false || (st !== 'active' && st !== 'non active')) continue;
+        out.push(this.users.get(r.id) || this.h24.get(r.id) || this.person(r, st));
       }
       for (const p of this.users.values()) if (p.st === 'discontinued') out.push(p);
       return out;
@@ -364,12 +378,13 @@ export class AppUsageData {
   /** last phone-app open for people we have no recent event for (FCM_token by profile_ref, 30 per query) */
   async fillLastOpened(ps: LP[]): Promise<void> {
     const need = ps.filter(p => p.last == null && !(p as any)._looked);
-    for (const g of chunk(need, 30)) {
-      const snap = await getDocs(query(collection(this.fs, 'FCM_token'), where('profile_ref', 'in', g.map(p => doc(this.fs, 'profile_data', p.id)))));
+    const root = `projects/${this.fs.app.options.projectId}/databases/(default)/documents/profile_data/`;
+    await Promise.all(chunk(need, 30).map(async g => {
+      const rows = await this.rest('FCM_token', [fv('profile_ref', 'IN', { arrayValue: { values: g.map(p => ({ referenceValue: root + p.id })) } })], ['profile_ref', 'last_modified', ...MOBILE_FIELDS]);
       const best = new Map<string, number>();
-      snap.docs.forEach(x => { const v = x.data(); if (!isMobile(v)) return; const id = refId(v['profile_ref']); const t = ms(v['last_modified']); if (id && t != null && t > (best.get(id) ?? -1)) best.set(id, t); });
+      rows.forEach(({ v }) => { if (!isMobile(v)) return; const id = refId(v['profile_ref']); const t = ms(v['last_modified']); if (id && t != null && t > (best.get(id) ?? -1)) best.set(id, t); });
       g.forEach(p => { (p as any)._looked = true; p.last = best.get(p.id) ?? null; });
-    }
+    }));
   }
 
   // ------------------------------------------------------------------ onboarding (box 10)
@@ -404,6 +419,14 @@ export class AppUsageData {
     let best: number | null = null;
     snap.docs.forEach(x => { const v = x.data(); if (v['onboarded'] === false) return; const t = ms(v['onboardedtime']); if (t != null && (best == null || t > best)) best = t; });
     return best;
+  }
+
+  /** notes for one person, read when the drawer opens (the list load no longer carries remarks) */
+  async loadRemarks(p: LP): Promise<void> {
+    const v = (await getDoc(doc(this.fs, PM, p.id))).data() || {};
+    const rem = Array.isArray(v['remarks']) ? v['remarks'] : [];
+    p.remarks = rem.map((r: any) => ({ date: ms(r?.date) != null ? new Date(ms(r.date)!) : null, note: String(r?.note ?? ''), givenby: String(r?.givenby ?? '') }))
+      .sort((a: Remark, b: Remark) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
   }
 
   // ------------------------------------------------------------------ the ONE approved write
