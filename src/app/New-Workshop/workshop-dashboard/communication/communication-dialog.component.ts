@@ -15,6 +15,7 @@ import {
   collection, getDocs, getFirestore, query, where, DocumentReference,
 } from '@angular/fire/firestore';
 import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
+import { WhatsappScheduledComponent } from '../../whatsapp-scheduled.component';
 
 /** One person, whichever collection they came from. */
 export interface CommRow {
@@ -63,7 +64,7 @@ export interface CommSenders {
   standalone: true,
   imports: [
     CommonModule, FormsModule, MatDialogModule, MatTableModule, MatSortModule, MatPaginatorModule,
-    MatCheckboxModule, MatIconModule, MatButtonModule, MatTooltipModule, MatMenuModule, MatProgressBarModule,
+    MatCheckboxModule, MatIconModule, MatButtonModule, MatTooltipModule, MatMenuModule, MatProgressBarModule, WhatsappScheduledComponent,
   ],
   templateUrl: './communication-dialog.component.html',
   styleUrls: ['./communication-dialog.component.css'],

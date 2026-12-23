@@ -21,7 +21,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Firestore, QuerySnapshot, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, where, writeBatch } from '@angular/fire/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes } from '@angular/fire/storage';
-import { Observable, firstValueFrom, forkJoin, from } from 'rxjs';
+import { Observable, forkJoin, from } from 'rxjs';
 import { saveAs } from 'file-saver';
 import * as XLSX from 'xlsx';
 
@@ -38,7 +38,6 @@ import { ManageParticipantlistDialogComponent } from '../../Participants Profile
 import { MapRecommendedplaylistToparticipantComponentComponent } from '../../Participants Profile Management/participants-analytics/map-recommendedplaylist-toparticipant.component/map-recommendedplaylist-toparticipant.component.component';
 import { WatiConfigDialogComponent } from '../../Participants Profile Management/participants-analytics/wati-config-dialog/wati-config-dialog.component';
 import { SendmessagesComponent } from '../../New-Workshop/workshop-dashboard/sendmessages/sendmessages.component';
-import { WhatsAppProgressData, WhatsappProgressDialogComponent } from '../../New-Workshop/whatsapp-progress-dialog.component';
 import { AddPendingActionComponent } from '../../AppEngagement/app-action-pending/add-pending-action/add-pending-action.component';
 import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/profile-picture.component';
 import {
@@ -7924,15 +7923,6 @@ export class SignalsPanelComponent {
 // Page component
 // ================================================================================================
 
-// "Send Wati Messages" cloud function per Firebase project (as analytics' getWhatsAppFunctionUrl)
-const WHATSAPP_FUNCTION_URL: Record<string, string> = {
-  'test-environment-841c3': 'https://us-central1-test-environment-841c3.cloudfunctions.net/workshopprogressmessage',
-  'starlabs-test': 'https://us-central1-starlabs-test.cloudfunctions.net/workshopprogressmessage',
-  'fir-sample-aae4a': 'https://us-central1-fir-sample-aae4a.cloudfunctions.net/workshopprogressmessage',
-};
-const WHATSAPP_CHUNK_SIZE = 200;
-const WHATSAPP_CHUNK_DELAY_MS = 1000;
-
 // One export cell: ids resolved to names, dates as yyyy-mm-dd, lists joined.
 function exportValue(p: Participant, def: ColumnDef, names: Record<string, Record<string, string>>): string | number {
   const raw = (p as unknown as Record<string, unknown>)[def.key];
@@ -8161,96 +8151,9 @@ export class ParticipantIntelligenceComponent implements OnInit {
     return this.store.selectedParticipants().map((p) => p.raw);
   }
 
-  // Send Wati Messages: template picker, then the chunked send with progress (as analytics'
-  // sendWattiWorkshop / workshopmessageChunked).
+  // Send Wati Messages: the dialog sends and shows how it goes (as analytics' sendWattiWorkshop).
   private sendWatiMessages(people = this.store.selectedParticipants()): void {
-    this.dialog
-      .open(SendmessagesComponent, {
-        width: '1000px',
-        maxWidth: '95vw',
-        maxHeight: '90vh',
-        data: { type: 'whatsapp', selectedprofiles: people.map((p) => p.raw) },
-      })
-      .afterClosed()
-      .subscribe((result) => void this.sendWhatsappChunked(result, people));
-  }
-
-  private async sendWhatsappChunked(result: any, people: Participant[]): Promise<void> {
-    if (result?.action !== 'sent' || result.type !== 'whatsapp') {
-      if (result?.action === 'sent' && result.type === 'mail') this.snack.open('Only WhatsApp is supported here', 'Dismiss', { duration: 3000 });
-      return;
-    }
-    const { templateName, customParams } = result;
-    const recipients = people
-      .filter((p) => p.phonenumber && p.name)
-      .map((p) => {
-        let cc = (p.countrycode || '').trim();
-        if (cc && !cc.startsWith('+')) cc = '+' + cc;
-        const phone = p.phonenumber.trim().replace(/^\+/, '');
-        return {
-          phonenumber: cc ? `${cc}${phone}` : phone,
-          name: p.name,
-          customParams: (customParams ?? []).map((param: any) => ({
-            name: param.name,
-            value: String(param.value ?? '').replace(/\{\{name\}\}/g, p.name),
-          })),
-        };
-      });
-    if (!recipients.length) {
-      this.snack.open('No participants with a phone number', 'Dismiss', { duration: 3000 });
-      return;
-    }
-    const url = WHATSAPP_FUNCTION_URL[environment.firebase?.projectId ?? ''] ?? '';
-    const progressDialog = this.dialog.open(WhatsappProgressDialogComponent, {
-      width: '500px',
-      maxWidth: '95vw',
-      disableClose: true,
-      data: { totalParticipants: recipients.length, templateName } as WhatsAppProgressData,
-    });
-    const progress = progressDialog.componentInstance;
-    const chunks: (typeof recipients)[] = [];
-    for (let i = 0; i < recipients.length; i += WHATSAPP_CHUNK_SIZE) chunks.push(recipients.slice(i, i + WHATSAPP_CHUNK_SIZE));
-    progress.updateProgress({ totalChunks: chunks.length });
-    let success = 0;
-    let failed = 0;
-    let cancelled = false;
-    const cancelSub = progress.cancel$.subscribe(() => (cancelled = true));
-    for (let i = 0; i < chunks.length && !cancelled; i++) {
-      const chunk = chunks[i];
-      progress.updateProgress({ currentChunk: i + 1, isProcessingChunk: true });
-      try {
-        const response = await firstValueFrom(
-          this.http.post<any>(url, {
-            type: 'whatsapp',
-            templateName,
-            participants: chunk,
-            chunkInfo: { chunkIndex: i + 1, totalChunks: chunks.length, chunkSize: chunk.length },
-          })
-        );
-        success += response.successCount || chunk.length;
-        failed += response.failureCount || 0;
-        progress.updateProgress({
-          processedCount: success + failed,
-          successCount: success,
-          failedCount: failed,
-          isProcessingChunk: false,
-          errors: response.errors || [],
-          watiErrors: response.watiErrors || [],
-        });
-      } catch (e: any) {
-        failed += chunk.length;
-        progress.updateProgress({
-          processedCount: success + failed,
-          successCount: success,
-          failedCount: failed,
-          isProcessingChunk: false,
-          errors: [`Chunk ${i + 1} failed: ${e?.message || 'Unknown error'}`],
-        });
-      }
-      if (i < chunks.length - 1 && !cancelled) await new Promise((r) => setTimeout(r, WHATSAPP_CHUNK_DELAY_MS));
-    }
-    cancelSub.unsubscribe();
-    progress.complete(cancelled ? (success ? 'partial' : 'error') : !failed ? 'success' : success ? 'partial' : 'error');
+    SendmessagesComponent.open(this.dialog, people);
   }
 
   // Broadcast in Breakthroughs: template picker (analytics' BroadcastComponent), confirm, then send.
