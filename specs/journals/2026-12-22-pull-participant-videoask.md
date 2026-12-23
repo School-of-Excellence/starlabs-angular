@@ -36,3 +36,20 @@ Not pulled: the worktree's uncommitted `angular.json` `starlabs-test` configurat
   (and its storage-then-throw bug noted in the branch journal).
 - **3 Index:** remove the block from `firestore.indexes.json`; the production index can stay (unused).
 - **4 Fonts:** remove the Figtree / Bricolage Grotesque `<link>` from `src/index.html`; only the new VideoAsk design uses them.
+
+## Fonts moved out of index.html (follow-up, same day, uncommitted)
+`src/index.html` is cross-cutting for the readiness gate, so the pull's one-line font link made CI run all 15 suites. The
+Figtree / Bricolage Grotesque link is now an `@import` at the top of `participant-videoask.component.css` and
+`arena-video-ask-input.component.css` (the va-* parts render inside the VideoAsk screen, so its import covers them).
+`arenastudioactivity` (queue) imports Bricolage itself and is unaffected. Development build passes.
+Note: this follow-up removes the line from `index.html`, so its own push still runs every suite once.
+Revert: put the `<link>` back in `src/index.html` and delete the two `@import` lines.
+
+## 2026-12-23 — second pull: `fe327b4e` + `fba8d7ae`
+Source `origin/feature/participant-videoask` at `fba8d7ae` (base of this pull: `7c43a48a`, the first pull).
+| File | How | Change |
+|---|---|---|
+| `participant-videoask.component.ts`, `va-review-player.component.{ts,css}`, usability plan | whole file (ours = `7c43a48a`) | phone player taps, loading state, Open question, Previous/Next; Group by on the main bar, then after the filters |
+| `participant-videoask.component.{html,css}`, `va-review-player.component.html` | 3-way merge from `7c43a48a`, no conflicts | our 19 hooks and the font `@import` (moved out of `src/index.html`) kept |
+New hooks `pvr-loading`, `pvr-seekflash`, `pvr-vaname` registered in hub PVA-ADDR1; no unhooked controls.
+Revert: restore the six files from `33a65a2d` (the first pull) and re-apply the font `@import` lines.
