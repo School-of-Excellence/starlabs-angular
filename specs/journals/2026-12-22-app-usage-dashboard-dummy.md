@@ -165,3 +165,12 @@ New users: counts only earlier **phone** login rows (not web); no sort in the qu
 | Change | How to revert |
 |---|---|
 | REST participants / FCM / new users | `git revert` this commit (back to 03513c11's SDK reads) |
+- Prod preview after 0292e9ef (operator's Chrome, own tab): screen ready in **11.8 s** (was ~1½–2½ min), incl. app
+  boot and sign-in; New users (14) filled in at 29 s. Numbers vs the earlier prod run: 2,940 · 668/309/1,272/691
+  (was 667/309/1,272/692), 30 days 977 (was 976): one person moved from "no app" to "used".
+- Found (read-only script reproducing both matchers, old 667 / new 668): one person has TWO participant-metadata
+  records with the same email — `fQlKiqUr4Ppnc3gHhfn7` (the app account: owns the login rows' profile id and
+  firebaseuserref, but has NO customerstatus) and `qZ0KGvgC5A0AIYdaXZTK` (non active, not registered). Old matcher
+  stopped at the first record (no status → skipped); the new one only knows the 3 statuses, so it falls through to
+  the email and finds the non-active record. They opened the app 4 times in the week, so "used" is the truer
+  answer; the duplicate record itself is a data issue (merging it is a write → operator's call).
