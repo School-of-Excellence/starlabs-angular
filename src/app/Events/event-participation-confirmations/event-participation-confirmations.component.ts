@@ -127,7 +127,7 @@ export class EventParticipationConfirmationsComponent {
         const data = d.data();
         const end = this.toMillis(data['end_date']);
         if (data['delete'] != true && inWindow(end)) {
-          mapEvent[d.id] = { name: data['name'], end, start: this.toMillis(data['start_date']) , docid : d.id , isQueueEvent : false };
+          mapEvent[d.id] = { name: data['name'], end, start: this.toMillis(data['start_date']) , docid : d.id , isQueueEvent : false , marathon : data['bigmarathonref'] };
           refs.push(d.ref);
         }
       });
