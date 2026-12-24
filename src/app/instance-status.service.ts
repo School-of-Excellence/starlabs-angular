@@ -31,6 +31,7 @@ export interface MediaNodesStatus {
     terminating: number;
     total: number;
   };
+  
   instances: Array<{
     instanceId: string;
     healthStatus: string;
