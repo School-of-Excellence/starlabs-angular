@@ -247,7 +247,7 @@
       @if (openBox === 'calendar') { <ng-container *ngTemplateOutlet="asked"></ng-container> }
       @if (panelList) {
         <div id="opd-panel-list" data-testid="opd-panel-list">
-          <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
+          <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close" data-testid="opd-panel-list-close">×</button></div>
           <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan', ticket: openBox === 'down' || (openBox === 'downAll' && !panelList.title.startsWith('Away') && panelList.title.indexOf(', then ') < 0) }"></ng-container>
         </div>
       }
@@ -295,7 +295,7 @@
       <section class="opd-card" id="opd-path-people" data-testid="opd-path-people">
         <div class="panel-head">
           <h2 class="cap">{{ op.row.steps.length ? op.row.steps.join(' › ') : 'No key touchpoint yet' }}</h2>
-          <button type="button" class="icon-btn" (click)="openPath = null" aria-label="Close">×</button>
+          <button type="button" class="icon-btn" (click)="openPath = null" aria-label="Close" data-testid="opd-path-people-close">×</button>
         </div>
         <p class="sub">{{ op.people.length }} participants in {{ boxLabel(openBox) }} on this pattern, contacted or not. Tap one to see their journey.</p>
         <ng-container *ngTemplateOutlet="ptable; context: { rows: op.people, box: openBox, limit: op.people.length, steps: op.row.steps }"></ng-container>
@@ -314,11 +314,11 @@
     <section class="opd-card panel" data-testid="opd-live-panel">
       <div class="panel-head">
         <h2 class="cap"><i class="dot red pulse"></i> Live now, and the last 12 hours</h2>
-        <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
+        <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close" data-testid="opd-live-close">×</button>
       </div>
       <div class="tabs">
         @for (t of ['All', 'Watching', 'Listening']; track t) {
-          <button type="button" [class.on]="liveTab === t" (click)="liveTab = $any(t); liveBox = 'all'">{{ t }} <b>{{ liveCount($any(t)) }}</b></button>
+          <button type="button" [class.on]="liveTab === t" (click)="liveTab = $any(t); liveBox = 'all'" data-testid="opd-live-tab">{{ t }} <b>{{ liveCount($any(t)) }}</b></button>
         }
       </div>
       <div class="chips">
@@ -332,7 +332,7 @@
       <button type="button" class="chip" (click)="refreshLive()" data-testid="opd-live-refresh">Check now</button>
       <div class="live-list">
         @for (r of liveNowRows().concat(liveEarlierRows()); track r.pid) {
-          <div class="live-row" (click)="select(r.pid)">
+          <div class="live-row" (click)="select(r.pid)" data-testid="opd-live-row">
             <i class="dot" [ngClass]="r.live ? 'red pulse' : 'grey'"></i>
             <div class="lr-main">
               <div><b>{{ name(r.pid) }}</b> <span class="muted">· {{ person(r.pid)?.journeyName || '—' }}</span> @if (isHeld(r.pid)) { <span class="tag hold" title="Communication hold: they get no notifications, emails or WhatsApp" data-testid="opd-hold-live">Communication hold</span> }</div>
@@ -373,15 +373,15 @@
         <h2 class="cap">{{ selected.name }}</h2>
         @if (isHeld(selected.pid)) { <span class="tag hold" title="Communication hold: they get no notifications, emails or WhatsApp" data-testid="opd-hold-detail">Communication hold</span> }
         @for (b of boxesOf(selected.pid); track b) { <span class="tag blue">{{ b }}</span> }
-        <button type="button" class="btn-action" (click)="openDialog(selected)">Action</button>
+        <button type="button" class="btn-action" (click)="openDialog(selected)" data-testid="opd-detail-action">Action</button>
       </div>
       <div class="month">
         <span class="tiny muted">Month</span>
-        <button type="button" class="chip" [class.on]="monthMode === 'all'" (click)="monthMode = 'all'">All months</button>
-        <button type="button" class="chip" [class.on]="monthMode === 'this'" (click)="monthMode = 'this'">This month</button>
-        <button type="button" class="chip" [class.on]="monthMode === 'pick'" (click)="monthMode = 'pick'">Pick dates</button>
+        <button type="button" class="chip" [class.on]="monthMode === 'all'" (click)="monthMode = 'all'" data-testid="opd-month-all">All months</button>
+        <button type="button" class="chip" [class.on]="monthMode === 'this'" (click)="monthMode = 'this'" data-testid="opd-month-this">This month</button>
+        <button type="button" class="chip" [class.on]="monthMode === 'pick'" (click)="monthMode = 'pick'" data-testid="opd-month-pick">Pick dates</button>
         @if (monthMode === 'pick') {
-          <input type="date" class="sel" [(ngModel)]="pickFrom"> <span class="muted">to</span> <input type="date" class="sel" [(ngModel)]="pickTo">
+          <input type="date" class="sel" [(ngModel)]="pickFrom" data-testid="opd-month-from"> <span class="muted">to</span> <input type="date" class="sel" [(ngModel)]="pickTo" data-testid="opd-month-to">
         }
       </div>
       <div class="detail-grid">
@@ -394,13 +394,13 @@
           <h3>Journey map</h3>
           <div class="legend"><span><i class="dot green"></i>Done</span><span><i class="dot amber"></i>Planned, coming up</span><span><i class="dot red"></i>Missed</span><span><i class="dot maroon"></i>Problem</span></div>
           <div class="chips">
-            <button type="button" class="chip" [class.on]="mapFilter === 'all'" (click)="mapFilter = 'all'">Everything <b>{{ mapCount('all') }}</b></button>
-            <button type="button" class="chip" [class.on]="mapFilter === 'planned'" (click)="mapFilter = 'planned'"><i class="dot blue"></i>Planned <b>{{ mapCount('planned') }}</b></button>
-            <button type="button" class="chip" [class.on]="mapFilter === 'interest'" (click)="mapFilter = 'interest'"><i class="dot amber"></i>Shown interest <b>{{ mapCount('interest') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'all'" (click)="mapFilter = 'all'" data-testid="opd-map-all">Everything <b>{{ mapCount('all') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'planned'" (click)="mapFilter = 'planned'" data-testid="opd-map-planned"><i class="dot blue"></i>Planned <b>{{ mapCount('planned') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'interest'" (click)="mapFilter = 'interest'" data-testid="opd-map-interest"><i class="dot amber"></i>Shown interest <b>{{ mapCount('interest') }}</b></button>
             <button type="button" class="chip" [class.on]="mapFilter === 'event'" (click)="mapFilter = 'event'" data-testid="opd-map-events"><i class="dot blue"></i>Events <b>{{ mapCount('event') }}</b></button>
-            <button type="button" class="chip" [class.on]="mapFilter === 'ticket'" (click)="mapFilter = 'ticket'"><i class="dot teal"></i>Ticket raised <b>{{ mapCount('ticket') }}</b></button>
-            <button type="button" class="chip" [class.on]="mapFilter === 'call'" (click)="mapFilter = 'call'"><i class="dot pink"></i>Calls · JP <b>{{ mapCount('call') }}</b></button>
-            <button type="button" class="chip" [class.on]="mapFilter === 'plan'" (click)="mapFilter = 'plan'"><i class="dot violet"></i>Plan changes <b>{{ mapCount('plan') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'ticket'" (click)="mapFilter = 'ticket'" data-testid="opd-map-ticket"><i class="dot teal"></i>Ticket raised <b>{{ mapCount('ticket') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'call'" (click)="mapFilter = 'call'" data-testid="opd-map-call"><i class="dot pink"></i>Calls · JP <b>{{ mapCount('call') }}</b></button>
+            <button type="button" class="chip" [class.on]="mapFilter === 'plan'" (click)="mapFilter = 'plan'" data-testid="opd-map-plan"><i class="dot violet"></i>Plan changes <b>{{ mapCount('plan') }}</b></button>
           </div>
           <div class="map" [style.height.px]="mapHeight" data-testid="opd-journey-map">
             <svg [attr.viewBox]="'0 0 1000 ' + mapHeight" preserveAspectRatio="none"><path [attr.d]="mapPath" /></svg>
@@ -416,7 +416,7 @@
             }
           </div>
           @if (mapTotal > 12) {
-            <button type="button" class="more" (click)="showAllMap = !showAllMap">{{ showAllMap ? 'Show less' : 'Show more · all ' + mapTotal }}</button>
+            <button type="button" class="more" (click)="showAllMap = !showAllMap" data-testid="opd-map-more">{{ showAllMap ? 'Show less' : 'Show more · all ' + mapTotal }}</button>
           }
         </div>
         <aside>
@@ -446,7 +446,7 @@
                   } @empty { @if (!productsLoading && !products.length) { <span class="muted">None</span> } }
                 </span></div>
                 <div class="kv"><span>Referred by</span><span>
-                  @if (referredByOf(selected.pid); as rb) { <a (click)="select(rb)">{{ rb.name }} · {{ rb.journey }}</a> } @else { — }
+                  @if (referredByOf(selected.pid); as rb) { <a (click)="select(rb)" data-testid="opd-referred-by">{{ rb.name }} · {{ rb.journey }}</a> } @else { — }
                 </span></div>
               }
             }
@@ -457,7 +457,7 @@
           <div class="about">
             <h3>People they referred</h3>
             @for (r of referredPeople(selected.pid); track r.pid) {
-              <div class="kv"><a (click)="select(r)">{{ r.name }}</a><span>{{ r.journeyName }}</span></div>
+              <div class="kv"><a (click)="select(r)" data-testid="opd-referred-person">{{ r.name }}</a><span>{{ r.journeyName }}</span></div>
             } @empty { <p class="muted tiny">No referrals who joined yet.</p> }
           </div>
         </aside>
@@ -468,10 +468,10 @@
 
   @if (peopleList) {
     <section class="opd-card" data-testid="opd-people-list">
-      <div class="panel-head"><h2 class="cap">{{ peopleList.title }}</h2><button type="button" class="icon-btn" (click)="peopleList = null">×</button></div>
+      <div class="panel-head"><h2 class="cap">{{ peopleList.title }}</h2><button type="button" class="icon-btn" (click)="peopleList = null" data-testid="opd-people-close">×</button></div>
       <p class="sub">{{ peopleList.pids.length }} participants.</p>
       <div class="names">
-        @for (pid of peopleList.pids | slice:0:300; track pid) { <a (click)="select(pid)">{{ name(pid) }}</a> } @empty { <span class="muted">Nobody right now.</span> }
+        @for (pid of peopleList.pids | slice:0:300; track pid) { <a (click)="select(pid)" data-testid="opd-people-name">{{ name(pid) }}</a> } @empty { <span class="muted">Nobody right now.</span> }
       </div>
     </section>
   }
@@ -540,7 +540,7 @@
         <thead><tr><th class="r sno">S.No</th><th>Participant</th>@if (lastDid) {<th data-testid="opd-col-lastdid">What they did</th>}@if (lastSet) {<th data-testid="opd-col-lastset">Last set up for them</th>}@if (ticket) {<th data-testid="opd-col-ticket">Ticket</th>}<th>Journey</th><th>Status now</th><th>Contact</th><th>Then</th><th class="r">Income</th><th class="r">Paid so far</th><th class="r">Referrals</th></tr></thead>
         <tbody>
           @for (p of asPeople(rows) | slice:0:limit; track p.pid; let i = $index) {
-            <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)">
+            <tr [class.click]="!partial" [class.sel]="selected?.pid === p.pid" (click)="partial || select(p)" data-testid="opd-row">
               <td class="r sno muted" data-testid="opd-row-sno">{{ i + 1 }}</td>
               <td><b>{{ p.name }}</b> @if (isHeld(p.pid)) { <span class="tag hold" title="Communication hold: they get no notifications, emails or WhatsApp" data-testid="opd-hold-row">Communication hold</span> }
                 @if (liveBadge(p.pid); as lb) { <div class="tiny red-t"><i class="dot red"></i>{{ lb }}</div> }
@@ -554,7 +554,7 @@
               <td><i class="dot" [ngClass]="statusTone(p.status)"></i>{{ statusText(p.status) }}</td>
               <td>
                 @if (scheduled(p.pid); as s) { <div class="tiny green-t">✓ Call scheduled · {{ fmtDateTime(s.dueTs) }}@if (s.who) { · {{ s.who }}}</div> }
-                <button type="button" class="btn-action" [disabled]="partial" (click)="openDialog(p, $event)">Action</button>
+                <button type="button" class="btn-action" [disabled]="partial" (click)="openDialog(p, $event)" data-testid="opd-row-action">Action</button>
               </td>
               <td>{{ partial ? '…' : thenText(p, !!box) }}</td>
               <td class="r" data-testid="opd-row-income">{{ incomeText(p.pid) }}</td>
@@ -569,13 +569,13 @@
 
   <!-- ══════ NEW LOG DIALOG ══════ -->
   @if (dialogFor) {
-    <div class="overlay" (click)="dialogFor = null">
+    <div class="overlay" (click)="dialogFor = null" data-testid="opd-dialog-overlay">
       <div class="dialog opd-card" (click)="$event.stopPropagation()" role="dialog" aria-label="New log" data-testid="opd-dialog">
-        <div class="panel-head"><h2>New log · {{ dialogFor.name }}</h2><button type="button" class="icon-btn" (click)="dialogFor = null">×</button></div>
+        <div class="panel-head"><h2>New log · {{ dialogFor.name }}</h2><button type="button" class="icon-btn" (click)="dialogFor = null" data-testid="opd-dialog-close">×</button></div>
         <div class="tabs">
-          <button type="button" [class.on]="dialogTab === 'call'" (click)="dialogTab = 'call'">Call</button>
-          <button type="button" [class.on]="dialogTab === 'schedule'" (click)="dialogTab = 'schedule'">Schedule</button>
-          <button type="button" [class.on]="dialogTab === 'note'" (click)="dialogTab = 'note'">Note</button>
+          <button type="button" [class.on]="dialogTab === 'call'" (click)="dialogTab = 'call'" data-testid="opd-dialog-call">Call</button>
+          <button type="button" [class.on]="dialogTab === 'schedule'" (click)="dialogTab = 'schedule'" data-testid="opd-dialog-schedule">Schedule</button>
+          <button type="button" [class.on]="dialogTab === 'note'" (click)="dialogTab = 'note'" data-testid="opd-dialog-note">Note</button>
         </div>
         @if (dialogTab === 'call') {
           <label class="f">Outcome
@@ -602,7 +602,7 @@
         @if (saveError) { <p class="red-t tiny">{{ saveError }}</p> }
         <p class="tiny muted">Saved to the same activity log as Journey Coach Health.</p>
         <div class="actions">
-          <button type="button" class="chip" (click)="dialogFor = null">Cancel</button>
+          <button type="button" class="chip" (click)="dialogFor = null" data-testid="opd-dialog-cancel">Cancel</button>
           <button type="button" class="opd-btn-primary" [disabled]="saving" (click)="saveDialog()" data-testid="opd-dialog-save">{{ saving ? 'Saving…' : 'Save' }}</button>
         </div>
       </div>
