@@ -10,7 +10,7 @@ export type JourneyGroup = 'uP!' | 'CPM' | 'LYL' | 'BIG' | 'Other';
  * Their journey: an installation event (DEEE, Winning Heart, CTD Live Event), else its `journey.type`, 'Eco system' or
  * 'DFU'; anything else (FTO, blank…) is Other.
  */
-export type ProductLine = 'Eco' | 'DFU' | 'Installation Event' | 'Other';
+export type ProductLine = 'Eco system' | 'DFU' | 'Installation Event' | 'Other';
 /** A journey coach: a `users_roles` doc with `journeycoach == true`. `id` is their profile id. */
 export interface Coach { id: string; name: string; }
 

@@ -106,7 +106,7 @@ export function lineOf(type: any, journeyName: any): ProductLine {
   if (journeyName === 'FTO') return 'Other';
   if (INSTALLATION_EVENTS.has(str(journeyName).toLowerCase().replace(/[^a-z0-9]/g, ''))) return 'Installation Event';
   const t = (typeof type === 'string' ? type : '').trim().toLowerCase();
-  return t === 'eco system' || t === 'ecosystem' ? 'Eco' : t === 'dfu' ? 'DFU' : 'Other';
+  return t === 'eco system' || t === 'ecosystem' ? 'Eco system' : t === 'dfu' ? 'DFU' : 'Other';
 }
 /** `coachedby` is a list of coaches, or on some records a single one. */
 export function coachIdsOf(v: any): string[] {
