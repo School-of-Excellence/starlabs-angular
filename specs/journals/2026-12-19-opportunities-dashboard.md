@@ -259,3 +259,4 @@ missed 125. All rule tests pass; ngc clean.
 - Panel order now follows the mock: live band, journey group and end dates, "What they did, in order", then "Why we expect an upgrade".
 - "successfully revived" left the downgrades tile (the mock has only "from tickets"); Revived is still a group inside that panel.
 - **WHY the Installation Event names are listed in this folder:** they came from `journeycoach.engine.ts`, which only has them on `manoja-development`. Importing it would drag the Journey Coach dashboard onto the release branch. If the Segment Board list of "Installation Arena" journeys changes, change `INSTALLATION_EVENTS` too.
+- E2E: hub repo branch `test/opportunities-dashboard` (OPD-01..15, all passing on the emulator against `manoja-release`). Not covered: 2-year bonus and Sales CRM income, which the emulator build does not have.
