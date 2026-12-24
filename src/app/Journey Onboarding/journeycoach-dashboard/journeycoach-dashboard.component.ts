@@ -5,6 +5,7 @@ import { takeUntil, Subject, Subscription, take, combineLatest } from 'rxjs';
 import { AuthguardService } from '../../authguard.service';
 import { CommonModule, DatePipe, KeyValue } from '@angular/common';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { cancelBookedCall } from '../schedule-dialog/cancel-booked-call';
 import { AppointmentDetailComponent } from '../../Scheduling/appointment-detail/appointment-detail.component';
 import { MatDialog } from '@angular/material/dialog';
 import { OverlayContainer } from '@angular/cdk/overlay';
@@ -37,6 +38,7 @@ import { ProfilePictureComponent } from '../../ProfilePicture/profile-picture/pr
 import * as engine from './journeycoach.engine';
 import { scorePriority, PriorityInput } from '../journey-coach-health-dashboard/priority.engine';
 import { normalizeCoachHealth } from '../journey-coach-health-dashboard/coach-health.types';
+import { cancelledByText, cancelNote } from '../../Scheduling/specialist-appointment-studio/sas-logic';
 
 interface ColumnConfig {
   key: string;
@@ -161,6 +163,12 @@ export interface DialogContext {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class JourneycoachDashboardComponent {
+  /* A cancelled schedule says who cancelled it and their note (operator, 2026-12-11). */
+  cancelledByLine(schedule: any): string {
+    const who = cancelledByText(schedule, id => this.mapprofile?.[id] ?? '') ?? 'Cancelled · who not recorded';
+    const note = cancelNote({ cancelledNote: schedule?.cancellednote ?? null, cancelledReason: schedule?.cancelledreason ?? null });
+    return note ? `${who} · ${note}` : who;
+  }
   selectedRows: any[] = [];
   Math = Math;
 
@@ -3557,6 +3565,11 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
     element['mapProfile'] = this.mapprofile;
     element['mapJourney'] = this.mapjourneyname;
     element['calltype'] = type;
+    // Already booked → only the who-cancelled dialog (operator, 2026-12-16); the row then offers Schedule again.
+    if (element['isReschedule']) {
+      cancelBookedCall(this.guard, this.firestore, element).then(() => this.cdr.markForCheck());
+      return;
+    }
     var dialogRef = this.dialog.open(ScheduleDialogComponent, {
       data: element,
       autoFocus: false,

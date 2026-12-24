@@ -135,38 +135,6 @@
     </div>
   </div>
 
-  <div *ngIf="reschedule == true">
-
-    <header class="header color-red">
-      <h1 class="title">Do you want to cancel Booked Slot?</h1>
-      <button data-testid="jschd-btn-008" mat-icon-button mat-dialog-close class="close-button" (click)="dialogRef.close()">
-        <mat-icon style="color:white">close</mat-icon>
-      </button>
-    </header>
-    
-    <div class="onboarding-report">
-
-      <p>Participant : <b>{{mapProfile[participantjourneyproduct['profileid']]}}</b></p>
-      <p>Journey Coach : <b>{{mapProfile[participantjourneyproduct['onboardedby']?.[0]?.id]}}</b></p>
-      <p>Slot : <b>{{ appointmentdata ? (appointmentdata['starttime']?.toDate() | date:'dd-MM-yyyy h:mm a') : null }}</b></p> 
-      <br>
-      <h4><b style="color: #0C6385;text-align: start;">Reason for Cancel</b></h4>
-      <mat-form-field appearance="outline" class="textareafield">
-        <textarea data-testid="jschd-txt-009" matInput placeholder="Type Here" rows="" [(ngModel)]="generalnote"></textarea>
-      </mat-form-field>
-
-    <button data-testid="jschd-btn-010"
-      mat-raised-button
-      class="confirmbutton"
-      [disabled]="[null,undefined,''].includes(generalnote)"
-      (click)="cancelAppointment()">
-      Confirm
-    </button>
-    <br>
-    </div>
-  </div>
-  
-
 
   <!-- <div  class="appointmentbox">
     <div *ngFor="let type of appointmenttypes">

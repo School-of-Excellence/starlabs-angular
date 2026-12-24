@@ -1,0 +1,9 @@
+<div class="csd" data-testid="csd-dialog">
+  <h2>{{ title }}</h2>
+  <p class="csd-sub" data-testid="csd-when">{{ d.typeName }} · {{ name(d.participantId) }} with {{ hostNames }} · {{ when }}</p>
+  <app-cancel-who [d]="d" (changed)="req = $event" />
+  <div class="csd-foot">
+    <button type="button" class="csd-btn is-secondary" data-testid="csd-keep" (click)="close()">Keep session</button>
+    <button type="button" class="csd-btn is-danger" data-testid="csd-confirm" [disabled]="!req" (click)="confirm()">{{ confirmLabel }}</button>
+  </div>
+</div>
