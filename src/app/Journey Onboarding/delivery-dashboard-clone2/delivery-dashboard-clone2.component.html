@@ -167,7 +167,7 @@
         </button>
         <button data-testid="dd2-v3-nostatus" type="button" class="v3-flag v3-flag--red" [class.is-zero]="v3NoStatusRecords.length === 0"
           (click)="v3OpenParticipants('nostatus')"
-          matTooltip="Eligible, payment fine, but no status and not Ready to start, so nobody has moved them on." [matTooltipShowDelay]="250">
+          matTooltip="Eligible but not ready to start, or a status this screen does not know, so they are in no other stage." [matTooltipShowDelay]="250">
           <i class="v3-dot v3-dot--red"></i><strong class="v3-red">{{ v3NoStatusRecords.length | number }}</strong> no status
         </button>
         <button data-testid="dd2-v3-care" type="button" class="v3-flag v3-flag--ind" [class.is-zero]="v3CareQueue.length === 0" [class.is-act]="v3InlineKind === 'care'"
@@ -297,9 +297,9 @@
                     <th rowspan="2" [matTooltip]="logicTip.notEligible" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Not<br>eligible</th>
                     <th class="v3-sub2" colspan="4">Eligible and how they got it
                       <i class="v3-info" matTooltip="Eligible = Purchased + Bonus + Add-on: people who can take this product now." [matTooltipShowDelay]="250">i</i></th>
-                    <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: eligible and ready, plus initiated or ongoing with no session booked and no forms or VideoAsks before Diagnostics." [matTooltipShowDelay]="250">Yet to<br>start</th>
+                    <th class="v3-gs v3-w2" rowspan="2" matTooltip="Not started yet: no status, eligible and ready. Initiated people are under Pre-process." [matTooltipShowDelay]="250">Yet to<br>start</th>
                     <th class="v3-sub2 v3-w2" colspan="3">Ongoing
-                      <i class="v3-info" matTooltip="Pre-process = initiated or ongoing, on the forms and VideoAsks before Diagnostics. D&I = any activity from Diagnostics on (a session booked or attended)." [matTooltipShowDelay]="250">i</i></th>
+                      <i class="v3-info" matTooltip="Pre-process = initiated, started or ongoing with nothing from Diagnostics on yet, whenever they were initiated. D&I = any activity from Diagnostics on (a session booked or attended)." [matTooltipShowDelay]="250">i</i></th>
                     <th class="v3-w2" rowspan="2" matTooltip="Initiated or in delivery, product mode Snooze Mode." [matTooltipShowDelay]="250">Snooze<br>mode</th>
                     <th class="v3-w2" rowspan="2" [matTooltip]="logicTip.done" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Completed</th>
                     <th class="v3-gs" rowspan="2" colspan="2" matTooltip="Initiate → start: product initiated → first appointment booked. Start → done: first appointment booked → product completed. Average days." [matTooltipShowDelay]="250">Initiate → start<br>Start → done</th>
@@ -311,9 +311,9 @@
                     <th [matTooltip]="logicTip.purchased" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Purch.</th>
                     <th [matTooltip]="logicTip.bonus" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Bonus</th>
                     <th [matTooltip]="logicTip.addons" matTooltipClass="dd-logic-tip" [matTooltipShowDelay]="250">Add-on</th>
-                    <th class="v3-w2" matTooltip="Initiated or ongoing, their delivery sequence has forms or VideoAsks before Diagnostics, and nothing is booked from Diagnostics on." [matTooltipShowDelay]="250">Pre-<br>process</th>
+                    <th class="v3-w2" matTooltip="Initiated, started or ongoing, and nothing booked or attended from Diagnostics on. Counts everyone now, whenever they were initiated." [matTooltipShowDelay]="250">Pre-<br>process</th>
                     <th class="v3-w2" matTooltip="Any activity from Diagnostics on: a session booked or attended (welcome calls do not count), whatever the status." [matTooltipShowDelay]="250">D&amp;I</th>
-                    <th class="v3-w2" matTooltip="Not started on this product because another product is running (Winning Heart ignored), or another cycle of it is ongoing. Not counted in Eligible or Not eligible." [matTooltipShowDelay]="250">Parallel<br>product</th>
+                    <th class="v3-w2" matTooltip="Not started on this product because another product is running (Winning Heart ignored), or another cycle of it is initiated or ongoing. Not counted in Eligible or Not eligible." [matTooltipShowDelay]="250">Parallel<br>product</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1153,7 +1153,7 @@
                               </div>
                           </div>
                           <div class="product-tag">
-                              <span class="status-tag" [ngClass]="stageCardStatus(c).toLowerCase() || 'na'">{{ stageCardStatus(c) || 'Initiated' }}</span>
+                              <span class="status-tag" [ngClass]="stageCardStatus(c).toLowerCase() || 'na'">{{ stageCardTag(c) }}</span>
                               <span class="status-tag bonus" *ngIf="isBonusPackage(c)">Bonus</span>
                           </div>
                           <!-- CTD Pre / Post Video Ask: each VideoAsk with a tick when answered + its delivery status (2026-12-01) -->
@@ -1248,7 +1248,7 @@
               <input data-testid="dd2-v3-p-search" type="search" placeholder="Search by name…" [(ngModel)]="v3PSearch" (ngModelChange)="v3ResetPage()">
               <select data-testid="dd2-v3-p-product" [(ngModel)]="v3PProduct" (ngModelChange)="v3ResetPage()">
                 <option value="">All products</option>
-                <option *ngFor="let p of v3ProductOptions" [value]="p">{{ p }}</option>
+                <option *ngFor="let p of v3ProductOptions" [value]="p.value">{{ p.label }}</option>
               </select>
               <select data-testid="dd2-v3-p-how" [(ngModel)]="v3PHow" (ngModelChange)="v3ResetPage()">
                 <option value="">Purchased, bonus, add-on</option>

@@ -147,3 +147,21 @@ reasons) were already in: b676454c and 7720fa99, tests DD2-12 to DD2-14.
 - **Undated completions** count only under All time (was: the latest cycle counted under every period). Live:
   Last 30 days 36 delivered, 0 undated; All time 2,223 with 275 undated.
 - Item 5 (Implementation specialist from ATC) held by the operator.
+
+## 2026-12-24 — Initiated is always Pre-process; unmatched people under No status; EI Solution family filter
+
+- **Initiated people were missing from Pre-process.** Pre-process read `funnel.initiated`, which holds only those
+  initiated inside the chosen period (30 days by default), so anyone initiated earlier was in no stage. It now reads
+  `initiatedNow` (every initiated enrolment, like In delivery). `initiated` stays period-bound for the speed averages.
+- **Initiated people showed under Yet to start** when they also held a second, unstarted enrolment on the same card:
+  `ongoingParallelFor` only looked for "ongoing". Initiated / started now count too, so the unstarted one is Parallel
+  product. Side effect: such enrolments leave Eligible. `recordsByProfile` is now built before the funnel loop.
+- **Stages cards stamped "Initiated" on an empty status** (`status || 'Initiated'`). Now: phase, else "No status".
+- **No status** also takes enrolments whose status the screen doesn't know (e.g. "paused"); the row names the status.
+  Every "Initiated" / "Yet to start" fallback became "No status". The Initiated chip (always 0) is gone.
+- **Regression from 2026-12-22 fixed:** Parallel product people had vanished from the Participants tab. They have
+  their own status and chip there now.
+- **EI Solution (all variations)** in the Participants product filter: the EI card plus any "EI (Custom) Solution(s) …"
+  product, each also selectable alone. It can only show products the top product filter lets through.
+- Checked by running the served class on made-up records (the browser session had expired); not on real data, and
+  the DD2 e2e specs were not run.
