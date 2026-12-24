@@ -242,6 +242,28 @@ Team list of 16 WiSH participants, three groups: (A) another product ongoing —
 - Pre 1: created answer `1Ku5TGQTKogYFrRjqotP` and linked it to deliverable `KohVibFZbCCcojPOVeIp`; the step was left as it was (already completed). Pre 2 / Pre 3: the operator's Kumail rule ("Upload and complete"): answers `OPDiaCY0uO0l5AbiJUG0` / `UHJ2fHdnWzoXo5dlQKZR`, steps 5–6 completed, deliverables `CybFb8z0x9UFzvDvzEsG` / `lLNgliwZv03Jz9C7PhO3` completed + linked. The script only sets the next step "ready" if it is not already completed/ongoing.
 - Result: steps 1–6 completed, step 7 (form) ready; product ongoing. Conversions `RwiJSmaj` 45.4 s, `LiPJHJvL` 71.9 s, `bnlyBwQ8` 59.5 s all match the originals.
 
+## Data fix: Manish Kumar CTD (Next Cycle) Pre VideoAsk 03 uploaded by hand (operator, 2026-12-23, production)
+
+- Enrolment `KygbAJvKPrfMRajWEKzx` (profile `AxR11CaWJOmLZ3GiAdi6`, Next Cycle, ongoing): steps 1–7 completed, step 8 appointment ready. Pre 01 / 02 had real answers; Pre 03 deliverable `ZmFh8cOBh6BJ5PxavjZ7` linked an empty placeholder `MYigKewQdsTMUrjAT8Xg` (21 Dec). That is the usual failed-upload pattern.
+- Operator supplied `WhatsApp Video 2026-12-23 at 16.10.34.mp4` (70.5 s). Upload only: copied to `videoask/videoask/2026-12-23 18:20:01.753881_WhatsApp_Video_2026-12-23_at_16.10.34.mp4`, then filled the placeholder (guarded by updateTime).
+- Result: conversion `kmgcerWN`, 70.5 s, matches the original; the deliverable is completed and linked.
+
+## Data fix: Varadharaja Ranga CTD (1st Cycle, completed) Post VideoAsks 1–4 uploaded and steps completed (operator, 2026-12-23, production)
+
+- Profile `eFaO9i1BeTuoH39VKnnd` (customerstatus **non active**). The 1st Cycle enrolment `XPQULLj7fGcSQKwTETsl` is **completed**: steps 1–8 completed, step 9 appointment never set, Post VideoAsks at steps 10–13 (`Ir2vxyGgMfox8g9qaK69`, `euawXzb6VSRAa2qEWzpC`, `YrHWklYcencvZ6ZHro00`, `zMnr8oYKU2UeXBWVgA5D`) never started, no Post answers, step 14 appointment completed. Two other CTD enrolments, `Mi9xfAsHAUzTEvzrOZC9` (1st Cycle) and `NP655NA82xfU5swTW7j6` (Next Cycle), hold only the 4 Post steps, are **cancelled**, and were left untouched.
+- Operator supplied four WhatsApp videos (22 Dec, `…12.37.51`, `…12.38.44`, `…12.40.42`, `…12.42.03`; 28.7 / 28.0 / 24.2 / 30.6 s) and chose "Completed enrolment, complete steps". Answers `E3xTVLkg3qCEjCujAyAR`, `vnDT8fbLhZAUXUR4tDoG`, `KpzAeyxGap5xfaIaePYL`, `YHUIfZUJyRSVYiP4UGHR`; deliverables `nrQh74U6Fms0vLas93Qz`, `aROV5jKhve3eY9rUHz7P`, `YqWhYkAg5gJqrMHh2taj`, `41hggoVabooGlIMaxOYk` completed + linked. Conversions `bL1w63ms`, `n135incJ`, `Vd74NVjw`, `X6JLRtNg` all match the originals.
+- **Side effect caught and undone:** completing step 13's deliverable made `startParticipantNextDeliverySequence` reset the next step, the already-completed step 14 appointment (deliverable `GTZab31QxBp4dRQ3e5UE`, fileref `Xz2w4UylxzEfFIoyyjFQ`), to "ready" in **both** the deliverable and the sequence. My script's "don't touch completed next steps" guard can't stop the cloud function. Fix: set the deliverable status back to completed (PATCH limited to `status`, guarded by updateTime); the function then synced the sequence step back to completed itself. Product stayed `completed` throughout.
+- **Lesson:** when completing a step whose next step is already completed (a completed product, or out-of-order steps), re-read the next step afterwards and restore it.
+
+## Incident: Publitio storage quota full → VideoAsk conversions failed (found 2026-12-23, production)
+
+- Symptom (operator): Amber Jain's CTD Post VideoAsk 02 (uploaded 22 Dec 23:09 IST) showed no conversion, and playing it showed the "video is being converted" clip.
+- Cause, from the `videoaskhls` logs: Publitio refused uploads with `403 "Storage space quota exceeded (max 500 GB)"` from **22 Dec ~14:09 UTC to 23 Dec ~12:40 UTC**, for **35 distinct participantvideoask records** (520 log lines). Each failed record was retried (hlsstatus `retry`), and they all converted at ~12:46 UTC once space was available; who freed or upgraded the space is unknown. Afterwards all 35 had `hlsstatus: success`.
+- Playback check of all 35 (ffprobe of `h_480/<id>.mp4`): 32 played at full length. 3, all Amber Jain's (profile `6bL1Me4G1Y3enOzrUOgD`), still played the 5 s placeholder after more than an hour: `bIdCnvyKVnree9VHxhqK` (CTD Post 02, 171 MB), `p3UEzLfmO8cnK4NuXOoP` (CTD Post 04, 176 MB), `efAf693JShzxK9RLq8OO` (videoask `nIVV72QoexZMKxZ8UaNc`, another product, 61 MB). Her phone records full HD at ~25 Mbps. Other big files (258 MB, 246 MB) did finish, so these 480p versions were stuck, not just slow.
+- Fix (operator approved "Re-upload small copies"): each original was re-encoded to 480p (libx264 crf 24, aac 96k, faststart; 12 / 13 / 3.6 MB, same durations) and uploaded as `videoask/videoask/<ts>_480p_<original filename>`. One guarded PATCH per record changed `fileurl` and **deleted** `hls`, `convertedtohls`, `hlsstatus`, `hlserror` and `hlsupdatedat`. That is needed because `shouldConvertVideoAsk` skips any record that has `hls` or `convertedtohls`, and only converts when the fileurl changes. **The originals are untouched in storage**, and `filename` still names the original. Pre-fix backups of the 3 records are in the session scratchpad.
+- Result: new conversions `yXMbzwPt` 54.4 s, `05xhhl30` 56.0 s, `fzdWlikA` 19.7 s all play in full.
+- Risk: the Publitio account sits at its 500 GB cap; it can fill up again and silently delay every VideoAsk conversion. Someone needs to own the cleanup or the plan.
+
 ## Pending
 
 - UI check while signed in (the code compiles on the dev server; the page is auth-gated).

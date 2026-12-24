@@ -62,6 +62,7 @@
 
 /* ---------- sub-event cards ---------- */
 .fcard-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.fcard-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .fcard { min-width: 170px; padding: 10px 14px; background: #fff; border: 1px solid #eceef2; border-radius: 12px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
 .fcard:hover { border-color: #cfdcf7; box-shadow: 0 2px 8px rgba(31, 91, 216, .08); }
 .fcard.active { border-color: #1f5bd8; box-shadow: inset 0 0 0 1px #1f5bd8; }
@@ -954,3 +955,47 @@
 .us-btn.us-pri { background: #1f5bd8; border-color: #1f5bd8; color: #fff; }
 .us-btn.us-pri:hover { background: #174bb8; }
 .us-btn:disabled { opacity: .45; cursor: default; }
+
+.us-cohort {
+  min-width: 230px;
+}
+
+.cohq-cell {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  overflow: hidden;
+}
+
+.cohq-chip {
+  max-width: 120px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #e8efff;
+  color: #1e40af;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cohq-chip-more {
+  background: #ffffff;
+  border: 1px solid #1d4ed8;
+  font-weight: 600;
+  cursor: default;
+}
+
+.cohq-chip-warn {
+  max-width: none;
+  background: #fff4e0;
+  color: #8a4b00;
+}
+
+.cohq-na {
+  font-size: 13px;
+  color: #6b7280;
+}
