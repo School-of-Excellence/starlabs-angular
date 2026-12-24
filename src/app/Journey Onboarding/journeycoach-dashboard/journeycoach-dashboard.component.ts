@@ -624,6 +624,8 @@ export class JourneycoachDashboardComponent {
   isJourneyStatusDialogOpen = false;
   journeyStatusDialogTitle = '';
   journeyStatusDialogProfiles: any[] = [];   // the participants shown
+  /** Set when the list is of a past day: everyone's status on that day (their saved status may differ now). */
+  journeyStatusDialogStatus: string | null = null;
   // Opened from a journey group: its journeys, and the one picked (null = all of them)
   journeyStatusDialogJourneys: { name: string; profiles: any[] }[] = [];
   journeyStatusDialogJourney: string | null = null;
@@ -639,11 +641,6 @@ export class JourneycoachDashboardComponent {
   private assuredProfilesAny = new Set<string>();       // any assured product (for no-status profiles)
   private assuredVersion = 0;
   private statusViewCache: { key: string; matrix: any[]; nullProfiles: any[]; src: any[]; nsrc: any[]; base: engine.JourneyStatusRow[] } | null = null;
-  private readonly statusJourneyField: Record<string, string> = {
-    'active': 'activejourney',
-    'non active': 'lastcompletedjourney',
-    'discontinued': 'lastsubscribedjourney'
-  };
   expandedEpProfile: string | null = null;
 
   healthKeyData: {
@@ -5686,6 +5683,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   }
 
   openJourneyStatusDialog(profiles: any[], title: string, journeys: { name: string; profiles: any[] }[] = []): void {
+    this.journeyStatusDialogStatus = null;
     this.journeyStatusDialogProfiles = profiles;
     this.journeyStatusDialogJourneys = journeys;
     this.journeyStatusDialogJourney = null;
@@ -5697,7 +5695,14 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
 
   /** A Customer Status number: one status of one row, with the journey breakdown when the row is a group. */
   openJourneyStatusRow(row: engine.JourneyStatusRow, status: string, label: string): void {
-    this.openJourneyStatusDialog(row.statuses[status].profiles, `${row.journeyName} · ${label}`, engine.journeyBreakdown(row, status));
+    const past = this.statusDayLabel !== 'Today';
+    this.openJourneyStatusDialog(row.statuses[status].profiles, `${row.journeyName} · ${label}${past ? ' · ' + this.statusDayLabel : ''}`, engine.journeyBreakdown(row, status));
+    if (past) this.journeyStatusDialogStatus = status;
+  }
+
+  /** The status shown (and exported) for a participant in the Customer Status list. */
+  dialogStatusOf(p: any): string | null {
+    return this.journeyStatusDialogStatus ?? (p['customerstatus'] || null);
   }
 
   /** Shows one journey of the group; null, or the same journey again, shows them all. */
@@ -5823,8 +5828,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
   saleValueOf(p: any): 'ASV' | 'GSV' {
     const pid = p?.['profileid'];
     if (!pid) return 'GSV';
-    const field = this.statusJourneyField[p['customerstatus']];
-    const jid = field ? p[field] : null;
+    const jid = engine.statusJourneyIdOf(p);
     if (!jid) return this.assuredProfilesAny.has(pid) ? 'ASV' : 'GSV';
     return this.assuredProfileJourneys.has(`${pid}|${jid}`) || this.assuredProfilesNoJourney.has(pid) ? 'ASV' : 'GSV';
   }
@@ -6039,7 +6043,7 @@ openOnboardingProduct(p: any, type: 'toOnboard' | 'within7' | 'plus7' | 'notAssu
 
   exportJourneyStatusDialogData(): void {
     const rows = [['Name', 'Profile ID', 'Status', 'ASV / GSV']];
-    nameSearch(this.journeyStatusDialogProfiles, this.dlgQuery, this.dlgNameOfDoc).forEach(p => rows.push([this.mapprofile[p['profileid']] || p['profileid'], p['profileid'], p['customerstatus'] || 'No status', this.saleValueOf(p)]));
+    nameSearch(this.journeyStatusDialogProfiles, this.dlgQuery, this.dlgNameOfDoc).forEach(p => rows.push([this.mapprofile[p['profileid']] || p['profileid'], p['profileid'], this.dialogStatusOf(p) || 'No status', this.saleValueOf(p)]));
     this.exportToXlsx(rows, `JourneyStatus_${this.journeyStatusDialogTitle}${this.journeyStatusDialogJourney ? '_' + this.journeyStatusDialogJourney : ''}`);
   }
 

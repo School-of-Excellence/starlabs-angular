@@ -117,3 +117,19 @@ same dated rows. The No status list stays today's. Monthly Movement's `statusTod
 are gone; every column (months and Comparison A / B) uses its own last day, and journeys missing from the
 journey list are left out as on Customer Status.
 Checked by unit tests (3110/3110) and a dev build; not on real data or in a preview.
+
+## 2026-12-24: screen check with invented data (local emulator, project demo-mm)
+
+Ran the unmodified dashboard against a local Firestore emulator with 65 invented participants. Counts matched the
+hand-worked figures: Customer Status today, on 30 Nov and on 17 Dec; Comparison A / B; Category -> Journey; both
+Subscription Extended lists. Fixed two leftovers of the dated status rule:
+- the Customer Status popup (and export) for a past day showed today's saved status, so an "Active" list held
+  "non active" people. It now shows that day's status, and the title carries the date;
+- the ASV / GSV badge looked the status up case-sensitively; it now uses `statusJourneyIdOf`.
+Found, not changed:
+- Comparison: a range ending today reads the saved status, an earlier one reads dates, so Change is partly method.
+  In the test data the real Active change was -1 (4 joined, 5 ended) and the screen showed +2. Waiting on the
+  user's choice of end-date rule (272 discontinued / banned people in the 15 Dec export have a future end date).
+- Gross / Assured Sales use one or() over purchasedate and date: Firestore skips a sale lacking either field
+  (reproduced). In the June schema sample `date` was on 100% and `purchasedate` on 99% of sales.
+- The popup title is unreadable in dark mode (`.dlg-hd` background is a fixed light colour).
