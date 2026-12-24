@@ -1,6 +1,6 @@
 import { CommonModule, DatePipe, Location } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { collection, doc, Firestore, getDoc, getDocs, query, where } from '@angular/fire/firestore';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -48,14 +48,26 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
   /* Optional participant to open on, set by the studio's participant lookup → Book (operator, 2026-11-24).
      Picked the same way as /bookappointment?pid=…: A&H roles only, once the roles have loaded. */
   @Input() participantId: string | null = null
+  /* Optional, set by the studio's Reschedule (design round 3): the cancelled session the next booking replaces.
+     Used only while booking that same participant; booked fires once it is written. */
+  @Input() rescheduleFrom: string | null = null
+  /* Optional, set by the studio: appointment types never offered here (Journey Coaching / onboarding are booked
+     from the Journey Coach dashboard, operator 2026-12-11). */
+  @Input() excludeTypeIds: string[] = []
+  @Output() booked = new EventEmitter<void>()
   private rolesLoaded = false
 
+  /* With a type filter on, an enrolment with nothing matching is dropped when another entry of the
+     list still shows something, so a participant enrolled twice in one product sees it once (round 3). */
   shownProducts(products: any[]) {
-    return (products ?? []).filter(p => !this.filterProductId || p.productid == this.filterProductId)
+    const byProduct = (products ?? []).filter(p => !this.filterProductId || p.productid == this.filterProductId)
+    if (!this.filterTypeIds && !this.excludeTypeIds.length) return byProduct
+    const matching = byProduct.filter(p => this.shownAppointments(p).length)
+    return matching.length ? matching : byProduct
   }
 
   shownAppointments(product: any) {
-    return (product.appointment ?? []).filter(a => !this.filterTypeIds || this.filterTypeIds.includes(a.id))
+    return (product.appointment ?? []).filter(a => (!this.filterTypeIds || this.filterTypeIds.includes(a.id)) && !this.excludeTypeIds.includes(a.id))
   }
 
   /* A picked appointment the new filter hides is dropped, with its date and slots. */
@@ -398,6 +410,7 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
           participantId: this.selectedUser,
           target: this.selectedAppointment,
           loggedinPID: this.loggedinPID,
+          rescheduleFrom: this.rescheduleFrom && this.selectedUser == this.participantId ? this.rescheduleFrom : null,
         })
         this.matDialog.closeAll()
         if(result == "unavailable"){
@@ -407,6 +420,7 @@ export class BookAppointmentComponent implements OnInit, OnChanges{
         this.selectedAppointment = null
         this.selectedDate = null
         this.userAvailableSlots = []
+        this.booked.emit()
         alert("Appointment Booked Successfully")
         if(this.goback){
           this.location.back()

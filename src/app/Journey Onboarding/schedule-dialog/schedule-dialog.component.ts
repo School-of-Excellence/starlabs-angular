@@ -87,7 +87,6 @@ export class ScheduleDialogComponent {
   journey: any;
   participantjourneyproductid: any;
   profileid: any;
-  generalnote: any;
   loggedinProfileRole = {}
   constructor(@Inject(MAT_DIALOG_DATA) public data: any,
     public dialogRef: MatDialogRef<any>,
@@ -673,66 +672,4 @@ export class ScheduleDialogComponent {
   closedialog() {
     this.dialogRef.close()
   }
-
-  async cancelAppointment() {
-    console.log(this.appointmentdata);
-
-    this.guard.cancelAppointment(this.appointmentdata)
-    var generalnotes = {
-      note: this.generalnote,
-      updatedby: this.loggedinPID,
-      updated: new Date()
-    }
-
-    // if (this.participantjourneyproduct.callType == 'onboarding') {
-    //   await updateDoc(doc(this.firestore, "participantjourneyproduct", this.participantjourneyproduct['docid']), {
-    //     onboardingscheduled: null,
-    //     onreschedule: true,
-    //   });
-    // }
-
-    this.participantjourneyproduct['generalnotes'] = this.participantjourneyproduct['generalnotes'] || []
-    this.participantjourneyproduct['generalnotes'].push(generalnotes)
-
-    updateDoc(doc(this.firestore, "participant metadata", this.participantjourneyproduct['profileid']), {
-      generalnotes: this.participantjourneyproduct['generalnotes']
-    }).then(() => {
-      console.log("Appointment Cancelled Successfully");
-      this.guard.openSnackBar("Appointment Cancelled Successfully", "OK",600);
-    }).catch((error) => {
-      this.guard.openSnackBar("Oops! Error While Cancelling Appointment", "OK",600);
-      console.error("Oops! Error While Cancelling Appointment");
-    });
-
-    if (this.reschedule != false) {
-      this.opencalender = this.opencalenderfor === this.participantjourneyproduct ? false : true;
-      this.opencalenderfor = this.opencalender ? this.participantjourneyproduct : null;
-      this.journey = this.participantjourneyproduct.journeyid
-      this.participantjourneyproductid = this.participantjourneyproduct.participantjourneyproductid
-
-      if (this.opencalender) {
-        this.selectedDate = null;
-        this.profileid = this.appointmentdata.bookedby.id
-        this.participantjourneyproduct['appointmentid'] = this.participantjourneyproduct.bookingid
-        try {
-          const snap = await getDocs(query(collection(this.firestore, "participantJourneySequence"), where('journeyref', '==', doc(this.firestore, "journey", this.participantjourneyproduct.journeyid)), where('profileid', '==', this.appointmentdata['bookedby'].id)))
-          if (snap.docs.length > 0) {
-            this.participantjourneyproduct['participantjourneyid'] = snap.docs[0].id;
-          } else {
-            console.error("No matching document found for journeyref:", this.appointmentdata.journeyid, "and profileid:", this.appointmentdata['bookedby'].id);
-          }
-        } catch (error) {
-          console.error("Error fetching participant journey ID:", error);
-        }
-
-        console.log(this.participantjourneyproduct['participantjourneyid']);
-        await this.getMyAppointment();
-      }
-    }
-    this.dialogRef.close()
-  }
-
-
-
-
 }

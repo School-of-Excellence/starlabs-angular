@@ -14,6 +14,11 @@ import { MatOptionModule } from '@angular/material/core';
 import { MatInputModule } from '@angular/material/input';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatSelectModule } from '@angular/material/select';
+import { SpecialistAppointmentService } from '../../specialist-appointment-studio/specialist-appointment.service';
+import { whoDataFor } from '../../cancel-session/ask-who-cancelled';
+import { CancelWhoComponent, CancelWhoData } from '../../cancel-session/cancel-who.component';
+import { CancelRequest } from '../../specialist-appointment-studio/specialist-appointment.service';
+import { askOnboardingReport } from '../../../Journey Onboarding/onboarding-remark/onboarding-remark-save';
 
 @Component({
   selector: 'app-appointment-status-update',
@@ -26,7 +31,8 @@ import { MatSelectModule } from '@angular/material/select';
     MatOptionModule,
     MatInputModule,
     MatCheckboxModule,
-    MatSelectModule
+    MatSelectModule,
+    CancelWhoComponent,
   ],
   templateUrl: './appointment-status-update.component.html',
   styleUrl: './appointment-status-update.component.css'
@@ -45,8 +51,6 @@ export class AppointmentStatusUpdateComponent {
   appointmentType: string | null = null;
   loading: boolean = true;
   attended: boolean = true;
-  cancelledReason:string = null
-  cancelledReasonList = ["Client didn't show up", "Cancelled By Specialist", "Cancelled By Client", "Cancelled By Integrator"]
   completedProcedure: any[] = [];
 
   journeyData = {
@@ -58,6 +62,8 @@ export class AppointmentStatusUpdateComponent {
   
   // UI state
   isUpdating: boolean = false;
+  whoData: CancelWhoData | null = null;
+  whoReq: CancelRequest | null = null;
   updateProgress: number = 0;
   progressText: string = '';
 
@@ -69,7 +75,8 @@ export class AppointmentStatusUpdateComponent {
     public firestore: Firestore,
     private datepipe: DatePipe,
     private http: HttpClient,
-    private guard: AuthguardService 
+    private guard: AuthguardService,
+    private sas: SpecialistAppointmentService,
   ) {
     this.guard.getAppointmentMap().then(data => this.mapAppointment = data.map)
     console.log(this.mapAppointment);
@@ -98,6 +105,9 @@ export class AppointmentStatusUpdateComponent {
       if(!this.appointmentData["cancelled"] && !this.appointmentData["attended"]){
         this.start = this.datepipe.transform(this.appointmentData["starttime"].toDate(), "HH:mm")
         this.end = this.datepipe.transform(this.appointmentData["endtime"].toDate(), "HH:mm")
+
+        // Not attended → the who-cancelled question shows inline (operator, 2026-12-11).
+        whoDataFor(this.firestore, this.sas, appointmentId, 'status').then(d => this.whoData = d).catch(e => console.error('Update Status: session details failed', e));
 
         // Load product type
         await this.loadProductType();
@@ -138,15 +148,12 @@ export class AppointmentStatusUpdateComponent {
   }
 
   canSubmit(): boolean {
-    if (!this.attended && !this.cancelledReason) {
-      return false;
-    }
-    return true;
+    return this.attended || !!this.whoReq;
   }
 
 
   async submit() {
-    console.log(this.attended, this.cancelledReason);
+
     this.isUpdating = true;
    
     console.log(this.attended, this.journeyData.status)
@@ -189,16 +196,33 @@ export class AppointmentStatusUpdateComponent {
     console.log(newEnd)
     var totalMinutes = ((newEnd.getHours()*60 + newEnd.getMinutes()) - (newStart.getHours()*60 + newStart.getMinutes()))
 
+    // Not attended: the inline who-cancelled answer replaces the old "Select Reason" list (operator, 2026-12-11).
+    let cancelFields: any = { cancelled: false, cancelledon: null, cancelledreason: null, cancelledby: null, cancellednote: null }
+    if (!this.attended) {
+      if (!this.whoReq) { this.isUpdating = false; this.loading = false; return }
+      cancelFields = this.sas.cancelFields(this.whoReq, new Date())
+    }
+
+    // Journey onboarding marked Attended → the onboarding report the Journey Coach dashboard's Mark Onboard opens
+    // (operator, 2026-12-11). Closed without submitting → nothing is saved.
+    if (this.attended && this.appointmentData['onboarding'] == true) {
+      const report = await askOnboardingReport(this.dialog, this.firestore, this.appointmentData);
+      if (report !== 'saved') {
+        alert(report === 'missing' ? "This onboarding has no journey product linked — mark it from the Journey Coach dashboard." : "Onboarding report not submitted — nothing saved.");
+        this.isUpdating = false; this.loading = false; return
+      }
+    }
+
     var appointmentDoc = doc(this.firestore, "appointments/"+this.appointmentData["docid"])
     await updateDoc(appointmentDoc, {
       attended: this.attended,
-      cancelled: !this.attended,
-      cancelledon: !this.attended ? serverTimestamp() : null, 
-      cancelledreason: !this.attended ? this.cancelledReason : null,
+      ...cancelFields,
       appointmentstart: newStart,
       appointmentend: newEnd,
       totalminutes: totalMinutes
     })
+    // Journey Coaching / onboarding that didn't happen: the same follow-ups as the Journey Coach dashboard's cancel.
+    if (!this.attended) await this.guard.journeyCallNotHeld(this.appointmentData)
     var apptStatus = this.attended ? "completed" : "ready"
     await this.guard.updateDeliveryStatus(doc(this.firestore, "appointments/"+this.appointmentData["docid"]).path, apptStatus, {eventRequestRef: null}).then(()=> {
       alert("status updated successfully")

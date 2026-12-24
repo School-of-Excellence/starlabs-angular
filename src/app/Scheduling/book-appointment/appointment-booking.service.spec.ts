@@ -24,6 +24,13 @@ describe('AppointmentBookingService (pure parts)', () => {
     expect(out[0].docdata.length).toBe(2);
   });
 
+  it('mergeSlots: two people who each hold both roles give one slot, not one per order (round-3 test run)', () => {
+    const out = svc.mergeSlots([
+      s('diag', 'anu', 9), s('impl', 'anu', 9, 0, 'anuB'), s('diag', 'ravi', 9, 0, 'raviB'), s('impl', 'ravi', 9),
+    ], ['diag', 'impl'], id => id);
+    expect(out.length).toBe(1);
+  });
+
   it('mergeSlots: a role with no free slot → nothing', () => {
     expect(svc.mergeSlots([s('diag', 'anu', 9)], ['diag', 'impl'], id => id)).toEqual([]);
   });

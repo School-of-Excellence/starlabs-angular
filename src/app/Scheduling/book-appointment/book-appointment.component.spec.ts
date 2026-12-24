@@ -95,4 +95,12 @@ describe('BookAppointmentComponent', () => {
     await expectAsync(component.getMyAppointment()).toBeRejected();
     expect(close).toHaveBeenCalled();
   });
+
+  it('a product enrolled twice shows once: the entry with nothing matching the type filter is dropped', () => {
+    const products = [{ productid: 'P1', appointment: [{ id: 'x' }] }, { productid: 'P1', appointment: [{ id: 'a' }] }];
+    component.filterTypeIds = ['a'];
+    expect(component.shownProducts(products)).toEqual([products[1]]);
+    component.filterTypeIds = ['zzz'];                     // nothing matches anywhere: both stay, each says so
+    expect(component.shownProducts(products).length).toBe(2);
+  });
 });
