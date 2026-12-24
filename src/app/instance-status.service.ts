@@ -5,7 +5,7 @@ import { getAuth } from '@angular/fire/auth';
 import { Observable, from, switchMap } from 'rxjs';
 import { environment } from '../environments/environment';
 
-
+ 
 export interface MasterNodeStatus {
   state: 'running' | 'stopped' | 'starting' | 'stopping' | 'unknown';
   status: string;
@@ -18,7 +18,7 @@ export interface MasterNodeStatus {
   lastExternalChange?: Timestamp;
 }
 
-
+ 
 export interface MediaNodesStatus {
   asgName: string;
   desiredCapacity: number;
