@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
-  Firestore, collection, doc, query, where, getDocs, getDoc, documentId, addDoc, serverTimestamp, getFirestore,
+  Firestore, collection, doc, query, where, getDocsFromServer, getDoc, documentId, addDoc, serverTimestamp, getFirestore,
 } from '@angular/fire/firestore';
 import { Auth } from '@angular/fire/auth';
 import { Filter, LightDoc, lightRead } from './opportunities-light-read';
@@ -151,7 +151,10 @@ export class OpportunitiesDataService {
     }
   }
 
-  /** `fields` = every field the caller uses. Falls back to the SDK's whole documents if the light read fails. */
+  /**
+   * `fields` = every field the caller uses. Falls back to the SDK's whole documents if the light read fails.
+   * From the server only: without a connection `getDocs` answers with an empty list, and the dashboard would show 0.
+   */
   private async docs(col: string, fields: string[], ...filters: Filter[]): Promise<LightDoc[]> {
     const t0 = Date.now();
     let whole = false, out: LightDoc[];
@@ -165,7 +168,7 @@ export class OpportunitiesDataService {
       whole = true;
       const val = (v: any) => v && typeof v === 'object' && typeof v.$ref === 'string' ? doc(this.firestore, v.$ref) : v;
       const w = filters.map(([f, op, v]) => op === '!=null' ? where(f, '!=', null) : where(f, op, Array.isArray(v) ? v.map(val) : val(v)));
-      out = (await getDocs(query(collection(this.firestore, col), ...w))).docs;
+      out = (await getDocsFromServer(query(collection(this.firestore, col), ...w))).docs;
     }
     this.timings.push({ read: col, docs: out.length, seconds: (Date.now() - t0) / 1000, whole });
     return out;
@@ -221,7 +224,7 @@ export class OpportunitiesDataService {
     const chunks: any[][] = [];
     for (let i = 0; i < refs.length; i += 30) chunks.push(refs.slice(i, i + 30));
     return (await Promise.all(chunks.map(c =>
-      this.safe('profile_data (call loggers)', warnings, () => getDocs(query(collection(this.firestore, 'profile_data'), where('user_ref', 'in', c))).then(q => q.docs as any[]), [])))).flat();
+      this.safe('profile_data (call loggers)', warnings, () => getDocsFromServer(query(collection(this.firestore, 'profile_data'), where('user_ref', 'in', c))).then(q => q.docs as any[]), [])))).flat();
   }
 
   /**
@@ -233,7 +236,7 @@ export class OpportunitiesDataService {
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
     const queues = (await Promise.all(chunks.map(c => this.safe('queue generation (stages)', warnings,
-      () => getDocs(query(collection(this.firestore, 'queue generation'), where(documentId(), 'in', c))).then(q => q.docs as any[]), [])))).flat();
+      () => getDocsFromServer(query(collection(this.firestore, 'queue generation'), where(documentId(), 'in', c))).then(q => q.docs as any[]), [])))).flat();
     const out = new Map<string, string>();
     for (const q of queues) for (const [stage, p] of Object.entries<any>((q.data() as any)['stageproperty'] ?? {})) {
       if (p?.['actiontype'] !== 'videoask') continue;
@@ -526,7 +529,7 @@ export class OpportunitiesDataService {
     const need = coachIds.filter(id => !coachNames.has(id));
     for (let i = 0; i < need.length; i += 30) {
       const chunk = need.slice(i, i + 30);
-      const snap = await this.safe('profile_data (coaches)', warnings, () => getDocs(query(collection(this.firestore, 'profile_data'), where(documentId(), 'in', chunk))).then(q => q.docs as any[]), []);
+      const snap = await this.safe('profile_data (coaches)', warnings, () => getDocsFromServer(query(collection(this.firestore, 'profile_data'), where(documentId(), 'in', chunk))).then(q => q.docs as any[]), []);
       snap.forEach(d => coachNames.set(d.id, str((d.data() as any)['name'])));
     }
 
