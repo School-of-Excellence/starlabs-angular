@@ -250,3 +250,12 @@ missed 125. All rule tests pass; ngc clean.
   now, not what they bought). Snapshot VERSION 7. Live count not checked: localhost was signed out.
 - The same mock has more that is NOT built (not asked for in words yet): Calendar requests tile, journey-group row and
   start/end date range inside Expected upgrades, "Why we expect an upgrade".
+
+## 24 Dec 2026 (later): the rest of the new mock, and the `manoja-release` branch
+
+- **Calendar requests** tile: people with an open event request who are also in Add-on requests or Upgrade requests. It is a view of those two groups, so the same people stay in Expected upgrades. A row names every event the person asked for.
+- **Journey group** (All, uP!, CPM, FTM, B!G, Other) narrows the open Expected upgrades panel only; the tile keeps its total. FTM includes LYL, as on the Segment Board.
+- **Start date – End date** lists whose journey ends between two days, both included, inside the chosen journey group.
+- Panel order now follows the mock: live band, journey group and end dates, "What they did, in order", then "Why we expect an upgrade".
+- "successfully revived" left the downgrades tile (the mock has only "from tickets"); Revived is still a group inside that panel.
+- **WHY the Installation Event names are listed in this folder:** they came from `journeycoach.engine.ts`, which only has them on `manoja-development`. Importing it would drag the Journey Coach dashboard onto the release branch. If the Segment Board list of "Installation Arena" journeys changes, change `INSTALLATION_EVENTS` too.

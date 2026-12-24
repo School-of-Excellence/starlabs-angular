@@ -81,16 +81,17 @@
   <section class="tiles">
     @for (b of BOXES; track b.key) {
       <button type="button" class="opd-card tile" [class.open]="tileOf(openBox) === b.key" [disabled]="partial" (click)="toggleBox(b.key)"
-              [attr.data-testid]="b.key === 'upAll' ? 'opd-tile-up' : b.key === 'downAll' ? 'opd-tile-down' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
+              [attr.data-testid]="b.key === 'upAll' ? 'opd-tile-up' : b.key === 'downAll' ? 'opd-tile-down' : b.key === 'calendar' ? 'opd-tile-calendar' : b.key === 'quiet' ? 'opd-tile-quiet' : b.key === 'noplan' ? 'opd-tile-noplan' : 'opd-tile-live'">
         <div class="tile-top">
           <span class="cap" [class.live-cap]="b.key === 'live'">@if (b.key === 'live') {<i class="dot red pulse"></i>}{{ b.label }}</span>
-          <span class="chev">›</span>
+          <svg class="chev" [class.open]="tileOf(openBox) === b.key" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
         </div>
         <div class="num" [ngClass]="b.tone">@if (partial || (b.key === 'live' && (refreshing || refreshFailed))) {…} @else {{{ boxCount(b.key) | number }}@if (waiting(b.key)) {<small class="muted">+…</small>}}</div>
         @if (b.key !== 'live' && liveIn(b.key)) { <div class="live-note"><i class="dot red"></i>{{ liveIn(b.key) }} live now</div> }
         @if (b.key === 'quiet') { <div class="tiny muted">nothing of their own in {{ quietDays }} days</div> }
         @if (b.key === 'upAll') { <div class="tiny muted">pattern, 2-year bonus, add-on and upgrade requests</div> }
-        @if (b.key === 'downAll') { <div class="tiny muted">from tickets · {{ boxCount('revived') }} successfully revived</div> }
+        @if (b.key === 'downAll') { <div class="tiny muted">from tickets</div> }
+        @if (b.key === 'calendar') { <div class="tiny muted">add-ons and upgrades they asked to join</div> }
       </button>
     }
   </section>
@@ -100,19 +101,15 @@
   @if (openBox && openBox !== 'live') {
     <section class="opd-card panel" data-testid="opd-box-panel">
       <div class="panel-head">
-        <h2 class="cap">{{ boxLabel(openBox) }}</h2>
-        <button type="button" class="icon-btn" (click)="openBox = null" aria-label="Close">×</button>
+        <h2 class="panel-title">{{ boxLabel(openBox) }} <span class="muted" data-testid="opd-box-people">{{ panelMembers(openBox).length | number }} people</span></h2>
+        <button type="button" class="soft" (click)="toggleBox(tileOf(openBox)!)" data-testid="opd-box-close">Close</button>
       </div>
-      @if (boxChips(openBox); as chips) { @if (chips.length) {
-        <div class="chips" data-testid="opd-box-chips">
-          @for (c of chips; track c.key) {
-            <button type="button" class="chip" [class.on]="openBox === c.key" [attr.aria-pressed]="openBox === c.key" (click)="pickChip(c.key)" data-testid="opd-box-chip">{{ c.label }} <b>@if (waiting(c.key)) {…} @else {{{ c.n | number }}}</b></button>
-          }
-        </div>
-      } }
+      @if (!isUpBox(openBox)) {
+      <ng-container *ngTemplateOutlet="groupChips; context: { box: openBox }"></ng-container>
+      }
       <div class="live-band">
-        <button type="button" class="pill" [class.on]="boxLive === 'now'" [disabled]="!liveIn(openBox)" (click)="toggleBoxLive('now')" data-testid="opd-box-live-now"><i class="dot red"></i><b>{{ liveIn(openBox) }}</b> Live now</button>
-        <button type="button" class="pill" [class.on]="boxLive === '12h'" [disabled]="!liveIn(openBox, false)" (click)="toggleBoxLive('12h')" data-testid="opd-box-live-12h"><i class="dot grey"></i><b>{{ liveIn(openBox, false) }}</b> Live in the last 12 hours</button>
+        <button type="button" class="pill" [class.on]="boxLive === 'now'" [disabled]="!liveInPanel(openBox)" (click)="toggleBoxLive('now')" data-testid="opd-box-live-now"><i class="dot red"></i>Live now <b>{{ liveInPanel(openBox) }}</b></button>
+        <button type="button" class="pill" [class.on]="boxLive === '12h'" [disabled]="!liveInPanel(openBox, false)" (click)="toggleBoxLive('12h')" data-testid="opd-box-live-12h"><i class="dot grey"></i>Live in the last 12 hours <b>{{ liveInPanel(openBox, false) }}</b></button>
       </div>
       @if (boxLive) {
         <div id="opd-box-live" data-testid="opd-box-live-list">
@@ -120,30 +117,44 @@
           <ng-container *ngTemplateOutlet="ptable; context: { rows: liveList(openBox, boxLive === 'now'), box: openBox, limit: 200 }"></ng-container>
         </div>
       }
-      <div class="chips">
-        @for (c of boxBreakdown(openBox); track c.label) {
-          <span class="pill" [class.focus]="c.label === 'Focus'"><i class="dot" [ngClass]="c.tone"></i><b>{{ c.n }}</b> {{ c.label }} · {{ pct(c.pct, 0) }}</span>
-        }
-        <span class="pill" data-testid="opd-box-income">Paid so far <b>{{ money(boxIncome(openBox)) }}</b></span>
-      </div>
-      @if (openBox === 'bulk') {
-        <p class="note">Active, made a bulk payment (Watson), and the journey ends in {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months: pitch the 2-year bonus. Soonest to end first.
-          @if (endingSooner(); as es) { @if (es.length) { <a (click)="openList('Bulk payment, ending in under 2 months', es)" data-testid="opd-ending-sooner">{{ es.length }} more end in under {{ BONUS_MONTHS[0] }} months.</a> } }
-        </p>
-      }
-      @if (openBox === 'addon') { <p class="note">Asked to join an event that needs an add-on (same rule as Event Participation Confirmations; events still to come or held in the last 30 days), an add-on sale waiting for approval, or a ticket about an add-on, in the last {{ WINDOW_DAYS }} days, with no add-on bought since.</p> }
-      @if (openBox === 'upreq') { <p class="note">Asked to join an event their journey does not include (Event Participation Confirmations: "Upgrade"; events still to come or held in the last 30 days), in the last {{ WINDOW_DAYS }} days, and not upgraded since.</p> }
-      @if (openBox === 'upAll') { <p class="note">Everyone in any of the groups below. Pick one to see only them.</p> }
+      @if (isUpBox(openBox)) { @if (upParts(); as u) {
+        <div class="up-row">
+          <div>
+            <h3 class="sec-h">Journey group</h3>
+            <div class="pick" role="group" aria-label="Journey group">
+              @for (j of PANEL_JOURNEYS; track j) {
+                <button type="button" [class.on]="panelJourney === j" [attr.aria-pressed]="panelJourney === j" (click)="pickPanelJourney(j)" data-testid="opd-up-group">@if (panelJourney === j) {<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"></path></svg>}{{ j }} <span class="n">{{ panelJourneyCount(j) | number }}</span></button>
+              }
+            </div>
+          </div>
+          <div>
+            <h3 class="sec-h">When their journey ends</h3>
+            <div class="chips" data-testid="opd-up-ends">
+          @for (b of u.ends; track b.label; let i = $index) {
+            <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Journey ends ' + b.label, b.pids)" data-testid="opd-up-end"><i class="dot" [ngClass]="i === 0 ? 'red' : i === 1 ? 'amber' : 'green'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
+          }
+          @if (u.noEnd.length) { <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends: no end date'" (click)="openPanelList('Journey ends: no end date', u.noEnd)" data-testid="opd-up-noend"><i class="dot grey"></i>No end date <b>{{ u.noEnd.length }}</b></button> }
+              <button type="button" class="pill" [class.on]="rangeOpen || !!(rangeFrom && rangeTo)" [attr.aria-expanded]="rangeOpen" (click)="rangeOpen = !rangeOpen" data-testid="opd-up-range"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v4M16 3v4M4 10h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"></path></svg><b>{{ rangeText }}</b></button>
+            </div>
+            @if (rangeOpen) {
+              <div class="range">
+                <label>From <input type="date" class="sel" [(ngModel)]="rangeFrom" (ngModelChange)="applyRange()" data-testid="opd-up-range-from"></label>
+                <label>to <input type="date" class="sel" [(ngModel)]="rangeTo" (ngModelChange)="applyRange()" data-testid="opd-up-range-to"></label>
+                @if (rangeFrom || rangeTo) { <button type="button" class="soft sm" (click)="clearRange()" data-testid="opd-up-range-clear">Clear dates</button> }
+                @if (rangeWrong) { <span class="red-t" role="alert" data-testid="opd-up-range-wrong">The end date is before the start date.</span> }
+              </div>
+            }
+          </div>
+        </div>
+      } }
+      @if (!isUpBox(openBox)) {
+      <ng-container *ngTemplateOutlet="summary; context: { box: openBox }"></ng-container>
+      @if (openBox === 'calendar') { <p class="note">Asked to join an event that needs an add-on or an upgrade (same rule as Event Participation Confirmations; events still to come or held in the last 30 days), and not bought or upgraded since. They are part of Expected upgrades too.</p> }
       @if (openBox === 'downAll') { <p class="note">Expected downgrades from tickets, and the people who came back after one. Pick one to see only them.</p> }
       @if (openBox === 'revived') { <p class="note">Upgraded after a downgrade, or bought or upgraded after a cancellation, in the last {{ WINDOW_DAYS }} days. The patterns below show only what they did between going down and coming back.</p> }
-      @if (openBox === 'up') {
-        <p class="note">Pattern from {{ upgraderCount }} people who upgraded in the last {{ PATTERN_DAYS }} days:
-          @if (patternTypes.length) { <b>{{ patternTypes.join(' · ') }}</b>. Expected = {{ MATCH_PCT }}%+ of these in their last {{ PATTERN_DAYS }} days. }
-          @else { no touchpoint type stood out, so nobody is expected yet. }
-        </p>
-      }
       @if (openBox === 'down') {
         <p class="note">From tickets: a Finance &amp; Accounts or cancellation ticket in the last {{ PATTERN_DAYS }} days, and no downgrade since. Strong = the ticket asks to cancel, refund, pause or stop EMI, downgrade, postpone, or says they cannot pay.</p>
+      }
       }
       @if (openBox === 'quiet') { @if (quietParts(); as q) {
         <h3 class="cap sub-h">How long they've been quiet</h3>
@@ -165,35 +176,6 @@
           @for (l of q.last; track l.type) {
             <button type="button" class="why-row" [class.on]="panelList?.title === 'Last did: ' + l.type" (click)="openPanelList('Last did: ' + l.type, l.pids)" data-testid="opd-quiet-last-row"><span><i class="dot" [ngClass]="keyTypeTone(l.type)"></i>{{ l.type }}</span><span><b>{{ l.pids.length }}</b> <small class="muted">· {{ l.avgDays == null ? '180+' : l.avgDays }} days</small></span></button>
           } @empty { <p class="muted tiny">0</p> }
-        </div>
-      } }
-      @if (isUpBox(openBox) && openBox !== 'up' && openBox !== 'bulk') { @if (upParts(); as u) {
-        <h3 class="cap sub-h fold-h"><button type="button" class="fold" (click)="toggleAsked()" [attr.aria-expanded]="askedOpen" data-testid="opd-up-asked-toggle"><svg [class.open]="askedOpen" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>What they asked to join · people @if (extras) {<span class="fold-n">{{ u.asked.length }} event{{ u.asked.length === 1 ? '' : 's' }}</span>}</button></h3>
-        @if (!askedOpen) { } @else if (!extras) { <p class="muted tiny">Loading requests…</p> } @else {
-        <div class="last-list" data-testid="opd-up-asked">
-          @for (a of u.asked | slice:0:(showAllAsked ? 999 : 6); track a.kind + a.event) {
-            <button type="button" class="why-row" [class.on]="panelList?.title === 'Asked: ' + a.event + ' (' + a.kind + ')'" (click)="openPanelList('Asked: ' + a.event + ' (' + a.kind + ')', a.pids)" data-testid="opd-up-asked-row"><span><span class="tag" [ngClass]="a.kind === 'upgrade' ? 'green' : 'blue'">{{ a.kind === 'upgrade' ? 'Upgrade' : 'Add-on' }}</span> {{ a.event }}</span><b>{{ a.pids.length }}</b></button>
-          }
-          @if (u.notAsked.length) {
-            <button type="button" class="why-row" [class.on]="panelList?.title === 'No event request'" (click)="openPanelList('No event request', u.notAsked)" data-testid="opd-up-notasked"><span class="muted">No event request (pattern, 2-year bonus, add-on sale or ticket)</span><b>{{ u.notAsked.length }}</b></button>
-          }
-          @if (u.asked.length > 6) { <button type="button" class="more" (click)="showAllAsked = !showAllAsked" data-testid="opd-up-asked-all">{{ showAllAsked ? 'Show the top 6' : 'Show all ' + u.asked.length + ' events' }}</button> }
-        </div>
-        }
-      } }
-      @if (isUpBox(openBox)) { @if (upParts(); as u) {
-        <h3 class="cap sub-h">When their journey ends</h3>
-        <div class="chips" data-testid="opd-up-ends">
-          @for (b of u.ends; track b.label; let i = $index) {
-            <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends ' + b.label" [disabled]="!b.pids.length" (click)="openPanelList('Journey ends ' + b.label, b.pids)" data-testid="opd-up-end"><i class="dot" [ngClass]="i === 0 ? 'red' : i === 1 ? 'amber' : 'green'"></i>{{ b.label }} <b>{{ b.pids.length }}</b></button>
-          }
-          @if (u.noEnd.length) { <button type="button" class="pill" [class.on]="panelList?.title === 'Journey ends: no end date'" (click)="openPanelList('Journey ends: no end date', u.noEnd)" data-testid="opd-up-noend"><i class="dot grey"></i>No end date <b>{{ u.noEnd.length }}</b></button> }
-        </div>
-        <h3 class="cap sub-h">Journey they are on now</h3>
-        <div class="chips" data-testid="opd-up-journeys">
-          @for (j of u.journeys; track j.journey) {
-            <button type="button" class="pill" [class.on]="panelList?.title === 'On ' + j.journey" (click)="openPanelList('On ' + j.journey, j.pids)" data-testid="opd-up-journey">{{ j.journey }} <b>{{ j.pids.length }}</b></button>
-          }
         </div>
       } }
       @if (openBox === 'down' || openBox === 'downAll') { @if (downParts(); as d) {
@@ -262,15 +244,19 @@
           } @empty { <p class="muted tiny">0</p> }
         </div>
       } }
+      @if (openBox === 'calendar') { <ng-container *ngTemplateOutlet="asked"></ng-container> }
       @if (panelList) {
         <div id="opd-panel-list" data-testid="opd-panel-list">
           <div class="panel-head"><p class="tiny muted">{{ panelList.title }} · {{ panelList.pids.length }} participants</p><button type="button" class="icon-btn" (click)="panelList = null" aria-label="Close">×</button></div>
           <ng-container *ngTemplateOutlet="ptable; context: { rows: asPeopleOf(panelList.pids), box: openBox, limit: 300, lastDid: panelList.title.startsWith('Last did') || openBox === 'quiet', lastSet: openBox === 'noplan', ticket: openBox === 'down' || (openBox === 'downAll' && !panelList.title.startsWith('Away') && panelList.title.indexOf(', then ') < 0) }"></ng-container>
         </div>
       }
-      @if (openBox !== 'quiet' && openBox !== 'noplan' && openBox !== 'addon' && openBox !== 'upreq') {
+      @if (openBox !== 'quiet' && openBox !== 'noplan' && openBox !== 'calendar') {
       <div class="paths">
-        <p class="tiny muted">Tap a row to see the people on it.</p>
+        <div class="paths-head"><h3 class="sec-h">What they did, in order @if (isUpBox(openBox)) {<span class="muted">· {{ panelJourney === 'All' ? 'all journeys' : panelJourney }}</span>}</h3>
+        @if (boxPaths(openBox).length > 5) {
+          <button type="button" class="soft sm" (click)="showAllPaths = !showAllPaths" data-testid="opd-paths-all">{{ showAllPaths ? 'Show the top 5' : 'Show all ' + boxPaths(openBox).length + ' patterns' }}</button>
+        }</div>
         @for (p of shownPaths(openBox); track p.key) {
           <div class="path-row click" [class.on]="openPath === p.key" role="button" tabindex="0" [attr.aria-expanded]="openPath === p.key"
                (click)="togglePath(p.key)" (keydown.enter)="togglePath(p.key)" data-testid="opd-path-row">
@@ -282,11 +268,27 @@
             <b class="n">{{ p.n }}</b>
           </div>
         } @empty { <p class="muted tiny">Nobody here.</p> }
-        @if (boxPaths(openBox).length > 5) {
-          <button type="button" class="more" (click)="showAllPaths = !showAllPaths" data-testid="opd-paths-all">{{ showAllPaths ? 'Show the top 5' : 'Show all ' + boxPaths(openBox).length + ' patterns' }}</button>
-        }
       </div>
       }
+      @if (isUpBox(openBox)) {
+      <ng-container *ngTemplateOutlet="groupChips; context: { box: openBox }"></ng-container>
+      <ng-container *ngTemplateOutlet="summary; context: { box: openBox }"></ng-container>
+      @if (openBox === 'bulk') {
+        <p class="note">Active, made a bulk payment (Watson), and the journey ends in {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months: pitch the 2-year bonus. Soonest to end first.
+          @if (endingSooner(); as es) { @if (es.length) { <a (click)="openList('Bulk payment, ending in under 2 months', es)" data-testid="opd-ending-sooner">{{ es.length }} more end in under {{ BONUS_MONTHS[0] }} months.</a> } }
+        </p>
+      }
+      @if (openBox === 'addon') { <p class="note">Asked to join an event that needs an add-on (same rule as Event Participation Confirmations; events still to come or held in the last 30 days), an add-on sale waiting for approval, or a ticket about an add-on, in the last {{ WINDOW_DAYS }} days, with no add-on bought since.</p> }
+      @if (openBox === 'upreq') { <p class="note">Asked to join an event their journey does not include (Event Participation Confirmations: "Upgrade"; events still to come or held in the last 30 days), in the last {{ WINDOW_DAYS }} days, and not upgraded since.</p> }
+      @if (openBox === 'upAll') { <p class="note">Everyone in any of the groups below. Pick one to see only them.</p> }
+      @if (openBox === 'up') {
+        <p class="note">Pattern from {{ upgraderCount }} people who upgraded in the last {{ PATTERN_DAYS }} days:
+          @if (patternTypes.length) { <b>{{ patternTypes.join(' · ') }}</b>. Expected = {{ MATCH_PCT }}%+ of these in their last {{ PATTERN_DAYS }} days. }
+          @else { no touchpoint type stood out, so nobody is expected yet. }
+        </p>
+      }
+      }
+      @if (isUpBox(openBox) && openBox !== 'up' && openBox !== 'bulk') { <ng-container *ngTemplateOutlet="asked"></ng-container> }
     </section>
 
     @if (openedPath(openBox); as op) {
@@ -487,12 +489,49 @@
     <p><b>Pitch 2-year bonus:</b> active, made a bulk payment (Watson payments typed bulk, matched through the sales lead), and the subscription ends {{ BONUS_MONTHS[0] }} to {{ BONUS_MONTHS[1] }} months from now.</p>
     <p><b>Add-on / upgrade requests:</b> event requests still waiting, sorted the way Event Participation Confirmations sorts them: an active participant whose journey the event does not include needs an upgrade; one whose journey it includes but who does not own the event's product needs an add-on. Only events still to come or held in the last 30 days. Add-on requests also count an add-on sale waiting for approval and a ticket about an add-on. In the last {{ WINDOW_DAYS }} days, unless they bought an add-on or upgraded after asking.</p>
     <p><b>Successfully revived</b> (inside Expected downgrades): an approved upgrade after a downgrade, or an approved purchase or upgrade after a cancellation, in the last {{ WINDOW_DAYS }} days, and nothing cancelled or downgraded since.</p>
+    <p><b>Calendar requests:</b> everyone in Add-on requests or Upgrade requests who asked to join an event. One person can ask for several events. <b>Journey group</b> in Expected upgrades narrows that panel only; FTM includes LYL. <b>Start date – End date</b> lists whose journey ends between the two days, both included.</p>
     <p><b>Income:</b> the annual income band on their Sales CRM contact; "In a form" when they gave it only in a StarLabs form (B!G / Legacy / uP! Life Report, uP! Life Aspiration Report, CTD aspiration forms, Career Growth Readiness, Breakthrough Challenge, NLP Masterclass). Their journey shows every answer. <b>Paid so far:</b> the total they have paid, before GST, as kept on their StarLabs record. <b>Communication hold:</b> "Delivery Onhold" is ticked on their profile.</p>
     <p><b>No engagement planned:</b> active (any finance status; the filters narrow it), with no appointment, event or scheduled call from today on, and no monthly plan this month. "Set up for them" = a booked event or session, or an appointment / call, whether they came or not; nothing in {{ WINDOW_DAYS }} days counts as 90+. "Still doing things" = something of their own in the last {{ quietDays }} days.</p>
     <p><b>JP intervention:</b> any call that is not a sales call — attended appointments, MyOperator calls and coach calls. Sales calls made through MyOperator are not told apart yet, so they are counted too.</p>
     <p><b>Not contacted yet:</b> no call, schedule or note logged, and no call or attended appointment, in the last 14 days. "What to do" comes from rules, not a model.</p>
   </details>
   }
+
+  <!-- ══════ SHARED PIECES OF THE OPEN PANEL ══════ -->
+  <ng-template #groupChips let-box="box">
+    @if (boxChips(box); as chips) { @if (chips.length) {
+        <h3 class="sec-h">{{ isUpBox(box) ? 'Why we expect an upgrade' : 'Groups' }}</h3>
+        <div class="chips" data-testid="opd-box-chips">
+          @for (c of chips; track c.key) {
+            <button type="button" class="chip" [class.on]="box === c.key" [attr.aria-pressed]="box === c.key" (click)="pickChip(c.key)" data-testid="opd-box-chip">{{ c.label }} <b>@if (waiting(c.key)) {…} @else {{{ c.n | number }}}</b></button>
+          }
+        </div>
+      } }
+  </ng-template>
+  <ng-template #asked>
+    @if (upParts(); as u) {
+        <h3 class="cap sub-h fold-h"><button type="button" class="fold" (click)="toggleAsked()" [attr.aria-expanded]="askedOpen" data-testid="opd-up-asked-toggle"><svg [class.open]="askedOpen" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>What they asked to join · people @if (extras) {<span class="fold-n">{{ u.asked.length }} event{{ u.asked.length === 1 ? '' : 's' }}</span>}</button></h3>
+        @if (!askedOpen) { } @else if (!extras) { <p class="muted tiny">Loading requests…</p> } @else {
+        <div class="last-list" data-testid="opd-up-asked">
+          @for (a of u.asked | slice:0:(showAllAsked ? 999 : 6); track a.kind + a.event) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'Asked: ' + a.event + ' (' + a.kind + ')'" (click)="openPanelList('Asked: ' + a.event + ' (' + a.kind + ')', a.pids)" data-testid="opd-up-asked-row"><span><span class="tag" [ngClass]="a.kind === 'upgrade' ? 'green' : 'blue'">{{ a.kind === 'upgrade' ? 'Upgrade' : 'Add-on' }}</span> {{ a.event }}</span><b>{{ a.pids.length }}</b></button>
+          }
+          @if (u.notAsked.length) {
+            <button type="button" class="why-row" [class.on]="panelList?.title === 'No event request'" (click)="openPanelList('No event request', u.notAsked)" data-testid="opd-up-notasked"><span class="muted">No event request (pattern, 2-year bonus, add-on sale or ticket)</span><b>{{ u.notAsked.length }}</b></button>
+          }
+          @if (u.asked.length > 6) { <button type="button" class="more" (click)="showAllAsked = !showAllAsked" data-testid="opd-up-asked-all">{{ showAllAsked ? 'Show the top 6' : 'Show all ' + u.asked.length + ' events' }}</button> }
+        </div>
+        }
+    }
+  </ng-template>
+  <ng-template #summary let-box="box">
+      <div class="chips">
+        @for (c of boxBreakdown(box); track c.label) {
+          <span class="pill" [class.focus]="c.label === 'Focus'"><i class="dot" [ngClass]="c.tone"></i><b>{{ c.n }}</b> {{ c.label }} · {{ pct(c.pct, 0) }}</span>
+        }
+        <span class="pill" data-testid="opd-box-income">Paid so far <b>{{ money(boxIncome(box)) }}</b></span>
+      </div>
+  </ng-template>
 
   <!-- ══════ PARTICIPANT TABLE TEMPLATE ══════ -->
   <ng-template #ptable let-rows="rows" let-box="box" let-limit="limit" let-steps="steps" let-lastDid="lastDid" let-lastSet="lastSet" let-ticket="ticket">

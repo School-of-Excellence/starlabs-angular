@@ -18,7 +18,7 @@
  */
 import {
   Person, Touchpoint, PlanChange, ContactLog, GroupMember, PatternType, NextStepRow,
-  QuietReturnRow, FlowRow, LiftRow, PlanKind, OtherSale, Extras,
+  QuietReturnRow, FlowRow, LiftRow, PlanKind, OtherSale, Extras, PanelJourney,
 } from './opportunities.types';
 
 export const DAY = 864e5;
@@ -354,6 +354,17 @@ export function upgradeBreakdown(ix: Index, pids: string[], requests: Array<{ pi
     ends, noEnd,
     journeys: [...journeys.entries()].map(([journey, l]) => ({ journey, pids: l })).sort((a, b) => b.pids.length - a.pids.length),
   };
+}
+
+/** Which journey-group button a person belongs to. LYL counts with FTM, as on the Segment Board. */
+export function panelJourneyOf(p: Pick<Person, 'journey' | 'journeyName'>): Exclude<PanelJourney, 'All'> {
+  if (p.journey === 'uP!' || p.journey === 'CPM') return p.journey;
+  if (p.journey === 'BIG') return 'B!G';
+  return p.journey === 'LYL' || /^\s*ftm/i.test(p.journeyName) ? 'FTM' : 'Other';
+}
+/** Whose journey ends between two days, both included. */
+export function endingBetween(ix: Index, pids: string[], fromDay: number, toDay: number): string[] {
+  return pids.filter(pid => { const e = ix.people.get(pid)?.ends; return e != null && e >= fromDay && e < toDay + DAY; });
 }
 
 /** What a downgrade ticket is asking for, first match wins. */

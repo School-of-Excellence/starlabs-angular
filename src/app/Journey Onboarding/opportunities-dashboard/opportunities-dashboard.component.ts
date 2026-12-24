@@ -10,10 +10,10 @@ import { readSnapshot, writeSnapshot } from './opportunities.cache';
 import {
   Index, buildIndex, expectedUpgrades, expectedDowngrades, goingQuiet, noEngagementPlanned, UpgradeResult,
   contactedRecently, nextScheduled, lastTouch, lastPlan, pathOf, suggestedAction, DAY, WINDOW_DAYS, PATTERN_DAYS, MATCH_THRESHOLD, PATTERN_MIN_SHARE,
-  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, downBreakdown, DownBreakdown, revivedBreakdown, RevivedBreakdown, downTickets, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
+  PATTERN_MIN_LIFT, KEY_TYPES, BONUS_MONTHS, quietBreakdown, QuietBreakdown, lastOwn, noPlanBreakdown, NoPlanBreakdown, lastPlanned, upgradeBreakdown, UpgradeBreakdown, downBreakdown, DownBreakdown, revivedBreakdown, RevivedBreakdown, downTickets, panelJourneyOf, endingBetween, bonusPitch, addonRequests, upgradeRequests, revived, namedSteps,
 } from './opportunities.engine';
 import {
-  Person, PersonStatus, CustStatus, FinStatus, ProductLine, GroupMember, BoxKey, GroupKey, Touchpoint,
+  Person, PersonStatus, CustStatus, FinStatus, ProductLine, GroupMember, BoxKey, GroupKey, PanelJourney, Touchpoint,
   LivePlay, ContactLog, PlanChange, Extras, FormIncome,
 } from './opportunities.types';
 
@@ -21,7 +21,7 @@ import {
 interface Filters { line: 'All' | Exclude<ProductLine, 'Other'>; cust: 'All' | CustStatus; fin: 'All' | FinStatus; coach: string; }
 const NO_FILTER: Filters = { line: 'All', cust: 'All', fin: 'All', coach: 'all' };
 
-interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'live'; }
+interface BoxDef { key: BoxKey; label: string; tone: 'green' | 'red' | 'amber' | 'blue' | 'live'; }
 interface PathRow { key: string; steps: string[]; n: number; pids: string[]; }
 interface LiveRow {
   pid: string; live: boolean; mode: 'Watching' | 'Listening'; title: string; platform: string;
@@ -69,6 +69,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   readonly BOXES: BoxDef[] = [
     { key: 'upAll', label: 'Expected upgrades', tone: 'green' },
     { key: 'downAll', label: 'Expected downgrades', tone: 'red' },
+    { key: 'calendar', label: 'Calendar requests', tone: 'blue' },
     { key: 'quiet', label: 'Going quiet', tone: 'amber' },
     { key: 'noplan', label: 'No engagement planned', tone: 'amber' },
     { key: 'live', label: 'Live now', tone: 'live' },
@@ -287,7 +288,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   }
   /** A group whose numbers still wait for the extras. */
   waiting(key: BoxKey): boolean {
-    return !this.extras && (key === 'bulk' || key === 'upreq' || key === 'addon' || key === 'upAll');
+    return !this.extras && (key === 'calendar' || key === 'bulk' || key === 'upreq' || key === 'addon' || key === 'upAll');
   }
 
   computeQuiet(): void {
@@ -395,15 +396,66 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
 
   boxMembers(key: BoxKey): string[] {
     if (key === 'live') return this.liveRows('All', 'all').filter(r => r.live).map(r => r.pid);
+    if (key === 'calendar') return this.calendarPids().filter(pid => this.inScope(pid));
     const fam = this.FAMILY[key];
     if (fam) return [...new Set(fam.flatMap(k => [...this.members[k].keys()]))].filter(pid => this.inScope(pid));
     return [...this.members[key as GroupKey].keys()].filter(pid => this.inScope(pid));
   }
+  /** Asked to join an event that needs an add-on or an upgrade, and still in one of those two groups. */
+  private calendarPids(): string[] {
+    return [...new Set((this.extras?.requests ?? []).map(r => r.pid))].filter(pid => this.members.upreq.has(pid) || this.members.addon.has(pid));
+  }
+
+  // ───────────────────────── Expected upgrades: journey group and end dates ─────────────────────────
+
+  readonly PANEL_JOURNEYS: PanelJourney[] = ['All', 'uP!', 'CPM', 'FTM', 'B!G', 'Other'];
+  /** Narrows the open Expected upgrades panel only; the tiles keep their totals. */
+  panelJourney: PanelJourney = 'All';
+  rangeOpen = false;
+  rangeFrom = '';
+  rangeTo = '';
+  /** Who the open panel is about: the box, narrowed by the journey group in Expected upgrades. */
+  panelMembers(key: BoxKey): string[] {
+    const all = this.boxMembers(key);
+    return !this.isUpBox(key) || this.panelJourney === 'All' ? all : all.filter(pid => panelJourneyOf(this.ix!.people.get(pid)!) === this.panelJourney);
+  }
+  panelJourneyCount(j: PanelJourney): number {
+    const all = this.boxMembers(this.openBox!);
+    return j === 'All' ? all.length : all.filter(pid => panelJourneyOf(this.ix!.people.get(pid)!) === j).length;
+  }
+  pickPanelJourney(j: PanelJourney): void {
+    this.panelJourney = j;
+    this.openPath = null;
+    this.panelList = null;
+    this.boxLive = null;
+    this.applyRange();
+  }
+  get rangeText(): string {
+    const d = (v: string) => this.fmtDay(new Date(v + 'T00:00').getTime());
+    return this.rangeFrom && this.rangeTo ? `${d(this.rangeFrom)} – ${d(this.rangeTo)}` : 'Start date – End date';
+  }
+  get rangeWrong(): boolean { return !!this.rangeFrom && !!this.rangeTo && this.rangeFrom > this.rangeTo; }
+  /** Both dates picked: list whose journey ends between them. */
+  applyRange(): void {
+    if (!this.rangeFrom || !this.rangeTo || this.rangeWrong || !this.openBox) {
+      if (this.panelList?.title.startsWith('Journey ends from ')) this.panelList = null;
+      return;
+    }
+    const at = (v: string) => new Date(v + 'T00:00').getTime();
+    this.panelList = {
+      title: `Journey ends from ${this.rangeText}`,
+      pids: endingBetween(this.ix!, this.panelMembers(this.openBox), at(this.rangeFrom), at(this.rangeTo)),
+    };
+  }
+  clearRange(): void { this.rangeFrom = ''; this.rangeTo = ''; this.rangeOpen = false; this.applyRange(); }
+
   boxCount(key: BoxKey): number { return this.boxMembers(key).length; }
   liveIn(key: BoxKey, live = true): number {
     const set = new Set(this.boxMembers(key));
     return this.liveRowsAll.filter(r => (live ? r.live : true) && set.has(r.pid)).length;
   }
+
+  liveInPanel(key: BoxKey, live = true): number { return this.liveList(key, live).length; }
 
   /** Tile name, or "tile · chip" for a group inside a tile. */
   boxLabel(key: BoxKey): string {
@@ -421,9 +473,9 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     const tile = this.tileOf(key);
     const fam = tile ? this.FAMILY[tile] : undefined;
     if (!tile || !fam) return [];
-    return [{ key: tile, label: 'Everyone', n: this.boxCount(tile) }, ...fam.map(k => ({ key: k as BoxKey, label: this.GROUPS[k].chip, n: this.boxCount(k) }))];
+    return [{ key: tile, label: 'Everyone', n: this.panelMembers(tile).length }, ...fam.map(k => ({ key: k as BoxKey, label: this.GROUPS[k].chip, n: this.panelMembers(k).length }))];
   }
-  pickChip(key: BoxKey): void { this.openBox = key; this.openPath = null; this.boxLive = null; this.showAllPaths = false; this.panelList = null; }
+  pickChip(key: BoxKey): void { this.openBox = key; this.openPath = null; this.boxLive = null; this.showAllPaths = false; this.panelList = null; this.applyRange(); }
 
   statusCount(s: PersonStatus): number { return this.scope.filter(p => p.status === s).length; }
 
@@ -432,7 +484,9 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     this.openPath = null;
     this.peopleList = null;
     this.boxLive = null;
-    this.askedOpen = false;
+    this.askedOpen = key === 'calendar';     // there it is the point of the panel
+    this.panelJourney = 'All';
+    this.clearRange();
     this.showAllPaths = false;
     this.panelList = null;
   }
@@ -460,7 +514,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     if (this.showAllList) setTimeout(() => document.getElementById('opd-all')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   }
   boxBreakdown(key: BoxKey): Array<{ label: string; n: number; pct: number; tone: string }> {
-    const pids = this.boxMembers(key);
+    const pids = this.panelMembers(key);
     const n = pids.length || 1;
     const out: Array<{ label: string; n: number; pct: number; tone: string }> = [];
     for (const g of this.SEG_GROUPS) for (const f of this.FINS) {
@@ -472,7 +526,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
 
   boxPaths(key: BoxKey): PathRow[] {
     const agg = new Map<string, PathRow>();
-    for (const pid of this.boxMembers(key)) {
+    for (const pid of this.panelMembers(key)) {
       const m = this.member(key, pid);     // revived: only what they did between going down and coming back
       const steps = pathOf(this.ix!, pid, m?.until, m?.from).slice(-3).map(s => s.type);
       const k = steps.join('›');
@@ -487,7 +541,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   shownPaths(key: BoxKey): PathRow[] { const all = this.boxPaths(key); return this.showAllPaths ? all : all.slice(0, 5); }
   /** People in the box who are live now, or who played something in the last 12 hours. */
   liveList(key: BoxKey, live: boolean): Person[] {
-    const set = new Set(this.boxMembers(key));
+    const set = new Set(this.panelMembers(key));
     return [...new Set(this.liveRowsAll.filter(r => (live ? r.live : true) && set.has(r.pid)).map(r => r.pid))]
       .map(pid => this.ix!.people.get(pid)!).filter(Boolean);
   }
@@ -514,11 +568,11 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   upParts(): UpgradeBreakdown {
     const k = this.openBox!;
     const kinds: Array<'upgrade' | 'addon'> = k === 'addon' ? ['addon'] : k === 'upreq' ? ['upgrade'] : ['upgrade', 'addon'];
-    return upgradeBreakdown(this.ix!, this.boxMembers(k), this.extras?.requests ?? [], kinds);
+    return upgradeBreakdown(this.ix!, this.panelMembers(k), this.extras?.requests ?? [], kinds);
   }
   /** The first few lines of who asked for what; the rest behind "Show all". */
   showAllAsked = false;
-  /** "What they asked to join" stays folded until its heading is clicked. */
+  /** "What they asked to join": open in Calendar requests, folded in Expected upgrades until its heading is clicked. */
   askedOpen = false;
   toggleAsked(): void {
     this.askedOpen = !this.askedOpen;
@@ -557,12 +611,16 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   maxPath(key: BoxKey): number { return Math.max(1, ...this.boxPaths(key).map(p => p.n)); }
 
   notContacted(key: BoxKey): Person[] {
-    return this.boxMembers(key).filter(pid => !contactedRecently(this.ix!, pid))
+    return this.panelMembers(key).filter(pid => !contactedRecently(this.ix!, pid))
       .map(pid => this.ix!.people.get(pid)!).filter(Boolean);
   }
 
   member(key: BoxKey | null, pid: string): GroupMember | undefined {
     if (!key || key === 'live') return undefined;
+    if (key === 'calendar') {
+      const asked = (this.extras?.requests ?? []).filter(r => r.pid === pid).sort((x, y) => y.ts - x.ts);
+      return asked.length ? { pid, score: 0, reason: 'Asked to join ' + asked.map(r => `${r.event} (needs an ${r.kind === 'addon' ? 'add-on' : 'upgrade'})`).join(', ') } : undefined;
+    }
     const fam = this.FAMILY[key];
     if (fam) for (const k of fam) { const m = this.members[k].get(pid); if (m) return m; }
     return fam ? undefined : this.members[key as GroupKey].get(pid);
@@ -771,7 +829,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   }
   isHeld(pid: string): boolean { return this.data?.onHold.has(pid) ?? false; }
   /** Paid so far by everyone in a box. */
-  boxIncome(key: BoxKey): number { return this.boxMembers(key).reduce((a, pid) => a + (this.ix!.people.get(pid)?.paid ?? 0), 0); }
+  boxIncome(key: BoxKey): number { return this.panelMembers(key).reduce((a, pid) => a + (this.ix!.people.get(pid)?.paid ?? 0), 0); }
   money(v: number): string { return v ? '₹' + Math.round(v).toLocaleString('en-IN') : '—'; }
   ticketsOf(pid: string): number { return (this.ix?.byPid.get(pid) ?? []).filter(t => t.type === 'Ticket').length; }
   callsOf(pid: string): number { return (this.ix?.byPid.get(pid) ?? []).filter(t => t.jp).length; }

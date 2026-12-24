@@ -121,8 +121,10 @@ export interface LivePlay {
 }
 
 /** A group of people. `upAll` / `downAll` are the two tiles: every upgrade-side or downgrade-side group together. */
-export type BoxKey = 'up' | 'down' | 'bulk' | 'addon' | 'upreq' | 'revived' | 'quiet' | 'noplan' | 'live' | 'upAll' | 'downAll';
-export type GroupKey = Exclude<BoxKey, 'live' | 'upAll' | 'downAll'>;
+export type BoxKey = 'up' | 'down' | 'bulk' | 'addon' | 'upreq' | 'revived' | 'quiet' | 'noplan' | 'live' | 'upAll' | 'downAll' | 'calendar';
+export type GroupKey = Exclude<BoxKey, 'live' | 'upAll' | 'downAll' | 'calendar'>;
+/** The journey-group buttons inside Expected upgrades. */
+export type PanelJourney = 'All' | 'uP!' | 'CPM' | 'FTM' | 'B!G' | 'Other';
 
 /** Read after the main load, so the dashboard opens without waiting for them. */
 export interface Extras {
