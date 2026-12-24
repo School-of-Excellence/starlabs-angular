@@ -1,4 +1,7 @@
 import { Firestore, collection, doc, getDoc, getDocs, updateDoc } from '@angular/fire/firestore';
+import { MatDialog } from '@angular/material/dialog';
+import { firstValueFrom } from 'rxjs';
+import { OnboardingRemarkComponent } from './onboarding-remark.component';
 
 /*
   Shared by every screen that marks a journey onboarding done with the onboarding report
@@ -41,4 +44,21 @@ export async function buildOnboardingRemarkData(firestore: Firestore, pjpId: str
   pjp['mapJourney'] = mapJourney;
   if (pjp['journeyref']) pjp['journeyname'] = mapJourney[pjp['journeyref'].id] || '';
   return pjp;
+}
+
+/* Journey onboarding marked Attended on an appointment screen: open the onboarding report the Journey Coach
+   dashboard's Mark Onboard opens and save it. 'saved' → go on and mark the appointment; 'skipped' → the report was
+   closed without submitting, save nothing; 'missing' → no journey product linked (mark it from the dashboard).
+   Used by Mark Appointment Status and the end-of-call Update Status (operator, 2026-12-11). */
+export async function askOnboardingReport(dialog: MatDialog, firestore: Firestore, appt: any): Promise<'saved' | 'skipped' | 'missing'> {
+  const pjp = appt?.['participantjourneyproductid'] ?? appt?.['participantjourneyproduct'];
+  const pjpId: string | undefined = typeof pjp === 'string' ? pjp : pjp?.id;
+  const data = pjpId ? await buildOnboardingRemarkData(firestore, pjpId) : null;
+  if (!pjpId || !data) return 'missing';
+  const value = await firstValueFrom(dialog.open(OnboardingRemarkComponent, {
+    data, disableClose: false, panelClass: 'custom-dialog-container',
+  }).afterClosed());
+  if ([null, undefined, ''].includes(value)) return 'skipped';
+  await saveOnboardingRemark(firestore, pjpId, value);
+  return 'saved';
 }

@@ -64,6 +64,7 @@ import {
 } from './delivery-dashboard.engine';
 import { FormOverlayViewComponent } from '../../Participants Profile Management/form-overlay-view/form-overlay-view.component';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { cancelBookedCall, isCallOpen } from '../schedule-dialog/cancel-booked-call';
 import { SpecialistAppointmentSlotsComponent } from '../specialist-appointment-slot/specialist-appointment-slot.component';
 
 interface TableHeader {
@@ -4776,7 +4777,7 @@ export class DeliveryDashboardCloneComponent {
         return !!(packageId && this.bonusPackageLookup[packageId]);
     }
 
-    private openOnboardingScheduleDialog(card: any) {
+    private async openOnboardingScheduleDialog(card: any) {
         const profileId = card?.profileid;
         if (!profileId || !card?.docid) {
             alert('Unable to resolve participant/product for this card.');
@@ -4800,6 +4801,17 @@ export class DeliveryDashboardCloneComponent {
         card['appointmentTypeName'] = 'DFU Onboarding';
         card['productid'] = card.productref?.id ?? null;
         card['participantsproductid'] = card.docid;  
+
+        // Already booked → only the who-cancelled dialog (operator, 2026-12-16). A card can still carry the date of an
+        // old call that was cancelled or held (seen on starlabs-test): that one goes on to booking.
+        if (card['isReschedule']) {
+            if (await isCallOpen(this.firestore, card['appointmentid'])) {
+                cancelBookedCall(this.guard, this.firestore, card);
+                return;
+            }
+            card['isReschedule'] = false;
+            card['appointmentid'] = null;
+        }
 
         const dialogRef = this.dialog.open(ScheduleDialogComponent, {
             data: card,

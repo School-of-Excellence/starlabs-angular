@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { AddPipelineDialogComponent } from './add-pipeline-dialog/add-pipeline-dialog.component';
 import { ScheduleDialogComponent } from '../schedule-dialog/schedule-dialog.component';
+import { cancelBookedCall } from '../schedule-dialog/cancel-booked-call';
 
 interface PipelineRef {
   id: string;
@@ -812,6 +813,12 @@ export class OnboardingPipelineComponent implements OnInit {
       mapJourney: {},
       calltype: 'onboarding',
     };
+
+    // Already booked → only the who-cancelled dialog (operator, 2026-12-16).
+    if (element.isReschedule) {
+      cancelBookedCall(this.guard, this.starlabsFs, element).then(done => { if (done) this.loadSourceBuckets(); });
+      return;
+    }
 
     const dialogRef = this.dialog.open(ScheduleDialogComponent, {
       data: element,

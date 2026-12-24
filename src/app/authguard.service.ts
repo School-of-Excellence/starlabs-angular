@@ -1,7 +1,7 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 import { AngularFireAuth } from '@angular/fire/compat/auth';
 import { Auth, signOut, user } from '@angular/fire/auth';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, firstValueFrom } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { Firestore, collection, query, where, orderBy, getDocs, doc, getDoc, setDoc, updateDoc, writeBatch, CollectionReference, DocumentReference, serverTimestamp, addDoc, limit, onSnapshot, Timestamp, FieldValue, getCountFromServer} from '@angular/fire/firestore';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
@@ -34,6 +34,7 @@ interface NotificationData {
 
 export class AuthguardService {
 
+  private injector = inject(Injector);
   generateId = (firestore: Firestore, collectionName: string) => doc(collection(firestore, collectionName)).id;
 
   loggedinProfile = {}
@@ -1046,102 +1047,93 @@ export class AuthguardService {
     }
   }
 
-  async cancelAppointment(apptData) {
-    var id: string = apptData.bookingid
-    var slotData: Array<any> = apptData.slotdata
-    var appointmentid: string = apptData.appointment.id
-    var startTime = apptData.starttime?.toDate()
-    var endTime = apptData.endtime?.toDate()
-    var profileid = apptData.bookedby.id
-    var participantjourneyid = apptData.participantjourneyid ?? null
-    var journeycoach = apptData.journeycoach ?? false
-    var onboarding = apptData.onboarding ?? false
-
-    var selectedSlot = {
-      start: new Date(startTime),
-      end: new Date(endTime)
+  /* Cancel a booked session (operator, 2026-12-11): the shared who-cancelled dialog asks who cancelled (participant,
+     specialist, A&H team) and an optional note, then SpecialistAppointmentService.cancelSession marks it cancelled
+     and releases its slots in one transaction, with the studio's rule for the time: a specialist's own cancel keeps
+     that specialist's time closed, a cancel within 30 minutes of the start keeps it closed whoever cancelled.
+     Writes cancelledby (profile ref), cancelledreason (fixed text), cancellednote. Returns the note when cancelled, else null.
+     mode 'reschedule' asks "Asked for by" instead. The dialog is loaded on demand (it imports this service). */
+  async cancelAppointment(apptData, opts: { mode?: 'cancel' | 'reschedule'; hint?: string } = {}): Promise<{ note: string } | null> {
+    const id: string = apptData.bookingid ?? apptData.docid
+    const [{ CancelSessionDialogComponent }, { SpecialistAppointmentService }, { MatDialog }] = await Promise.all([
+      import('./Scheduling/cancel-session/cancel-session-dialog.component'),
+      import('./Scheduling/specialist-appointment-studio/specialist-appointment.service'),
+      import('@angular/material/dialog'),
+    ])
+    const svc = this.injector.get(SpecialistAppointmentService)
+    const snap = await getDoc(doc(this.appointmentsRefs, id))
+    if (!snap.exists() || snap.data()['cancelled'] === true) {
+      // A journey product still showing a call that is already cancelled goes back to "to schedule", so it can be booked
+      // again (2026-12-16: a starlabs-test row was stuck like that). Not when it already points at another booking.
+      if (snap.exists() && isJourneyCallDoc(snap.data())) await this.releaseJourneyProduct(id, snap.data())
+      this.openSnackBar("This session is already cancelled", "OK", 2000)
+      if (apptData.isRescheduling != undefined) { apptData.isRescheduling = false }
+      return null
+    }
+    const raw = snap.data()
+    await svc.init()
+    const row = { appt: svc.parseAppt(id, raw), raw }
+    const dialogRef = this.injector.get(MatDialog).open(CancelSessionDialogComponent, {
+      data: {
+        mode: opts.mode ?? 'cancel',
+        typeName: svc.mapAppointment[row.appt.typeId ?? ''] ?? (typeof apptData.appointmenttype === 'string' ? apptData.appointmenttype : 'Session'),
+        participantId: row.appt.participantId, hostIds: row.appt.hostIds, start: row.appt.start, end: row.appt.end, hint: opts.hint,
+      },
+      disableClose: true, autoFocus: false, maxWidth: '96vw',
+    })
+    const req = await firstValueFrom(dialogRef.afterClosed())
+    if (!req) {
+      if (apptData.isRescheduling != undefined) { apptData.isRescheduling = false }
+      return null
+    }
+    let done = false
+    try {
+      done = await svc.cancelSession(row, req)
+    } catch (err) {
+      console.error('cancelAppointment failed', err)
+      alert("Couldn't cancel the session: " + ((err as any)?.message ?? err))
+      return null
+    }
+    if (!done) {
+      this.openSnackBar("Someone else cancelled this session meanwhile", "OK", 2500)
+      return null
     }
 
-    if (confirm("Sure, Do you want to cancel this appointment?")) {
-      if (journeycoach == true || onboarding == true) {
-        if (apptData['participantjourneyproductid'] || apptData['participantjourneyproduct']) {
-          const Ref = doc(this.participantjourneyproductRefs, (apptData['participantjourneyproductid'] ?? apptData['participantjourneyproduct']))
-          updateDoc(Ref, {
-            onboardingscheduled: null,
-            onreschedule: true,
-            // orientationstatus: "appointmentcancelled"
-          })
-        }
-      }
-
-      const appointmentRef = doc(this.appointmentsRefs, id)
-
-      await updateDoc(appointmentRef, {
-        cancelled: true,
-        cancelledon: new Date()
-      }).catch(err => {
-        alert(err)
-      })
-
-      const bookings = await this.getSlotBookings(apptData.appointment, slotData)
-      for (let i = 0; i < slotData.length; i++) {
-        const element = slotData[i];
-        const hasRemainingBookings = bookings.isGroup && bookings.counts[element.id] > 0
-        const availabilityDoc = doc(this.availabilityRefs, element.id)
-        getDoc(availabilityDoc).then(async availability => {
-          if (availability.exists()) {
-            const chosenAppointment = availability.data();
-            console.log(chosenAppointment, 'chosenAppointment');
-            for (let j = 0; j < chosenAppointment["appointments"].length; j++) {
-              const chosenelement = chosenAppointment["appointments"][j];
-              var computedSlots = chosenAppointment[chosenelement.id]
-              if (computedSlots != null || computedSlots != undefined) {
-                for (let k = 0; k < computedSlots.length; k++) {
-                  const slotelement = computedSlots[k];
-                  var slotStart: any = new Date(slotelement.slotstart.toDate())
-                  var slotEnd: any = new Date(slotelement.slotend.toDate())
-
-                  const overlaps = (slotStart >= selectedSlot.start && slotStart < selectedSlot.end) || (slotEnd > selectedSlot.start && slotEnd < selectedSlot.end) || (selectedSlot.start >= slotStart && selectedSlot.start < slotEnd)
-                  if (!overlaps) continue
-
-                  const sameStart = this.datepipe.transform(slotStart, "short") == this.datepipe.transform(selectedSlot.start, "short")
-                  const sameEnd = this.datepipe.transform(slotEnd, "short") == this.datepipe.transform(selectedSlot.end, "short")
-                  const isCancelledSlot = chosenelement.id == appointmentid && element.index == k && sameStart && sameEnd
-                  const canFreeOverlap = !slotelement.booked && !hasRemainingBookings
-
-                  if (isCancelledSlot) {
-                    slotelement.booked = hasRemainingBookings
-                    slotelement.available = true
-                  } else if (canFreeOverlap) {
-                    slotelement.available = true
-                  }
-                }
-              }
-            }
-
-            updateDoc(availability.ref, chosenAppointment).catch(err => {
-              console.log(element.id)
-            })
-
-          } else {
-            console.log("Not Available");
-          }
-        }).catch(err => {
-          console.log(err)
-        })
-      }
-
-      if (journeycoach) {
-        this.updateJourneyCoach({
-          profileid: profileid,
-          participantjourneyid: participantjourneyid
-        })
-      } else {
-        const appointmentRef = doc(this.appointmentsRefs, id);
-        this.updateDeliveryStatus(appointmentRef.path, "ready");
-      }
+    const merged = { ...apptData, ...raw }
+    if (isJourneyCallDoc(merged)) {
+      this.journeyCallNotHeld(merged)
     } else {
-      if (apptData.isRescheduling != undefined) { apptData.isRescheduling = false }
+      this.updateDeliveryStatus(doc(this.appointmentsRefs, id).path, "ready")
+    }
+    return { note: req.reason.trim() }
+  }
+
+  private async releaseJourneyProduct(apptId: string, appt: any): Promise<void> {
+    const pjp = appt['participantjourneyproductid'] ?? appt['participantjourneyproduct']
+    const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
+    if (!pjpId) return
+    try {
+      const ref = doc(this.participantjourneyproductRefs, pjpId), d = (await getDoc(ref)).data()
+      if (d?.['onboardingscheduled'] && d['appointmentid'] === apptId) await updateDoc(ref, { onboardingscheduled: null, onreschedule: true })
+    } catch (err) { console.error('releaseJourneyProduct failed', err) }
+  }
+
+  /* A Journey Coaching / onboarding call that won't happen (cancelled, or marked "didn't happen" in Update Status):
+     the journey product goes back to "to schedule", and for Journey Coaching the last journey coach date on the
+     profile and the participant journey is recomputed. Same steps as the Journey Coach dashboard's cancel
+     (operator, 2026-12-11). Call it after the appointment is saved as cancelled. Never throws. */
+  async journeyCallNotHeld(appt: any): Promise<void> {
+    if (!appt) return
+    const pjp = appt['participantjourneyproductid'] ?? appt['participantjourneyproduct']
+    const pjpId = typeof pjp === 'string' ? pjp : pjp?.id
+    if ((appt['journeycoach'] == true || appt['onboarding'] == true) && pjpId) {
+      await updateDoc(doc(this.participantjourneyproductRefs, pjpId), { onboardingscheduled: null, onreschedule: true })
+        .catch(err => console.error('journeyCallNotHeld: journey product update failed', err))
+    }
+    const profileid = appt['bookedby']?.id ?? appt['profileid']
+    if (appt['journeycoach'] == true && profileid) {
+      await this.updateJourneyCoach({ profileid, participantjourneyid: appt['participantjourneyid'] ?? null })
+        .catch(err => console.error('journeyCallNotHeld: journey coach date update failed', err))
     }
   }
 
@@ -1889,4 +1881,9 @@ export class AuthguardService {
     }
   }
 
+}
+
+/* The appointment is a Journey Coaching or journey onboarding call. */
+export function isJourneyCallDoc(appt: any): boolean {
+  return appt?.['journeycoach'] == true || appt?.['onboarding'] == true
 }

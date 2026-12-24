@@ -39,3 +39,9 @@ All 12 files were unchanged on our side since the merge base (`935112c9`), but t
 
 - Angular, one screen: `git show 935112c9:<file> > <file>` for that screen's files in the table above (our pre-pull copies), then drop its hooks from the hub specs.
 - Functions: drop `bigcohorts.js` and the two `index.js` lines; `git show origin/development:functions/components/clientissue.js > functions/components/clientissue.js`; regenerate the manifest.
+
+## Shipped (2026-12-24)
+
+- Angular: `charan-release` pushed (`290e696d`); CI suites `events` + `queue` green; hub PR #57 merged first.
+- Functions: PR #10 merged into functions `development` (`673cbc6`). `updateTemporaryCohort` + `dashboardcustomersupport` deployed manually to starlabs-test and production. The production scheduler job is ENABLED (asia-south1, 00:10 Asia/Kolkata). The `big cohorts` index is READY on both projects.
+- The predeploy loop guard needs **Java 21** (the machine defaults to 17): deploy with `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH`. The guard reported 0 executions for `dashboardcustomersupport` (not loaded in `index.emulator.js`), so it gave that function no coverage.
