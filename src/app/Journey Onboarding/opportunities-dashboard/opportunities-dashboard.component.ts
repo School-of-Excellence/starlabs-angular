@@ -57,7 +57,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   readonly MIN_LIFT = PATTERN_MIN_LIFT;
   readonly BONUS_MONTHS = BONUS_MONTHS;
   readonly Math = Math;
-  readonly LINES: Array<Filters['line']> = ['All', 'Eco', 'DFU', 'Installation Event'];
+  readonly LINES: Array<Filters['line']> = ['All', 'Eco system', 'DFU', 'Installation Event'];
   readonly CUSTS: Array<Filters['cust']> = ['All', 'Active', 'Not active', 'Discontinued'];
   readonly FIN_PICKS: Array<Filters['fin']> = ['All', 'Clear', 'Locked', 'Defaulted'];
   /** Customer status × finance status, for the split inside a box. */
@@ -363,7 +363,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
     const c = this.filters.coach;
     return c === 'all' ? 'All coaches' : c === 'none' ? 'No coach' : this.data?.coaches.find(x => x.id === c)?.name ?? 'Coach';
   }
-  /** "Active · Clear · Eco · No coach". */
+  /** "Active · Clear · Eco system · No coach". */
   get filterText(): string {
     const f = this.filters;
     return [f.cust === 'All' ? '' : this.statusText(f.cust), f.fin === 'All' ? '' : f.fin, f.line === 'All' ? '' : f.line, f.coach === 'all' ? '' : this.coachText]
