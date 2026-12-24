@@ -237,6 +237,7 @@ export const routes: Routes = [
   {path: 'salesleads', loadComponent: () => import('./Journey Onboarding/saleslead/saleslead.component').then(m => m.SalesleadComponent), canActivate:[authGuard]},
   {path: 'participant-intelligence', loadComponent: () => import('./Participant Intelligence/participant-intelligence/participant-intelligence.component').then(m => m.ParticipantIntelligenceComponent), canActivate: [authGuard]},
   {path: 'sales-numbers', loadComponent: () => import('./Journey Onboarding/sales-numbers/sales-numbers.component').then(m => m.SalesNumbersComponent), canActivate:[authGuard]},
+  {path: 'opportunities-dashboard', loadComponent: () => import('./Journey Onboarding/opportunities-dashboard/opportunities-dashboard.component').then(m => m.OpportunitiesDashboardComponent), canActivate: [authGuard]},
   {path: 'sales-teams', loadComponent: () => import('./Journey Onboarding/sales-teams/sales-teams.component').then(m => m.SalesTeamsComponent), canActivate:[authGuard]},
   {path: 'onboardingremarks', loadComponent: () => import('./Journey Onboarding/onboarding-remark/onboarding-remark.component').then(m => m.OnboardingRemarkComponent), canActivate: [authGuard]},
   {path: 'opportunities', loadComponent: () => import('./Journey Onboarding/journeycoach-opportunities/journeycoach-opportunities.component').then(m => m.JourneycoachOpportunitiesComponent), canActivate: [authGuard]},
