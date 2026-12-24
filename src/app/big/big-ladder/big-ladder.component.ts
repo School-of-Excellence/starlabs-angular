@@ -842,7 +842,7 @@ export class BigLadderComponent implements OnInit {
       this.sidePanelCurrentTab = panelView;
       if (panelView === 'extendedlifeimpact') await this.showImpactTab();
     }
-  }
+  } 
 
   /* The Extended Life Impact tab is the only part of the panel that reads ATC (firestore-atc atc_alpha), so the read
      happens when that tab is shown, once per opened participant, not on every panel open (2026-12-18 pull). */

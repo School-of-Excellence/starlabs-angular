@@ -1462,6 +1462,8 @@ addNextStage(mainIndex: number) {
     const events = this.queueform.value.eventid ?? [];
     const activities = this.getAllActivitiesFromStages() ?? [];
     const eventsMap = {};
+    const eventRef = events?.map((id)=>doc(collection(this.firestore , 'event collection') , id));
+
     // const eventActivitMap = {};
 
     events.forEach((eventId)=>{
@@ -1471,9 +1473,9 @@ addNextStage(mainIndex: number) {
       })
     })    
 
-    if(this.data !== null && this.data.docid  ){
-      const queueId = doc(this.firestore , 'queue generation' , this.data.docid);
-      const q = query(collection(this.firestore , 'big cohorts') , where('queueref' , '==' ,queueId ));
+    if(eventRef?.length > 0 ){
+      // const queueId = doc(this.firestore , 'queue generation' , this.data.docid);
+      const q = query(collection(this.firestore , 'big cohorts') , where('eventref' , 'in' ,eventRef ));
       const cohortSnap = await getDocs(q);
       const eventActMap = {};
       // const existCohortActivities = cohortSnap.docs.map((doc)=>{

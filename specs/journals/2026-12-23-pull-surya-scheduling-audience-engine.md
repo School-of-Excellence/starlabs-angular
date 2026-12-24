@@ -131,3 +131,13 @@ node scripts/pack-audience-engine.mjs <path-to>/starlabs-cloud-function/function
 - Secret `FUNCTIONS_REPO_TOKEN` on starlabs-angular (operator).
 - Surya's `communicationPlannerSchedule` into functions `development`, and the `.tgz` committed with it.
 - Behavioural e2e for the preview and the schedule section (registered as ADDR fixmes).
+
+## Production out-of-memory (2026-12-23, after the production deploy)
+
+- **What happened:** `communicationPlannerSchedule` crashed with "Memory limit of 256 MiB exceeded" at 10:45 and 11:05 UTC. Those were the only two runs that had a due item ("Test", "Test 2"; saved filter `aud-1798022386666`). Each run claimed its item (`sending`), then died inside `getContacts`, so no email archive was written and both items stayed in `sending`.
+- **Why:** `getContacts` loads all of `participant metadata` (~3.5k docs), `queue_token` (~8.6k, because the filter sets a queue status) and the reference collections, then filters in memory. starlabs-test data is small enough for 256 MiB; production data is not. Idle runs (nothing due) never touch the engine, so they stayed green.
+- **Fix:** `memory: "1GiB"` on the `onSchedule` options (functions branch `fix/planner-schedule-memory`). No manifest change. Cost is negligible: idle runs are about 0.2 s.
+- **Lesson:** a function that calls the audience engine must be sized for production data, not the test project's. Any new engine caller needs `memory: "1GiB"` or more.
+- **Open:** the two stuck `sending` items. Also: nothing recovers an item whose run crashed after the claim.
+- **Revert:** drop `memory: "1GiB"` from the options and redeploy (not recommended).
+- **Shipped (same day):** functions PR #9 merged (`362a17c`), deployed to starlabs-test and production (both 1024Mi). The two stuck items were set back to `scheduled` at 11:24 UTC, inside their 2-hour window, and both sent at 11:25 (1 person each) with no errors.
