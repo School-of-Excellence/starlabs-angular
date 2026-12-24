@@ -6,8 +6,11 @@
  */
 
 export type JourneyGroup = 'uP!' | 'CPM' | 'LYL' | 'BIG' | 'Other';
-/** `journey.type` of their journey: 'Eco system' or 'DFU'; anything else (FTO, blank…) is Other. */
-export type ProductLine = 'Eco' | 'DFU' | 'Other';
+/**
+ * Their journey: an installation event (DEEE, Winning Heart, CTD Live Event), else its `journey.type`, 'Eco system' or
+ * 'DFU'; anything else (FTO, blank…) is Other.
+ */
+export type ProductLine = 'Eco' | 'DFU' | 'Installation Event' | 'Other';
 /** A journey coach: a `users_roles` doc with `journeycoach == true`. `id` is their profile id. */
 export interface Coach { id: string; name: string; }
 

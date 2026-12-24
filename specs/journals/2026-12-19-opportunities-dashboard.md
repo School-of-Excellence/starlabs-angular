@@ -241,3 +241,12 @@ missed 125. All rule tests pass; ngc clean.
   dark, 390 px). NOT yet checked against live data: localhost was signed out.
 - Expected upgrades: "What they asked to join" is folded until its heading is clicked (heading shows how many events); folding it closes a list opened from it.
 - Live check after sign-in (3,532 people): Eco 1,628, DFU 379, other or no journey type 1,525 (none of them active); 22 coaches; 2,105 with no coach (38 active); 26 whose only coach has no journey coach role. No end date: 2,276, none active; no active person is past their end date.
+
+## 2026-12-24 — Installation Event in the top filter
+
+- User's new mock shows "Installations" and "Event" at the top; they said it is one group. Added one option, Installation
+  Event = journey in the existing "Installation Arena" group (DEEE, Winning Heart, CTD Live Event; `journeyGroupOf` in
+  journeycoach.engine). These people leave DFU. Not used: participant mode "Installation Event Mode" (what they are doing
+  now, not what they bought). Snapshot VERSION 7. Live count not checked: localhost was signed out.
+- The same mock has more that is NOT built (not asked for in words yet): Calendar requests tile, journey-group row and
+  start/end date range inside Expected upgrades, "Why we expect an upgrade".

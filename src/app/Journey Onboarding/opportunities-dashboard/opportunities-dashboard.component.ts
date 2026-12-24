@@ -57,7 +57,7 @@ export class OpportunitiesDashboardComponent implements OnInit, OnDestroy {
   readonly MIN_LIFT = PATTERN_MIN_LIFT;
   readonly BONUS_MONTHS = BONUS_MONTHS;
   readonly Math = Math;
-  readonly LINES: Array<Filters['line']> = ['All', 'Eco', 'DFU'];
+  readonly LINES: Array<Filters['line']> = ['All', 'Eco', 'DFU', 'Installation Event'];
   readonly CUSTS: Array<Filters['cust']> = ['All', 'Active', 'Not active', 'Discontinued'];
   readonly FIN_PICKS: Array<Filters['fin']> = ['All', 'Clear', 'Locked', 'Defaulted'];
   /** Customer status × finance status, for the split inside a box. */

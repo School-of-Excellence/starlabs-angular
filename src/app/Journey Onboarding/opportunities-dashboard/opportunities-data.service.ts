@@ -10,6 +10,7 @@ import {
 } from './opportunities.types';
 import { environment } from '../../../environments/environment';
 import { DAY, WINDOW_DAYS } from './opportunities.engine';
+import { journeyGroupOf as namedJourneyGroup } from '../journeycoach-dashboard/journeycoach.engine';
 
 export interface LoadedData {
   now: number;
@@ -97,9 +98,13 @@ export function journeyGroupOf(name: string): JourneyGroup {
   return 'Other';
 }
 
-/** Same rule as Journey Coach Health (`classifyJourneyType`): the FTO journey is a gift, whatever its type says. */
+/**
+ * Same rule as Journey Coach Health (`classifyJourneyType`): the FTO journey is a gift, whatever its type says. The
+ * installation events come out of DFU into their own group, as on the Journey Coach dashboard and Segment Board.
+ */
 export function lineOf(type: any, journeyName: any): ProductLine {
   if (journeyName === 'FTO') return 'Other';
+  if (namedJourneyGroup(str(journeyName)) === 'Installation Arena') return 'Installation Event';
   const t = (typeof type === 'string' ? type : '').trim().toLowerCase();
   return t === 'eco system' || t === 'ecosystem' ? 'Eco' : t === 'dfu' ? 'DFU' : 'Other';
 }
